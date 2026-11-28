@@ -10,8 +10,9 @@
 #   no "still in flight" answer.
 # - A new number runs the route inside a savepoint, with the sync.* settings
 #   the change-log trigger copies into its entries. Success and rejections
-#   (4xx, rolled back) both become the client's last number and its stored
-#   outcome; anything else rolls back entirely, so a retry runs it again.
+#   (4xx) both commit, as without sync headers, so a rejection keeps its
+#   audit row; both become the client's last number and its stored
+#   outcome. Anything else rolls back entirely, so a retry runs it again.
 #
 # A client belongs to the user who first used it; another user's request
 # with it is refused (SYNC-G-106). Requests without the headers fall
@@ -88,7 +89,7 @@ module SyncMutation
           yield
           nil
         end
-        raise Sequel::Rollback if captured.nil? || !applied?(captured[0])
+        raise Sequel::Rollback if captured.nil? || !settled?(captured[0])
       end
       raise Sequel::Rollback unless captured && settled?(captured[0])
 
