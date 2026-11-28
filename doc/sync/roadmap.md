@@ -40,7 +40,7 @@ From the cheapest evidence up:
 
 Gaps are grouped by the change that closes them, not by guarantee: one change often closes many. `mise run sync:coverage` counts open gaps per workstream. In order:
 
-1. **Queue and durability:** the fixes that don't need the redesign: session expiry and logout deleting the queue (bug #11), 429 (bug #5), jitter (bug #7).
+1. **Queue and durability:** the fixes that don't need the redesign: session expiry and logout deleting the queue (bug #11), 429 (bug #5), jitter (bug #7). *Done 2026-11-29*, together with the in-flight 409 (bug #4) and undoable deletes (bug #12).
 2. **Cursor and confirmation:** phases A–C of [protocol-redesign.md](protocol-redesign.md).
 3. **Mutation model:** phase D: intents, base values and replay.
 4. **Rejections** and the **Transparency API** (6xx, 10xx): what makes "never surprised" visible.
