@@ -83,7 +83,10 @@ test.describe('Cross-workspace receipt', () => {
       .first()
     await expect(bOption).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
     await expect(bOption.getByText(/\d+\s+unread/)).toHaveCount(0)
-    await page.keyboard.press('Escape')
+    // On the menu itself: right after opening, focus may not have moved
+    // into it yet, and an Escape on the page is ignored
+    await page.getByRole('menu').press('Escape')
+    await expect(bOption).toBeHidden()
 
     // Cross-workspace trigger: owner of B promotes USER to admin. That
     // fires a member_role_changed in-app notification to USER, which the

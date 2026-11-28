@@ -4,7 +4,7 @@ import { rawApi } from '@/api/client'
 import { checkForServiceWorkerUpdate } from '@/api/swUpdate'
 import { PROTOCOL_VERSION } from '@/api/protocolVersion'
 import { useObjectPoolStore } from './objectPool'
-import { useWorkspaceStore, WORKSPACE_ID_STORAGE_KEY } from './workspace'
+import { useWorkspaceStore } from './workspace'
 import { Scope } from '@/api/scope'
 import type { PoolObject } from '@/types/pool'
 import type { DeletedObject } from '@/types/poolUpdate'
@@ -35,6 +35,19 @@ interface SyncMessage {
     objects: PoolObject[]
     deleted?: DeletedObject[]
   }
+}
+
+// Protocol 3: the answer to a pull or a poke, for one scope
+// (doc/sync/protocol-redesign.md, section 2). Cursors are opaque.
+interface PullMessage {
+  type: 'sync'
+  scope: string
+  from: string | null
+  to: string
+  reset: boolean
+  syncedAt: string
+  objects: PoolObject[]
+  deleted: DeletedObject[]
 }
 
 interface AuthenticatedMessage {
@@ -70,41 +83,52 @@ export const useWebSocketStore = defineStore('websocket', () => {
   // — so partial syncs are only trusted while the last full sync is fresh.
   const fullSyncTimestamps = new Map<string, string>()
 
-  // How long a client may go without a full-sync reconciliation. Jitter
-  // spreads the resulting full syncs so a deploy that reconnects every
-  // client doesn't stampede the server with them. Rolled once per session
-  // so the partial-vs-full decision is a stable threshold, not a re-rolled
-  // coin flip that can flip back and forth between consecutive requests.
-  const FULL_SYNC_INTERVAL_MS = 24 * 60 * 60 * 1000
-  const FULL_SYNC_JITTER_MS = 2 * 60 * 60 * 1000
-  const jitteredFullSyncIntervalMs =
-    FULL_SYNC_INTERVAL_MS - Math.random() * FULL_SYNC_JITTER_MS
+  // Per server scope ("user:<id>", "workspace:<id>"): the cursor of the
+  // last message applied. Only the server reads it (SYNC-G-318).
+  const cursors = new Map<string, string>()
+  let userId: string | null = null
+  // When a sync message last arrived, for the lost-poke check below
+  let lastSyncMessageAt = 0
 
-  // The `since` to put on the next sync request for a workspace: the
-  // partial-sync cursor while the last full sync is fresh, or null to
-  // request a full sync once the reconciliation interval has passed (or no
-  // full sync was ever recorded).
-  function reconcileCursor(workspaceId: string): string | null {
-    const since = syncTimestamps.get(workspaceId)
-    if (!since) return null
-    const lastFull = fullSyncTimestamps.get(workspaceId)
-    if (!lastFull) return null
-    const lastFullAge = Date.now() - new Date(lastFull).getTime()
-    if (lastFullAge >= jitteredFullSyncIntervalMs) return null
-    return since
+  function pull(scope: string): void {
+    send({ type: 'pull', scope, cursor: cursors.get(scope) ?? null })
   }
 
-  // One shared builder for every switch_workspace sync request, so no
-  // call site can drift off the reconciliation cadence.
+  function followedScopes(): string[] {
+    const scopes: string[] = []
+    if (userId) scopes.push(`user:${userId}`)
+    const wsId = useWorkspaceStore().currentWorkspaceId
+    if (wsId) scopes.push(`workspace:${wsId}`)
+    return scopes
+  }
+
+  function pullFollowedScopes(): void {
+    for (const scope of followedScopes()) {
+      pull(scope)
+    }
+  }
+
   function sendWorkspaceSyncRequest(workspaceId: string): void {
-    send({
-      type: 'switch_workspace',
-      workspaceId,
-      since: reconcileCursor(workspaceId),
-    })
+    pull(`workspace:${workspaceId}`)
   }
 
-  function restoreCursor(
+  // The server scope behind a pool scope, or null for the personal scope
+  // before the user is known.
+  function serverScopeOf(poolScope: Scope): string | null {
+    const wsId = Scope.workspaceId(poolScope)
+    if (wsId) return `workspace:${wsId}`
+    return userId ? `user:${userId}` : null
+  }
+
+  function getCursor(scope: string): string | undefined {
+    return cursors.get(scope)
+  }
+
+  function restoreCursor(scope: string, cursor: string): void {
+    cursors.set(scope, cursor)
+  }
+
+  function restoreTimestamp(
     map: Map<string, string>,
     workspaceId: string,
     previous: string | undefined
@@ -182,22 +206,10 @@ export const useWebSocketStore = defineStore('websocket', () => {
     const host = window.location.host
     // `v` advertises the protocol version; a server that no longer supports
     // it answers with an update_required message instead of syncing.
-    let url = `${protocol}//${host}/ws?ticket=${encodeURIComponent(data.ticket)}&v=${PROTOCOL_VERSION}`
+    const url = `${protocol}//${host}/ws?ticket=${encodeURIComponent(data.ticket)}&v=${PROTOCOL_VERSION}`
 
-    // Include current workspace so the server can sync it immediately.
-    // The cursor comes from reconcileCursor: partial while the last full
-    // sync is fresh, full otherwise. On cold starts the in-memory cursors
-    // were restored by loadFromCache — App.vue connects only after
-    // hydration, so a cursor here implies its cached baseline loaded.
-    const storedWorkspaceId = localStorage.getItem(WORKSPACE_ID_STORAGE_KEY)
-    if (storedWorkspaceId) {
-      url += `&workspaceId=${encodeURIComponent(storedWorkspaceId)}`
-      const since = reconcileCursor(storedWorkspaceId)
-      if (since) {
-        url += `&since=${encodeURIComponent(since)}`
-      }
-    }
-
+    // Protocol 3: nothing to sync on the URL. The scopes are pulled from
+    // their cursors once authenticated.
     return url
   }
 
@@ -285,7 +297,10 @@ export const useWebSocketStore = defineStore('websocket', () => {
         handleAuthenticated(message as unknown as AuthenticatedMessage)
         break
       case 'sync':
-        handleSync(message as unknown as SyncMessage)
+        handleSync(message as unknown as SyncMessage | PullMessage)
+        break
+      case 'sync_error':
+        console.warn('[WebSocket] Sync refused:', message.message)
         break
       case 'broadcast':
         handleBroadcast(message as unknown as BroadcastMessage)
@@ -348,15 +363,12 @@ export const useWebSocketStore = defineStore('websocket', () => {
       hasSynced.value = true
     }
 
-    // Initialize workspace selection and request data for it
-    const workspaceStore = useWorkspaceStore()
-    workspaceStore.initialize(message.workspaceIds)
-    if (workspaceStore.currentWorkspaceId) {
-      // Only send switch_workspace if the server didn't already sync this workspace
-      if (message.initialWorkspaceId !== workspaceStore.currentWorkspaceId) {
-        sendWorkspaceSyncRequest(workspaceStore.currentWorkspaceId)
-      }
-    }
+    // Initialize workspace selection, then bring every followed scope up
+    // to date from its cursor; the server then pokes as they change.
+    useWorkspaceStore().initialize(message.workspaceIds)
+    userId = message.userId
+    lastSyncMessageAt = Date.now()
+    pullFollowedScopes()
 
     // Start ping interval to keep connection alive. Arm a pong timeout on
     // each ping so we detect half-open connections where the server is dead
@@ -365,7 +377,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     // kiosks) that never hit the connect/switch/visibility request points.
     pingInterval = setInterval(() => {
       sendPingWithWatchdog()
-      requestOverdueReconciliation()
+      pullIfQuiet()
     }, PING_INTERVAL_MS)
 
     // Process any queued commands on reconnect
@@ -375,7 +387,71 @@ export const useWebSocketStore = defineStore('websocket', () => {
     })
   }
 
-  function handleSync(message: SyncMessage): void {
+  // Applies a protocol 3 message only if it follows on from the cursor
+  // this client holds (SYNC-G-312): anything else was overtaken or missed
+  // one, so pull again from the cursor. A reset replaces the scope.
+  function handlePull(message: PullMessage): void {
+    lastSyncMessageAt = Date.now()
+    const held = cursors.get(message.scope) ?? null
+    if (!message.reset && message.from !== held) {
+      pull(message.scope)
+      return
+    }
+
+    const wsId = message.scope.startsWith('workspace:')
+      ? message.scope.slice('workspace:'.length)
+      : null
+    const scope = wsId ? Scope.workspace(wsId) : Scope.personal()
+
+    // Advance before applying, since persistence reads the cursor when the
+    // replace fires; revert if the apply throws (SYNC-G-316).
+    const previous = {
+      cursor: held,
+      since: wsId ? syncTimestamps.get(wsId) : undefined,
+      full: wsId ? fullSyncTimestamps.get(wsId) : undefined,
+    }
+    cursors.set(message.scope, message.to)
+    if (wsId) {
+      syncTimestamps.set(wsId, message.syncedAt)
+      if (message.reset) fullSyncTimestamps.set(wsId, message.syncedAt)
+    }
+
+    try {
+      if (message.reset) {
+        useObjectPoolStore().applyUpdate(scope, {
+          kind: 'replace',
+          objects: message.objects,
+        })
+      } else {
+        useObjectPoolStore().applyUpdate(scope, {
+          kind: 'merge',
+          objects: message.objects,
+          deleted: message.deleted,
+        })
+      }
+    } catch (e) {
+      if (previous.cursor === null) {
+        cursors.delete(message.scope)
+      } else {
+        cursors.set(message.scope, previous.cursor)
+      }
+      if (wsId) {
+        restoreTimestamp(syncTimestamps, wsId, previous.since)
+        restoreTimestamp(fullSyncTimestamps, wsId, previous.full)
+      }
+      throw e
+    }
+
+    if (wsId) {
+      hasSynced.value = true
+    }
+  }
+
+  function handleSync(message: SyncMessage | PullMessage): void {
+    if ('scope' in message) {
+      handlePull(message)
+      return
+    }
     const pool = useObjectPoolStore()
     const workspaceStore = useWorkspaceStore()
 
@@ -428,8 +504,8 @@ export const useWebSocketStore = defineStore('websocket', () => {
       }
     } catch (e) {
       if (stampCursors) {
-        restoreCursor(syncTimestamps, syncWorkspaceId!, previousSince)
-        restoreCursor(fullSyncTimestamps, syncWorkspaceId!, previousFull)
+        restoreTimestamp(syncTimestamps, syncWorkspaceId!, previousSince)
+        restoreTimestamp(fullSyncTimestamps, syncWorkspaceId!, previousFull)
       }
       throw e
     }
@@ -558,48 +634,26 @@ export const useWebSocketStore = defineStore('websocket', () => {
     }
   }
 
-  // Throttles for the reconciliation requests below. Visibility flips
-  // constantly on mobile, and each request costs the server a changed_since
-  // pass over every type; the overdue check gets a longer gap so a full
-  // sync that fails to arrive doesn't get re-requested every ping tick.
-  const VISIBILITY_RECONCILE_MIN_INTERVAL_MS = 60_000
-  const OVERDUE_RECONCILE_MIN_INTERVAL_MS = 10 * 60_000
-  let lastReconcileRequestAt = 0
+  // A visible tab pulls on becoming visible, at most this often: pokes
+  // lost while it was frozen leave it stale with nothing else to catch it
+  // up. A quiet connection pulls too, in case a poke was lost while it
+  // stayed visible (pinned tab, kiosk).
+  const VISIBILITY_PULL_MIN_INTERVAL_MS = 60_000
+  const QUIET_PULL_AFTER_MS = 60_000
+  let lastVisibilityPullAt = 0
 
-  // Reconcile on tab-visible: NOTIFYs lost server-side (LISTEN reconnects)
-  // leave connected clients silently stale with nothing else to catch them
-  // up. switch_workspace is just "send me a sync" server-side — no
-  // subscription change.
   function requestVisibilityReconciliation(): void {
-    const wsId = useWorkspaceStore().currentWorkspaceId
     const now = Date.now()
-    if (
-      wsId &&
-      now - lastReconcileRequestAt >= VISIBILITY_RECONCILE_MIN_INTERVAL_MS
-    ) {
-      lastReconcileRequestAt = now
-      sendWorkspaceSyncRequest(wsId)
+    if (now - lastVisibilityPullAt >= VISIBILITY_PULL_MIN_INTERVAL_MS) {
+      lastVisibilityPullAt = now
+      pullFollowedScopes()
     }
   }
 
-  // Reconcile from the ping tick when the full-sync cadence is overdue:
-  // an always-visible client (pinned tab, kiosk) never reconnects, never
-  // switches workspace, and never flips visibility, so this is its only
-  // recurring moment. A missing lastFull means the next natural sync
-  // request will already be full — nothing to do here.
-  function requestOverdueReconciliation(): void {
-    const wsId = useWorkspaceStore().currentWorkspaceId
-    if (!wsId) return
-
-    const lastFull = fullSyncTimestamps.get(wsId)
-    const now = Date.now()
-    if (
-      lastFull &&
-      now - new Date(lastFull).getTime() >= jitteredFullSyncIntervalMs &&
-      now - lastReconcileRequestAt >= OVERDUE_RECONCILE_MIN_INTERVAL_MS
-    ) {
-      lastReconcileRequestAt = now
-      sendWorkspaceSyncRequest(wsId)
+  function pullIfQuiet(): void {
+    if (Date.now() - lastSyncMessageAt >= QUIET_PULL_AFTER_MS) {
+      lastSyncMessageAt = Date.now()
+      pullFollowedScopes()
     }
   }
 
@@ -658,7 +712,9 @@ export const useWebSocketStore = defineStore('websocket', () => {
     disconnect()
     syncTimestamps.clear()
     fullSyncTimestamps.clear()
-    lastReconcileRequestAt = 0
+    cursors.clear()
+    userId = null
+    lastVisibilityPullAt = 0
   }
 
   return {
@@ -678,6 +734,9 @@ export const useWebSocketStore = defineStore('websocket', () => {
     restoreSyncTimestamp,
     getFullSyncedAt,
     restoreFullSyncTimestamp,
+    getCursor,
+    restoreCursor,
+    serverScopeOf,
     $reset,
   }
 })
