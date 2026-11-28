@@ -66,7 +66,7 @@ RSpec.describe "Sync mutation numbers" do
     expect(event_name).to eq("Second")
   end
 
-  it "records a rejection, rolls its changes back, and answers resends with it" do
+  it "records a rejection and answers resends with it" do
     put "/api/events/#{event[:id]}", { name: "" }.to_json,
         headers.merge("HTTP_SYNC_CLIENT_ID" => client_id, "HTTP_SYNC_MUTATION_ID" => "1")
     expect(last_response.status).to eq(400)
@@ -76,6 +76,22 @@ RSpec.describe "Sync mutation numbers" do
 
     expect(last_response.status).to eq(400)
     expect(event_name).to eq("Original")
+  end
+
+  # Auditable writes a row for every denied or failed service call; a
+  # rejection must keep it, like any request without sync headers.
+  it "keeps the audit trail of a rejected mutation" do
+    outsider = TestFactories.user
+    TestFactories.workspace_membership(workspace: workspace, user: outsider, role: "member")
+    outsider_session = TestFactories.session(user: outsider)
+
+    expect do
+      put "/api/events/#{event[:id]}", { name: "Nope" }.to_json,
+          headers.merge("HTTP_COOKIE" => "session_token=#{outsider_session[:token]}",
+                        "HTTP_SYNC_CLIENT_ID" => SecureRandom.uuid, "HTTP_SYNC_MUTATION_ID" => "1"
+          )
+    end.to(change { DB[:audit_log_entries].count })
+    expect(last_response.headers["Sync-Mutation-Outcome"]).to eq("rejected")
   end
 
   it "[SYNC-G-106] refuses a client that belongs to another user" do
