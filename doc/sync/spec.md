@@ -1,6 +1,6 @@
 # Sync Engine v2: spec
 
-**Status: draft.** Principles are agreed. Guarantees and scenarios were seeded from the existing docs and extended with an in-depth prior-art review ([prior-art.md](prior-art.md), 2026-11-28); they are accepted as the target but open questions remain. They describe where the engine should be, not where it is today. Open questions are collected at the end and referenced inline as `OQ-n`.
+**Status: draft.** Principles are agreed. Guarantees and scenarios were seeded from the existing docs and extended with an in-depth prior-art review ([prior-art.md](prior-art.md), 2026-11-28); they are accepted as the target. They describe where the engine should be, not where it is today. Open questions are collected at the end and referenced inline as `OQ-n`; most are answered with a revisitable default, and the four one-way doors await sign-off of [protocol-redesign.md](protocol-redesign.md).
 
 This is the normative description of the sync engine: what it promises, to whom, and what it deliberately doesn't do. It does not describe how the engine is built. Implementation notes belong in separate docs that link back here.
 
@@ -731,7 +731,7 @@ Not needed now, and kept possible by the guarantee in brackets.
 
 ## Open questions
 
-Decisions the spec needs before the guarantees above can be final. Each lists the options seen in prior art.
+Decisions the spec needs before the guarantees above can be final. Each lists the options seen in prior art; the chosen answers are in [Answers](#answers).
 
 - **OQ-1: Catch-up cursor.** `SYNC-P-7` rules out the current wall-clock timestamp, and `SYNC-G-318` makes it opaque. In Postgres, `updated_at`/`now()` is unsound (it is the transaction's start time, but rows become visible at commit), and a plain sequence is unsound on its own (assigned before commit, so lower values can appear later). Sound options:
   - a gapless counter assigned under a lock (serialises writes; Linear-like);
@@ -755,27 +755,30 @@ Decisions the spec needs before the guarantees above can be final. Each lists th
 - **OQ-14: Retention windows.** How long deletion records and idempotency keys are kept, and what happens to a client beyond them. Today: 7 days for deletions, effectively 24–48 hours for idempotency keys, which conflicts with `SYNC-G-102` and `SYNC-G-803`. Shortening a window is irreversible for clients already beyond it (Realm). Affects `SYNC-G-102`, `SYNC-G-303`, `SYNC-G-309`.
 - **OQ-15: Losing access through your own change.** When a user's own valid mutation removes their access to an object, is that reported as a rejection, as a reported disappearance, or as normal confirmation? Affects `SYNC-S-028`, `SYNC-G-701`.
 
-### Proposed answers
+### Answers
 
-*Analysis of 2026-11-28, not yet decided.* The default is the obvious or most common answer in the prior art. "Reversibility" says how hard it would be to change the answer later. Questions marked **one-way** are decided together in the protocol redesign (see [roadmap.md](roadmap.md)); the rest can adopt the default and be revisited freely.
+*Decided 2026-11-28.* Each answer is the obvious or most common one in the prior art. "Reversibility" says how hard it would be to change the answer later.
 
-| OQ | Proposed default | Reversibility |
-|---|---|---|
-| OQ-1 Cursor | A sync log table in Postgres with a counter assigned under a lock (Linear-like), written by database triggers so changes from any writer are captured (`SYNC-G-310`). | **One-way (medium).** The opaque cursor (`SYNC-G-318`) lets the server switch strategy behind a forced reset (`SYNC-G-309`), but the log table's shape and retention are harder to change. |
-| OQ-2 Confirmation | The server records the last processed mutation ID per client (`lastMutationID`) and sends it with every catch-up response and live message (Replicache). Linear's approach of comparing cursor positions is ruled out by `SYNC-G-318`. | **One-way (medium).** A protocol change behind the version gate. |
-| OQ-3 Overlay or replay | Replay (Replicache, game netcode, LiveStore). "Set these fields" is the most common intent and replays exactly like today's overlay. | **One-way (hardest).** Replay depends on the stored command format (`SYNC-G-408`), which deployed clients keep across updates (`SYNC-G-101`, `SYNC-G-807`). |
-| OQ-4 After a rejection | Skip and continue (PowerSync, Replicache, current). Dependent mutations then fail on their own through `SYNC-G-505`; their reports are grouped. | Easy: client policy. |
-| OQ-5 Merge rules | Last-writer-wins per field, server-ordered, as default; delete wins, and the losing edit is reported (`SYNC-S-004`). Collection additions already survive because members are separate objects. Counters and fractional indexing only when a feature needs them. | Adding rules: easy (`SYNC-G-510`). Changing the rule of a field in use: medium, it changes behaviour for users. |
-| OQ-6 Convergence bound | Live update p95 under 1–2 s; catch-up of a typical workspace under 5 s. Tuned with the `SYNC-G-1101` metrics. | Trivial. |
-| OQ-7 Multiple tabs | One shared IndexedDB queue; one tab, elected via Web Locks, flushes it; BroadcastChannel notifies the others; a lock-free fallback where Web Locks are missing. | Easy: client-only. |
-| OQ-8 "Changed since I last looked" | The engine exposes who changed what and when; each device keeps its own "last viewed" record, not synced. | Easy. |
-| OQ-9 Rejection reporting | A persistent list of failed mutations until acknowledged, keeping the payload so the user can retry or copy it. | Easy. |
-| OQ-10 Overwritten values | Keep the user's value locally until acknowledged (Automerge-like). | Easy, provided base values are recorded from the start (`SYNC-G-408`). |
-| OQ-11 Initial sync priority | What is on screen first, together with what it depends on, then the rest (Linear's partial bootstrap). | Medium: needs a scoped-fetch protocol. |
-| OQ-12 Connection quality | Heartbeat every 10–15 s; stalled after two missed heartbeats; degraded when acknowledgements are slow. Hold period of 10 s, doubling on each flap up to 60 s (Fiedler). | Trivial. |
-| OQ-13 Manual repair | Replay pending work against the fresh state (Realm's default), report what fails, and keep the pre-reset pending set until the user has seen the report. | Easy. |
-| OQ-14 Retention | Deduplicate queued commands with the per-client `lastMutationID` from OQ-2 instead of time-limited idempotency keys: one number per client, kept indefinitely, which resolves the conflict with `SYNC-G-803`. Deletion records: about 30 days, then reset (Realm), or compaction if the OQ-1 log allows it. | **One-way for shortening**: clients already beyond a shortened window can't be helped. Lengthening is easy. |
-| OQ-15 Own change hides something | Treat it as a normal confirmation; the client knows it issued the change and explains the disappearance itself. | Easy. |
+- **Decided (default):** adopted and revisitable. Change it by editing this table; no other sign-off needed.
+- **Protocol redesign:** the connected one-way doors. Proposed in [protocol-redesign.md](protocol-redesign.md), not decided until that document is signed off.
+
+| OQ | Answer | Status | Reversibility |
+|---|---|---|---|
+| OQ-1 Cursor | A per-scope change log in Postgres, numbered under a per-scope lock taken at commit, written by triggers so changes from any writer are captured (`SYNC-G-310`). Live updates and catch-up are the same read of that log. | Protocol redesign | **One-way (medium).** The opaque cursor (`SYNC-G-318`) lets the server switch strategy behind a forced reset (`SYNC-G-309`), but the log's shape and retention are harder to change. |
+| OQ-2 Confirmation | Each client numbers its mutations; the server records the last one it processed per client (Replicache). Changes in the log are tagged with the mutation that caused them, and a mutation is confirmed when the client receives them, or an outcome saying it changed nothing or was rejected. Comparing cursor positions (Linear) is ruled out by `SYNC-G-318`. | Protocol redesign | **One-way (medium).** A protocol change behind the version gate. |
+| OQ-3 Overlay or replay | Replay (Replicache, game netcode, LiveStore). Commands are stored as named intents with absolute arguments; "set these fields" is the most common intent and replays exactly like today's overlay. | Protocol redesign | **One-way (hardest).** Replay depends on the stored command format (`SYNC-G-408`), which deployed clients keep across updates (`SYNC-G-101`, `SYNC-G-807`). |
+| OQ-4 After a rejection | Skip and continue (PowerSync, Replicache, current). Dependent mutations then fail on their own through `SYNC-G-505`; their reports are grouped. | Decided (default) | Easy: client policy. |
+| OQ-5 Merge rules | Last-writer-wins per field, server-ordered, as default; delete wins, and the losing edit is reported (`SYNC-S-004`). Collection additions already survive because members are separate objects. Counters and fractional indexing only when a feature needs them. | Decided (default) | Adding rules: easy (`SYNC-G-510`). Changing the rule of a field in use: medium, it changes behaviour for users. |
+| OQ-6 Convergence bound | Live update p95 under 2 s; catch-up of a typical workspace under 5 s. Tuned with the `SYNC-G-1101` metrics. | Decided (default) | Trivial. |
+| OQ-7 Multiple tabs | One shared IndexedDB queue; one tab, elected via Web Locks, flushes it; BroadcastChannel notifies the others; a lock-free fallback where Web Locks are missing. | Decided (default) | Easy: client-only. |
+| OQ-8 "Changed since I last looked" | The engine exposes who changed what and when; each device keeps its own "last viewed" record, not synced. | Decided (default) | Easy. |
+| OQ-9 Rejection reporting | A persistent list of failed mutations until acknowledged, keeping the payload so the user can retry or copy it. | Decided (default) | Easy. |
+| OQ-10 Overwritten values | Keep the user's value locally until acknowledged (Automerge-like). | Decided (default) | Easy, provided base values are recorded from the start (`SYNC-G-408`). |
+| OQ-11 Initial sync priority | What is on screen first, together with what it depends on, then the rest (Linear's partial bootstrap). | Decided (default) | Medium: needs a scoped-fetch protocol. |
+| OQ-12 Connection quality | Heartbeat every 10–15 s; stalled after two missed heartbeats; degraded when acknowledgements are slow. Hold period of 10 s, doubling on each flap up to 60 s (Fiedler). | Decided (default) | Trivial. |
+| OQ-13 Manual repair | Replay pending work against the fresh state (Realm's default), report what fails, and keep the pre-reset pending set until the user has seen the report. | Decided (default) | Easy. |
+| OQ-14 Retention | Duplicates are recognised by the per-client mutation number from OQ-2, kept for as long as the client is signed in, so no offline duration makes a retry apply twice (`SYNC-G-803`). The change log keeps the latest entry per object; deletion entries are kept 30 days, after which a client is reset with its pending work kept. | Protocol redesign | **One-way for shortening**: clients already beyond a shortened window can't be helped. Lengthening is easy, so start short. |
+| OQ-15 Own change hides something | Treat it as a normal confirmation; the client knows it issued the change and explains the disappearance itself. | Decided (default) | Easy. |
 
 ## Coverage
 
@@ -829,6 +832,7 @@ Example-based tests alone won't catch most sync bugs. The suite should also use:
 To be reorganised once this spec settles: principles move here, implementation stays in the docs below, and guidelines become checklists that reference guarantee IDs.
 
 - [roadmap.md](roadmap.md): how we get from the current engine to this spec, including the gap inventory method.
+- [protocol-redesign.md](protocol-redesign.md): design of the cursor, confirmation, replay and retention (`OQ-1`, `OQ-2`, `OQ-3`, `OQ-14`).
 - [prior-art.md](prior-art.md): research behind the principles and open questions, including where sources disagree.
 - [bugs-to-verify.md](bugs-to-verify.md): suspected bugs in the current engine, each to be confirmed with a failing test.
 - `doc/backend-sync.md`: backend implementation (broadcasts, partial sync, `deleted_items`).
