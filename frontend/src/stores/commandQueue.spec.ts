@@ -21,6 +21,7 @@ vi.mock('@/api/commandDb', () => {
       commandStore.delete(id)
     }),
     getPendingCommands: vi.fn(async () => []),
+    getCommand: vi.fn(async () => undefined),
     count: vi.fn(async () => 0),
     clearAll: vi.fn(async () => {
       commandStore.clear()
@@ -119,6 +120,7 @@ import {
   addCommand,
   removeCommand,
   getPendingCommands,
+  getCommand,
   count as dbCount,
   clearAll,
 } from '@/api/commandDb'
@@ -627,6 +629,9 @@ describe('commandQueue store', () => {
       )
       expect(yieldCalls.length).toBeGreaterThanOrEqual(2)
 
+      // Restore the spy before the fake timers: restoring it afterwards
+      // would put the fake setTimeout back on globalThis.
+      setTimeoutSpy.mockRestore()
       vi.useRealTimers()
     })
 
@@ -1438,16 +1443,19 @@ describe('commandQueue store', () => {
   })
 })
 
-describe('commandQueue store — Sync Engine v2 known gaps', () => {
+describe('commandQueue store — retryable answers', () => {
   beforeEach(() => {
-    setActivePinia(createPinia())
+    // Earlier tests in this file leave fake timers installed
+    vi.useRealTimers()
     vi.clearAllMocks()
+    setActivePinia(createPinia())
     websocketMocks.state = 'disconnected'
   })
 
+  // No vi.restoreAllMocks(): it re-applies the setTimeout spy of an earlier
+  // test, whose original is a fake clock's setTimeout.
   afterEach(() => {
     vi.useRealTimers()
-    vi.restoreAllMocks()
   })
 
   function queuedRename(pendingId: string) {
@@ -1466,7 +1474,10 @@ describe('commandQueue store — Sync Engine v2 known gaps', () => {
     }
   }
 
-  async function replayRenameAnswered(status: number) {
+  async function replayRenameAnswered(error: {
+    status: number
+    retryAfterMs?: number
+  }) {
     const store = useCommandQueueStore()
     const pool = useObjectPoolStore()
     pool.importObjects([makeEvent({ name: 'Original' })], {
@@ -1476,7 +1487,7 @@ describe('commandQueue store — Sync Engine v2 known gaps', () => {
     vi.mocked(getPendingCommands).mockResolvedValueOnce([
       queuedRename(pendingId),
     ])
-    mockedApi.put.mockRejectedValueOnce({ status, message: 'answered' })
+    mockedApi.put.mockRejectedValueOnce({ ...error, message: 'answered' })
 
     await store.processQueue()
 
@@ -1485,31 +1496,53 @@ describe('commandQueue store — Sync Engine v2 known gaps', () => {
 
   // The server answers 409 while it is still processing the same
   // idempotency key; the change may well be applied.
-  it(
-    '[SYNC-G-102] keeps a change when its retry hits the same request still in flight',
-    { tags: ['known-gap'] },
-    async () => {
-      const pool = await replayRenameAnswered(409)
+  it('[SYNC-G-102] keeps a change when its retry hits the same request still in flight', async () => {
+    const pool = await replayRenameAnswered({ status: 409, retryAfterMs: 1000 })
 
-      expect(removeCommand).not.toHaveBeenCalled()
-      expect(pool.get('event', 'evt-1')?.name).toBe('Pending')
-    }
-  )
+    expect(removeCommand).not.toHaveBeenCalled()
+    expect(pool.get('event', 'evt-1')?.name).toBe('Pending')
+  })
 
-  it(
-    '[SYNC-G-104] keeps a change queued when the server is rate limiting',
-    { tags: ['known-gap'] },
-    async () => {
-      const pool = await replayRenameAnswered(429)
+  it('still rejects a conflict the server does not ask to retry', async () => {
+    const pool = await replayRenameAnswered({ status: 409 })
 
-      expect(removeCommand).not.toHaveBeenCalled()
-      expect(pool.get('event', 'evt-1')?.name).toBe('Pending')
-    }
-  )
+    expect(removeCommand).toHaveBeenCalledWith('cmd-a')
+    expect(pool.get('event', 'evt-1')?.name).toBe('Original')
+  })
+
+  it('[SYNC-G-104] keeps a change queued when the server is rate limiting', async () => {
+    const pool = await replayRenameAnswered({ status: 429 })
+
+    expect(removeCommand).not.toHaveBeenCalled()
+    expect(pool.get('event', 'evt-1')?.name).toBe('Pending')
+  })
+
+  it('[SYNC-G-104] waits as long as the server asks before retrying', async () => {
+    vi.useFakeTimers()
+    websocketMocks.state = 'authenticated'
+    vi.mocked(dbCount).mockResolvedValue(1)
+    const store = useCommandQueueStore()
+    vi.mocked(getPendingCommands).mockResolvedValue([queuedRename('p-1')])
+    mockedApi.put.mockRejectedValueOnce({
+      status: 429,
+      message: 'slow down',
+      retryAfterMs: 45_000,
+    })
+    mockedApi.put.mockResolvedValue({ data: {}, status: 200 })
+
+    const drain = store.processQueue()
+    await vi.advanceTimersByTimeAsync(44_000)
+    await drain
+    expect(mockedApi.put).toHaveBeenCalledOnce()
+
+    await vi.advanceTimersByTimeAsync(3_000)
+    expect(mockedApi.put).toHaveBeenCalledTimes(2)
+    await store.reset()
+  })
 
   async function firstRetryDelay(random: number): Promise<number> {
     setActivePinia(createPinia())
-    vi.spyOn(Math, 'random').mockReturnValue(random)
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(random)
     mockedApi.post.mockReset()
     mockedApi.post.mockRejectedValue(new TypeError('Failed to fetch'))
     vi.mocked(getPendingCommands).mockResolvedValue([
@@ -1533,21 +1566,121 @@ describe('commandQueue store — Sync Engine v2 known gaps', () => {
       elapsed += 100
     }
     await store.reset()
+    randomSpy.mockRestore()
     return elapsed
   }
 
   // Clients that fail together (a deploy) must not retry together.
-  it(
-    '[SYNC-G-1108] spreads command retries with random jitter',
-    { tags: ['known-gap'] },
-    async () => {
-      vi.useFakeTimers()
-      websocketMocks.state = 'authenticated'
+  it('[SYNC-G-1108] spreads command retries with random jitter', async () => {
+    vi.useFakeTimers()
+    websocketMocks.state = 'authenticated'
 
-      const earliest = await firstRetryDelay(0)
-      const latest = await firstRetryDelay(0.999)
+    const earliest = await firstRetryDelay(0)
+    const latest = await firstRetryDelay(0.999)
 
-      expect(latest - earliest).toBeGreaterThanOrEqual(latest / 2)
+    expect(latest - earliest).toBeGreaterThanOrEqual(latest / 2)
+  })
+})
+
+// An undoable change is queued at once, so it survives a reload, but held
+// back until its undo window closes (SYNC-G-101).
+describe('commandQueue store — held commands', () => {
+  beforeEach(() => {
+    vi.useRealTimers()
+    vi.useFakeTimers({ now: 1_000_000 })
+    setActivePinia(createPinia())
+    vi.clearAllMocks()
+    websocketMocks.state = 'authenticated'
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  function heldDelete(notBefore: number) {
+    return {
+      id: 'cmd-held',
+      method: 'DELETE' as const,
+      path: '/api/expenses/exp-1',
+      createdAt: 1_000_000,
+      notBefore,
     }
-  )
+  }
+
+  it('[SYNC-G-101] stores the command at once, without sending it', async () => {
+    const store = useCommandQueueStore()
+
+    await store.hold('DELETE', '/api/expenses/exp-1', 5_000)
+
+    expect(addCommand).toHaveBeenCalledWith(
+      expect.objectContaining({ method: 'DELETE', notBefore: 1_005_000 })
+    )
+    expect(mockedApi.delete).not.toHaveBeenCalled()
+    expect(store.pendingCount).toBe(1)
+  })
+
+  it('leaves a held command alone while its window is open', async () => {
+    vi.mocked(getPendingCommands).mockResolvedValue([heldDelete(1_005_000)])
+    const store = useCommandQueueStore()
+
+    const drain = store.processQueue()
+    await vi.advanceTimersByTimeAsync(10)
+    await drain
+
+    expect(mockedApi.delete).not.toHaveBeenCalled()
+    expect(removeCommand).not.toHaveBeenCalled()
+  })
+
+  it('sends a held command once its window closes', async () => {
+    vi.mocked(getPendingCommands).mockResolvedValue([heldDelete(1_005_000)])
+    mockedApi.delete.mockResolvedValue(okResponse(null))
+    const store = useCommandQueueStore()
+
+    await store.hold('DELETE', '/api/expenses/exp-1', 5_000)
+    await vi.advanceTimersByTimeAsync(4_900)
+    expect(mockedApi.delete).not.toHaveBeenCalled()
+
+    vi.mocked(getPendingCommands).mockResolvedValueOnce([heldDelete(1_005_000)])
+    vi.mocked(getPendingCommands).mockResolvedValue([])
+    await vi.advanceTimersByTimeAsync(200)
+    expect(mockedApi.delete).toHaveBeenCalledOnce()
+    expect(removeCommand).toHaveBeenCalledWith('cmd-held')
+  })
+
+  it('[SYNC-G-101] sends a held command left over from before a reload', async () => {
+    vi.setSystemTime(1_010_000)
+    vi.mocked(getPendingCommands).mockResolvedValueOnce([heldDelete(1_005_000)])
+    vi.mocked(getPendingCommands).mockResolvedValueOnce([heldDelete(1_005_000)])
+    vi.mocked(dbCount).mockResolvedValue(1)
+    mockedApi.delete.mockResolvedValue(okResponse(null))
+    const store = useCommandQueueStore()
+
+    await store.initialize()
+    await vi.advanceTimersByTimeAsync(10)
+
+    expect(mockedApi.delete).toHaveBeenCalledOnce()
+    vi.mocked(dbCount).mockResolvedValue(0)
+  })
+
+  it('cancels a held command whose window is still open', async () => {
+    vi.mocked(getCommand).mockResolvedValue(heldDelete(1_005_000))
+    const store = useCommandQueueStore()
+    store.pendingCount = 1
+
+    const cancelled = await store.cancelHeld('cmd-held')
+
+    expect(cancelled).toBe(true)
+    expect(removeCommand).toHaveBeenCalledWith('cmd-held')
+  })
+
+  it('refuses to cancel a command that may already have been sent', async () => {
+    vi.setSystemTime(1_006_000)
+    vi.mocked(getCommand).mockResolvedValue(heldDelete(1_005_000))
+    const store = useCommandQueueStore()
+
+    const cancelled = await store.cancelHeld('cmd-held')
+
+    expect(cancelled).toBe(false)
+    expect(removeCommand).not.toHaveBeenCalled()
+  })
 })

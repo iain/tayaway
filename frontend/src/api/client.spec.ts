@@ -40,10 +40,17 @@ const { rawApi, api } = await import('./client')
 function mockFetchResponse(
   status: number,
   body: unknown,
-  ok: boolean = status >= 200 && status < 300
+  ok: boolean = status >= 200 && status < 300,
+  headers: Record<string, string> = {}
 ) {
   const jsonFn = vi.fn().mockResolvedValue(body)
-  const response = { ok, status, statusText: String(status), json: jsonFn }
+  const response = {
+    ok,
+    status,
+    statusText: String(status),
+    json: jsonFn,
+    headers: new Headers(headers),
+  }
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response))
   return { jsonFn }
 }
@@ -81,6 +88,52 @@ describe('DELETE 404 toast suppression', () => {
     })
 
     expect(mockShowError).toHaveBeenCalledWith('Task item not found')
+  })
+})
+
+describe('Retry-After', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    mockShowError.mockClear()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it("[SYNC-G-104] passes the server's retry hint on to the caller", async () => {
+    mockFetchResponse(429, { error: 'Rate limit exceeded' }, false, {
+      'Retry-After': '45',
+    })
+
+    await expect(rawApi.post('/invites', {})).rejects.toMatchObject({
+      status: 429,
+      retryAfterMs: 45_000,
+    })
+  })
+
+  it('leaves the hint out when the server gives none', async () => {
+    mockFetchResponse(409, { error: 'Conflict' }, false)
+
+    const error: unknown = await rawApi.post('/invites', {}).catch((e) => e)
+
+    expect(error).not.toHaveProperty('retryAfterMs')
+  })
+
+  // The queue keeps the command and retries it; a toast saying it failed
+  // would contradict that.
+  it('[SYNC-G-104] does not toast a queued command the server asked to retry', async () => {
+    mockFetchResponse(429, { error: 'Rate limit exceeded' }, false, {
+      'Retry-After': '45',
+    })
+
+    await rawApi
+      .post('/invites', {}, { idempotencyKey: 'cmd-1' })
+      .catch(() => {})
+
+    expect(mockShowError).not.toHaveBeenCalled()
   })
 })
 

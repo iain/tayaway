@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useSignOut } from '@/composables/useSignOut'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { MagnifyingGlassIcon } from '@heroicons/vue/20/solid'
@@ -38,7 +39,6 @@ import {
   TransitionRoot,
 } from '@headlessui/vue'
 import {
-  useAuthStore,
   useObjectPoolStore,
   useWebSocketStore,
   useWorkspaceStore,
@@ -79,7 +79,6 @@ type CommandItem = NavAction | EventResult | TaskListResult | TaskItemResult
 
 const router = useRouter()
 const pool = useObjectPoolStore()
-const authStore = useAuthStore()
 const wsStore = useWebSocketStore()
 const workspaceStore = useWorkspaceStore()
 const { nextPreference, cycle: cycleTheme } = useDarkMode()
@@ -102,10 +101,7 @@ async function resetLocalCache(): Promise<void> {
   window.location.reload()
 }
 
-async function logout(): Promise<void> {
-  await authStore.logout()
-  router.push('/login')
-}
+const { signOut: logout } = useSignOut()
 
 const workspaceSwitchActions = computed<NavAction[]>(() =>
   workspaceStore.otherWorkspaces.map((ws) => ({

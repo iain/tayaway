@@ -2,6 +2,7 @@
 import { ref, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { useCommandQueueStore } from '@/stores/commandQueue'
 import { FormInput } from '@/components/form'
 import AppButton from '@/components/common/AppButton.vue'
 import { KeyIcon } from '@heroicons/vue/24/outline'
@@ -19,6 +20,8 @@ const loading = ref(false)
 const passkeyLoading = ref(false)
 const passkeyAvailable = ref(false)
 const sessionRevoked = route.query.reason === 'session_revoked'
+// An expired session keeps the queue for this user's next sign-in.
+const keptChanges = ref(0)
 
 const abortController = ref<AbortController | null>(null)
 
@@ -63,6 +66,10 @@ async function handlePasskeyLogin() {
 }
 
 onMounted(async () => {
+  if (sessionRevoked) {
+    keptChanges.value = await useCommandQueueStore().storedCount()
+  }
+
   // Check if WebAuthn is available
   if (!window.PublicKeyCredential) return
   passkeyAvailable.value = true
@@ -116,6 +123,19 @@ onUnmounted(() => {
       >
         <p class="text-sm text-amber-400">
           Your session was ended from another device. Log in again to continue.
+        </p>
+        <p
+          v-if="keptChanges > 0"
+          data-testid="kept-changes"
+          class="mt-2 text-sm text-amber-400"
+        >
+          Your
+          {{
+            keptChanges === 1
+              ? '1 unsent change is'
+              : `${keptChanges} unsent changes are`
+          }}
+          kept on this device and will be sent after you log in.
         </p>
       </div>
 

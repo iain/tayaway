@@ -16,6 +16,23 @@ const DEFAULT_TIMEOUT_MS = 15_000
 export interface ApiError {
   message: string
   status: number
+  // From the Retry-After header: the server asks to try again later, so
+  // the failure is temporary (SYNC-G-104).
+  retryAfterMs?: number
+}
+
+// Retry-After is either a number of seconds or an HTTP date.
+function parseRetryAfter(value: string | null): number | undefined {
+  if (value === null) return undefined
+  const seconds = Number(value)
+  if (Number.isFinite(seconds)) {
+    return Math.max(0, seconds * 1000)
+  }
+  const date = Date.parse(value)
+  if (Number.isNaN(date)) {
+    return undefined
+  }
+  return Math.max(0, date - Date.now())
 }
 
 export interface MutationOptions {
@@ -173,6 +190,10 @@ class RawApiClient {
         message: serverMessage ?? response.statusText,
         status: response.status,
       }
+      const retryAfterMs = parseRetryAfter(response.headers.get('Retry-After'))
+      if (retryAfterMs !== undefined) {
+        error.retryAfterMs = retryAfterMs
+      }
 
       console.error(
         `API ${method} ${url} failed: ${response.status} ${error.message}`
@@ -182,8 +203,17 @@ class RawApiClient {
       // command queue treats that as success, so a "not found" toast here
       // would contradict the outcome the user sees. A 426 stays quiet too:
       // the update-required overlay is the messaging.
+      // A queued command the server asked to retry stays queued, so a
+      // failure toast would be wrong too.
       const alreadyDeleted = method === 'DELETE' && response.status === 404
-      if (!options?.silent && !alreadyDeleted && response.status !== 426) {
+      const queuedForRetry =
+        options?.idempotencyKey !== undefined && retryAfterMs !== undefined
+      if (
+        !options?.silent &&
+        !alreadyDeleted &&
+        !queuedForRetry &&
+        response.status !== 426
+      ) {
         const notificationsStore = useNotificationsStore()
         notificationsStore.showError(
           serverMessage || getErrorMessage(response.status)

@@ -7,9 +7,11 @@ import {
   addCommand,
   removeCommand,
   getPendingCommands,
+  getCommand,
   count as dbCount,
   clearAll,
   type OptimisticRef,
+  type StoredCommand,
 } from '@/api/commandDb'
 import { coalesceCommands, getResourceKey } from '@/api/coalesceCommands'
 import { PROTOCOL_VERSION } from '@/api/protocolVersion'
@@ -42,14 +44,25 @@ function isRetryableError(e: unknown): boolean {
   ) {
     return true
   }
+  if (typeof e !== 'object' || e === null || !('status' in e)) return false
+  const status = (e as { status: number }).status
   // Gateway errors are what a deploy window looks like from the client —
   // the backend is restarting behind the proxy and will be back shortly.
-  return (
-    typeof e === 'object' &&
-    e !== null &&
-    'status' in e &&
-    [502, 503, 504].includes((e as { status: number }).status)
-  )
+  // 429 is overload, never a verdict on the command (SYNC-G-104).
+  if ([429, 502, 503, 504].includes(status)) {
+    return true
+  }
+  // Any other answer carrying Retry-After is the server saying "not yet",
+  // such as a 409 for the same idempotency key still being processed
+  // (SYNC-G-102). A 409 without it is a real conflict.
+  return retryAfterMsOf(e) !== undefined
+}
+
+function retryAfterMsOf(e: unknown): number | undefined {
+  if (typeof e === 'object' && e !== null && 'retryAfterMs' in e) {
+    return (e as { retryAfterMs: number }).retryAfterMs
+  }
+  return undefined
 }
 
 function isAuthError(e: unknown): boolean {
@@ -176,6 +189,23 @@ function replayFailureMessage(
 // restart — the only other processQueue triggers.
 const BASE_RETRY_DELAY_MS = 5_000
 const MAX_RETRY_DELAY_MS = 60_000
+const MIN_RETRY_DELAY_MS = 1_000
+// Spread on top of a server's Retry-After, so clients told the same reset
+// time don't all come back at that instant.
+const RETRY_AFTER_SPREAD_MS = 1_000
+
+// "Full jitter": anywhere up to the backoff, so clients that failed
+// together (a deploy) don't retry together (SYNC-G-1108).
+function jittered(backoffMs: number): number {
+  return Math.max(MIN_RETRY_DELAY_MS, Math.random() * backoffMs)
+}
+
+function retryDelay(backoffMs: number, retryAfterMs: number | undefined) {
+  if (retryAfterMs === undefined) {
+    return jittered(backoffMs)
+  }
+  return retryAfterMs + Math.random() * RETRY_AFTER_SPREAD_MS
+}
 
 export const useCommandQueueStore = defineStore('commandQueue', () => {
   const pendingCount = ref(0)
@@ -186,6 +216,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   const retryScheduled = ref(false)
 
   let retryTimer: ReturnType<typeof setTimeout> | null = null
+  let releaseTimer: ReturnType<typeof setTimeout> | null = null
   let retryDelayMs = BASE_RETRY_DELAY_MS
 
   // A working, authenticated WebSocket is the only reliable "we are online"
@@ -199,15 +230,18 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   // Arm a retry for queued commands. Only while the socket is up — when it
   // is down, the reconnect's processQueue trigger covers replay, and a
   // timer would just burn failed fetches.
-  function scheduleRetry(): void {
+  function scheduleRetry(retryAfterMs?: number): void {
     if (retryTimer !== null) return
     if (!isOnline.value) return
     retryScheduled.value = true
-    retryTimer = setTimeout(() => {
-      retryTimer = null
-      retryScheduled.value = false
-      void processQueue()
-    }, retryDelayMs)
+    retryTimer = setTimeout(
+      () => {
+        retryTimer = null
+        retryScheduled.value = false
+        void processQueue()
+      },
+      retryDelay(retryDelayMs, retryAfterMs)
+    )
     retryDelayMs = Math.min(retryDelayMs * 2, MAX_RETRY_DELAY_MS)
   }
 
@@ -218,6 +252,71 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     }
     retryScheduled.value = false
     retryDelayMs = BASE_RETRY_DELAY_MS
+  }
+
+  // Drain again when the earliest held command's window closes.
+  function scheduleRelease(commands: StoredCommand[]): void {
+    const now = Date.now()
+    const held = commands
+      .map((c) => c.notBefore ?? 0)
+      .filter((notBefore) => notBefore > now)
+    if (releaseTimer !== null) {
+      clearTimeout(releaseTimer)
+      releaseTimer = null
+    }
+    if (held.length > 0) {
+      releaseTimer = setTimeout(
+        () => {
+          releaseTimer = null
+          void processQueue()
+        },
+        Math.min(...held) - now
+      )
+    }
+  }
+
+  function isHeld(command: StoredCommand): boolean {
+    return (command.notBefore ?? 0) > Date.now()
+  }
+
+  // Store a command now and send it after `delayMs`, unless cancelHeld
+  // takes it back first.
+  async function hold(
+    method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
+    path: string,
+    delayMs: number,
+    body?: unknown,
+    optimistic?: OptimisticRef | OptimisticRef[]
+  ): Promise<string> {
+    const commandId = await addCommand({
+      method,
+      path,
+      body,
+      workspaceId: useWorkspaceStore().currentWorkspaceId ?? null,
+      optimistic,
+      protocolVersion: PROTOCOL_VERSION,
+      notBefore: Date.now() + delayMs,
+    })
+    pendingCount.value++
+    const destroyedIds = destroyedIdsOf(optimisticRefs(optimistic))
+    if (destroyedIds.length > 0) {
+      useObjectPoolStore().markPendingDestroy(destroyedIds)
+    }
+    scheduleRelease(await getPendingCommands())
+    return commandId
+  }
+
+  // True when the held command was taken back before anything sent it.
+  // Once its window closes a drain may have sent it, so it stays.
+  async function cancelHeld(commandId: string): Promise<boolean> {
+    const command = await getCommand(commandId)
+    if (command === undefined || !isHeld(command)) {
+      return false
+    }
+    await removeCommand(commandId)
+    pendingCount.value--
+    clearPendingDestroysFor(command.optimistic)
+    return true
   }
 
   async function initialize(): Promise<void> {
@@ -248,6 +347,11 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
 
   async function resyncPendingCount(): Promise<void> {
     pendingCount.value = await dbCount()
+  }
+
+  // What IndexedDB holds, whether or not initialize() has run.
+  async function storedCount(): Promise<number> {
+    return dbCount()
   }
 
   // Rows whose direct request is still in flight. processQueue must skip
@@ -321,7 +425,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       return response
     } catch (e) {
       if (isRetryableError(e)) {
-        scheduleRetry()
+        scheduleRetry(retryAfterMsOf(e))
         throw new CommandQueuedError()
       }
       if (isAuthError(e)) {
@@ -391,12 +495,15 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     // failure; rows left behind for other reasons (in-flight direct
     // requests) don't need one.
     let sawRetryableFailure = false
+    let retryAfterMs: number | undefined
 
     try {
       do {
         retryRequested.value = false
-        const commands = (await getPendingCommands()).filter(
-          (c) => !inFlightCommandIds.has(c.id)
+        const stored = await getPendingCommands()
+        scheduleRelease(stored)
+        const commands = stored.filter(
+          (c) => !inFlightCommandIds.has(c.id) && !isHeld(c)
         )
         const commandsById = new Map(commands.map((c) => [c.id, c]))
         const coalesced = coalesceCommands(commands)
@@ -451,6 +558,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
               // Still offline (or the backend is mid-deploy) — stop
               // processing; the queue replays on the next trigger.
               sawRetryableFailure = true
+              retryAfterMs = retryAfterMsOf(e)
               break
             }
             // Permanent server rejection — undo whatever optimistic state
@@ -506,12 +614,16 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
         // A retryable failure left commands behind — make sure a retry is
         // armed; a no-op when the socket is down, since the reconnect
         // trigger covers that case.
-        scheduleRetry()
+        scheduleRetry(retryAfterMs)
       }
     }
   }
 
   async function reset(): Promise<void> {
+    if (releaseTimer !== null) {
+      clearTimeout(releaseTimer)
+      releaseTimer = null
+    }
     await clearAll()
     pendingCount.value = 0
     isProcessing.value = false
@@ -531,7 +643,10 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     retryScheduled,
     isOnline,
     initialize,
+    storedCount,
     enqueue,
+    hold,
+    cancelHeld,
     processQueue,
     reset,
     $reset,

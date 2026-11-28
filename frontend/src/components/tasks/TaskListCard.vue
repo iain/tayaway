@@ -346,7 +346,7 @@ async function handleToggle(item: PoolTaskItem): Promise<void> {
 }
 
 function handleDeleteItem(item: PoolTaskItem): void {
-  undoableDelete({
+  void undoableDelete({
     objectType: 'taskItem',
     objectId: item.id,
     message: 'Item deleted',
@@ -413,7 +413,7 @@ async function commitRename(): Promise<void> {
 }
 
 function handleDeleteList(): void {
-  undoableDelete({
+  void undoableDelete({
     objectType: 'taskList',
     objectId: props.taskList.id,
     message: 'List deleted',

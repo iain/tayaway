@@ -44,6 +44,9 @@ export interface StoredCommand {
   // replay; this stamp is what a future migration keys off to translate or
   // drop them. Absent on rows from before the field existed.
   protocolVersion?: number
+  // Held back until this time (local clock) so an undo can still cancel
+  // it; stored at once so it survives a reload meanwhile (SYNC-G-101).
+  notBefore?: number
 }
 
 interface CommandQueueDB {
@@ -122,6 +125,13 @@ export async function getPendingCommands(): Promise<StoredCommand[]> {
   const db = await getDb()
   const commands = await db.getAll('commands')
   return commands.sort(byQueueOrder)
+}
+
+export async function getCommand(
+  id: string
+): Promise<StoredCommand | undefined> {
+  const db = await getDb()
+  return db.get('commands', id)
 }
 
 export async function count(): Promise<number> {

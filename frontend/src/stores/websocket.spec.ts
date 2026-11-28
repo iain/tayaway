@@ -322,16 +322,12 @@ describe('useWebSocketStore — reconnect spread', () => {
 
   // After a deploy every client loses its socket at once; capped backoff
   // alone would bring them all back in the same second.
-  it(
-    '[SYNC-G-1108] spreads reconnects over a large part of the backoff',
-    { tags: ['known-gap'] },
-    async () => {
-      const earliest = await sixthReconnectDelay(0)
-      const latest = await sixthReconnectDelay(0.999)
+  it('[SYNC-G-1108] spreads reconnects over a large part of the backoff', async () => {
+    const earliest = await sixthReconnectDelay(0)
+    const latest = await sixthReconnectDelay(0.999)
 
-      expect(latest - earliest).toBeGreaterThanOrEqual(latest / 2)
-    }
-  )
+    expect(latest - earliest).toBeGreaterThanOrEqual(latest / 2)
+  })
 })
 
 // ---- Cascade delete tests --------------------------------------------------
