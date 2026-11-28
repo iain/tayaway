@@ -1,8 +1,8 @@
 # Sync Engine v2: protocol redesign
 
-**Status: proposed, awaiting sign-off.** Answers the four connected one-way doors in the spec: the cursor (`OQ-1`), confirmation (`OQ-2`), overlay or replay (`OQ-3`) and retention (`OQ-14`). Once signed off, the four rows in [Answers](spec.md#answers) become *Decided* and this document becomes the implementation plan for the *Cursor and confirmation* and *Mutation model* workstreams ([roadmap.md](roadmap.md)).
+**Status: signed off 2026-11-28**, including the proposed answers to the open points at the end. Answers the four connected one-way doors in the spec: the cursor (`OQ-1`), confirmation (`OQ-2`), overlay or replay (`OQ-3`) and retention (`OQ-14`). The four rows in [Answers](spec.md#answers) are *Decided*, and this document is the implementation plan for the *Cursor and confirmation* and *Mutation model* workstreams ([roadmap.md](roadmap.md)).
 
-## What you sign off
+## Decisions
 
 1. **Change log.** Every change to synced data is written to a per-scope log by database triggers, numbered at commit under a per-scope lock. The cursor is a position in that log.
 2. **One read path.** The server pokes; each connection is brought up to date from its own cursor. Live updates and catch-up are the same query.
@@ -198,6 +198,9 @@ Why 30 days: today's window is 7, and shortening a window is the one-way part (c
 
 ## Risks
 
+Performance is watched in operation (`SYNC-G-1101` metrics: lock waits, catch-up and trigger timings, replay time on clients) rather than benchmarked up front.
+
+
 - **Commits in one workspace serialise.** Negligible for households and small groups; lock waits are measured (`SYNC-G-1101`). Logical replication is the escape hatch.
 - **Bursts are slower with one mutation in flight.** Noticeable only on high latency with many quick edits. A batch endpoint that takes several mutations in order is a later, reversible remedy.
 - **Replay cost grows with the queue.** Full replay is simplest; replaying only the objects affected is a later optimisation once measured.
@@ -206,7 +209,7 @@ Why 30 days: today's window is 7, and shortening a window is the one-way part (c
 
 ## Open points
 
-Decisions inside this design that you may want to weigh in on:
+Accepted as proposed at sign-off:
 
 1. **Scopes:** workspace and user, as today. Finer scopes (per event) would make visibility easier later but multiply cursors.
 2. **One mutation in flight per client:** the simplest way to keep numbers in order. The alternative is the server requiring exactly the next number, which needs the client to declare skipped ones.
