@@ -5,6 +5,8 @@ class WorkspaceInvite < Data.define(:id, :workspace_id, :invited_by, :email, :na
   EXPIRY_HOURS = 24
 
   class << self
+    include ManyFindable
+
     def find(id)
       dataset.where(id: id).first
     end

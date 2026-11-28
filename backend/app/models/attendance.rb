@@ -33,6 +33,7 @@ class Attendance < Data.define(:id, :event_id, :user_id, :guest_id, :host_user_i
 
   class << self
     include Findable
+    include ManyFindable
 
     def find(id)
       dataset.where(id: id).first

@@ -7,6 +7,7 @@
 class ChoreAssignment < Data.define(:id, :chore_id, :user_id, :attendance_id, :date, :pinned, :note, :created_at, :updated_at)
   class << self
     include Findable
+    include ManyFindable
 
     def find(id)
       dataset.where(Sequel[:chore_assignments][:id] => id).first

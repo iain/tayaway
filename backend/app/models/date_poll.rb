@@ -17,6 +17,8 @@ class DatePoll < Data.define(:id, :event_id, :deadline, :selected_date_range_id,
   end
 
   class << self
+    include ManyFindable
+
     def find(id)
       dataset.where(id: id).first
     end
