@@ -12,14 +12,14 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 
 | ID | Status | Workstream | Evidence |
 |---|---|---|---|
-| SYNC-G-101 | Not met | Mutation model | Commands are persisted before sending, but undoable deletes stay in memory for 5 s (bug #12) |
+| SYNC-G-101 | Not met | Mutation model | Undoable deletes are now stored at once, held until the undo window closes (bug #12 fixed); the stored command format is not yet versioned for replay (phase D) |
 | SYNC-G-102 | Not met | Mutation model | Merged and cancelled commands, 409, expiring keys (bugs #1–#4, #6) |
-| SYNC-G-103 | Not met | Queue and durability | Session expiry and logout clear the queue without a report (bug #11) |
-| SYNC-G-104 | Not met | Queue and durability | 429 is a rejection; `Retry-After` unreadable (bug #5) |
+| SYNC-G-103 | Believed met | Queue and durability | Session expiry keeps the queue; a different user signing in reports what it discards; sign-out asks first (bug #11 fixed) |
+| SYNC-G-104 | Believed met | Queue and durability | 429 and hinted 409 are retryable and `Retry-After` is honoured (bug #5 fixed); a flush resumes at the first unsent command |
 | SYNC-G-105 | Not met | Local storage and users | No `navigator.storage.persist()`; storage failures are not detected or shown |
-| SYNC-G-106 | Not met | Local storage and users | Logout clears the queue without sending it or warning (`auth.ts` `logout`, `teardownSession`) |
+| SYNC-G-106 | Not met | Cursor and confirmation | Sign-out sends the queue first and asks before discarding the rest; the server doesn't yet refuse a client that belongs to another user (needs `Sync-Client-ID`, phase B) |
 | SYNC-G-107 | Not met | Mutation model | Coalescing merges and cancels commands that may have been sent (bugs #1–#3) |
-| SYNC-G-108 | Not met | Queue and durability | The queue keeps a 401'd command, then session teardown deletes it (bug #11) |
+| SYNC-G-108 | Believed met | Queue and durability | Session expiry keeps the queue and the owner marker; the login page says the changes are kept; signing in again resumes them (bug #11 fixed) |
 | SYNC-G-109 | Not met | Cursor and confirmation | `Idempotency` documents that a concurrent retry fires side effects before rolling back |
 | SYNC-G-110 | Not met | Transparency API | Retries back off forever; the pill shows a count, never that a command is stuck |
 | SYNC-G-111 | Unknown | Cursor and confirmation | Confirmed commands leave IndexedDB, but persisted pending overlays are cleared by clock comparison (bug #10) |
@@ -106,12 +106,12 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-G-1105 | Not met | Operations | No diagnostics to attach |
 | SYNC-G-1106 | Not met | Operations | Sessions record the client version; no cursor, contact or rejection view |
 | SYNC-G-1107 | Unknown | Operations | No telemetry yet; request logs not checked for user content |
-| SYNC-G-1108 | Not met | Queue and durability | No jitter on retries; 0–1 s on reconnect (bug #7) |
+| SYNC-G-1108 | Believed met | Queue and durability | Full jitter on command retries and reconnects (bug #7 fixed); periodic full syncs were already jittered |
 | SYNC-S-001 | Not met | Transparency API | Relies on `SYNC-G-1001` and `SYNC-G-101` |
 | SYNC-S-002 | Not met | Concurrency | Relies on `SYNC-G-501`, `SYNC-G-504`, `SYNC-G-1004` |
 | SYNC-S-003 | Not met | Mutation model | Relies on `SYNC-G-102`, `SYNC-G-303`, `SYNC-G-401` |
 | SYNC-S-004 | Not met | Rejections | Relies on `SYNC-G-601` |
-| SYNC-S-005 | Not met | Queue and durability | Relies on `SYNC-G-103` |
+| SYNC-S-005 | Not met | Visibility | Relies on `SYNC-G-701`, `SYNC-G-703` |
 | SYNC-S-006 | Not met | Cursor and confirmation | Relies on `SYNC-G-102`, `SYNC-G-403` |
 | SYNC-S-007 | Not met | Cursor and confirmation | Relies on `SYNC-G-309`, `SYNC-G-803`, `SYNC-G-1005` |
 | SYNC-S-008 | Not met | Reset and versioning | Relies on `SYNC-G-101`, `SYNC-G-807` |
@@ -128,7 +128,7 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-S-019 | Not met | Visibility | Relies on `SYNC-G-705`, `SYNC-G-302`, `SYNC-G-205` |
 | SYNC-S-020 | Not met | Mutation model | Relies on `SYNC-G-102`, `SYNC-G-107`, `SYNC-G-303` |
 | SYNC-S-021 | Not met | Local storage and users | Relies on `SYNC-G-106`, `SYNC-G-103` |
-| SYNC-S-022 | Not met | Queue and durability | Relies on `SYNC-G-108` |
+| SYNC-S-022 | Believed met | Queue and durability | Relies on `SYNC-G-108`, `SYNC-G-101`; needs a Playwright scenario |
 | SYNC-S-023 | Not met | Local storage and users | Relies on `SYNC-G-105` |
 | SYNC-S-024 | Not met | Cursor and confirmation | Relies on `SYNC-G-309` |
 | SYNC-S-025 | Not met | Cursor and confirmation | Relies on `SYNC-G-308`, `SYNC-G-302` |
