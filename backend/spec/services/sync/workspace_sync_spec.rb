@@ -155,3 +155,28 @@ RSpec.describe Sync::WorkspaceSync do
     expect { described_class.call(workspace_id: workspace[:id]) }.not_to raise_error
   end
 end
+
+RSpec.describe "[SYNC-G-302] Sync::WorkspaceSync catch-up" do
+  let(:workspace) { TestFactories.workspace }
+  let(:user) { TestFactories.user }
+
+  before { TestFactories.workspace_membership(workspace: workspace, user: user) }
+
+  # The updated_at triggers stamp a row with now(), the time its transaction
+  # started, but the row only becomes visible when that transaction commits.
+  # Here the transaction started well before the previous sync and committed
+  # after it. Inserted directly, because the trigger would overwrite the stamp.
+  it "returns a change committed after the previous sync, however long its transaction ran", :known_gap do
+    previous = Sync::WorkspaceSync.call(workspace_id: workspace[:id])
+    started = Time.now - Sync::WorkspaceSync::OVERLAP - 60
+    event_id = SecureRandom.uuid
+    DB[:events].insert(
+      id: event_id, workspace_id: workspace[:id], user_id: user[:id], name: "Slow transaction",
+      created_at: started, updated_at: started
+    )
+
+    result = Sync::WorkspaceSync.call(workspace_id: workspace[:id], since: Time.parse(previous[:syncedAt]))
+
+    expect(result[:objects].map { |object| object[:id] }).to include(event_id)
+  end
+end

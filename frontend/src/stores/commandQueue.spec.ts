@@ -1437,3 +1437,117 @@ describe('commandQueue store', () => {
     })
   })
 })
+
+describe('commandQueue store — Sync Engine v2 known gaps', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.clearAllMocks()
+    websocketMocks.state = 'disconnected'
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  function queuedRename(pendingId: string) {
+    return {
+      id: 'cmd-a',
+      method: 'PUT' as const,
+      path: '/api/events/evt-1',
+      body: { name: 'Pending' },
+      createdAt: 1,
+      optimistic: {
+        kind: 'update' as const,
+        objectType: 'event' as const,
+        objectId: 'evt-1',
+        pendingId,
+      },
+    }
+  }
+
+  async function replayRenameAnswered(status: number) {
+    const store = useCommandQueueStore()
+    const pool = useObjectPoolStore()
+    pool.importObjects([makeEvent({ name: 'Original' })], {
+      scope: Scope.workspace('ws-1'),
+    })
+    const pendingId = pool.addPending('event', 'evt-1', { name: 'Pending' })
+    vi.mocked(getPendingCommands).mockResolvedValueOnce([
+      queuedRename(pendingId),
+    ])
+    mockedApi.put.mockRejectedValueOnce({ status, message: 'answered' })
+
+    await store.processQueue()
+
+    return pool
+  }
+
+  // The server answers 409 while it is still processing the same
+  // idempotency key; the change may well be applied.
+  it(
+    '[SYNC-G-102] keeps a change when its retry hits the same request still in flight',
+    { tags: ['known-gap'] },
+    async () => {
+      const pool = await replayRenameAnswered(409)
+
+      expect(removeCommand).not.toHaveBeenCalled()
+      expect(pool.get('event', 'evt-1')?.name).toBe('Pending')
+    }
+  )
+
+  it(
+    '[SYNC-G-104] keeps a change queued when the server is rate limiting',
+    { tags: ['known-gap'] },
+    async () => {
+      const pool = await replayRenameAnswered(429)
+
+      expect(removeCommand).not.toHaveBeenCalled()
+      expect(pool.get('event', 'evt-1')?.name).toBe('Pending')
+    }
+  )
+
+  async function firstRetryDelay(random: number): Promise<number> {
+    setActivePinia(createPinia())
+    vi.spyOn(Math, 'random').mockReturnValue(random)
+    mockedApi.post.mockReset()
+    mockedApi.post.mockRejectedValue(new TypeError('Failed to fetch'))
+    vi.mocked(getPendingCommands).mockResolvedValue([
+      {
+        id: 'cmd-0',
+        method: 'POST' as const,
+        path: '/api/events',
+        body: {},
+        createdAt: 1,
+      },
+    ])
+    vi.mocked(dbCount).mockResolvedValue(1)
+    const store = useCommandQueueStore()
+
+    await expect(store.enqueue('POST', '/api/events', {})).rejects.toThrow(
+      CommandQueuedError
+    )
+    let elapsed = 0
+    while (mockedApi.post.mock.calls.length < 2 && elapsed < 120_000) {
+      await vi.advanceTimersByTimeAsync(100)
+      elapsed += 100
+    }
+    await store.reset()
+    return elapsed
+  }
+
+  // Clients that fail together (a deploy) must not retry together.
+  it(
+    '[SYNC-G-1108] spreads command retries with random jitter',
+    { tags: ['known-gap'] },
+    async () => {
+      vi.useFakeTimers()
+      websocketMocks.state = 'authenticated'
+
+      const earliest = await firstRetryDelay(0)
+      const latest = await firstRetryDelay(0.999)
+
+      expect(latest - earliest).toBeGreaterThanOrEqual(latest / 2)
+    }
+  )
+})

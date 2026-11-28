@@ -284,6 +284,56 @@ describe('useWebSocketStore — connection logging', () => {
   })
 })
 
+describe('useWebSocketStore — reconnect spread', () => {
+  beforeEach(() => {
+    installWebSocketMock()
+    vi.spyOn(console, 'info').mockImplementation(() => {})
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.useFakeTimers()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+    vi.resetModules()
+  })
+
+  // How long a client waits before its sixth reconnect attempt.
+  async function sixthReconnectDelay(random: number): Promise<number> {
+    setActivePinia(createPinia())
+    vi.spyOn(Math, 'random').mockReturnValue(random)
+    const { useWebSocketStore } = await import('./websocket')
+    await useWebSocketStore().connect()
+
+    let delay = 0
+    for (let attempt = 1; attempt <= 6; attempt++) {
+      const failed = lastSocket
+      failed.onclose!(new CloseEvent('close', { code: 1006 }))
+      delay = 0
+      while (lastSocket === failed && delay < 120_000) {
+        await vi.advanceTimersByTimeAsync(100)
+        delay += 100
+      }
+    }
+    useWebSocketStore().disconnect()
+    vi.resetModules()
+    return delay
+  }
+
+  // After a deploy every client loses its socket at once; capped backoff
+  // alone would bring them all back in the same second.
+  it(
+    '[SYNC-G-1108] spreads reconnects over a large part of the backoff',
+    { tags: ['known-gap'] },
+    async () => {
+      const earliest = await sixthReconnectDelay(0)
+      const latest = await sixthReconnectDelay(0.999)
+
+      expect(latest - earliest).toBeGreaterThanOrEqual(latest / 2)
+    }
+  )
+})
+
 // ---- Cascade delete tests --------------------------------------------------
 
 describe('websocket store — cascade delete', () => {
@@ -608,6 +658,26 @@ describe('useWebSocketStore — reconciliation cursor', () => {
 
     expect(lastSocket.url).not.toContain('since=')
   })
+
+  // The server's syncedAt is compared with the phone's clock: a phone that
+  // runs behind never sees the last full sync as old enough to redo.
+  it(
+    '[SYNC-G-313] requests the periodic full sync on time, even when the phone clock runs two days behind',
+    { tags: ['known-gap'] },
+    async () => {
+      vi.useFakeTimers()
+      const fullSyncAt = new Date('2026-07-12T10:00:00.000Z')
+      vi.setSystemTime(fullSyncAt.getTime() - 48 * 60 * 60 * 1000)
+      store.restoreSyncTimestamp('ws-1', fullSyncAt.toISOString())
+      store.restoreFullSyncTimestamp('ws-1', fullSyncAt.toISOString())
+
+      vi.setSystemTime(Date.now() + 25 * 60 * 60 * 1000)
+      await store.connect()
+      vi.useRealTimers()
+
+      expect(lastSocket.url).not.toContain('since=')
+    }
+  )
 
   it('omits the cursor when no full sync has ever been recorded', async () => {
     store.restoreSyncTimestamp('ws-1', hoursAgo(1))

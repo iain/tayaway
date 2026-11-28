@@ -1594,4 +1594,38 @@ describe('[SYNC-G-403] pending state ends only on confirmation', () => {
       expect(pool.hasPending('event', 'evt-1')).toBe(false)
     }
   )
+
+  it(
+    'keeps a change pending when older server state arrives, even when the phone clock runs an hour behind',
+    { tags: ['known-gap'] },
+    () => {
+      const serverNow = new Date('2026-06-01T12:00:00.000Z').getTime()
+      vi.setSystemTime(serverNow - HOUR)
+      const pool = useObjectPoolStore()
+      pool.importObjects(
+        [
+          makeEvent({
+            updatedAt: '2026-06-01T11:00:00.000Z',
+            name: 'Original',
+          }),
+        ],
+        { scope }
+      )
+
+      pool.addPending('event', 'evt-1', { name: 'Renamed' })
+      // Someone else's edit, applied before the server has seen the rename.
+      pool.importObjects(
+        [
+          makeEvent({
+            updatedAt: '2026-06-01T11:59:59.000Z',
+            name: 'Original',
+            description: 'Edited by someone else',
+          }),
+        ],
+        { scope }
+      )
+
+      expect(pool.hasPending('event', 'evt-1')).toBe(true)
+    }
+  )
 })
