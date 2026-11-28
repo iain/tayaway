@@ -64,6 +64,27 @@ describe('useUndoDelete', () => {
     expect(pool.get('taskItem', 'item-1')).toBeUndefined()
   })
 
+  // Until the undo window closes the delete exists only in memory, so a
+  // reload drops it while the object already looks deleted.
+  it(
+    '[SYNC-G-101] queues the delete as soon as the object disappears',
+    { tags: ['known-gap'] },
+    () => {
+      const pool = useObjectPoolStore()
+      pool.set(makeTaskItem(), { scope: Scope.workspace('test') })
+
+      const { undoableDelete } = useUndoDelete()
+      undoableDelete({
+        objectType: 'taskItem',
+        objectId: 'item-1',
+        message: 'Item deleted',
+        apiPath: '/task-lists/list-1/items/item-1',
+      })
+
+      expect(enqueueMock).toHaveBeenCalled()
+    }
+  )
+
   it('shows a toast with Undo action', () => {
     const pool = useObjectPoolStore()
     pool.set(makeTaskItem(), { scope: Scope.workspace('test') })

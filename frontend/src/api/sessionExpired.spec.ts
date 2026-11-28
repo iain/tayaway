@@ -110,6 +110,17 @@ describe('handleSessionExpired', () => {
     expect(mockCommandQueueReset).toHaveBeenCalledOnce()
   })
 
+  // The queue keeps a command the server refused with 401, then this flow
+  // deletes it without telling the user.
+  it(
+    '[SYNC-G-108] keeps queued changes for after the user signs in again',
+    { tags: ['known-gap'] },
+    async () => {
+      await callHandler()
+      expect(mockCommandQueueReset).not.toHaveBeenCalled()
+    }
+  )
+
   it('clears IndexedDB pool cache', async () => {
     await callHandler()
     expect(mockPoolDbClearAll).toHaveBeenCalledOnce()

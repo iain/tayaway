@@ -2,7 +2,7 @@
 
 Found by reading code during the prior-art review (2026-11-28). Each has a known-gap test that fails today (see the Coverage section of `spec.md`); fixing the bug makes the test pass, and the run then fails until the known-gap marker is removed. Line numbers are approximate and from the commit at the time.
 
-All ten are reproduced.
+All twelve are reproduced; #1–#10 came from reading code during the review, #11 and #12 from later work.
 
 | # | Bug | Where | Spec | Known-gap test |
 |---|---|---|---|---|
@@ -16,7 +16,7 @@ All ten are reproduced.
 | 8 | **The periodic full sync depends on the phone's clock.** `reconcileCursor` compares the server's `syncedAt` with `Date.now()`. A phone clock that runs behind skips the full sync that repairs drift, for as long as it is behind; one that runs ahead does a full sync on every connect. | `reconcileCursor` in `frontend/src/stores/websocket.ts` | `SYNC-P-7`, `SYNC-G-313` | `frontend/src/stores/websocket.spec.ts`: requests the periodic full sync on time, even when the phone clock runs two days behind |
 | 9 | **Catch-up can skip rows from long transactions.** The cursor is the server's `Time.now`; rows are selected by `updated_at`, which the `update_*_updated_at` triggers set to `now()`, the transaction's *start*. `WorkspaceSync::OVERLAP` reaches 60s back, so only transactions open longer than that are missed. | `backend/app/services/sync/workspace_sync.rb` ~28 | `SYNC-G-302` | `backend/spec/services/sync/workspace_sync_spec.rb`: returns a change committed after the previous sync, however long its transaction ran. Simulated by inserting a row stamped before the cursor minus the overlap, rather than with two connections, which would need a transaction held open for over a minute. |
 | 10 | **Pending updates are cleared by comparing a server timestamp with a client timestamp.** A wrong phone clock keeps changes pending too long (clock ahead) or clears them too early (clock behind). | `importObjects` in `frontend/src/stores/objectPool.ts` ~504–517 | `SYNC-P-7`, `SYNC-G-403` | `frontend/src/stores/objectPool.spec.ts`: both clock directions |
-
-Found while reproducing #2: deletes from lists wait out a 5-second undo window (`useUndoDelete`) before they are queued. Until then the delete exists only in memory, so a reload or a closed tab within those 5 seconds drops it while the object already looks deleted. Relevant to `SYNC-G-101`; not yet verified.
+| 11 | **An expired session deletes the queue.** On a 401 the queue keeps the command, but `handleSessionExpired` runs `teardownSession`, which calls `commandQueue.reset()` and clears every queued command without telling the user. Found while tagging tests. | `frontend/src/api/teardownSession.ts`; `frontend/src/api/sessionExpired.ts` | `SYNC-G-108`, `SYNC-G-103`, `SYNC-P-3` | `frontend/src/api/sessionExpired.spec.ts`: keeps queued changes for after the user signs in again |
+| 12 | **Undoable deletes live only in memory for 5 seconds.** `useUndoDelete` removes the object at once but queues the delete after the undo window, so a reload or closed tab within it drops the delete while the object already looked deleted. Found while reproducing #2. | `frontend/src/composables/useUndoDelete.ts` | `SYNC-G-101` | `frontend/src/composables/useUndoDelete.spec.ts`: queues the delete as soon as the object disappears |
 
 Not a bug but stale: `doc/backend-sync.md` documents `Broadcaster.object_changed(..., workspace_id:)`, but the code now takes `topics:` on deletes and no audience on updates.
