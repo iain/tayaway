@@ -1,0 +1,123 @@
+# frozen_string_literal: true
+
+# Mutation numbers for queued commands (doc/sync/protocol-redesign.md,
+# section 3). A request carrying Sync-Client-ID and Sync-Mutation-ID runs in
+# one transaction that holds its client's row lock:
+#
+# - A number at or below the client's last one is a resend: it gets the
+#   stored outcome and changes nothing (SYNC-G-102). A resend arriving while
+#   the original still runs waits on the lock, then lands here, so there is
+#   no "still in flight" answer.
+# - A new number runs the route inside a savepoint, with the sync.* settings
+#   the change-log trigger copies into its entries. Success and rejections
+#   (4xx, rolled back) both become the client's last number and its stored
+#   outcome; anything else rolls back entirely, so a retry runs it again.
+#
+# A client belongs to the user who first used it; another user's request
+# with it is refused (SYNC-G-106). Requests without the headers fall
+# through to Idempotency.
+module SyncMutation
+  CLIENT_HEADER = "HTTP_SYNC_CLIENT_ID"
+  MUTATION_HEADER = "HTTP_SYNC_MUTATION_ID"
+  ACKED_HEADER = "HTTP_SYNC_ACKED_MUTATION_ID"
+  OUTCOME_HEADER = "Sync-Mutation-Outcome"
+  MUTATING_METHODS = %w[POST PUT PATCH DELETE].freeze
+  JSON_HEADERS = { "Content-Type" => "application/json" }.freeze
+
+  class << self
+    def wrap(request:, user:, &)
+      mutation = mutation_of(request, user)
+      return yield if mutation.nil?
+
+      client_id, mutation_id = mutation
+      response = DB.transaction do
+        client = lock_client(client_id, user.id)
+        if client[:user_id].to_s != user.id.to_s
+          [403, JSON_HEADERS.dup, [JSON.dump({ error: "This client belongs to another user" })]]
+        else
+          forget_acknowledged(client_id, request)
+          if mutation_id <= client[:last_mutation_id]
+            replay(client_id, mutation_id)
+          else
+            run(client_id, mutation_id, &)
+          end
+        end
+      end
+      throw :halt, response
+    end
+
+    private
+
+    # [client_id, mutation_id] when the request carries valid sync headers
+    def mutation_of(request, user)
+      client_id = request.env[CLIENT_HEADER].to_s
+      mutation_id = Integer(request.env[MUTATION_HEADER].to_s, 10, exception: false)
+      if user && MUTATING_METHODS.include?(request.request_method) && UUID::REGEX.match?(client_id) && mutation_id&.positive?
+        [client_id, mutation_id]
+      end
+    end
+
+    def lock_client(client_id, user_id)
+      DB[:sync_clients].insert_conflict.insert(client_id: client_id, user_id: user_id)
+      DB[:sync_clients].where(client_id: client_id).for_update.first
+    end
+
+    def forget_acknowledged(client_id, request)
+      acked = Integer(request.env[ACKED_HEADER].to_s, 10, exception: false)
+      DB[:sync_mutation_outcomes].where(client_id: client_id).where { mutation_id <= acked }.delete if acked
+    end
+
+    def replay(client_id, mutation_id)
+      stored = DB[:sync_mutation_outcomes].where(client_id: client_id, mutation_id: mutation_id).first
+      if stored
+        [stored[:response_status], outcome_headers(stored[:response_status]), [stored[:response_body]]]
+      else
+        # Acknowledged and forgotten: the client already had the outcome
+        [200, JSON_HEADERS.merge(OUTCOME_HEADER => "duplicate"), ["{}"]]
+      end
+    end
+
+    def run(client_id, mutation_id)
+      DB.run(Sequel.lit("SELECT set_config('sync.client_id', ?, true), set_config('sync.mutation_id', ?, true)",
+                        client_id, mutation_id.to_s
+      )
+            )
+      captured = nil
+      DB.transaction(savepoint: true) do
+        captured = catch(:halt) do
+          yield
+          nil
+        end
+        raise Sequel::Rollback if captured.nil? || !applied?(captured[0])
+      end
+      raise Sequel::Rollback unless captured && settled?(captured[0])
+
+      record(client_id, mutation_id, captured)
+    end
+
+    # Applied or rejected: either way the server has decided, and a resend
+    # must get the same answer. A 5xx or a route that never halted hasn't.
+    def settled?(status)
+      applied?(status) || status.between?(400, 499)
+    end
+
+    def applied?(status)
+      status.between?(200, 299)
+    end
+
+    def record(client_id, mutation_id, captured)
+      status, _headers, body_parts = captured
+      body = Idempotency.serialise_body(body_parts)
+      DB[:sync_clients].where(client_id: client_id)
+                       .update(last_mutation_id: mutation_id, updated_at: Sequel::CURRENT_TIMESTAMP)
+      DB[:sync_mutation_outcomes].insert(client_id: client_id, mutation_id: mutation_id,
+                                         response_status: status, response_body: body
+      )
+      [status, outcome_headers(status), [body]]
+    end
+
+    def outcome_headers(status)
+      JSON_HEADERS.merge(OUTCOME_HEADER => applied?(status) ? "applied" : "rejected")
+    end
+  end
+end
