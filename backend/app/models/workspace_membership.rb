@@ -3,6 +3,8 @@
 # Read-only workspace membership model (join table for users <-> workspaces).
 class WorkspaceMembership < Data.define(:id, :workspace_id, :user_id, :role, :created_at, :updated_at)
   class << self
+    include ManyFindable
+
     def find(id)
       dataset.where(id: id).first
     end

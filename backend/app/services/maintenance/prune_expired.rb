@@ -64,7 +64,8 @@ module Maintenance
           deleted_items: DB[:deleted_items].where { deleted_at < now - Sync::WorkspaceSync::RETENTION_PERIOD }.delete,
           # Aggregate rows, so this expires a *violation*, not a report: one
           # that has kept firing keeps its whole history.
-          csp_reports: DB[:csp_reports].where { last_seen_at < now - CSP_REPORT_TTL }.delete
+          csp_reports: DB[:csp_reports].where { last_seen_at < now - CSP_REPORT_TTL }.delete,
+          sync_changes: Sync::CompactChangeLog.call(now: now)
         }
       end
 
