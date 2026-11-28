@@ -401,7 +401,7 @@ describe('poolPersistence — multi-workspace scope routing', () => {
   // cold starts trust it for partial syncs, and a crash between an eager
   // cursor write and the debounced object flush would leave a cache that
   // claims sync N while missing sync N's objects.
-  it('persists the sync cursor with the object flush, not before it', async () => {
+  it('[SYNC-G-316] persists the sync cursor with the object flush, not before it', async () => {
     vi.mocked(useWebSocketStore).mockReturnValue({
       hasSynced: false,
       hasCachedData: false,

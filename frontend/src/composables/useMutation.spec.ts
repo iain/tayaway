@@ -122,7 +122,7 @@ describe('useMutation', () => {
       expect(pool.get('event', 'temp-1')?.name).toBe('New Event')
     })
 
-    it('marks temp object with isTemp flag so it survives replaceObjects during sync', async () => {
+    it('[SYNC-G-402] marks temp object with isTemp flag so it survives replaceObjects during sync', async () => {
       const pool = useObjectPoolStore()
       const { create } = useMutation()
       const temp = makeEvent({ id: 'temp-1', name: 'Queued Event' })
@@ -468,7 +468,7 @@ describe('useMutation', () => {
         }
       }
 
-      it('removes child objects from the pool before the API call', async () => {
+      it('[SYNC-G-202] removes child objects from the pool before the API call', async () => {
         const pool = useObjectPoolStore()
         pool.importObjects(
           [

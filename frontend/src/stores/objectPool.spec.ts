@@ -164,7 +164,7 @@ describe('objectPool store', () => {
       expect(pool.get('event', 'evt-1')?.name).toBe('Server')
     })
 
-    it('preserves pending updates when they are newer than server object', () => {
+    it('[SYNC-G-402] preserves pending updates when they are newer than server object', () => {
       const pool = useObjectPoolStore()
       const event = makeEvent({ updatedAt: '2026-01-01T00:00:00.000Z' })
       pool.importObjects([event], { scope: Scope.workspace('test') })
@@ -527,7 +527,7 @@ describe('objectPool store', () => {
       expect(pool.hasPending('event', 'evt-1')).toBe(true)
     })
 
-    it('preserves temp objects absent from server payload (queued create)', () => {
+    it('[SYNC-G-402] preserves temp objects absent from server payload (queued create)', () => {
       const pool = useObjectPoolStore()
       // Simulate an optimistic create: object inserted directly via set(),
       // no server confirmation yet (create command still in queue)
@@ -656,7 +656,7 @@ describe('objectPool store', () => {
       vi.useRealTimers()
     })
 
-    it('does not resurrect an object deleted during a chunked replace', async () => {
+    it('[SYNC-G-303] does not resurrect an object deleted during a chunked replace', async () => {
       vi.useFakeTimers()
       const pool = useObjectPoolStore()
 
@@ -1596,7 +1596,7 @@ describe('[SYNC-G-403] pending state ends only on confirmation', () => {
   )
 
   it(
-    'keeps a change pending when older server state arrives, even when the phone clock runs an hour behind',
+    '[SYNC-G-402] keeps a change pending when older server state arrives, even when the phone clock runs an hour behind',
     { tags: ['known-gap'] },
     () => {
       const serverNow = new Date('2026-06-01T12:00:00.000Z').getTime()
