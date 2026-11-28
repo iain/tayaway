@@ -1684,3 +1684,80 @@ describe('commandQueue store — held commands', () => {
     expect(removeCommand).not.toHaveBeenCalled()
   })
 })
+
+// A queued change stays pending until its own command is confirmed
+// (SYNC-G-403): the replay's success, not server state arriving.
+describe('commandQueue store — confirmation', () => {
+  beforeEach(() => {
+    vi.useRealTimers()
+    setActivePinia(createPinia())
+    vi.clearAllMocks()
+    websocketMocks.state = 'disconnected'
+  })
+
+  it("[SYNC-G-403] ends a replayed change's pending state when the replay succeeds", async () => {
+    const store = useCommandQueueStore()
+    const pool = useObjectPoolStore()
+    pool.importObjects([makeEvent({ name: 'Original' })], {
+      scope: Scope.workspace('ws-1'),
+    })
+    const pendingId = pool.addPending('event', 'evt-1', { name: 'Renamed' })
+    vi.mocked(getPendingCommands).mockResolvedValueOnce([
+      {
+        id: 'cmd-a',
+        method: 'PUT' as const,
+        path: '/api/events/evt-1',
+        body: { name: 'Renamed' },
+        createdAt: 1,
+        optimistic: {
+          kind: 'update' as const,
+          objectType: 'event' as const,
+          objectId: 'evt-1',
+          pendingId,
+        },
+      },
+    ])
+    mockedApi.put.mockResolvedValueOnce(okResponse(null))
+
+    await store.processQueue()
+
+    expect(pool.hasPending('event', 'evt-1')).toBe(false)
+  })
+
+  it("[SYNC-G-403] ends a direct change's pending state when its request succeeds", async () => {
+    const store = useCommandQueueStore()
+    const pool = useObjectPoolStore()
+    pool.importObjects([makeEvent({ name: 'Original' })], {
+      scope: Scope.workspace('ws-1'),
+    })
+    const pendingId = pool.addPending('event', 'evt-1', { name: 'Renamed' })
+    mockedApi.put.mockResolvedValueOnce(okResponse(null))
+
+    await store.enqueue(
+      'PUT',
+      '/api/events/evt-1',
+      { name: 'Renamed' },
+      {
+        kind: 'update',
+        objectType: 'event',
+        objectId: 'evt-1',
+        pendingId,
+      }
+    )
+
+    expect(pool.hasPending('event', 'evt-1')).toBe(false)
+  })
+
+  it('drops pending changes whose command is gone, on start', async () => {
+    const pool = useObjectPoolStore()
+    pool.importObjects([makeEvent({ name: 'Original' })], {
+      scope: Scope.workspace('ws-1'),
+    })
+    pool.addPending('event', 'evt-1', { name: 'Orphaned' })
+    vi.mocked(getPendingCommands).mockResolvedValueOnce([])
+
+    await useCommandQueueStore().initialize()
+
+    expect(pool.hasPending('event', 'evt-1')).toBe(false)
+  })
+})
