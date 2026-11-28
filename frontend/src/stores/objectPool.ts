@@ -498,26 +498,10 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
 
       const scope = explicitScope ?? deriveScope(obj)
       const existing = typeMap.get(obj.id)
-      const pendingKey = `${obj.objectType}:${obj.id}`
-      const hadPending = pendingUpdates.value.has(pendingKey)
-
-      // Clear pending updates only when the server response postdates them.
-      // If any pending update was created AFTER the server object's updatedAt,
-      // the update represents a newer user action and must be preserved.
-      // This prevents a concurrent addItem response (with an older updatedAt)
-      // from clearing a completedAt update made after the item was created.
-      if (hadPending) {
-        const pending = pendingUpdates.value.get(pendingKey)!
-        const serverMs = new Date(obj.updatedAt).getTime()
-        const hasPendingNewerThanServer = pending.some(
-          (u) => u.timestamp > serverMs
-        )
-        if (!hasPendingNewerThanServer) {
-          for (const u of pending) pendingIdToKey.delete(u.id)
-          pendingUpdates.value.delete(pendingKey)
-          changed = true
-        }
-      }
+      // Pending updates are never cleared here: server state arriving says
+      // nothing about whether it includes them, and comparing the phone's
+      // clock with the server's was wrong both ways (SYNC-G-403). The
+      // command queue clears them when their command is confirmed.
 
       // Server has confirmed this object — it's no longer an unconfirmed
       // temp object. Cache hydration re-imports (startup, workspace
@@ -716,6 +700,15 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
 
     bumpVersion(key.split(':')[0] as ObjectType)
     triggerRef(pendingUpdates)
+  }
+
+  // Drops every pending update not in `keep` (see commandQueue.initialize)
+  function retainPending(keep: Set<string>): void {
+    for (const pendingId of [...pendingIdToKey.keys()]) {
+      if (!keep.has(pendingId)) {
+        removePending(pendingId)
+      }
+    }
   }
 
   // Check if an object has pending updates
@@ -1255,6 +1248,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     getMany,
     addPending,
     removePending,
+    retainPending,
     hasPending,
     set,
     markTemp,

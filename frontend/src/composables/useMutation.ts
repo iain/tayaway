@@ -16,7 +16,10 @@ export interface CommandEnqueuer {
   enqueue<T>(
     method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
     path: string,
-    body?: unknown
+    body?: unknown,
+    // For `mutate` callers that manage their own overlays; update and
+    // destroy supply theirs
+    optimistic?: OptimisticRef | OptimisticRef[]
   ): Promise<ApiResponse<T>>
 }
 

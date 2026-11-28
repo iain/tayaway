@@ -145,23 +145,22 @@ describe('objectPool store', () => {
       expect(pool.get('taskItem', 'item-1')).toEqual(item)
     })
 
-    it('clears pending updates when server object is newer', () => {
+    // Newer server state may be someone else's edit that doesn't include
+    // this change yet; only the change's own confirmation ends it.
+    it('[SYNC-G-403] keeps a pending update when newer server state arrives', () => {
       const pool = useObjectPoolStore()
       const event = makeEvent({ updatedAt: '2026-01-01T00:00:00.000Z' })
       pool.importObjects([event], { scope: Scope.workspace('test') })
 
       pool.addPending('event', 'evt-1', { name: 'Optimistic' })
-      expect(pool.hasPending('event', 'evt-1')).toBe(true)
-
-      // Import a server object newer than the pending update
       const serverUpdate = makeEvent({
         updatedAt: '2099-01-01T00:00:00.000Z',
         name: 'Server',
       })
       pool.importObjects([serverUpdate], { scope: Scope.workspace('test') })
 
-      expect(pool.hasPending('event', 'evt-1')).toBe(false)
-      expect(pool.get('event', 'evt-1')?.name).toBe('Server')
+      expect(pool.hasPending('event', 'evt-1')).toBe(true)
+      expect(pool.get('event', 'evt-1')?.name).toBe('Optimistic')
     })
 
     it('[SYNC-G-402] preserves pending updates when they are newer than server object', () => {
@@ -1567,65 +1566,56 @@ describe('[SYNC-G-403] pending state ends only on confirmation', () => {
     vi.useRealTimers()
   })
 
-  it(
-    'clears a pending change once the server confirms it, even when the phone clock runs an hour ahead',
-    { tags: ['known-gap'] },
-    () => {
-      const serverNow = new Date('2026-06-01T12:00:00.000Z').getTime()
-      vi.setSystemTime(serverNow + HOUR)
-      const pool = useObjectPoolStore()
-      pool.importObjects(
-        [
-          makeEvent({
-            updatedAt: '2026-06-01T11:00:00.000Z',
-            name: 'Original',
-          }),
-        ],
-        { scope }
-      )
+  // The command queue confirms a change when its request succeeds; server
+  // state arriving on its own never does, whatever the clocks say.
+  it('clears a pending change once its mutation is confirmed, even when the phone clock runs an hour ahead', () => {
+    const serverNow = new Date('2026-06-01T12:00:00.000Z').getTime()
+    vi.setSystemTime(serverNow + HOUR)
+    const pool = useObjectPoolStore()
+    pool.importObjects(
+      [makeEvent({ updatedAt: '2026-06-01T11:00:00.000Z', name: 'Original' })],
+      { scope }
+    )
 
-      pool.addPending('event', 'evt-1', { name: 'Renamed' })
-      // The server applies the rename a second later, by its own clock.
-      pool.importObjects(
-        [makeEvent({ updatedAt: '2026-06-01T12:00:01.000Z', name: 'Renamed' })],
-        { scope }
-      )
+    const pendingId = pool.addPending('event', 'evt-1', { name: 'Renamed' })
+    pool.importObjects(
+      [makeEvent({ updatedAt: '2026-06-01T12:00:01.000Z', name: 'Renamed' })],
+      { scope }
+    )
+    expect(pool.hasPending('event', 'evt-1')).toBe(true)
 
-      expect(pool.hasPending('event', 'evt-1')).toBe(false)
-    }
-  )
+    pool.removePending(pendingId)
+    expect(pool.hasPending('event', 'evt-1')).toBe(false)
+    expect(pool.get('event', 'evt-1')?.name).toBe('Renamed')
+  })
 
-  it(
-    '[SYNC-G-402] keeps a change pending when older server state arrives, even when the phone clock runs an hour behind',
-    { tags: ['known-gap'] },
-    () => {
-      const serverNow = new Date('2026-06-01T12:00:00.000Z').getTime()
-      vi.setSystemTime(serverNow - HOUR)
-      const pool = useObjectPoolStore()
-      pool.importObjects(
-        [
-          makeEvent({
-            updatedAt: '2026-06-01T11:00:00.000Z',
-            name: 'Original',
-          }),
-        ],
-        { scope }
-      )
+  it('[SYNC-G-402] keeps a change pending when older server state arrives, even when the phone clock runs an hour behind', () => {
+    const serverNow = new Date('2026-06-01T12:00:00.000Z').getTime()
+    vi.setSystemTime(serverNow - HOUR)
+    const pool = useObjectPoolStore()
+    pool.importObjects(
+      [
+        makeEvent({
+          updatedAt: '2026-06-01T11:00:00.000Z',
+          name: 'Original',
+        }),
+      ],
+      { scope }
+    )
 
-      pool.addPending('event', 'evt-1', { name: 'Renamed' })
-      // Someone else's edit, applied before the server has seen the rename.
-      pool.importObjects(
-        [
-          makeEvent({
-            updatedAt: '2026-06-01T11:59:59.000Z',
-            name: 'Original',
-            description: 'Edited by someone else',
-          }),
-        ],
-        { scope }
-      )
+    pool.addPending('event', 'evt-1', { name: 'Renamed' })
+    // Someone else's edit, applied before the server has seen the rename.
+    pool.importObjects(
+      [
+        makeEvent({
+          updatedAt: '2026-06-01T11:59:59.000Z',
+          name: 'Original',
+          description: 'Edited by someone else',
+        }),
+      ],
+      { scope }
+    )
 
-      expect(pool.hasPending('event', 'evt-1')).toBe(true)
-    }
-  )
+    expect(pool.hasPending('event', 'evt-1')).toBe(true)
+  })
 })

@@ -147,6 +147,30 @@ function destroyedIdsOf(refs: OptimisticRef[]): string[] {
     .flatMap((ref) => ref.removed.map((entry) => entry.object.id))
 }
 
+// The command was confirmed, and its response already brought the server
+// state in: its pending overlays have done their job (SYNC-G-403).
+function confirmOptimistic(
+  optimistic: OptimisticRef | OptimisticRef[] | undefined
+): void {
+  const pool = useObjectPoolStore()
+  for (const ref of optimisticRefs(optimistic)) {
+    if (ref.kind === 'update') {
+      pool.removePending(ref.pendingId)
+    }
+  }
+}
+
+// Pending overlays every stored command still links to
+function pendingIdsOf(commands: StoredCommand[]): Set<string> {
+  const ids = new Set<string>()
+  for (const command of commands) {
+    for (const ref of optimisticRefs(command.optimistic)) {
+      if (ref.kind === 'update') ids.add(ref.pendingId)
+    }
+  }
+  return ids
+}
+
 function clearPendingDestroysFor(
   optimistic: OptimisticRef | OptimisticRef[] | undefined
 ): void {
@@ -328,6 +352,9 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     // dropped by the next (reconciliation) full sync while their create
     // commands are still waiting to replay.
     const pool = useObjectPoolStore()
+    // An overlay whose command is gone (confirmed or rejected while its
+    // overlay write was still debounced, then a reload) would never end.
+    pool.retainPending(pendingIdsOf(commands))
     for (const command of commands) {
       for (const ref of optimisticRefs(command.optimistic)) {
         if (ref.kind === 'create') {
@@ -422,6 +449,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       pendingCount.value--
       retryDelayMs = BASE_RETRY_DELAY_MS
       clearPendingDestroysFor(optimistic)
+      confirmOptimistic(optimistic)
       return response
     } catch (e) {
       if (isRetryableError(e)) {
@@ -536,6 +564,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
             )
             for (const id of command.originalIds) {
               clearPendingDestroysFor(commandsById.get(id)?.optimistic)
+              confirmOptimistic(commandsById.get(id)?.optimistic)
               await removeCommand(id)
               await new Promise<void>((r) => setTimeout(r, 0))
             }
