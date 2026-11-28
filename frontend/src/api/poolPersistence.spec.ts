@@ -45,10 +45,12 @@ vi.mock('@/api/poolDb', () => ({
   replaceScope: vi.fn().mockResolvedValue(undefined),
   clearScope: vi.fn().mockResolvedValue(undefined),
   saveSyncedAt: vi.fn().mockResolvedValue(undefined),
+  saveCursor: vi.fn().mockResolvedValue(undefined),
   loadMeta: vi.fn().mockResolvedValue({
     cacheVersion: 11,
     syncedAt: new Map(),
     fullSyncedAt: new Map(),
+    cursors: new Map(),
   }),
   loadObjectsByType: vi.fn().mockResolvedValue([]),
   loadPendingUpdatesFromDb: vi.fn().mockResolvedValue(new Map()),
@@ -74,6 +76,9 @@ vi.mock('@/stores/websocket', () => ({
     getSyncedAt: vi.fn(() => null),
     restoreFullSyncTimestamp: vi.fn(),
     getFullSyncedAt: vi.fn(() => null),
+    serverScopeOf: vi.fn(() => null),
+    getCursor: vi.fn(() => undefined),
+    restoreCursor: vi.fn(),
   })),
 }))
 
@@ -350,6 +355,7 @@ describe('poolPersistence — multi-workspace scope routing', () => {
       getSyncedAt: vi.fn(() => null),
       restoreFullSyncTimestamp: vi.fn(),
       getFullSyncedAt: vi.fn(() => null),
+      serverScopeOf: vi.fn(() => null),
     } as unknown as ReturnType<typeof useWebSocketStore>)
     poolPersistence.startPersisting()
   })
@@ -409,6 +415,7 @@ describe('poolPersistence — multi-workspace scope routing', () => {
       getSyncedAt: vi.fn(() => '2026-07-12T10:00:00.000Z'),
       restoreFullSyncTimestamp: vi.fn(),
       getFullSyncedAt: vi.fn(() => null),
+      serverScopeOf: vi.fn(() => null),
     } as unknown as ReturnType<typeof useWebSocketStore>)
 
     capturedHandler!({
@@ -435,6 +442,41 @@ describe('poolPersistence — multi-workspace scope routing', () => {
     expect(poolDb.saveSyncedAt).toHaveBeenCalledWith(
       Scope.workspace('ws-1'),
       '2026-07-12T10:00:00.000Z'
+    )
+  })
+
+  it('[SYNC-G-316] persists the pull cursor with the object flush, not before it', async () => {
+    vi.mocked(useWebSocketStore).mockReturnValue({
+      hasSynced: false,
+      hasCachedData: false,
+      getSyncedAt: vi.fn(() => null),
+      getFullSyncedAt: vi.fn(() => null),
+      serverScopeOf: vi.fn(() => 'user:u1'),
+      getCursor: vi.fn(() => 'cursor-7'),
+    } as unknown as ReturnType<typeof useWebSocketStore>)
+
+    capturedHandler!({
+      type: 'import',
+      scope: Scope.personal(),
+      objects: [
+        {
+          id: 'n-1',
+          objectType: 'notification',
+          updatedAt: '2026-01-01T00:00:00.000Z',
+        } as PoolObject,
+      ],
+    })
+    expect(poolDb.saveCursor).not.toHaveBeenCalled()
+
+    await vi.advanceTimersByTimeAsync(500)
+    flushIdleCallbacks()
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(poolDb.saveCursor).toHaveBeenCalledWith(
+      Scope.personal(),
+      'user:u1',
+      'cursor-7'
     )
   })
 
@@ -506,6 +548,7 @@ describe('poolPersistence — multi-workspace scope routing', () => {
       Scope.workspace('ws-1'),
       expect.arrayContaining([expect.objectContaining({ id: 'evt-A' })]),
       undefined,
+      undefined,
       undefined
     )
     expect(poolDb.clearAll).not.toHaveBeenCalled()
@@ -527,6 +570,7 @@ describe('poolPersistence — progressive cache loading', () => {
           [Scope.workspace('ws-1'), new Date().toISOString()],
         ]),
         fullSyncedAt: new Map(),
+        cursors: new Map(),
       })
     vi.mocked(poolDb.loadObjectsByType).mockReset().mockResolvedValue([])
     vi.mocked(poolDb.loadPendingUpdatesFromDb)
@@ -547,6 +591,8 @@ describe('poolPersistence — progressive cache loading', () => {
       getSyncedAt: vi.fn(() => null),
       restoreFullSyncTimestamp: vi.fn(),
       getFullSyncedAt: vi.fn(() => null),
+      serverScopeOf: vi.fn(() => null),
+      restoreCursor: vi.fn(),
     } as unknown as ReturnType<typeof useWebSocketStore>)
   })
 
@@ -619,6 +665,7 @@ describe('poolPersistence — progressive cache loading', () => {
       cacheVersion: 11,
       syncedAt: new Map([[Scope.workspace('ws-1'), oldDate]]),
       fullSyncedAt: new Map(),
+      cursors: new Map(),
     })
 
     const pool = useObjectPoolStore()
@@ -635,6 +682,7 @@ describe('poolPersistence — progressive cache loading', () => {
       cacheVersion: 1, // old version
       syncedAt: new Map(),
       fullSyncedAt: new Map(),
+      cursors: new Map(),
     })
 
     const pool = useObjectPoolStore()
@@ -757,6 +805,44 @@ describe('poolPersistence — progressive cache loading', () => {
     expect(pool.restorePendingUpdates).toHaveBeenCalledWith(pendingMap)
   })
 
+  it('restores the pull cursors of the scopes it loaded', async () => {
+    vi.mocked(poolDb.loadMeta).mockResolvedValue({
+      cacheVersion: 11,
+      syncedAt: new Map(),
+      fullSyncedAt: new Map(),
+      cursors: new Map([
+        [Scope.personal(), { serverScope: 'user:u1', cursor: 'c-user' }],
+        [
+          Scope.workspace('ws-1'),
+          { serverScope: 'workspace:ws-1', cursor: 'c-ws' },
+        ],
+        [
+          Scope.workspace('ws-9'),
+          { serverScope: 'workspace:ws-9', cursor: 'c-other' },
+        ],
+      ]),
+    })
+    vi.mocked(poolDb.loadObjectsByType).mockResolvedValue([
+      {
+        id: 'm-1',
+        objectType: 'member',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      } as PoolObject,
+    ])
+
+    const wsStore = useWebSocketStore()
+    const loadPromise = poolPersistence.loadFromCache()
+    await vi.runAllTimersAsync()
+    await loadPromise
+
+    expect(wsStore.restoreCursor).toHaveBeenCalledWith('user:u1', 'c-user')
+    expect(wsStore.restoreCursor).toHaveBeenCalledWith('workspace:ws-1', 'c-ws')
+    expect(wsStore.restoreCursor).not.toHaveBeenCalledWith(
+      'workspace:ws-9',
+      'c-other'
+    )
+  })
+
   // The reconnect cursor is only trusted when the last full sync is known —
   // without restoring it, every cold start degrades to a full sync.
   it('restores the full-sync timestamp alongside the cursor', async () => {
@@ -766,6 +852,7 @@ describe('poolPersistence — progressive cache loading', () => {
       cacheVersion: 11,
       syncedAt: new Map([[Scope.workspace('ws-1'), syncedAt]]),
       fullSyncedAt: new Map([[Scope.workspace('ws-1'), fullSyncedAt]]),
+      cursors: new Map(),
     })
     vi.mocked(poolDb.loadObjectsByType).mockResolvedValue([
       {

@@ -17,5 +17,9 @@
  * - 2: choreAssignment gained attendanceId and its userId became nullable —
  *   guest holders (userId: null) arrive once the server allows them; older
  *   clients render those as "?" and key their rosters off userId.
+ * - 3: Sync Engine v2 phase B (doc/sync/protocol-redesign.md): the client
+ *   pulls each scope from an opaque cursor and the server pokes it with
+ *   change-log messages, instead of timestamp syncs and broadcasts. The
+ *   server keeps the timestamp path for older clients.
  */
-export const PROTOCOL_VERSION = 2
+export const PROTOCOL_VERSION = 3
