@@ -29,6 +29,28 @@ export function parseSpec(markdown: string): SpecEntry[] {
   return entries
 }
 
+export type Annotation = {
+  id: string
+  status: string
+  workstream: string
+  evidence: string
+}
+
+const INVENTORY_ROW = /^\|\s*(SYNC-[PGS]-\d+)\s*\|(.*)\|\s*$/
+
+// Rows of the table in doc/sync/inventory.md: | ID | Status | Workstream | Evidence |
+export function parseInventory(markdown: string): Annotation[] {
+  const annotations: Annotation[] = []
+  for (const line of markdown.split('\n')) {
+    const match = INVENTORY_ROW.exec(line)
+    if (match) {
+      const [status = '', workstream = '', evidence = ''] = match[2].split('|').map((cell) => cell.trim())
+      annotations.push({ id: match[1], status, workstream, evidence })
+    }
+  }
+  return annotations
+}
+
 export type Outcome = 'passed' | 'known-gap' | 'failed' | 'skipped'
 
 export type TestResult = {
@@ -146,13 +168,25 @@ export function readPlaywright(json: PlaywrightJson): TestResult[] {
     .filter((result) => result.ids.length > 0)
 }
 
-export type Status = 'covered' | 'known-gap' | 'failing' | 'uncovered'
+export type Status = 'failing' | 'known-gap' | 'not-met' | 'unknown' | 'believed-met' | 'covered'
 
-export type ReportEntry = SpecEntry & { status: Status; tests: TestResult[] }
+export type ReportEntry = SpecEntry & {
+  status: Status
+  tests: TestResult[]
+  workstream: string | null
+  evidence: string | null
+}
 
 export type Report = { entries: ReportEntry[]; errors: string[] }
 
-function statusOf(tests: TestResult[]): Status {
+const ANNOTATED_STATUSES: Record<string, Status> = {
+  'Believed met': 'believed-met',
+  'Not met': 'not-met',
+  Unknown: 'unknown',
+}
+
+// Test results decide; the inventory only speaks for IDs that no test has settled.
+function statusOf(tests: TestResult[], annotation: Annotation | undefined): Status {
   const outcomes = new Set(tests.map((test) => test.outcome))
   if (outcomes.has('failed')) {
     return 'failing'
@@ -160,8 +194,10 @@ function statusOf(tests: TestResult[]): Status {
     return 'known-gap'
   } else if (outcomes.has('passed')) {
     return 'covered'
+  } else if (annotation && ANNOTATED_STATUSES[annotation.status]) {
+    return ANNOTATED_STATUSES[annotation.status]
   } else {
-    return 'uncovered'
+    return 'unknown'
   }
 }
 
@@ -192,28 +228,94 @@ function tagErrors(spec: SpecEntry[], result: TestResult): string[] {
   })
 }
 
-export function buildReport(spec: SpecEntry[], results: TestResult[]): Report {
+function annotationErrors(spec: SpecEntry[], annotations: Annotation[]): string[] {
+  return annotations.flatMap((annotation, index) => {
+    const entry = spec.find((candidate) => candidate.id === annotation.id)
+    const duplicate = annotations.findIndex((other) => other.id === annotation.id) < index
+    if (!entry) {
+      return [`inventory: ${annotation.id} is not defined in the spec`]
+    } else if (entry.retired) {
+      return [`inventory: ${annotation.id} is retired`]
+    } else if (entry.kind === 'principle') {
+      return [`inventory: principle ${annotation.id} is not a coverage target`]
+    } else if (duplicate) {
+      return [`inventory: ${annotation.id} is listed more than once`]
+    } else if (!ANNOTATED_STATUSES[annotation.status]) {
+      return [`inventory: ${annotation.id} has unknown status "${annotation.status}"; use Believed met, Not met or Unknown`]
+    } else {
+      return []
+    }
+  })
+}
+
+export function buildReport(spec: SpecEntry[], results: TestResult[], annotations: Annotation[] = []): Report {
   const entries = spec
     .filter((entry) => entry.kind !== 'principle' && !entry.retired)
     .map((entry) => {
       const tests = results.filter((result) => result.ids.includes(entry.id) && counts(entry, result))
-      return { ...entry, status: statusOf(tests), tests }
+      const annotation = annotations.find((candidate) => candidate.id === entry.id)
+      return {
+        ...entry,
+        status: statusOf(tests, annotation),
+        tests,
+        workstream: annotation?.workstream || null,
+        evidence: annotation?.evidence || null,
+      }
     })
-  const errors = results.flatMap((result) => tagErrors(spec, result))
+  const errors = [...results.flatMap((result) => tagErrors(spec, result)), ...annotationErrors(spec, annotations)]
   return { entries, errors }
 }
 
 const STATUS_LABELS: [Status, string][] = [
   ['failing', 'Failing'],
   ['known-gap', 'Known gap'],
+  ['not-met', 'Not met'],
+  ['unknown', 'Unknown'],
+  ['believed-met', 'Believed met'],
   ['covered', 'Covered'],
-  ['uncovered', 'Uncovered'],
 ]
 
+const OPEN_STATUSES: Status[] = ['failing', 'known-gap', 'not-met', 'unknown']
+
+const UNASSIGNED = 'Unassigned'
+
+function workstreamTable(entries: ReportEntry[]): string[] {
+  const open = entries.filter((entry) => OPEN_STATUSES.includes(entry.status))
+  const names = [...new Set(open.map((entry) => entry.workstream ?? UNASSIGNED))].sort((a, b) => {
+    if (a === UNASSIGNED) {
+      return 1
+    } else if (b === UNASSIGNED) {
+      return -1
+    } else {
+      return a.localeCompare(b)
+    }
+  })
+  const labels = STATUS_LABELS.filter(([status]) => OPEN_STATUSES.includes(status)).map(([, label]) => label)
+  const rows = names.map((name) => {
+    const inStream = open.filter((entry) => (entry.workstream ?? UNASSIGNED) === name)
+    const cells = OPEN_STATUSES.map((status) => inStream.filter((entry) => entry.status === status).length)
+    return `| ${name} | ${cells.join(' | ')} |`
+  })
+  return [
+    '## Open gaps by workstream',
+    '',
+    `| Workstream | ${labels.join(' | ')} |`,
+    `|---|${labels.map(() => '---|').join('')}`,
+    ...rows,
+    '',
+  ]
+}
+
 function formatEntry(entry: ReportEntry): string[] {
-  const heading = `- **${entry.id}** ${entry.title}`
-  const tests = entry.tests.map((test) => `  - ${test.name} (${test.runner})`)
-  return [heading, ...tests]
+  const workstream = entry.workstream ? ` (${entry.workstream})` : ''
+  const heading = `- **${entry.id}** ${entry.title}${workstream}`
+  if (entry.tests.length > 0) {
+    return [heading, ...entry.tests.map((test) => `  - ${test.name} (${test.runner})`)]
+  } else if (entry.evidence) {
+    return [heading, `  - ${entry.evidence}`]
+  } else {
+    return [heading]
+  }
 }
 
 export function formatReport(report: Report): string {
@@ -222,7 +324,7 @@ export function formatReport(report: Report): string {
     const count = report.entries.filter((entry) => entry.status === status).length
     lines.push(`| ${label} | ${count} |`)
   }
-  lines.push('')
+  lines.push('', ...workstreamTable(report.entries))
 
   for (const [status, label] of STATUS_LABELS) {
     const entries = report.entries.filter((entry) => entry.status === status)

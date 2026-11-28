@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { buildReport, formatReport, parseSpec, readPlaywright, readRspec, readVitest } from './report.ts'
-import type { SpecEntry, TestResult } from './report.ts'
+import { buildReport, formatReport, parseInventory, parseSpec, readPlaywright, readRspec, readVitest } from './report.ts'
+import type { Annotation, SpecEntry, TestResult } from './report.ts'
 
 describe('parseSpec', () => {
   it('finds principles, guarantees and scenarios defined by headings', () => {
@@ -35,6 +35,26 @@ describe('parseSpec', () => {
         ['SYNC-G-102', false],
       ],
     )
+  })
+})
+
+describe('parseInventory', () => {
+  it('reads one annotation per table row that starts with a spec ID', () => {
+    const markdown = [
+      '# Inventory',
+      '',
+      '| ID | Status | Workstream | Evidence |',
+      '|---|---|---|---|',
+      '| SYNC-G-103 | Not met | Local storage and users | Session expiry clears the queue (bug #11) |',
+      '| SYNC-G-201 | Believed met | Initial sync | Pages render from the pool |',
+      '',
+      'Prose mentioning | SYNC-G-999 | in a pipe is ignored.',
+    ].join('\n')
+
+    assert.deepEqual(parseInventory(markdown), [
+      { id: 'SYNC-G-103', status: 'Not met', workstream: 'Local storage and users', evidence: 'Session expiry clears the queue (bug #11)' },
+      { id: 'SYNC-G-201', status: 'Believed met', workstream: 'Initial sync', evidence: 'Pages render from the pool' },
+    ])
   })
 })
 
@@ -121,12 +141,16 @@ function guarantee(id: string): SpecEntry {
   return { id, kind: 'guarantee', title: `Title of ${id}`, retired: false }
 }
 
+function annotation(id: string, status: string, workstream = 'Queue'): Annotation {
+  return { id, status, workstream, evidence: `evidence for ${id}` }
+}
+
 function result(ids: string[], outcome: TestResult['outcome'], runner: TestResult['runner'] = 'vitest'): TestResult {
   return { runner, name: `test of ${ids.join(' ')}`, ids, outcome }
 }
 
 describe('buildReport', () => {
-  it('gives each guarantee one status: failing over known gap over covered over uncovered', () => {
+  it('gives each guarantee one status: failing over known gap over covered, then its annotation', () => {
     const spec = ['SYNC-G-101', 'SYNC-G-102', 'SYNC-G-103', 'SYNC-G-104', 'SYNC-G-105'].map(guarantee)
     const results = [
       result(['SYNC-G-101'], 'passed'),
@@ -143,8 +167,48 @@ describe('buildReport', () => {
       ['SYNC-G-101', 'covered'],
       ['SYNC-G-102', 'known-gap'],
       ['SYNC-G-103', 'failing'],
-      ['SYNC-G-104', 'uncovered'],
-      ['SYNC-G-105', 'uncovered'],
+      ['SYNC-G-104', 'unknown'],
+      ['SYNC-G-105', 'unknown'],
+    ])
+  })
+  it('uses the annotation for an ID without test results, and keeps its workstream either way', () => {
+    const spec = ['SYNC-G-101', 'SYNC-G-102', 'SYNC-G-103', 'SYNC-G-104'].map(guarantee)
+    const annotations = [
+      annotation('SYNC-G-101', 'Believed met', 'Queue'),
+      annotation('SYNC-G-102', 'Not met', 'Queue'),
+      annotation('SYNC-G-103', 'Unknown', 'Visibility'),
+    ]
+    const results = [result(['SYNC-G-101'], 'known-gap')]
+
+    const entries = buildReport(spec, results, annotations).entries.map((entry) => [entry.id, entry.status, entry.workstream])
+
+    assert.deepEqual(entries, [
+      ['SYNC-G-101', 'known-gap', 'Queue'],
+      ['SYNC-G-102', 'not-met', 'Queue'],
+      ['SYNC-G-103', 'unknown', 'Visibility'],
+      ['SYNC-G-104', 'unknown', null],
+    ])
+  })
+  it('reports annotations for undefined, retired, principle or duplicate IDs, and unknown statuses', () => {
+    const spec: SpecEntry[] = [
+      guarantee('SYNC-G-101'),
+      { id: 'SYNC-G-102', kind: 'guarantee', title: 'Old', retired: true },
+      { id: 'SYNC-P-7', kind: 'principle', title: 'Order from the server', retired: false },
+    ]
+    const annotations = [
+      annotation('SYNC-G-999', 'Not met'),
+      annotation('SYNC-G-102', 'Not met'),
+      annotation('SYNC-P-7', 'Not met'),
+      annotation('SYNC-G-101', 'Probably fine'),
+      annotation('SYNC-G-101', 'Not met'),
+    ]
+
+    assert.deepEqual(buildReport(spec, [], annotations).errors, [
+      'inventory: SYNC-G-999 is not defined in the spec',
+      'inventory: SYNC-G-102 is retired',
+      'inventory: principle SYNC-P-7 is not a coverage target',
+      'inventory: SYNC-G-101 has unknown status "Probably fine"; use Believed met, Not met or Unknown',
+      'inventory: SYNC-G-101 is listed more than once',
     ])
   })
   it('counts only end-to-end tests for scenarios and reports scenario tags elsewhere', () => {
@@ -177,16 +241,17 @@ describe('buildReport', () => {
 })
 
 describe('formatReport', () => {
-  it('summarises counts, lists IDs per status with their tests, and lists errors', () => {
-    const spec = ['SYNC-G-101', 'SYNC-G-102', 'SYNC-G-103'].map(guarantee)
+  it('summarises counts and open gaps per workstream, lists IDs per status with tests or evidence, and lists errors', () => {
+    const spec = ['SYNC-G-101', 'SYNC-G-102', 'SYNC-G-103', 'SYNC-G-104'].map(guarantee)
     const results = [
       result(['SYNC-G-101'], 'passed'),
       result(['SYNC-G-102'], 'known-gap', 'rspec'),
       result(['SYNC-G-999'], 'passed'),
     ]
+    const annotations = [annotation('SYNC-G-102', 'Not met', 'Queue'), annotation('SYNC-G-103', 'Not met', 'Visibility')]
 
     assert.equal(
-      formatReport(buildReport(spec, results)),
+      formatReport(buildReport(spec, results, annotations)),
       [
         '# Sync Engine v2 coverage',
         '',
@@ -194,22 +259,37 @@ describe('formatReport', () => {
         '|---|---|',
         '| Failing | 0 |',
         '| Known gap | 1 |',
+        '| Not met | 1 |',
+        '| Unknown | 1 |',
+        '| Believed met | 0 |',
         '| Covered | 1 |',
-        '| Uncovered | 1 |',
+        '',
+        '## Open gaps by workstream',
+        '',
+        '| Workstream | Failing | Known gap | Not met | Unknown |',
+        '|---|---|---|---|---|',
+        '| Queue | 0 | 1 | 0 | 0 |',
+        '| Visibility | 0 | 0 | 1 | 0 |',
+        '| Unassigned | 0 | 0 | 0 | 1 |',
         '',
         '## Known gap',
         '',
-        '- **SYNC-G-102** Title of SYNC-G-102',
+        '- **SYNC-G-102** Title of SYNC-G-102 (Queue)',
         '  - test of SYNC-G-102 (rspec)',
+        '',
+        '## Not met',
+        '',
+        '- **SYNC-G-103** Title of SYNC-G-103 (Visibility)',
+        '  - evidence for SYNC-G-103',
+        '',
+        '## Unknown',
+        '',
+        '- **SYNC-G-104** Title of SYNC-G-104',
         '',
         '## Covered',
         '',
         '- **SYNC-G-101** Title of SYNC-G-101',
         '  - test of SYNC-G-101 (vitest)',
-        '',
-        '## Uncovered',
-        '',
-        '- **SYNC-G-103** Title of SYNC-G-103',
         '',
         '## Errors',
         '',
