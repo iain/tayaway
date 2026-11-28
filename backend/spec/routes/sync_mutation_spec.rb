@@ -1,0 +1,116 @@
+# frozen_string_literal: true
+
+require "spec_helper"
+
+# Queued commands carry Sync-Client-ID and Sync-Mutation-ID (doc/sync/
+# protocol-redesign.md, section 3): the server records the last mutation it
+# processed per client and recognises every resend, however late.
+RSpec.describe "Sync mutation numbers" do
+  let(:user) { TestFactories.user }
+  let(:session) { TestFactories.session(user: user) }
+  let(:headers) do
+    { "HTTP_COOKIE" => "session_token=#{session[:token]}", "HTTP_X_CSRF_PROTECTION" => "1",
+      "CONTENT_TYPE" => "application/json" }
+  end
+  let(:workspace) { TestFactories.workspace }
+  let(:event) { TestFactories.event(workspace: workspace, user: user, name: "Original") }
+  let(:client_id) { SecureRandom.uuid }
+
+  before { TestFactories.workspace_membership(workspace: workspace, user: user, role: "admin") }
+
+  def rename(name, mutation_id:, client: client_id, extra: {})
+    put "/api/events/#{event[:id]}", { name: name }.to_json,
+        headers.merge("HTTP_SYNC_CLIENT_ID" => client, "HTTP_SYNC_MUTATION_ID" => mutation_id.to_s).merge(extra)
+  end
+
+  def event_name
+    DB[:events].where(id: event[:id]).get(:name)
+  end
+
+  it "applies a new mutation and says so" do
+    rename("Renamed", mutation_id: 1)
+
+    expect(last_response.status).to eq(200)
+    expect(last_response.headers["Sync-Mutation-Outcome"]).to eq("applied")
+    expect(event_name).to eq("Renamed")
+  end
+
+  it "[SYNC-G-102] answers a resend with the stored outcome instead of applying it again" do
+    rename("Mine", mutation_id: 1)
+    first_body = last_response.body
+    DB[:events].where(id: event[:id]).update(name: "Theirs")
+
+    rename("Mine", mutation_id: 1)
+
+    expect(event_name).to eq("Theirs")
+    expect(last_response.status).to eq(200)
+    expect(last_response.body).to eq(first_body)
+    expect(last_response.headers["Sync-Mutation-Outcome"]).to eq("applied")
+  end
+
+  it "[SYNC-G-102] recognises a resend however late it comes" do
+    rename("Mine", mutation_id: 1)
+    DB[:events].where(id: event[:id]).update(name: "Theirs")
+    Maintenance::PruneExpired.call(now: Time.now + (365 * 86_400))
+
+    rename("Mine", mutation_id: 1)
+
+    expect(event_name).to eq("Theirs")
+  end
+
+  it "treats any number at or below the last one processed as done" do
+    rename("Second", mutation_id: 2)
+
+    rename("First", mutation_id: 1)
+
+    expect(event_name).to eq("Second")
+  end
+
+  it "records a rejection, rolls its changes back, and answers resends with it" do
+    put "/api/events/#{event[:id]}", { name: "" }.to_json,
+        headers.merge("HTTP_SYNC_CLIENT_ID" => client_id, "HTTP_SYNC_MUTATION_ID" => "1")
+    expect(last_response.status).to eq(400)
+    expect(last_response.headers["Sync-Mutation-Outcome"]).to eq("rejected")
+
+    rename("Renamed", mutation_id: 1)
+
+    expect(last_response.status).to eq(400)
+    expect(event_name).to eq("Original")
+  end
+
+  it "[SYNC-G-106] refuses a client that belongs to another user" do
+    rename("Mine", mutation_id: 1)
+    other_session = TestFactories.session(user: TestFactories.user)
+
+    put "/api/events/#{event[:id]}", { name: "Hijack" }.to_json,
+        headers.merge("HTTP_COOKIE" => "session_token=#{other_session[:token]}",
+                      "HTTP_SYNC_CLIENT_ID" => client_id, "HTTP_SYNC_MUTATION_ID" => "2"
+        )
+
+    expect(last_response.status).to eq(403)
+    expect(event_name).to eq("Mine")
+  end
+
+  it "tags the changes it makes with the mutation" do
+    DB.run("SET CONSTRAINTS ALL IMMEDIATE")
+
+    rename("Renamed", mutation_id: 4)
+
+    entry = DB[:sync_changes].where(object_type: "event", object_id: event[:id]).order(:seq).last
+    expect(entry).to include(client_id: client_id, mutation_id: 4)
+  end
+
+  it "forgets outcomes the client acknowledged" do
+    rename("First", mutation_id: 1)
+    rename("Second", mutation_id: 2, extra: { "HTTP_SYNC_ACKED_MUTATION_ID" => "1" })
+
+    expect(DB[:sync_mutation_outcomes].where(client_id: client_id).select_map(:mutation_id)).to eq([2])
+  end
+
+  it "leaves requests without the headers to Idempotency" do
+    put "/api/events/#{event[:id]}", { name: "Plain" }.to_json, headers
+
+    expect(last_response.headers).not_to have_key("Sync-Mutation-Outcome")
+    expect(event_name).to eq("Plain")
+  end
+end

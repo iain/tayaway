@@ -15,8 +15,10 @@ class App
     # Wrap dispatch so every mutating route is covered by Idempotency without
     # per-route opt-in. See Idempotency for the contract.
     begin
-      Idempotency.wrap(request: r, user: current_user) do
-        r.hash_branches("api")
+      SyncMutation.wrap(request: r, user: current_user) do
+        Idempotency.wrap(request: r, user: current_user) do
+          r.hash_branches("api")
+        end
       end
     rescue Idempotency::ConflictError
       response.status = 409
