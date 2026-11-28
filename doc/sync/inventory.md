@@ -1,0 +1,137 @@
+# Sync Engine v2: gap inventory
+
+The code-read half of the gap inventory ([roadmap.md](roadmap.md#gap-inventory)). `mise run sync:coverage` merges it with the test results: a tagged test always decides an ID's status, and this table speaks only for IDs no test has settled. It also gives every ID a workstream, so the report can count open gaps per workstream.
+
+Read 2026-11-28 against the code at the time. Statuses:
+
+- **Not met:** the code shows the guarantee doesn't hold. It gets a known-gap test when its workstream starts.
+- **Believed met:** the code suggests it holds, but no test proves it. Gets a probe test.
+- **Unknown:** can't tell from reading; needs a probe test.
+
+Scenarios are *Not met* while any guarantee they rely on is open.
+
+| ID | Status | Workstream | Evidence |
+|---|---|---|---|
+| SYNC-G-101 | Not met | Mutation model | Commands are persisted before sending, but undoable deletes stay in memory for 5 s (bug #12) |
+| SYNC-G-102 | Not met | Mutation model | Merged and cancelled commands, 409, expiring keys (bugs #1–#4, #6) |
+| SYNC-G-103 | Not met | Queue and durability | Session expiry and logout clear the queue without a report (bug #11) |
+| SYNC-G-104 | Not met | Queue and durability | 429 is a rejection; `Retry-After` unreadable (bug #5) |
+| SYNC-G-105 | Not met | Local storage and users | No `navigator.storage.persist()`; storage failures are not detected or shown |
+| SYNC-G-106 | Not met | Local storage and users | Logout clears the queue without sending it or warning (`auth.ts` `logout`, `teardownSession`) |
+| SYNC-G-107 | Not met | Mutation model | Coalescing merges and cancels commands that may have been sent (bugs #1–#3) |
+| SYNC-G-108 | Not met | Queue and durability | The queue keeps a 401'd command, then session teardown deletes it (bug #11) |
+| SYNC-G-109 | Not met | Cursor and confirmation | `Idempotency` documents that a concurrent retry fires side effects before rolling back |
+| SYNC-G-110 | Not met | Transparency API | Retries back off forever; the pill shows a count, never that a command is stuck |
+| SYNC-G-111 | Unknown | Cursor and confirmation | Confirmed commands leave IndexedDB, but persisted pending overlays are cleared by clock comparison (bug #10) |
+| SYNC-G-112 | Believed met | Queue and durability | The queue sends one request per coalesced command, so request size doesn't grow with the backlog |
+| SYNC-G-113 | Not met | Cursor and confirmation | Stored commands carry workspace and protocol version, but no issuer, client ID or mutation ID |
+| SYNC-G-201 | Believed met | Initial sync | Pages render from the pool hydrated from IndexedDB |
+| SYNC-G-202 | Believed met | Mutation model | `useMutation` applies to the pool before the request |
+| SYNC-G-203 | Believed met | Mutation model | Creates use `crypto.randomUUID()` and servers accept client IDs |
+| SYNC-G-204 | Not met | Initial sync | A full sync sends the whole workspace in one payload, without priority |
+| SYNC-G-205 | Not met | Initial sync | Only a global `hasSynced` flag; screens can't tell loading from empty per data set |
+| SYNC-G-206 | Not met | Initial sync | Completeness is one flag for the client, not per scope or collection |
+| SYNC-G-301 | Unknown | Cursor and confirmation | Depends on `SYNC-G-302`, `304` and `311`; needs a model-based or differential test |
+| SYNC-G-302 | Not met | Cursor and confirmation | Timestamp cursor misses long transactions (bug #9) |
+| SYNC-G-303 | Not met | Mutation model | A lost create plus a delete leaves the object on the server (bug #2); tombstones expire after 7 days |
+| SYNC-G-304 | Unknown | Cursor and confirmation | Live broadcasts and catch-up are separate code paths |
+| SYNC-G-305 | Believed met | Local storage and users | Pool, cursors and pending overlays persist to IndexedDB, flushed when the page is hidden |
+| SYNC-G-306 | Unknown | Initial sync | No declared relationships; a live update can deliver a child before its parent |
+| SYNC-G-307 | Not met | Cursor and confirmation | NOTIFY and broadcasts are per object, so a transaction's changes arrive one by one |
+| SYNC-G-308 | Not met | Cursor and confirmation | "Newer wins" compares `updated_at`, which is a transaction's start time, not its commit order |
+| SYNC-G-309 | Not met | Cursor and confirmation | Only a cursor older than retention gets a full sync; a future or unknown timestamp gets an empty delta |
+| SYNC-G-310 | Not met | Cursor and confirmation | Only code that calls `Broadcaster` propagates; admin edits, migrations and DB cascades don't |
+| SYNC-G-311 | Not met | Cursor and confirmation | Catch-up reads tables one by one outside a single snapshot |
+| SYNC-G-312 | Not met | Cursor and confirmation | Redelivery is harmless (newer wins), but gaps in live updates are never detected |
+| SYNC-G-313 | Not met | Cursor and confirmation | No checksum; the periodic full sync depends on the phone's clock (bug #8) |
+| SYNC-G-314 | Believed met | Cursor and confirmation | Broadcasts don't wait on the client's queue; the `OQ-6` bound is unmeasured |
+| SYNC-G-315 | Unknown | Cursor and confirmation | Full and partial sync share `WorkspaceSync` but merge differently on the client; needs a differential test |
+| SYNC-G-316 | Believed met | Cursor and confirmation | Cursor persisted with the object flush and not advanced on apply failure |
+| SYNC-G-317 | Not met | Cursor and confirmation | An apply error throws for the whole payload |
+| SYNC-G-318 | Not met | Cursor and confirmation | The client parses the timestamp cursor and compares it with its clock (bug #8) |
+| SYNC-G-401 | Not met | Cursor and confirmation | Only commands for the same resource are ordered; a direct request can overtake queued commands for other resources |
+| SYNC-G-402 | Not met | Cursor and confirmation | Pending overlays are cleared early when the phone clock runs behind (bug #10) |
+| SYNC-G-403 | Not met | Cursor and confirmation | Pending cleared by clock comparison (bug #10) |
+| SYNC-G-404 | Not met | Mutation model | Pending changes are diffs over server state, not recomputed (`OQ-3`) |
+| SYNC-G-405 | Not met | Mutation model | No replay exists yet |
+| SYNC-G-406 | Not met | Mutation model | Server-assigned values (positions, timestamps) get local guesses that aren't marked provisional |
+| SYNC-G-407 | Not met | Cursor and confirmation | A response is taken as confirmation; nothing detects a missing broadcast |
+| SYNC-G-408 | Not met | Mutation model | Commands store method, path and body; no intent name or base values |
+| SYNC-G-501 | Not met | Concurrency | No declared merge rules; last-writer-wins per row by `updated_at` |
+| SYNC-G-502 | Unknown | Concurrency | Field-level PUTs merge on the server, but forms that send every field overwrite the others |
+| SYNC-G-503 | Believed met | Concurrency | Collection members are separate objects with client IDs |
+| SYNC-G-504 | Not met | Concurrency | Overwrites are not detected or kept (`OQ-10`) |
+| SYNC-G-505 | Believed met | Concurrency | Services validate against the database inside the request |
+| SYNC-G-506 | Unknown | Concurrency | Some services use `insert_conflict` or locks; not checked for write skew |
+| SYNC-G-507 | Believed met | Concurrency | Moving a task item is one PUT that sets position and list together |
+| SYNC-G-508 | Not met | Concurrency | No contested state |
+| SYNC-G-509 | Unknown | Concurrency | Fractional positions; concurrent runs at one position not checked |
+| SYNC-G-510 | Not met | Concurrency | No named merge rules |
+| SYNC-G-601 | Not met | Rejections | Rollback and a toast naming the change, but no reason and nothing that survives a reload (`OQ-9`) |
+| SYNC-G-602 | Unknown | Rejections | Skip and continue; whether dependants fail cleanly is untested |
+| SYNC-G-603 | Believed met | Rejections | A rejected command is removed and the drain continues |
+| SYNC-G-604 | Not met | Rejections | Rejection messages don't name the conflicting change |
+| SYNC-G-701 | Unknown | Visibility | Losing workspace access: not checked what clients remove, and when |
+| SYNC-G-702 | Not met | Visibility | Permissions arrive with object payloads only; a policy change that touches no object doesn't propagate |
+| SYNC-G-703 | Believed met | Visibility | A 403 replay is a permanent failure, rolled back and reported |
+| SYNC-G-704 | Believed met | Visibility | New members get a full workspace sync on join and on connect |
+| SYNC-G-705 | Not met | Visibility | Catch-up selects changed rows only; visibility changes without a row change are missed |
+| SYNC-G-706 | Not met | Transparency API | No declaration of online-only actions |
+| SYNC-G-801 | Unknown | Reset and versioning | A stale cache is cleared while the queue survives; whether overlays and temp objects replay correctly is untested |
+| SYNC-G-802 | Believed met | Reset and versioning | Protocol version gate with the update-required flow; commands kept |
+| SYNC-G-803 | Not met | Cursor and confirmation | Idempotency keys expire after 24–48 h (bug #6) |
+| SYNC-G-804 | Not met | Reset and versioning | No repair action for users |
+| SYNC-G-805 | Not met | Reset and versioning | Only a global `cacheVersion` bump in a release; no targeted reset |
+| SYNC-G-806 | Not met | Operations | No diagnostic snapshot |
+| SYNC-G-807 | Unknown | Reset and versioning | Commands are stamped with a protocol version, but nothing migrates or tests old rows |
+| SYNC-G-808 | Unknown | Reset and versioning | Depends on replay (`SYNC-G-404`) |
+| SYNC-G-901 | Not met | Multiple tabs | Every tab drains the same IndexedDB queue without coordination (`OQ-7`) |
+| SYNC-G-902 | Believed met | Multiple tabs | Other devices are separate connections with no special handling |
+| SYNC-G-1001 | Not met | Transparency API | `hasPending` exists; failed and changed-by-others states don't |
+| SYNC-G-1002 | Not met | Transparency API | Connected or not, from the WebSocket; no degraded state |
+| SYNC-G-1003 | Not met | Transparency API | Only a pending count; no list of pending or failed changes |
+| SYNC-G-1004 | Not met | Transparency API | Changes don't carry who made them |
+| SYNC-G-1005 | Not met | Transparency API | No freshness signal beyond the connection badge |
+| SYNC-G-1006 | Believed met | Transparency API | Pong timeout forces a reconnect; fetches time out |
+| SYNC-G-1007 | Not met | Transparency API | "Syncing N changes" for the queue; no progress for catch-up |
+| SYNC-G-1008 | Not met | Transparency API | No per-mutation state |
+| SYNC-G-1009 | Not met | Transparency API | No "everything is saved" signal |
+| SYNC-G-1010 | Not met | Transparency API | No hold period; state follows the socket directly |
+| SYNC-G-1011 | Not met | Transparency API | The pending count changes as commands arrive; no fixed denominator |
+| SYNC-G-1012 | Believed met | Cursor and confirmation | Sync runs over the WebSocket; the service worker has only a precache, no runtime caching |
+| SYNC-G-1101 | Not met | Operations | No sync metrics |
+| SYNC-G-1102 | Not met | Operations | No client error reporting |
+| SYNC-G-1103 | Not met | Operations | No view of stuck or diverged clients |
+| SYNC-G-1104 | Not met | Operations | The idempotency key hash reaches request and audit logs, but not the client or broadcasts |
+| SYNC-G-1105 | Not met | Operations | No diagnostics to attach |
+| SYNC-G-1106 | Not met | Operations | Sessions record the client version; no cursor, contact or rejection view |
+| SYNC-G-1107 | Unknown | Operations | No telemetry yet; request logs not checked for user content |
+| SYNC-G-1108 | Not met | Queue and durability | No jitter on retries; 0–1 s on reconnect (bug #7) |
+| SYNC-S-001 | Not met | Transparency API | Relies on `SYNC-G-1001` and `SYNC-G-101` |
+| SYNC-S-002 | Not met | Concurrency | Relies on `SYNC-G-501`, `SYNC-G-504`, `SYNC-G-1004` |
+| SYNC-S-003 | Not met | Mutation model | Relies on `SYNC-G-102`, `SYNC-G-303`, `SYNC-G-401` |
+| SYNC-S-004 | Not met | Rejections | Relies on `SYNC-G-601` |
+| SYNC-S-005 | Not met | Queue and durability | Relies on `SYNC-G-103` |
+| SYNC-S-006 | Not met | Cursor and confirmation | Relies on `SYNC-G-102`, `SYNC-G-403` |
+| SYNC-S-007 | Not met | Cursor and confirmation | Relies on `SYNC-G-309`, `SYNC-G-803`, `SYNC-G-1005` |
+| SYNC-S-008 | Not met | Reset and versioning | Relies on `SYNC-G-101`, `SYNC-G-807` |
+| SYNC-S-009 | Not met | Rejections | Relies on `SYNC-G-601`, `SYNC-G-1003` |
+| SYNC-S-010 | Not met | Multiple tabs | Relies on `SYNC-G-901` |
+| SYNC-S-011 | Not met | Cursor and confirmation | Relies on `SYNC-G-318`, `SYNC-G-403` |
+| SYNC-S-012 | Not met | Cursor and confirmation | Relies on `SYNC-G-302`, `SYNC-G-311` |
+| SYNC-S-013 | Not met | Mutation model | Relies on `SYNC-G-101`, `SYNC-G-102` |
+| SYNC-S-014 | Not met | Concurrency | Relies on `SYNC-G-508`, `SYNC-G-601`, `SYNC-G-604` |
+| SYNC-S-015 | Not met | Transparency API | Relies on `SYNC-G-104`, `SYNC-G-1002`, `SYNC-G-1007`, `SYNC-G-1010` |
+| SYNC-S-016 | Not met | Initial sync | Relies on `SYNC-G-204`, `SYNC-G-205`, `SYNC-G-206` |
+| SYNC-S-017 | Not met | Initial sync | Relies on `SYNC-G-205`, `SYNC-G-307`, `SYNC-G-1009` |
+| SYNC-S-018 | Not met | Reset and versioning | Relies on `SYNC-G-804`, `SYNC-G-806` |
+| SYNC-S-019 | Not met | Visibility | Relies on `SYNC-G-705`, `SYNC-G-302`, `SYNC-G-205` |
+| SYNC-S-020 | Not met | Mutation model | Relies on `SYNC-G-102`, `SYNC-G-107`, `SYNC-G-303` |
+| SYNC-S-021 | Not met | Local storage and users | Relies on `SYNC-G-106`, `SYNC-G-103` |
+| SYNC-S-022 | Not met | Queue and durability | Relies on `SYNC-G-108` |
+| SYNC-S-023 | Not met | Local storage and users | Relies on `SYNC-G-105` |
+| SYNC-S-024 | Not met | Cursor and confirmation | Relies on `SYNC-G-309` |
+| SYNC-S-025 | Not met | Cursor and confirmation | Relies on `SYNC-G-308`, `SYNC-G-302` |
+| SYNC-S-026 | Not met | Rejections | Relies on `SYNC-G-601`, `SYNC-G-1003` |
+| SYNC-S-027 | Not met | Transparency API | Relies on `SYNC-G-1009`, `SYNC-G-206`, `SYNC-G-1003` |
+| SYNC-S-028 | Not met | Visibility | Relies on `SYNC-G-705` |
