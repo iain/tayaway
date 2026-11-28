@@ -1,0 +1,120 @@
+# frozen_string_literal: true
+
+require "spec_helper"
+
+RSpec.describe Sync::Pull do
+  let(:workspace) { TestFactories.workspace }
+  let(:user) { TestFactories.user }
+  let(:scope) { "workspace:#{workspace[:id]}" }
+
+  before do
+    DB.run("SET CONSTRAINTS ALL IMMEDIATE")
+    TestFactories.workspace_membership(workspace: workspace, user: user, role: "admin")
+  end
+
+  def pull(cursor, scope_name = scope, now: Time.now)
+    described_class.call(scope: scope_name, cursor: cursor, user_id: user[:id], now: now).value!
+  end
+
+  def object_ids(message, type)
+    message[:objects].select { |o| o[:objectType] == type }.map { |o| o[:id] }
+  end
+
+  it "sends everything, with a cursor, to a client without one" do
+    list = TestFactories.task_list(workspace: workspace, user: user)
+
+    message = pull(nil)
+
+    expect(message).to include(type: "sync", scope: scope, from: nil, reset: true)
+    expect(object_ids(message, "taskList")).to eq([list[:id].to_s])
+    expect(message[:to]).to be_a(String)
+  end
+
+  it "sends only what changed since the client's cursor" do
+    TestFactories.task_list(workspace: workspace, user: user)
+    cursor = pull(nil)[:to]
+    added = TestFactories.task_list(workspace: workspace, user: user)
+
+    message = pull(cursor)
+
+    expect(message).to include(from: cursor, reset: false)
+    expect(object_ids(message, "taskList")).to eq([added[:id].to_s])
+  end
+
+  it "[SYNC-G-308] answers a client at the head with nothing new and the same cursor" do
+    cursor = pull(nil)[:to]
+
+    message = pull(cursor)
+
+    expect(message).to include(from: cursor, to: cursor, objects: [], deleted: [])
+  end
+
+  it "[SYNC-G-313] decides the periodic full sync from the server's clock alone" do
+    cursor = pull(nil)[:to]
+
+    expect(pull(cursor, now: Time.now + (21 * 3600))[:reset]).to be(false)
+    expect(pull(cursor, now: Time.now + (25 * 3600))[:reset]).to be(true)
+  end
+
+  describe "[SYNC-G-309] resets a cursor it can't bring up to date" do
+    it "from another epoch, as after restoring a backup" do
+      cursor = pull(nil)[:to]
+      DB[:sync_scopes].where(scope: scope).update(epoch: Sequel.function(:gen_random_uuid))
+
+      expect(pull(cursor)[:reset]).to be(true)
+    end
+
+    it "from behind the compaction horizon" do
+      TestFactories.task_list(workspace: workspace, user: user)
+      cursor = pull(nil)[:to]
+      TestFactories.task_list(workspace: workspace, user: user)
+      DB[:sync_scopes].where(scope: scope).update(horizon: Sequel[:seq])
+
+      expect(pull(cursor)[:reset]).to be(true)
+    end
+
+    it "ahead of the scope's counter" do
+      fields = Sync::Cursor.decode(pull(nil)[:to])
+      ahead = Sync::Cursor.encode(scope: scope, epoch: fields.epoch, seq: fields.seq + 5, full_due_at: fields.full_due_at)
+
+      expect(pull(ahead)[:reset]).to be(true)
+    end
+
+    it "for another scope" do
+      other = TestFactories.workspace
+      TestFactories.workspace_membership(workspace: other, user: user)
+      cursor = pull(nil, "workspace:#{other[:id]}")[:to]
+
+      expect(pull(cursor)[:reset]).to be(true)
+    end
+  end
+
+  it "keeps the full-sync due time across partial pulls" do
+    cursor = pull(nil)[:to]
+    TestFactories.task_list(workspace: workspace, user: user)
+
+    expect(Sync::Cursor.decode(pull(cursor)[:to]).full_due_at).to eq(Sync::Cursor.decode(cursor).full_due_at)
+  end
+
+  it "sends the user's own scope: workspaces, memberships and notifications" do
+    TestFactories.notification(user: user, workspace: workspace)
+
+    message = pull(nil, "user:#{user[:id]}")
+
+    expect(message[:objects].map { |o| o[:objectType] }.uniq).to contain_exactly("workspace", "member", "notification")
+  end
+
+  it "[SYNC-G-701] refuses a workspace the user isn't a member of" do
+    other = TestFactories.workspace
+
+    result = described_class.call(scope: "workspace:#{other[:id]}", cursor: nil, user_id: user[:id])
+
+    expect(result.failure.code).to eq(:forbidden)
+  end
+
+  it "refuses another user's scope" do
+    result = described_class.call(scope: "user:#{SecureRandom.uuid}", cursor: nil, user_id: user[:id])
+
+    expect(result.failure.code).to eq(:forbidden)
+  end
+end

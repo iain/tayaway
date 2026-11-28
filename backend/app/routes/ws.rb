@@ -45,7 +45,14 @@ class App
         next
       end
 
-      connection_id = Websocket::ConnectionManager.instance.register(connection, user_id, session_id)
+      protocol_version = ClientProtocol.parse(client_version)
+      connection_id = Websocket::ConnectionManager.instance.register(
+        connection, user_id, session_id, protocol_version: protocol_version
+      )
+      # Protocol 3 clients pull each scope they follow, from their own
+      # cursor, after the authenticated message; the rest gets the
+      # timestamp syncs further down.
+      pulls = protocol_version >= Websocket::ConnectionManager::Connection::PULL_PROTOCOL_VERSION
 
       # Fetch every workspace the user belongs to AND every membership in one
       # parallel pass. We need both at auth: workspace_ids to populate the
@@ -91,7 +98,7 @@ class App
         userId: user_id.to_s,
         workspaceIds: workspace_ids
       }
-      auth_message[:initialWorkspaceId] = synced_workspace_id if synced_workspace_id
+      auth_message[:initialWorkspaceId] = synced_workspace_id if synced_workspace_id && !pulls
       connection.write(auth_message.to_json)
       connection.write({ type: "pong", gitSha: APP_CONFIG.git_sha }.to_json)
 
@@ -100,14 +107,16 @@ class App
       # notification backlog. Cross-workspace personal events ride the user
       # topic and merge into the same pool. Pass the already-loaded
       # workspaces + memberships through to avoid duplicate queries.
-      personal_sync = Sync::PersonalSync.call(
-        user_id: user_id, workspaces: workspaces, memberships: memberships
-      )
-      connection.write({ type: "sync", data: personal_sync }.to_json)
+      unless pulls
+        personal_sync = Sync::PersonalSync.call(
+          user_id: user_id, workspaces: workspaces, memberships: memberships
+        )
+        connection.write({ type: "sync", data: personal_sync }.to_json)
+      end
 
       # If we have a valid initial workspace, send its workspace-scoped sync.
       # Subscription is already in place from the bulk subscribe above.
-      if synced_workspace_id
+      if synced_workspace_id && !pulls
         membership = memberships_by_workspace[synced_workspace_id]
         since_time = Websocket::MessageHandler.safe_parse_time(initial_since)
         sync_result = Sync::WorkspaceSync.call(workspace_id: synced_workspace_id, since: since_time, membership: membership)

@@ -82,8 +82,23 @@ RSpec.describe Sync::ChangeLog do
       newcomer = TestFactories.user
       TestFactories.workspace_membership(workspace: workspace, user: newcomer)
 
-      expect(entries("user:#{newcomer[:id]}").map { |e| e[:object_type] }).to eq(["member"])
+      expect(entries("user:#{newcomer[:id]}").map { |e| e[:object_type] }).to eq(%w[member workspace])
       expect(entries.last[:object_type]).to eq("member")
+    end
+
+    it "logs workspace changes in every member's own scope, for their workspace list" do
+      DB[:workspaces].where(id: workspace[:id]).update(name: "Renamed")
+
+      expect(entries("user:#{user[:id]}").last).to include(object_type: "workspace", object_id: workspace[:id])
+    end
+
+    it "brings a new member the workspace itself, and takes it away when they leave" do
+      newcomer = TestFactories.user
+      joined = TestFactories.workspace_membership(workspace: workspace, user: newcomer)
+      DB[:workspace_memberships].where(id: joined[:id]).delete
+
+      expect(entries("user:#{newcomer[:id]}").map { |e| [e[:object_type], e[:op]] })
+        .to eq([%w[member upsert], %w[workspace upsert], %w[member delete], %w[workspace delete]])
     end
 
     it "logs notifications in the user's scope" do

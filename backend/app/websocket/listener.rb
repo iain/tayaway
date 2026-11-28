@@ -55,6 +55,18 @@ module Websocket
         model_class.find(object_id)
       end
 
+      # Change-log pokes (protocol 3 clients) are cheap and debounced;
+      # object notifications (older clients) load and serialise the object.
+      def route(channel, payload, connections)
+        if channel == SyncPoker::CHANNEL
+          SyncPoker.poke(payload, connections)
+        else
+          semaphore.async do
+            handle_notification(payload, connections)
+          end
+        end
+      end
+
       def handle_notification(payload, connections = ConnectionManager.instance)
         data = JSON.parse(payload, symbolize_names: true)
         object_type = data[:objectType]
@@ -192,11 +204,9 @@ module Websocket
       end
 
       def listen_once(connections)
-        APP_LOGGER.info { "[Listener] Listening on #{CHANNEL}" }
-        DB.listen(CHANNEL, loop: true) do |_channel, _pid, payload|
-          semaphore.async do
-            handle_notification(payload, connections)
-          end
+        APP_LOGGER.info { "[Listener] Listening on #{CHANNEL} and #{SyncPoker::CHANNEL}" }
+        DB.listen([CHANNEL, SyncPoker::CHANNEL], loop: true) do |channel, _pid, payload|
+          route(channel, payload, connections)
         end
       end
     end

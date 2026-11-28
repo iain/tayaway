@@ -38,6 +38,8 @@ module Websocket
             # the client reconnects and gets a fresh sync.
             close_connection(connection)
           end
+        when "pull"
+          Websocket::PullDelivery.call(Websocket::ConnectionManager.instance, connection_id, data[:scope].to_s, cursor: data[:cursor])
         when "switch_workspace"
           switch_workspace(connection, user_id, data[:workspaceId], data[:since])
         else
