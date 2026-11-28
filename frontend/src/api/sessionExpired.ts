@@ -15,7 +15,7 @@ export async function handleSessionExpired(): Promise<void> {
     authStore.$reset()
 
     const { teardownSession } = await import('@/api/teardownSession')
-    await teardownSession()
+    await teardownSession({ keepQueue: true })
 
     const { default: router } = await import('@/router')
     await router.push({ name: 'login', query: { reason: 'session_revoked' } })

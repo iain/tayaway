@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useSignOut } from '@/composables/useSignOut'
 import {
   computed,
   onBeforeUnmount,
@@ -267,10 +268,7 @@ function isActive(routeName: string): boolean {
   return currentName === routeName
 }
 
-async function handleSignOut() {
-  await authStore.logout()
-  router.push('/login')
-}
+const { signOut: handleSignOut } = useSignOut()
 </script>
 
 <template>

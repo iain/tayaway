@@ -105,21 +105,20 @@ describe('handleSessionExpired', () => {
     expect(mockDisconnect).toHaveBeenCalledOnce()
   })
 
-  it('resets the command queue', async () => {
+  // The queue keeps a command the server refused with 401; the same user
+  // signing in again resumes it.
+  it('[SYNC-G-108] keeps queued changes for after the user signs in again', async () => {
     await callHandler()
-    expect(mockCommandQueueReset).toHaveBeenCalledOnce()
+    expect(mockCommandQueueReset).not.toHaveBeenCalled()
   })
 
-  // The queue keeps a command the server refused with 401, then this flow
-  // deletes it without telling the user.
-  it(
-    '[SYNC-G-108] keeps queued changes for after the user signs in again',
-    { tags: ['known-gap'] },
-    async () => {
-      await callHandler()
-      expect(mockCommandQueueReset).not.toHaveBeenCalled()
-    }
-  )
+  // The marker is how the next sign-in tells whether the kept queue belongs
+  // to the user signing in.
+  it('[SYNC-G-106] remembers whose queue it kept', async () => {
+    localStorage.setItem('tayaway_last_user_id', 'user-1')
+    await callHandler()
+    expect(localStorage.getItem('tayaway_last_user_id')).toBe('user-1')
+  })
 
   it('clears IndexedDB pool cache', async () => {
     await callHandler()

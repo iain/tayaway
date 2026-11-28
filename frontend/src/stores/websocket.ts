@@ -134,6 +134,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
   const PING_INTERVAL_MS = 10_000
   const PONG_TIMEOUT_MS = 5_000
   let reconnectAttempts = 0
+  const MIN_RECONNECT_DELAY_MS = 500
   const gitSha = ref<string | null>(null)
 
   const isConnected = computed(() => state.value === 'authenticated')
@@ -498,9 +499,10 @@ export const useWebSocketStore = defineStore('websocket', () => {
   }
 
   function scheduleReconnect(): void {
-    const baseDelay = Math.min(1000 * Math.pow(2, reconnectAttempts), 30000)
-    const jitter = Math.random() * 1000
-    const delay = baseDelay + jitter
+    const backoff = Math.min(1000 * Math.pow(2, reconnectAttempts), 30000)
+    // "Full jitter": anywhere up to the backoff, so the clients a deploy
+    // disconnects together don't all reconnect together (SYNC-G-1108).
+    const delay = Math.max(MIN_RECONNECT_DELAY_MS, Math.random() * backoff)
     // Cap the counter so it doesn't grow unbounded during long offline
     // stretches. The delay itself is already saturated well before this.
     reconnectAttempts = Math.min(reconnectAttempts + 1, 32)
