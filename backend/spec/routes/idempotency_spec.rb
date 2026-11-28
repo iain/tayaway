@@ -109,6 +109,14 @@ RSpec.describe "Idempotency-Key handling" do
     expect(body["error"]).to match(/in flight/i)
   end
 
+  it "[SYNC-G-102] marks the in-flight conflict as retryable, unlike other conflicts" do
+    allow(Idempotency).to receive(:wrap).and_raise(Idempotency::ConflictError, "in flight")
+
+    post_expense(key: idempotency_key)
+
+    expect(last_response.headers["Retry-After"]).to eq("1")
+  end
+
   it "skips idempotency handling when no header is sent" do
     post "/api/expenses",
          { event_id: event[:id], description: "Groceries", amount: 75.50,

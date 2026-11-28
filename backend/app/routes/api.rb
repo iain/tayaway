@@ -20,6 +20,9 @@ class App
       end
     rescue Idempotency::ConflictError
       response.status = 409
+      # Retry-After is what tells this conflict apart from a ServiceError
+      # conflict: the client retries it instead of rejecting the command.
+      response["Retry-After"] = "1"
       { error: "Request with this idempotency key is still in flight" }
     end
   end
