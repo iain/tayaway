@@ -1,0 +1,96 @@
+# frozen_string_literal: true
+
+require "spec_helper"
+
+# Protocol 3 connections follow scopes by cursor (doc/sync/protocol-
+# redesign.md, section 2) instead of receiving broadcasts.
+RSpec.describe Websocket::PullDelivery do
+  let(:manager) { Websocket::ConnectionManager.instance }
+  let(:workspace) { TestFactories.workspace }
+  let(:user) { TestFactories.user }
+  let(:scope) { "workspace:#{workspace[:id]}" }
+  let(:socket) { flushable_socket }
+  let!(:connection_id) { manager.register(socket, user[:id], nil, protocol_version: 3) }
+
+  before do
+    DB.run("SET CONSTRAINTS ALL IMMEDIATE")
+    TestFactories.workspace_membership(workspace: workspace, user: user)
+  end
+
+  after { manager.unregister(connection_id) }
+
+  def flushable_socket
+    Class.new do
+      attr_reader :written
+
+      def initialize = @written = []
+      def write(message) = @written << JSON.parse(message, symbolize_names: true)
+      def flush = nil
+      def close(*) = nil
+    end.new
+  end
+
+  it "answers a pull with the scope's changes and remembers the cursor it sent" do
+    described_class.call(manager, connection_id, scope, cursor: nil)
+
+    message = socket.written.last
+    expect(message).to include(type: "sync", scope: scope, reset: true)
+    expect(manager.cursor_for(connection_id, scope)).to eq(message[:to])
+  end
+
+  it "brings a following connection up to date when its scope changes" do
+    described_class.call(manager, connection_id, scope, cursor: nil)
+    list = TestFactories.task_list(workspace: workspace, user: user)
+
+    Websocket::SyncPoker.deliver(scope, manager)
+
+    expect(socket.written.last[:objects].map { |o| o[:id] }).to include(list[:id].to_s)
+  end
+
+  it "[SYNC-G-312] chains each message to the one before it" do
+    described_class.call(manager, connection_id, scope, cursor: nil)
+    TestFactories.task_list(workspace: workspace, user: user)
+    Websocket::SyncPoker.deliver(scope, manager)
+
+    first, second = socket.written.last(2)
+    expect(second[:from]).to eq(first[:to])
+  end
+
+  it "sends nothing for a poke that brings nothing new" do
+    described_class.call(manager, connection_id, scope, cursor: nil)
+
+    expect { Websocket::SyncPoker.deliver(scope, manager) }.not_to(change { socket.written.size })
+  end
+
+  it "only pokes connections that follow the scope" do
+    other = TestFactories.workspace
+    TestFactories.workspace_membership(workspace: other, user: user)
+    described_class.call(manager, connection_id, "workspace:#{other[:id]}", cursor: nil)
+
+    expect { Websocket::SyncPoker.deliver(scope, manager) }.not_to(change { socket.written.size })
+  end
+
+  it "reports a scope the user may not follow" do
+    other = TestFactories.workspace
+
+    described_class.call(manager, connection_id, "workspace:#{other[:id]}", cursor: nil)
+
+    expect(socket.written.last).to include(type: "sync_error", scope: "workspace:#{other[:id]}")
+  end
+
+  it "[SYNC-G-304] leaves protocol 3 connections out of broadcasts" do
+    manager.subscribe(connection_id, Topic.workspace(workspace[:id]))
+
+    manager.broadcast(Topic.workspace(workspace[:id]), { type: "broadcast" })
+
+    expect(socket.written).to be_empty
+  end
+
+  describe "the pull message" do
+    it "is answered through the connection" do
+      Websocket::MessageHandler.handle(socket, connection_id, user[:id], { type: "pull", scope: scope, cursor: nil }.to_json)
+
+      expect(socket.written.last).to include(type: "sync", scope: scope)
+    end
+  end
+end

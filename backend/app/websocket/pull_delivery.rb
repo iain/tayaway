@@ -1,0 +1,37 @@
+# frozen_string_literal: true
+
+module Websocket
+  # Runs a Sync::Pull for one connection and sends the answer: for a `pull`
+  # message (with the client's cursor) and for a poke (with the cursor last
+  # sent). Holding the connection's pull lock keeps the stored cursor equal
+  # to the last one sent, so messages chain by from/to (SYNC-G-312).
+  module PullDelivery
+    STORED = Object.new.freeze
+
+    class << self
+      def call(connections, connection_id, scope, cursor: STORED)
+        connections.with_pull_lock(connection_id) do
+          deliver(connections, connection_id, scope, cursor)
+        end
+      end
+
+      private
+
+      def deliver(connections, connection_id, scope, cursor)
+        poke = cursor.equal?(STORED)
+        from = poke ? connections.cursor_for(connection_id, scope) : cursor
+        result = Sync::Pull.call(scope: scope, cursor: from, user_id: connections.user_id_for(connection_id))
+        if result.success?
+          message = result.value!
+          # A poke for changes this connection can't see, or already has
+          if !poke || message[:to] != from
+            connections.write_to(connection_id, message)
+            connections.set_cursor(connection_id, scope, message[:to])
+          end
+        else
+          connections.write_to(connection_id, { type: "sync_error", scope: scope, message: result.failure.message })
+        end
+      end
+    end
+  end
+end
