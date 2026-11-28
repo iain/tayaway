@@ -10,6 +10,7 @@ module Websocket
 
     class << self
       def call(connections, connection_id, scope, cursor: STORED)
+        connections.follow(connection_id, scope) unless cursor.equal?(STORED)
         connections.with_pull_lock(connection_id) do
           deliver(connections, connection_id, scope, cursor)
         end
@@ -29,6 +30,7 @@ module Websocket
             connections.set_cursor(connection_id, scope, message[:to])
           end
         else
+          connections.unfollow(connection_id, scope)
           connections.write_to(connection_id, { type: "sync_error", scope: scope, message: result.failure.message })
         end
       end

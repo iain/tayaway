@@ -206,6 +206,19 @@ module Websocket
       @mutex.synchronize { @connections[connection_id]&.cursors&.[]=(scope, cursor) }
     end
 
+    # Follows a scope before its first answer exists, so a poke during that
+    # pull waits for it (on the pull lock) instead of skipping it.
+    def follow(connection_id, scope)
+      @mutex.synchronize do
+        cursors = @connections[connection_id]&.cursors
+        cursors[scope] = nil if cursors && !cursors.key?(scope)
+      end
+    end
+
+    def unfollow(connection_id, scope)
+      @mutex.synchronize { @connections[connection_id]&.cursors&.delete(scope) }
+    end
+
     # Connections following a scope by cursor, for SyncPoker.
     def pullers_for(scope)
       @mutex.synchronize do

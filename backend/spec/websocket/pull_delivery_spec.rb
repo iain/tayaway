@@ -56,6 +56,26 @@ RSpec.describe Websocket::PullDelivery do
     expect(second[:from]).to eq(first[:to])
   end
 
+  # A change that commits while the connection's first pull is running is
+  # missing from that pull's answer; its poke must still reach the
+  # connection once the pull has stored its cursor.
+  it "follows a scope from the moment its pull starts" do
+    allow(Sync::Pull).to receive(:call).and_wrap_original do |original, **args|
+      expect(manager.pullers_for(scope)).to include(connection_id)
+      original.call(**args)
+    end
+
+    described_class.call(manager, connection_id, scope, cursor: nil)
+  end
+
+  it "stops following a scope it may not follow" do
+    other = "workspace:#{TestFactories.workspace[:id]}"
+
+    described_class.call(manager, connection_id, other, cursor: nil)
+
+    expect(manager.pullers_for(other)).to be_empty
+  end
+
   it "sends nothing for a poke that brings nothing new" do
     described_class.call(manager, connection_id, scope, cursor: nil)
 
