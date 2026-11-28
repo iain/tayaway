@@ -119,3 +119,32 @@ RSpec.describe "Idempotency-Key handling" do
     expect(DB[:idempotency_keys].count).to eq(0)
   end
 end
+
+RSpec.describe "[SYNC-G-102] Idempotency after the retention window" do
+  let(:user) { TestFactories.user }
+  let(:session) { TestFactories.session(user: user) }
+  let(:headers) do
+    { "HTTP_COOKIE" => "session_token=#{session[:token]}", "HTTP_X_CSRF_PROTECTION" => "1",
+      "CONTENT_TYPE" => "application/json" }
+  end
+  let(:workspace) { TestFactories.workspace }
+  let(:event) { TestFactories.event(workspace: workspace, user: user, name: "Original") }
+
+  before { TestFactories.workspace_membership(workspace: workspace, user: user) }
+
+  def rename(name, key:)
+    put "/api/events/#{event[:id]}", { name: name }.to_json, headers.merge("HTTP_IDEMPOTENCY_KEY" => key)
+  end
+
+  # A client offline for days still holds the command whose response it lost.
+  it "does not apply a retried mutation a second time once its key has expired", :known_gap do
+    key = SecureRandom.uuid
+    rename("Mine", key: key)
+    DB[:events].where(id: event[:id]).update(name: "Theirs", updated_at: Time.now)
+    Maintenance::PruneExpired.call(now: Time.now + Maintenance::PruneExpired::IDEMPOTENCY_TTL + 60)
+
+    rename("Mine", key: key)
+
+    expect(DB[:events].where(id: event[:id]).get(:name)).to eq("Theirs")
+  end
+end
