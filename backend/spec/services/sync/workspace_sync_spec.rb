@@ -60,7 +60,7 @@ RSpec.describe Sync::WorkspaceSync do
   # pool is keyed by client types (camelCase) — cascadeRemove silently no-ops
   # on an unknown type, so the payload must carry client types or multi-word
   # deletions never prune.
-  it "returns deleted items on partial sync, typed for the client" do
+  it "[SYNC-G-303] returns deleted items on partial sync, typed for the client" do
     event = TestFactories.event(workspace: workspace, user: user)
     event_id = event[:id].to_s
     assignment_id = SecureRandom.uuid

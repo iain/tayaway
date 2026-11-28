@@ -58,7 +58,7 @@ RSpec.describe Idempotency do
   end
 
   describe ".wrap (transactional invariant)" do
-    it "rolls back the cache row when the route raises after a DB write" do
+    it "[SYNC-G-102] rolls back the cache row when the route raises after a DB write" do
       initial = DB[:rate_limits].count
 
       expect {
@@ -178,7 +178,7 @@ RSpec.describe Idempotency do
   end
 
   describe ".wrap (concurrent retry)" do
-    it "rolls back its own mutation and replays when the cache insert conflicts" do
+    it "[SYNC-G-102] rolls back its own mutation and replays when the cache insert conflicts" do
       # Pre-seed a winning row from a "concurrent" request.
       winning_body = '{"winner":true}'
       DB[:idempotency_keys].insert(

@@ -174,7 +174,7 @@ describe('commandQueue store', () => {
       )
     })
 
-    it('persists command to db before executing', async () => {
+    it('[SYNC-G-101] persists command to db before executing', async () => {
       const store = useCommandQueueStore()
       mockedApi.put.mockResolvedValueOnce(okResponse(null))
 
@@ -330,7 +330,7 @@ describe('commandQueue store', () => {
       expect(store.pendingCount).toBe(0)
     })
 
-    it('keeps command in db and throws CommandQueuedError on 401', async () => {
+    it('[SYNC-G-108] keeps command in db and throws CommandQueuedError on 401', async () => {
       const store = useCommandQueueStore()
       mockedApi.post.mockRejectedValueOnce({ status: 401 })
 
@@ -343,7 +343,7 @@ describe('commandQueue store', () => {
       expect(store.pendingCount).toBe(1)
     })
 
-    it('keeps command in db and throws CommandQueuedError on 426', async () => {
+    it('[SYNC-G-802] keeps command in db and throws CommandQueuedError on 426', async () => {
       const store = useCommandQueueStore()
       mockedApi.post.mockRejectedValueOnce({
         status: 426,
@@ -419,7 +419,7 @@ describe('commandQueue store', () => {
       expect(store.pendingCount).toBe(0)
     })
 
-    it('stops processing on network error and keeps remaining commands', async () => {
+    it('[SYNC-G-104] stops processing on network error and keeps remaining commands', async () => {
       const store = useCommandQueueStore()
       store.pendingCount = 2
 
@@ -519,7 +519,7 @@ describe('commandQueue store', () => {
       expect(store.pendingCount).toBe(1)
     })
 
-    it('removes failed server-error commands and continues with next', async () => {
+    it('[SYNC-G-603] removes failed server-error commands and continues with next', async () => {
       const store = useCommandQueueStore()
       store.pendingCount = 2
 
@@ -630,7 +630,7 @@ describe('commandQueue store', () => {
       vi.useRealTimers()
     })
 
-    it('handles auth errors by stopping and keeping commands', async () => {
+    it('[SYNC-G-108] handles auth errors by stopping and keeping commands', async () => {
       const store = useCommandQueueStore()
       store.pendingCount = 1
 
@@ -654,7 +654,7 @@ describe('commandQueue store', () => {
       expect(store.pendingCount).toBe(1)
     })
 
-    it('stops on 426 and keeps commands for replay after the forced update', async () => {
+    it('[SYNC-G-802] stops on 426 and keeps commands for replay after the forced update', async () => {
       const store = useCommandQueueStore()
       store.pendingCount = 2
 
@@ -936,7 +936,7 @@ describe('commandQueue store', () => {
       expect(store.pendingCount).toBe(0)
     })
 
-    it('treats a 404 on a DELETE replay as success — no rollback, no toast', async () => {
+    it('[SYNC-G-303] treats a 404 on a DELETE replay as success — no rollback, no toast', async () => {
       const store = useCommandQueueStore()
       const pool = useObjectPoolStore()
       vi.mocked(getPendingCommands).mockResolvedValueOnce([
@@ -973,7 +973,7 @@ describe('commandQueue store', () => {
   // reconciliation full sync re-delivering the not-yet-deleted row) must
   // not resurrect it while the delete is still waiting to replay.
   describe('pending-destroy suppression', () => {
-    it('suppresses resurrection of a queued destroy until the replay lands', async () => {
+    it('[SYNC-G-303] suppresses resurrection of a queued destroy until the replay lands', async () => {
       vi.useFakeTimers()
       websocketMocks.state = 'authenticated'
       const store = useCommandQueueStore()
@@ -1101,7 +1101,7 @@ describe('commandQueue store', () => {
     // The command row is written before the direct request goes out, so a
     // concurrently-triggered drain could replay it — a duplicate request
     // whose double success corrupts pendingCount.
-    it('does not replay a command whose direct request is still in flight', async () => {
+    it('[SYNC-G-102] does not replay a command whose direct request is still in flight', async () => {
       const store = useCommandQueueStore()
 
       let resolveDirect!: (v: ApiResponse<unknown>) => void
@@ -1145,7 +1145,7 @@ describe('commandQueue store', () => {
       vi.useRealTimers()
     })
 
-    it('schedules a retry when a command is queued while online, and replays it', async () => {
+    it('[SYNC-G-104] schedules a retry when a command is queued while online, and replays it', async () => {
       vi.useFakeTimers()
       websocketMocks.state = 'authenticated'
       const store = useCommandQueueStore()
@@ -1272,7 +1272,7 @@ describe('commandQueue store', () => {
       expect(store.pendingCount).toBe(3)
     })
 
-    it('triggers processQueue when there are pending commands', async () => {
+    it('[SYNC-G-101] triggers processQueue when there are pending commands', async () => {
       vi.mocked(getPendingCommands).mockResolvedValueOnce([storedCommand('a')])
 
       const store = useCommandQueueStore()

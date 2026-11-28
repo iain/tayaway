@@ -55,7 +55,7 @@ test.describe('Offline command queue', () => {
     await apiContext.dispose()
   })
 
-  test('replays a queued change on its own once the network recovers', async ({
+  test('[SYNC-G-104] replays a queued change on its own once the network recovers', async ({
     page,
     playwright,
   }) => {

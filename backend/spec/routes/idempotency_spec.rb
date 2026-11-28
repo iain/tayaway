@@ -35,7 +35,7 @@ RSpec.describe "Idempotency-Key handling" do
     expect(last_response.status).to eq(201)
   end
 
-  it "replays the cached response on a duplicate request without re-running the service" do
+  it "[SYNC-G-102] replays the cached response on a duplicate request without re-running the service" do
     allow(Expenses::Create).to receive(:call).and_call_original
 
     post_expense(key: idempotency_key)

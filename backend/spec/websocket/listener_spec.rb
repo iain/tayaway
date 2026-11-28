@@ -103,7 +103,7 @@ RSpec.describe Websocket::Listener do
         )
       end
 
-      it "bootstraps a freshly-added member: subscribes their connections + ships a WorkspaceSync before the workspace broadcast" do
+      it "[SYNC-G-704] bootstraps a freshly-added member: subscribes their connections + ships a WorkspaceSync before the workspace broadcast" do
         # This is the new-workspace bootstrap path: the user is freshly
         # added to a workspace, their existing connections are not yet
         # subscribed to its topic. The Listener subscribes them, loads

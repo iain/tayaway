@@ -336,7 +336,7 @@ describe('useWebSocketStore — reconnect spread', () => {
 
 // ---- Cascade delete tests --------------------------------------------------
 
-describe('websocket store — cascade delete', () => {
+describe('[SYNC-G-303] websocket store — cascade delete', () => {
   beforeEach(async () => {
     installWebSocketMock()
     setActivePinia(createPinia())
@@ -774,7 +774,7 @@ describe('useWebSocketStore — reconciliation cursor', () => {
   // Cursors must advance only after the payload actually applied — an
   // exception mid-apply with an advanced cursor permanently skips the
   // failed window on every later partial sync.
-  it('does not advance the cursor when applying the sync throws', async () => {
+  it('[SYNC-G-316] does not advance the cursor when applying the sync throws', async () => {
     await store.connect()
     const pool = useObjectPoolStore()
     vi.spyOn(pool, 'applyUpdate').mockImplementation(() => {
@@ -1087,7 +1087,7 @@ describe('useWebSocketStore — protocol version gate', () => {
     expect(lastSocket.url).toContain(`&v=${PROTOCOL_VERSION}`)
   })
 
-  it('hands update_required messages to the update-required flow', async () => {
+  it('[SYNC-G-802] hands update_required messages to the update-required flow', async () => {
     const { useWebSocketStore } = await import('./websocket')
     const store = useWebSocketStore()
     await store.connect()
@@ -1120,7 +1120,7 @@ describe('useWebSocketStore — pong timeout', () => {
     vi.resetModules()
   })
 
-  it('forces a reconnect when no pong arrives within the timeout', async () => {
+  it('[SYNC-G-1006] forces a reconnect when no pong arrives within the timeout', async () => {
     const { useWebSocketStore } = await import('./websocket')
     const store = useWebSocketStore()
     await store.connect()
@@ -1147,7 +1147,7 @@ describe('useWebSocketStore — pong timeout', () => {
     expect(closeSpy).toHaveBeenCalled()
   })
 
-  it('pings immediately when the tab becomes visible and reconnects if no pong follows', async () => {
+  it('[SYNC-G-1006] pings immediately when the tab becomes visible and reconnects if no pong follows', async () => {
     // A tab that was frozen in the background can resume on a socket the
     // server has already pruned. Waiting for the next 30s interval tick
     // leaves the user staring at stale data — probe liveness right away.

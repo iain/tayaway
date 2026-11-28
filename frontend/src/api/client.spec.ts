@@ -227,7 +227,7 @@ describe('ApiClient 426 interceptor', () => {
     vi.unstubAllGlobals()
   })
 
-  it('switches into the update-required flow on 426', async () => {
+  it('[SYNC-G-802] switches into the update-required flow on 426', async () => {
     mockFetchResponse(426, { error: 'Client update required' }, false)
 
     await expect(rawApi.get('/events')).rejects.toMatchObject({ status: 426 })

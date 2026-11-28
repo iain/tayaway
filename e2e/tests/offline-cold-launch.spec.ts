@@ -12,7 +12,7 @@ import {
 const PREVIEW_BASE = 'http://localhost:5175'
 
 test.describe('Offline cold-launch', () => {
-  test('dashboard still renders after reload while offline', async ({
+  test('[SYNC-G-201] dashboard still renders after reload while offline', async ({
     page,
     context,
     request,
