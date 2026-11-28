@@ -805,9 +805,11 @@ Each guarantee and scenario gets one status, the first that applies:
 - **Failing:** a tagged test failed unexpectedly.
 - **Known gap:** a tagged test is marked as expected to fail and still does.
 - **Covered:** a tagged test passed.
-- **Uncovered:** no tagged test ran. Reported; becomes a CI gate once the spec is agreed.
+- Otherwise the code-read status from [inventory.md](inventory.md): **Not met**, **Unknown** or **Believed met**. An ID missing from it is Unknown.
 
-The run fails when a test is tagged with an ID it may not use: one not defined here, a retired one, or a principle (principles are realised through guarantees and aren't coverage targets).
+The report also counts open gaps per workstream, taken from inventory.md.
+
+The run fails when a test or an inventory entry points at an ID it may not use: one not defined here, a retired one, or a principle (principles are realised through guarantees and aren't coverage targets). It also fails on an inventory entry with an unrecognised status or a duplicate ID.
 
 A scenario counts as covered only by an end-to-end test; tagging a scenario in another runner is an error. A guarantee needs its own tagged test; being listed under a covered scenario is not enough.
 
@@ -835,6 +837,7 @@ To be reorganised once this spec settles: principles move here, implementation s
 - [protocol-redesign.md](protocol-redesign.md): design of the cursor, confirmation, replay and retention (`OQ-1`, `OQ-2`, `OQ-3`, `OQ-14`).
 - [prior-art.md](prior-art.md): research behind the principles and open questions, including where sources disagree.
 - [bugs-to-verify.md](bugs-to-verify.md): suspected bugs in the current engine, each to be confirmed with a failing test.
+- [inventory.md](inventory.md): the code-read status and workstream of every ID.
 - `doc/backend-sync.md`: backend implementation (broadcasts, partial sync, `deleted_items`).
 - `doc/offline-support.md`: frontend implementation (command queue, pool, persistence).
 - `doc/connectivity-guidelines.md`: rules for writing code that stays responsive offline.
