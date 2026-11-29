@@ -23,6 +23,9 @@ module SyncMutation
   ACKED_HEADER = "HTTP_SYNC_ACKED_MUTATION_ID"
   OUTCOME_HEADER = "Sync-Mutation-Outcome"
   SCOPES_HEADER = "Sync-Mutation-Scopes"
+  # On a rejection: who changed what the mutation touched since its user
+  # saw it (SYNC-G-604)
+  CONFLICT_HEADER = "Sync-Conflict-By"
   MUTATING_METHODS = %w[POST PUT PATCH DELETE].freeze
   JSON_HEADERS = { "Content-Type" => "application/json" }.freeze
 
@@ -110,7 +113,12 @@ module SyncMutation
       end
       raise Sequel::Rollback unless captured && settled?(captured[0])
 
-      SyncOverwrites.report(seen, user, client_id) if applied?(captured[0])
+      if applied?(captured[0])
+        SyncOverwrites.report(seen, user, client_id)
+      else
+        conflict_by = SyncOverwrites.conflict_author_name(seen, user, client_id)
+        captured[1][CONFLICT_HEADER] = URI.encode_www_form_component(conflict_by) if conflict_by
+      end
 
       record(client_id, mutation_id, captured)
     end
@@ -134,7 +142,7 @@ module SyncMutation
       outcome = { client_id: client_id, mutation_id: mutation_id, response_status: status,
                   response_body: body, scopes: scopes }
       DB[:sync_mutation_outcomes].insert(outcome)
-      [status, outcome_headers(status, scopes), [body]]
+      [status, outcome_headers(status, scopes).merge(captured[1].slice(CONFLICT_HEADER)), [body]]
     end
 
     # Fires the deferred change-log triggers now, at the end of the
