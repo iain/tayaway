@@ -12,18 +12,21 @@ module SyncOverwrites
 
   class << self
     # What the object looked like before the mutation, if the request says
-    # what its user saw
-    def before(request)
+    # what its user saw. Only for an object in a workspace the user belongs
+    # to: the header is the client's word and must not reach elsewhere.
+    def before(request, user)
       raw = request.env[HEADER]
       return nil if raw.nil? || raw.empty?
 
       base = JSON.parse(URI.decode_www_form_component(raw))
       entry = ObjectRegistry::BY_CLIENT_TYPE[base["objectType"]]
-      return nil unless entry && base["values"].is_a?(Hash)
+      id = base["objectId"].to_s
+      return nil unless entry && base["values"].is_a?(Hash) && UUID::REGEX.match?(id)
 
-      Seen.new(entry: entry, id: base["objectId"], values: base["values"],
-               before: serialized(entry, base["objectId"])
-      )
+      before = serialized(entry, id)
+      return nil unless before && member?(before[:workspaceId], user.id)
+
+      Seen.new(entry: entry, id: id, values: base["values"], before: before)
     rescue JSON::ParserError, ArgumentError
       nil
     end
@@ -39,12 +42,17 @@ module SyncOverwrites
       return if replaced.empty?
 
       author = last_author(seen, client_id)
-      return if author.nil? || author == user.id.to_s
+      # Only someone who can still see the object
+      return if author.nil? || author == user.id.to_s || !member?(seen.before[:workspaceId], author)
 
       replaced.each_key { |field| notify(seen, author, user, field) }
     end
 
     private
+
+    def member?(workspace_id, user_id)
+      !workspace_id.nil? && !WorkspaceMembership.find_by_workspace_and_user(workspace_id.to_s, user_id.to_s).nil?
+    end
 
     def serialized(entry, object_id)
       object = Object.const_get(entry.model).find(object_id)

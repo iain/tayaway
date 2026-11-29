@@ -174,6 +174,24 @@ RSpec.describe "Sync mutation numbers" do
       expect(overwrite_notices.first[:data].to_s).to include("Mine")
     end
 
+    it "says nothing to an author who has since left the workspace" do
+      rename("Mine", mutation_id: 1)
+      DB[:workspace_memberships].where(workspace_id: workspace[:id], user_id: user[:id]).delete
+
+      rename_as_other("Theirs", seen: "Original")
+
+      expect(overwrite_notices).to be_empty
+    end
+
+    it "ignores a base naming an object outside the user's workspaces" do
+      foreign = TestFactories.event(workspace: TestFactories.workspace, user: TestFactories.user)
+      base = URI.encode_www_form_component({ objectType: "event", objectId: foreign[:id], values: { name: "x" } }.to_json)
+
+      request = Struct.new(:env).new({ SyncOverwrites::HEADER => base })
+
+      expect(SyncOverwrites.before(request, User.find(other[:id]))).to be_nil
+    end
+
     it "says nothing when the other user had seen the change" do
       rename("Mine", mutation_id: 1)
 
