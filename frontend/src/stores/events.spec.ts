@@ -37,6 +37,7 @@ function okResponse<T>(data: T): ApiResponse<T> {
 
 let enqueueImpl: () => Promise<ApiResponse<unknown>> = async () =>
   okResponse({ objects: [] })
+const enqueueCalls: unknown[][] = []
 
 vi.mock('@/stores/commandQueue', async () => {
   const actual = await vi.importActual<typeof import('@/stores/commandQueue')>(
@@ -45,7 +46,10 @@ vi.mock('@/stores/commandQueue', async () => {
   return {
     ...actual,
     useCommandQueueStore: () => ({
-      enqueue: vi.fn().mockImplementation(() => enqueueImpl()),
+      enqueue: vi.fn().mockImplementation((...args: unknown[]) => {
+        enqueueCalls.push(args)
+        return enqueueImpl()
+      }),
     }),
   }
 })
@@ -146,6 +150,25 @@ describe('events store', () => {
   })
 
   describe('updateEvent', () => {
+    // A form sends every field; only the ones the user changed may reach
+    // the server, or a concurrent edit to another field is undone
+    it('[SYNC-G-502] sends only the fields the user changed', async () => {
+      const pool = useObjectPoolStore()
+      pool.importObjects(
+        [makeEvent({ name: 'Old Name', description: 'Same' })],
+        { scope: Scope.workspace('test') }
+      )
+      enqueueCalls.length = 0
+      enqueueImpl = async () => okResponse({ objects: [] })
+
+      await useEventsStore().updateEvent('evt-1', {
+        name: 'New Name',
+        description: 'Same',
+      })
+
+      expect(enqueueCalls[0]![2]).toEqual({ name: 'New Name' })
+    })
+
     it('optimistically applies changes to the pool during the API call', async () => {
       const pool = useObjectPoolStore()
       pool.importObjects([makeEvent({ name: 'Old Name' })], {
