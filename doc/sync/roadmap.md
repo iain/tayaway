@@ -41,12 +41,23 @@ From the cheapest evidence up:
 Gaps are grouped by the change that closes them, not by guarantee: one change often closes many. `mise run sync:coverage` counts open gaps per workstream. In order:
 
 1. **Queue and durability:** the fixes that don't need the redesign: session expiry and logout deleting the queue (bug #11), 429 (bug #5), jitter (bug #7). *Done 2026-11-29*, together with the in-flight 409 (bug #4) and undoable deletes (bug #12).
-2. **Cursor and confirmation:** phases A–C of [protocol-redesign.md](protocol-redesign.md).
-3. **Mutation model:** phase D: intents, base values and replay.
-4. **Rejections** and the **Transparency API** (6xx, 10xx): what makes "never surprised" visible.
-5. **Local storage and users**, and **Multiple tabs**.
-6. **Initial sync**, **Visibility**, **Concurrency**, and **Reset and versioning**.
-7. **Operations** (11xx).
+2. **Cursor and confirmation:** phases A–C of [protocol-redesign.md](protocol-redesign.md). *Done 2026-11-29.*
+3. **Mutation model:** phase D: intents, base values and replay. *Done 2026-11-29.*
+4. **Rejections** and the **Transparency API** (6xx, 10xx): what makes "never surprised" visible. *Done 2026-11-29.*
+5. **Local storage and users**, and **Multiple tabs**. *Done 2026-11-29.*
+6. **Initial sync**, **Visibility**, **Concurrency**, and **Reset and versioning**. *Done 2026-11-29, except the items below.*
+7. **Operations** (11xx). *Done 2026-11-29.*
+
+What happened in each, and why it sometimes differs from the plan, is in [findings.md](findings.md).
+
+### Still open
+
+- **Phase E, retiring the timestamp path.** Needs a separate deploy once the fleet runs protocol 3 (doc/protocol-versioning.md): raise `ClientProtocol::MIN_SUPPORTED_VERSION` to 3, then remove `WorkspaceSync`'s timestamp catch-up, `OVERLAP`, broadcasts, the new-member bootstrap, `deleted_items` and `Idempotency` for queued routes. The `SYNC-G-302` known-gap test describes that old path and goes with it.
+- **`SYNC-G-508` and `SYNC-S-014`:** no feature enforces a limit yet; a contested state is needed when one does.
+- **`SYNC-G-406`:** only task items mark server-assigned values as provisional.
+- **`SYNC-S-016`:** a deep link's event isn't loaded first.
+- **`SYNC-G-506`, `SYNC-G-509`:** not yet checked for write skew or interleaved insertions.
+- **Infra repository:** the restore runbook must rotate epochs (`UPDATE sync_scopes SET epoch = gen_random_uuid()`), and the admin site's read-only user needs `SELECT` on `sync_clients` and `sync_client_reports`.
 
 The order follows priority: data loss (`SYNC-P-3`) first, then silent incorrectness, then transparency, then operations. Within that, the protocol redesign comes early because later workstreams build on it.
 
