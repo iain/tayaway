@@ -5,6 +5,7 @@ import { useCommandQueueStore } from './commandQueue'
 import { useObjectPoolStore } from './objectPool'
 import type { ObjectType } from '@/types/pool'
 import { checkStorage as checkStorageHealth } from '@/api/storageHealth'
+import { PROTOCOL_VERSION } from '@/api/protocolVersion'
 
 // The transparency API (doc/sync/spec.md, 10xx): what the user should be
 // able to see about sync, independent of screen design. Derived from the
@@ -164,6 +165,48 @@ export const useSyncStatusStore = defineStore('syncStatus', () => {
     }
   }
 
+  // SYNC-G-806: a snapshot of sync state for a bug report (SYNC-G-1105).
+  // Ids, paths and states only: never the content of a change.
+  function diagnostics(): Record<string, unknown> {
+    return {
+      generatedAt: new Date().toISOString(),
+      protocolVersion: PROTOCOL_VERSION,
+      gitSha: socket.gitSha,
+      connection: connection.value,
+      lastContactAt: socket.lastContactAt,
+      roundTripMs: socket.roundTripMs,
+      hasSynced: socket.hasSynced,
+      possiblyStale: socket.possiblyStale,
+      storageAtRisk: storageAtRisk.value,
+      cursors: Object.fromEntries(socket.cursorEntries()),
+      pending: queue.pendingList.map((c) => ({
+        id: c.id,
+        method: c.method,
+        path: c.path,
+        state: c.state,
+        attempts: c.attempts,
+        stuck: c.stuck,
+      })),
+      awaitingConfirmation: queue.awaitingCount,
+      rejections: queue.rejections.map((r) => ({
+        id: r.id,
+        method: r.method,
+        path: r.path,
+        reason: r.reason,
+        rejectedAt: r.rejectedAt,
+      })),
+      problems: socket.syncProblems,
+    }
+  }
+
+  // SYNC-G-804: discard the local copy of server data and rebuild it.
+  // Queued changes stay queued and replay on top (OQ-13).
+  async function repair(): Promise<void> {
+    const { clearServerData } = await import('@/api/poolDb')
+    await clearServerData()
+    socket.rebuildFromServer()
+  }
+
   // SYNC-G-105: whether offline changes might not survive on this device
   const storageAtRisk = ref(false)
 
@@ -182,6 +225,8 @@ export const useSyncStatusStore = defineStore('syncStatus', () => {
     connection,
     storageAtRisk,
     checkStorage,
+    repair,
+    diagnostics,
     lastContactAt: computed(() => socket.lastContactAt),
     retryNow,
     hasPendingChanges,

@@ -77,14 +77,14 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-G-704 | Believed met | Visibility | New members get a full workspace sync on join and on connect |
 | SYNC-G-705 | Not met | Visibility | Catch-up selects changed rows only; visibility changes without a row change are missed |
 | SYNC-G-706 | Believed met | Transparency API | Online-only actions are declared in `useOnlineOnly`; session management uses it. Other online-only screens still fail after the fact |
-| SYNC-G-801 | Unknown | Reset and versioning | A stale cache is cleared while the queue survives; whether overlays and temp objects replay correctly is untested |
+| SYNC-G-801 | Believed met | Reset and versioning | A reset replaces server state only; pending overlays and unconfirmed creates stay and the queue replays on top (probe test) |
 | SYNC-G-802 | Believed met | Reset and versioning | Protocol version gate with the update-required flow; commands kept |
 | SYNC-G-803 | Believed met | Cursor and confirmation | Mutation numbers never expire while the client is signed in (bug #6 fixed) |
-| SYNC-G-804 | Not met | Reset and versioning | No repair action for users |
-| SYNC-G-805 | Not met | Reset and versioning | Only a global `cacheVersion` bump in a release; no targeted reset |
-| SYNC-G-806 | Not met | Operations | No diagnostic snapshot |
-| SYNC-G-807 | Unknown | Reset and versioning | Commands are stamped with a protocol version, but nothing migrates or tests old rows |
-| SYNC-G-808 | Unknown | Reset and versioning | Depends on replay (`SYNC-G-404`) |
+| SYNC-G-804 | Believed met | Reset and versioning | "Reload from the server" in the sync status panel discards local server data and cursors and rebuilds them, keeping the queue, and says so first |
+| SYNC-G-805 | Believed met | Reset and versioning | `Sync::ForceReset` rotates the epochs of every scope, one workspace or one user, and pokes them; run from the console. No selection by client version |
+| SYNC-G-806 | Believed met | Operations | `syncStatus.diagnostics()`: versions, connection, cursors, queue, rejections and problems, without change content; copied from the panel. Not yet loadable into a test harness |
+| SYNC-G-807 | Believed met | Reset and versioning | Rows from protocol 2 replay with their idempotency key; unknown intents fall back to their recorded changes |
+| SYNC-G-808 | Believed met | Reset and versioning | Commands are sent unchanged whether or not a reset happened, so outcomes are the same |
 | SYNC-G-901 | Believed met | Multiple tabs | One tab, elected with a Web Lock, sends every command; the others queue, notify it over a BroadcastChannel and apply the outcomes it reports. Without Web Locks every tab sends |
 | SYNC-G-902 | Believed met | Multiple tabs | Other devices are separate connections with no special handling |
 | SYNC-G-1001 | Believed met | Transparency API | `syncStatus.objectState`: pending, failed, and changed by someone else since last viewed on this device |
@@ -103,7 +103,7 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-G-1102 | Not met | Operations | No client error reporting |
 | SYNC-G-1103 | Not met | Operations | No view of stuck or diverged clients |
 | SYNC-G-1104 | Not met | Operations | The idempotency key hash reaches request and audit logs, but not the client or broadcasts |
-| SYNC-G-1105 | Not met | Operations | No diagnostics to attach |
+| SYNC-G-1105 | Believed met | Operations | "Copy diagnostics" in the sync status panel |
 | SYNC-G-1106 | Not met | Operations | Sessions record the client version; no cursor, contact or rejection view |
 | SYNC-G-1107 | Unknown | Operations | No telemetry yet; request logs not checked for user content |
 | SYNC-G-1108 | Believed met | Queue and durability | Full jitter on command retries and reconnects (bug #7 fixed); periodic full syncs were already jittered |
@@ -114,7 +114,7 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-S-005 | Not met | Visibility | Relies on `SYNC-G-701`, `SYNC-G-703` |
 | SYNC-S-006 | Believed met | Cursor and confirmation | Relies on `SYNC-G-102`, `SYNC-G-403` |
 | SYNC-S-007 | Not met | Cursor and confirmation | Relies on `SYNC-G-309`, `SYNC-G-803`, `SYNC-G-1005` |
-| SYNC-S-008 | Not met | Reset and versioning | Relies on `SYNC-G-101`, `SYNC-G-807` |
+| SYNC-S-008 | Believed met | Reset and versioning | Relies on `SYNC-G-101`, `SYNC-G-807` |
 | SYNC-S-009 | Believed met | Rejections | Relies on `SYNC-G-601`, `SYNC-G-1003` |
 | SYNC-S-010 | Believed met | Multiple tabs | Relies on `SYNC-G-901`; a Playwright test edits from two tabs at once |
 | SYNC-S-011 | Believed met | Cursor and confirmation | Relies on `SYNC-G-318`, `SYNC-G-403` |
@@ -124,7 +124,7 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-S-015 | Believed met | Transparency API | Relies on `SYNC-G-104`, `SYNC-G-1002`, `SYNC-G-1007`, `SYNC-G-1010` |
 | SYNC-S-016 | Not met | Initial sync | Relies on `SYNC-G-204`, `SYNC-G-205`, `SYNC-G-206` |
 | SYNC-S-017 | Not met | Initial sync | Relies on `SYNC-G-205`, `SYNC-G-307`, `SYNC-G-1009` |
-| SYNC-S-018 | Not met | Reset and versioning | Relies on `SYNC-G-804`, `SYNC-G-806` |
+| SYNC-S-018 | Believed met | Reset and versioning | Relies on `SYNC-G-804`, `SYNC-G-806` |
 | SYNC-S-019 | Not met | Visibility | Relies on `SYNC-G-705`, `SYNC-G-302`, `SYNC-G-205` |
 | SYNC-S-020 | Believed met | Mutation model | Relies on `SYNC-G-102`, `SYNC-G-107`, `SYNC-G-303`; covered by the lost-response Playwright tests |
 | SYNC-S-021 | Believed met | Local storage and users | Relies on `SYNC-G-106`, `SYNC-G-103` |

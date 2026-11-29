@@ -9,6 +9,10 @@ const ws = vi.hoisted(() => ({
   hasSynced: true,
   possiblyStale: false,
   reconnect: vi.fn(),
+  rebuildFromServer: vi.fn(),
+  cursorEntries: vi.fn(() => [['workspace:ws-1', 'cursor-1']]),
+  syncProblems: [] as unknown[],
+  gitSha: 'abc123' as string | null,
   userId: 'me' as string | null,
   changedBy: {} as Record<string, { userId: string; at: number }>,
 }))
@@ -16,7 +20,8 @@ const queue = vi.hoisted(() => ({
   pendingCount: 0,
   awaitingCount: 0,
   retryScheduled: false,
-  rejections: [] as { id: string; objectType?: string; objectId?: string }[],
+  rejections: [] as Record<string, unknown>[],
+  pendingList: [] as Record<string, unknown>[],
   processQueue: vi.fn(),
 }))
 const pool = vi.hoisted(() => ({
@@ -44,6 +49,9 @@ const storage = vi.hoisted(() => ({
   })),
 }))
 vi.mock('@/api/storageHealth', () => storage)
+
+const poolDb = vi.hoisted(() => ({ clearServerData: vi.fn(async () => {}) }))
+vi.mock('@/api/poolDb', () => poolDb)
 
 const toasts = vi.hoisted(() => ({ showError: vi.fn() }))
 vi.mock('./notifications', () => ({ useNotificationsStore: () => toasts }))
@@ -197,6 +205,56 @@ describe('syncStatus store', () => {
       useCommandQueueStore().pendingCount = 0
 
       await expect(saved).resolves.toBeUndefined()
+    })
+  })
+
+  describe('[SYNC-G-806] diagnostics', () => {
+    it('describes the sync state without the content of changes', () => {
+      const status = useSyncStatusStore()
+      useCommandQueueStore().pendingList = [
+        {
+          id: 'a',
+          label: 'event',
+          method: 'PUT',
+          path: '/api/events/1',
+          state: 'queued',
+          attempts: 2,
+          stuck: false,
+          held: false,
+        },
+      ]
+      useCommandQueueStore().rejections = [
+        {
+          id: 'r',
+          label: 'expense',
+          reason: 'Too large',
+          method: 'POST',
+          path: '/api/expenses',
+          body: { description: 'secret' },
+          rejectedAt: 1,
+        },
+      ]
+
+      const snapshot = status.diagnostics()
+
+      expect(snapshot).toMatchObject({
+        connection: 'connected',
+        gitSha: 'abc123',
+        cursors: { 'workspace:ws-1': 'cursor-1' },
+        pending: [{ id: 'a', method: 'PUT', state: 'queued', attempts: 2 }],
+        rejections: [{ id: 'r', reason: 'Too large' }],
+      })
+      expect(JSON.stringify(snapshot)).not.toContain('secret')
+    })
+  })
+
+  describe('[SYNC-G-804] repair', () => {
+    it('discards the local copy and rebuilds it from the server, keeping the queue', async () => {
+      await useSyncStatusStore().repair()
+
+      expect(poolDb.clearServerData).toHaveBeenCalled()
+      expect(useWebSocketStore().rebuildFromServer).toHaveBeenCalled()
+      expect(useCommandQueueStore().processQueue).not.toHaveBeenCalled()
     })
   })
 

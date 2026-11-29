@@ -364,6 +364,16 @@ export async function saveCursor(
   })
 }
 
+// Server data and cursors only; pending overlays stay with the queue they
+// belong to (repair, SYNC-G-804)
+export async function clearServerData(): Promise<void> {
+  const db = await getDb()
+  const tx = db.transaction(['objects', 'meta'], 'readwrite')
+  tx.objectStore('objects').clear()
+  tx.objectStore('meta').clear()
+  await tx.done
+}
+
 export async function clearAll(): Promise<void> {
   const db = await getDb()
   const tx = db.transaction(['objects', 'meta', 'pendingUpdates'], 'readwrite')

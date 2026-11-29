@@ -931,6 +931,20 @@ describe('useWebSocketStore — pulling scopes', () => {
     expect(store.changedBy['evt-1']).toMatchObject({ userId: 'u2' })
   })
 
+  it('[SYNC-G-804] rebuilds every followed scope from the server on request', async () => {
+    store.restoreCursor('workspace:ws-1', 'cached-cursor')
+    await store.connect()
+    authenticate()
+    lastSocket.send.mockClear()
+
+    store.rebuildFromServer()
+
+    expect(sent('pull')).toEqual([
+      { type: 'pull', scope: 'user:u1', cursor: null },
+      { type: 'pull', scope: 'workspace:ws-1', cursor: null },
+    ])
+  })
+
   it('knows which scopes it follows', async () => {
     await store.connect()
     authenticate()

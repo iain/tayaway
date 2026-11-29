@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import BaseModal from '@/components/common/BaseModal.vue'
 import AppButton from '@/components/common/AppButton.vue'
 import TimeAnchor from '@/components/common/TimeAnchor.vue'
@@ -38,6 +38,15 @@ function stateText(change: {
   if (change.stuck) return 'not getting through, still trying'
   if (change.state === 'queued') return 'waiting to be sent'
   return 'being saved'
+}
+
+// For a bug report (SYNC-G-1105): no change content, only sync state
+const copied = ref(false)
+async function copyDiagnostics(): Promise<void> {
+  await navigator.clipboard.writeText(
+    JSON.stringify(status.diagnostics(), null, 2)
+  )
+  copied.value = true
 }
 
 const progressText = computed(() => {
@@ -129,6 +138,30 @@ const progressText = computed(() => {
             </div>
           </li>
         </ul>
+      </div>
+      <div class="border-line border-t pt-3">
+        <p class="text-ink-muted text-xs">
+          If something looks wrong, reload everything from the server. Changes
+          that are not saved yet are kept and sent afterwards.
+        </p>
+        <AppButton
+          class="mt-2"
+          data-testid="repair"
+          size="sm"
+          variant="secondary"
+          @click="status.repair()"
+        >
+          Reload from the server
+        </AppButton>
+        <AppButton
+          class="mt-2 ml-2"
+          data-testid="copy-diagnostics"
+          size="sm"
+          variant="secondary"
+          @click="copyDiagnostics"
+        >
+          {{ copied ? 'Copied' : 'Copy diagnostics' }}
+        </AppButton>
       </div>
     </section>
   </BaseModal>
