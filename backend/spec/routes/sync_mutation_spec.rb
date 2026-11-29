@@ -65,6 +65,18 @@ RSpec.describe "Sync mutation numbers" do
     expect(event_name).to eq("Theirs")
   end
 
+  it "[SYNC-G-109] runs a mutation's side effects once, however often it is resent" do
+    TestFactories.attendance(event: event, user: user)
+    allow(Expenses::OnAdded).to receive(:call)
+    expense = { event_id: event[:id], description: "Groceries", amount: 10,
+                start_date: Date.today.iso8601, end_date: Date.today.iso8601 }.to_json
+    sync = { "HTTP_SYNC_CLIENT_ID" => client_id, "HTTP_SYNC_MUTATION_ID" => "1" }
+
+    2.times { post "/api/expenses", expense, headers.merge(sync) }
+
+    expect(Expenses::OnAdded).to have_received(:call).once
+  end
+
   it "treats any number at or below the last one processed as done" do
     rename("Second", mutation_id: 2)
 

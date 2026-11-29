@@ -20,11 +20,11 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-G-106 | Believed met | Cursor and confirmation | Sign-out sends the queue first and asks before discarding the rest; the server refuses a client that belongs to another user and forgets a client at sign-out |
 | SYNC-G-107 | Believed met | Mutation model | Same numbers on every resend, no merging or cancelling |
 | SYNC-G-108 | Believed met | Queue and durability | Session expiry keeps the queue and the owner marker; the login page says the changes are kept; signing in again resumes them (bug #11 fixed) |
-| SYNC-G-109 | Not met | Cursor and confirmation | A concurrent resend now waits on the client lock instead of running, but side effects still run inside the request before commit |
+| SYNC-G-109 | Believed met | Cursor and confirmation | Notifications and emails are queued as jobs in the mutation's transaction, and a resend gets the stored outcome |
 | SYNC-G-110 | Not met | Transparency API | Retries back off forever; the pill shows a count, never that a command is stuck |
 | SYNC-G-111 | Believed met | Cursor and confirmation | The server recognises every resend by mutation number; confirmed commands leave IndexedDB |
 | SYNC-G-112 | Believed met | Queue and durability | The queue sends one request per coalesced command, so request size doesn't grow with the backlog |
-| SYNC-G-113 | Not met | Cursor and confirmation | Commands carry client and mutation IDs from their first send, but no issuing user |
+| SYNC-G-113 | Believed met | Cursor and confirmation | Commands record their issuer and protocol version when queued, and their client and mutation IDs on first send (so a held command is numbered when released) |
 | SYNC-G-201 | Believed met | Initial sync | Pages render from the pool hydrated from IndexedDB |
 | SYNC-G-202 | Believed met | Mutation model | `useMutation` applies to the pool before the request |
 | SYNC-G-203 | Believed met | Mutation model | Creates use `crypto.randomUUID()` and servers accept client IDs |
