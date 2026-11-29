@@ -99,7 +99,7 @@ module SyncMutation
     def run(client_id, mutation_id, request, user)
       settings = "SELECT set_config('sync.client_id', ?, true), set_config('sync.mutation_id', ?, true)"
       DB.run(Sequel.lit(settings, client_id, mutation_id.to_s))
-      seen = SyncOverwrites.before(request)
+      seen = SyncOverwrites.before(request, user)
       captured = nil
       DB.transaction(savepoint: true) do
         captured = catch(:halt) do
