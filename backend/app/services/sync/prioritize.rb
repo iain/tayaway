@@ -15,8 +15,12 @@ module Sync
         message.merge(complete: true)
       end
 
-      def split(message)
-        core, rest = message[:objects].partition { |o| CORE_TYPES.include?(o[:objectType]) }
+      # focus_event_id: the event a deep link points at; its children come
+      # first too (SYNC-S-016)
+      def split(message, focus_event_id: nil)
+        core, rest = message[:objects].partition do |o|
+          CORE_TYPES.include?(o[:objectType]) || (focus_event_id && o[:eventId] == focus_event_id.to_s)
+        end
         first = message.merge(objects: core, to: nil, complete: false, completeTypes: core_client_types)
         second = message.merge(objects: rest, reset: false, complete: true, completeTypes: nil)
         [first, second]

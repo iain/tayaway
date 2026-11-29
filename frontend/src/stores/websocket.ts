@@ -131,8 +131,20 @@ export const useWebSocketStore = defineStore('websocket', () => {
     }
     if (clientId) message.clientId = clientId
     if (verify) message.verify = true
-    if (!cursors.has(scope) && holdsNothingFor(scope)) message.firstLoad = true
+    if (!cursors.has(scope) && holdsNothingFor(scope)) {
+      message.firstLoad = true
+      // What the user opened comes first (SYNC-S-016)
+      const focus = deepLinkedEventId()
+      if (focus && scope.startsWith('workspace:')) message.focusEventId = focus
+    }
     send(message)
+  }
+
+  function deepLinkedEventId(): string | null {
+    const match = /^\/events\/([0-9a-f-]{36})(\/|$)/.exec(
+      window.location.pathname
+    )
+    return match ? match[1]! : null
   }
 
   function holdsNothingFor(serverScope: string): boolean {
