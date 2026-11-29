@@ -60,6 +60,20 @@ export interface StoredCommand {
   issuerUserId?: string | null
 }
 
+// A command the server rejected, kept until the user acknowledges it, with
+// its request so it can be retried or copied (OQ-9, SYNC-G-601)
+export interface Rejection {
+  id: string
+  label: string | null
+  reason: string
+  method: StoredCommand['method']
+  path: string
+  body?: unknown
+  objectType?: string
+  objectId?: string
+  rejectedAt: number
+}
+
 // The client's identity and its last mutation number. One record, cleared
 // with the queue, so a new queue (sign-out, another user) is a new client.
 interface ClientMeta {
@@ -78,13 +92,17 @@ interface CommandQueueDB {
     key: string
     value: ClientMeta
   }
+  rejections: {
+    key: string
+    value: Rejection
+  }
 }
 
 let dbPromise: Promise<IDBPDatabase<CommandQueueDB>> | null = null
 
 function getDb(): Promise<IDBPDatabase<CommandQueueDB>> {
   if (!dbPromise) {
-    dbPromise = openDB<CommandQueueDB>('tayaway-command-queue', 5, {
+    dbPromise = openDB<CommandQueueDB>('tayaway-command-queue', 6, {
       upgrade(db, oldVersion, _newVersion, transaction) {
         if (oldVersion < 1) {
           db.createObjectStore('commands', { keyPath: 'id' })
@@ -112,6 +130,9 @@ function getDb(): Promise<IDBPDatabase<CommandQueueDB>> {
         }
         if (oldVersion < 5) {
           db.createObjectStore('meta', { keyPath: 'key' })
+        }
+        if (oldVersion < 6) {
+          db.createObjectStore('rejections', { keyPath: 'id' })
         }
       },
     })
@@ -203,10 +224,28 @@ export async function count(): Promise<number> {
   return db.count('commands')
 }
 
+export async function addRejection(rejection: Rejection): Promise<void> {
+  const db = await getDb()
+  await db.put('rejections', rejection)
+}
+
+export async function removeRejection(id: string): Promise<void> {
+  const db = await getDb()
+  await db.delete('rejections', id)
+}
+
+export async function getRejections(): Promise<Rejection[]> {
+  const db = await getDb()
+  const all = await db.getAll('rejections')
+  return all.sort((a, b) => a.rejectedAt - b.rejectedAt)
+}
+
+// Everything this user's queue holds, rejections included (SYNC-G-106)
 export async function clearAll(): Promise<void> {
   const db = await getDb()
-  const tx = db.transaction(['commands', 'meta'], 'readwrite')
+  const tx = db.transaction(['commands', 'meta', 'rejections'], 'readwrite')
   await tx.objectStore('commands').clear()
   await tx.objectStore('meta').clear()
+  await tx.objectStore('rejections').clear()
   await tx.done
 }
