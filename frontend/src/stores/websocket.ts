@@ -228,6 +228,11 @@ export const useWebSocketStore = defineStore('websocket', () => {
   let reconnectAttempts = 0
   const MIN_RECONNECT_DELAY_MS = 500
   const gitSha = ref<string | null>(null)
+  // When the server was last heard from, and how long the last ping took
+  // to be answered: measured reachability (SYNC-G-1002)
+  const lastContactAt = ref<number | null>(null)
+  const roundTripMs = ref<number | null>(null)
+  let pingSentAt: number | null = null
 
   const isConnected = computed(() => state.value === 'authenticated')
   const isReconnecting = computed(
@@ -352,6 +357,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
   }
 
   function handleMessage(raw: string): void {
+    lastContactAt.value = Date.now()
     let message: ServerMessage
     try {
       message = JSON.parse(raw) as ServerMessage
@@ -394,6 +400,10 @@ export const useWebSocketStore = defineStore('websocket', () => {
     if (pongTimeout !== null) {
       clearTimeout(pongTimeout)
       pongTimeout = null
+    }
+    if (pingSentAt !== null) {
+      roundTripMs.value = Date.now() - pingSentAt
+      pingSentAt = null
     }
     if (!message.gitSha) return
     const previous = gitSha.value
@@ -661,6 +671,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
   }
 
   function sendPingWithWatchdog(): void {
+    pingSentAt = Date.now()
     send({ type: 'ping' })
     if (pongTimeout !== null) clearTimeout(pongTimeout)
     pongTimeout = setTimeout(() => {
@@ -851,6 +862,8 @@ export const useWebSocketStore = defineStore('websocket', () => {
     restoreFullSyncTimestamp,
     syncProblems,
     possiblyStale,
+    lastContactAt,
+    roundTripMs,
     getCursor,
     restoreCursor,
     serverScopeOf,
