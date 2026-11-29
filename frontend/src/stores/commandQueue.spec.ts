@@ -25,6 +25,9 @@ vi.mock('@/api/commandDb', () => {
     getPendingCommands: vi.fn(async () => []),
     getCommand: vi.fn(async () => undefined),
     currentClientId: vi.fn(async () => undefined),
+    addRejection: vi.fn(async () => {}),
+    removeRejection: vi.fn(async () => {}),
+    getRejections: vi.fn(async () => []),
     assignMutationId: vi.fn(async () => ({
       clientId: 'client-1',
       mutationId: ++mutationCounter,
@@ -110,6 +113,9 @@ import {
   getCommand,
   assignMutationId,
   currentClientId,
+  addRejection,
+  removeRejection,
+  getRejections,
   count as dbCount,
   clearAll,
 } from '@/api/commandDb'
@@ -2005,5 +2011,107 @@ describe('commandQueue store — issuer', () => {
     await useCommandQueueStore().processQueue()
 
     expect(mockedApi.put).not.toHaveBeenCalled()
+  })
+})
+
+// OQ-9: a persistent list of failed mutations until acknowledged, keeping
+// the request so the user can retry or copy it (SYNC-G-601)
+describe('commandQueue store — rejections', () => {
+  beforeEach(() => {
+    vi.useRealTimers()
+    setActivePinia(createPinia())
+    vi.clearAllMocks()
+    vi.mocked(getPendingCommands).mockReset().mockResolvedValue([])
+    mockedApi.put.mockReset()
+    websocketMocks.state = 'disconnected'
+  })
+
+  function queuedRename() {
+    return {
+      id: 'cmd-a',
+      method: 'PUT' as const,
+      path: '/api/events/evt-1',
+      body: { name: 'Mine' },
+      createdAt: 1,
+      protocolVersion: 3,
+      optimistic: {
+        kind: 'update' as const,
+        objectType: 'event' as const,
+        objectId: 'evt-1',
+        pendingId: 'p-1',
+      },
+    }
+  }
+
+  it('[SYNC-G-601] keeps a rejected change with its reason and request', async () => {
+    vi.mocked(getPendingCommands).mockResolvedValueOnce([queuedRename()])
+    mockedApi.put.mockRejectedValueOnce({
+      status: 422,
+      message: 'Name is taken',
+    })
+    const store = useCommandQueueStore()
+
+    await store.processQueue()
+
+    const rejection = {
+      id: 'cmd-a',
+      label: 'event',
+      reason: 'Name is taken',
+      method: 'PUT',
+      path: '/api/events/evt-1',
+      body: { name: 'Mine' },
+      objectType: 'event',
+      objectId: 'evt-1',
+      rejectedAt: expect.any(Number),
+    }
+    expect(addRejection).toHaveBeenCalledWith(rejection)
+    expect(store.rejections).toEqual([rejection])
+  })
+
+  it('[SYNC-G-601] shows rejections from before a reload until they are acknowledged', async () => {
+    vi.mocked(getRejections).mockResolvedValueOnce([
+      {
+        id: 'cmd-old',
+        label: 'event',
+        reason: 'Gone',
+        method: 'PUT',
+        path: '/x',
+        rejectedAt: 1,
+      },
+    ])
+    const store = useCommandQueueStore()
+    await store.initialize()
+    expect(store.rejections.map((r) => r.id)).toEqual(['cmd-old'])
+
+    await store.acknowledgeRejection('cmd-old')
+
+    expect(store.rejections).toEqual([])
+    expect(removeRejection).toHaveBeenCalledWith('cmd-old')
+  })
+
+  it('[SYNC-G-401] retries a rejected change as a new mutation', async () => {
+    vi.mocked(getRejections).mockResolvedValueOnce([
+      {
+        id: 'cmd-old',
+        label: 'event',
+        reason: 'Busy',
+        method: 'PUT',
+        path: '/api/events/1',
+        body: { name: 'Again' },
+        rejectedAt: 1,
+      },
+    ])
+    mockedApi.put.mockResolvedValueOnce(okResponse(null))
+    const store = useCommandQueueStore()
+    await store.initialize()
+
+    await store.retryRejection('cmd-old')
+
+    expect(mockedApi.put).toHaveBeenCalledWith(
+      '/api/events/1',
+      { name: 'Again' },
+      expect.anything()
+    )
+    expect(store.rejections).toEqual([])
   })
 })

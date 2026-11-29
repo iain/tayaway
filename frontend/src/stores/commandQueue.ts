@@ -10,6 +10,10 @@ import {
   getCommand,
   assignMutationId,
   currentClientId,
+  addRejection,
+  removeRejection,
+  getRejections,
+  type Rejection,
   count as dbCount,
   clearAll,
   type OptimisticRef,
@@ -103,6 +107,15 @@ function rollbackOptimistic(ref: OptimisticRef): void {
   } else {
     pool.restore(ref.removed)
   }
+}
+
+// The server's message for a rejection, or a generic one
+function reasonOf(error: unknown): string {
+  if (typeof error === 'object' && error !== null && 'message' in error) {
+    const message = String((error as { message: unknown }).message)
+    if (message) return message
+  }
+  return 'The server refused this change.'
 }
 
 function humanObjectType(type: string): string {
@@ -240,6 +253,58 @@ function retryDelay(backoffMs: number, retryAfterMs: number | undefined) {
 
 export const useCommandQueueStore = defineStore('commandQueue', () => {
   const pendingCount = ref(0)
+  // Rejected commands the user hasn't acknowledged yet, oldest first
+  const rejections = ref<Rejection[]>([])
+
+  async function recordRejection(
+    command: {
+      id: string
+      method: StoredCommand['method']
+      path: string
+      body?: unknown
+      optimistic?: OptimisticRef | OptimisticRef[]
+    },
+    error: unknown
+  ): Promise<void> {
+    const refs = optimisticRefs(command.optimistic)
+    const target = refs.find((r) => r.kind !== 'destroy') as
+      { objectType: string; objectId: string } | undefined
+    const rejection: Rejection = {
+      id: command.id,
+      label: labelForRefs(refs),
+      reason: reasonOf(error),
+      method: command.method,
+      path: command.path,
+      body: command.body,
+      objectType: target?.objectType,
+      objectId: target?.objectId,
+      rejectedAt: Date.now(),
+    }
+    rejections.value = [...rejections.value, rejection]
+    try {
+      await addRejection(rejection)
+    } catch {
+      // Still shown for this session; only the reload survival is lost
+    }
+  }
+
+  async function acknowledgeRejection(id: string): Promise<void> {
+    rejections.value = rejections.value.filter((r) => r.id !== id)
+    await removeRejection(id)
+  }
+
+  // Sends the rejected request again, as a new mutation after every
+  // existing one (SYNC-G-401)
+  async function retryRejection(id: string): Promise<void> {
+    const rejection = rejections.value.find((r) => r.id === id)
+    if (!rejection) return
+    await acknowledgeRejection(id)
+    try {
+      await enqueue(rejection.method, rejection.path, rejection.body)
+    } catch (e) {
+      if (!(e instanceof CommandQueuedError)) throw e
+    }
+  }
   const isProcessing = ref(false)
   const retryRequested = ref(false)
   // True while a backoff retry is armed — surfaced so the pending-changes
@@ -424,6 +489,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   }
 
   async function initialize(): Promise<void> {
+    rejections.value = await getRejections()
     const knownClientId = await currentClientId()
     if (knownClientId) useWebSocketStore().setClientId(knownClientId)
     const commands = await getPendingCommands()
@@ -524,8 +590,9 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
 
     inFlightCommandIds.add(commandId)
 
+    let options: MutationOptions | undefined
     try {
-      const options = await sendOptionsFor({
+      options = await sendOptionsFor({
         id: commandId,
         protocolVersion: PROTOCOL_VERSION,
       })
@@ -559,6 +626,11 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       }
       // Server error — remove from queue and rethrow; the caller rolls the
       // optimistic state back, so the destroy suppression lifts too
+      if (options) settled(options)
+      await recordRejection(
+        { id: commandId, method, path, body, optimistic },
+        e
+      )
       clearPendingDestroysFor(optimistic)
       try {
         await removeCommand(commandId)
@@ -724,6 +796,8 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
             // user change), not per coalesced group and not per ref — a
             // composite linkage still rolls back all of its refs.
             for (const id of command.originalIds) {
+              const original = commandsById.get(id)
+              if (original) await recordRejection(original, e)
               const refs = optimisticRefs(commandsById.get(id)?.optimistic)
               if (refs.length > 0) {
                 for (const ref of refs) {
@@ -802,6 +876,9 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     initialize,
     storedCount,
     clientId,
+    rejections,
+    acknowledgeRejection,
+    retryRejection,
     enqueue,
     hold,
     cancelHeld,
