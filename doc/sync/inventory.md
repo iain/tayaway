@@ -16,7 +16,7 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-G-102 | Believed met | Mutation model | Mutation numbers recognise every resend; commands are never merged (bugs #1–#4, #6 fixed) |
 | SYNC-G-103 | Believed met | Queue and durability | Session expiry keeps the queue; a different user signing in reports what it discards; sign-out asks first (bug #11 fixed) |
 | SYNC-G-104 | Believed met | Queue and durability | 429 and hinted 409 are retryable and `Retry-After` is honoured (bug #5 fixed); a flush resumes at the first unsent command |
-| SYNC-G-105 | Not met | Local storage and users | No `navigator.storage.persist()`; storage failures are not detected or shown |
+| SYNC-G-105 | Believed met | Local storage and users | Persistent storage is requested at start; a failed write or a private-browsing quota marks offline changes at risk in the panel; a marker kept in both localStorage and IndexedDB detects deleted storage and tells the user |
 | SYNC-G-106 | Believed met | Cursor and confirmation | Sign-out sends the queue first and asks before discarding the rest; the server refuses a client that belongs to another user and forgets a client at sign-out |
 | SYNC-G-107 | Believed met | Mutation model | Same numbers on every resend, no merging or cancelling |
 | SYNC-G-108 | Believed met | Queue and durability | Session expiry keeps the queue and the owner marker; the login page says the changes are kept; signing in again resumes them (bug #11 fixed) |
@@ -127,9 +127,9 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-S-018 | Not met | Reset and versioning | Relies on `SYNC-G-804`, `SYNC-G-806` |
 | SYNC-S-019 | Not met | Visibility | Relies on `SYNC-G-705`, `SYNC-G-302`, `SYNC-G-205` |
 | SYNC-S-020 | Believed met | Mutation model | Relies on `SYNC-G-102`, `SYNC-G-107`, `SYNC-G-303`; covered by the lost-response Playwright tests |
-| SYNC-S-021 | Not met | Local storage and users | Relies on `SYNC-G-106`, `SYNC-G-103` |
+| SYNC-S-021 | Believed met | Local storage and users | Relies on `SYNC-G-106`, `SYNC-G-103` |
 | SYNC-S-022 | Believed met | Queue and durability | Relies on `SYNC-G-108`, `SYNC-G-101`; needs a Playwright scenario |
-| SYNC-S-023 | Not met | Local storage and users | Relies on `SYNC-G-105` |
+| SYNC-S-023 | Believed met | Local storage and users | Relies on `SYNC-G-105` |
 | SYNC-S-024 | Believed met | Cursor and confirmation | Relies on `SYNC-G-309` |
 | SYNC-S-025 | Believed met | Cursor and confirmation | Relies on `SYNC-G-308`, `SYNC-G-302` |
 | SYNC-S-026 | Believed met | Rejections | Relies on `SYNC-G-601`, `SYNC-G-1003` |

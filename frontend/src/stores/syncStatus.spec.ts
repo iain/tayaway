@@ -36,6 +36,18 @@ vi.mock('./commandQueue', async () => {
 })
 vi.mock('./objectPool', () => ({ useObjectPoolStore: () => pool }))
 
+const storage = vi.hoisted(() => ({
+  checkStorage: vi.fn(async () => ({
+    persisted: true,
+    atRisk: false,
+    lost: false,
+  })),
+}))
+vi.mock('@/api/storageHealth', () => storage)
+
+const toasts = vi.hoisted(() => ({ showError: vi.fn() }))
+vi.mock('./notifications', () => ({ useNotificationsStore: () => toasts }))
+
 import { useSyncStatusStore } from './syncStatus'
 import { useWebSocketStore as realWebSocketStore } from './websocket'
 import { useCommandQueueStore as realCommandQueueStore } from './commandQueue'
@@ -185,6 +197,35 @@ describe('syncStatus store', () => {
       useCommandQueueStore().pendingCount = 0
 
       await expect(saved).resolves.toBeUndefined()
+    })
+  })
+
+  describe('[SYNC-G-105] storage', () => {
+    it('says when offline changes are at risk', async () => {
+      storage.checkStorage.mockResolvedValueOnce({
+        persisted: false,
+        atRisk: true,
+        lost: false,
+      })
+      const status = useSyncStatusStore()
+
+      await status.checkStorage()
+
+      expect(status.storageAtRisk).toBe(true)
+    })
+
+    it('tells the user when the device deleted unsent changes', async () => {
+      storage.checkStorage.mockResolvedValueOnce({
+        persisted: true,
+        atRisk: false,
+        lost: true,
+      })
+
+      await useSyncStatusStore().checkStorage()
+
+      expect(toasts.showError).toHaveBeenCalledWith(
+        "This device deleted the app's stored data, so changes made here that hadn't been sent may be lost."
+      )
     })
   })
 

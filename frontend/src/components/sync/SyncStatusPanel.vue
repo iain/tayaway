@@ -70,6 +70,11 @@ const progressText = computed(() => {
         </AppButton>
       </div>
 
+      <p v-if="status.storageAtRisk" class="text-ink">
+        This device may not keep changes made offline (private browsing or low
+        storage). Stay online until they are saved.
+      </p>
+
       <p v-if="status.possiblyOutOfDate" class="text-ink-muted">
         What you see may be out of date until the app catches up.
       </p>
