@@ -50,6 +50,8 @@ export interface MutationOptions {
   syncMutation?: SyncMutationHeaders
   // Sign-out names its client, so the server can forget its numbers
   syncClientId?: string
+  // The fields an update changes, as its user saw them (SYNC-G-504)
+  syncBase?: { objectType: string; objectId: string; values: object }
 }
 
 export interface SyncMutationHeaders {
@@ -156,6 +158,12 @@ class RawApiClient {
     }
     if (options?.idempotencyKey) {
       headers['Idempotency-Key'] = options.idempotencyKey
+    }
+    if (options?.syncBase) {
+      // URI-encoded: header values must be ASCII
+      headers['Sync-Base'] = encodeURIComponent(
+        JSON.stringify(options.syncBase)
+      )
     }
     if (options?.syncClientId) {
       headers['Sync-Client-ID'] = options.syncClientId

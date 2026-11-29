@@ -41,7 +41,7 @@ module SyncMutation
           if mutation_id <= client[:last_mutation_id]
             replay(client_id, mutation_id)
           else
-            run(client_id, mutation_id, &)
+            run(client_id, mutation_id, request, user, &)
           end
         end
       end
@@ -80,9 +80,10 @@ module SyncMutation
       end
     end
 
-    def run(client_id, mutation_id)
+    def run(client_id, mutation_id, request, user)
       settings = "SELECT set_config('sync.client_id', ?, true), set_config('sync.mutation_id', ?, true)"
       DB.run(Sequel.lit(settings, client_id, mutation_id.to_s))
+      seen = SyncOverwrites.before(request)
       captured = nil
       DB.transaction(savepoint: true) do
         captured = catch(:halt) do
@@ -92,6 +93,8 @@ module SyncMutation
         raise Sequel::Rollback if captured.nil? || !settled?(captured[0])
       end
       raise Sequel::Rollback unless captured && settled?(captured[0])
+
+      SyncOverwrites.report(seen, user, client_id) if applied?(captured[0])
 
       record(client_id, mutation_id, captured)
     end

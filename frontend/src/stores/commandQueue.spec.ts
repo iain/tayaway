@@ -2344,3 +2344,36 @@ describe('commandQueue store — several tabs', () => {
     expect(pool.hasPending('event', 'evt-1')).toBe(false)
   })
 })
+
+describe('commandQueue store — base values', () => {
+  beforeEach(() => {
+    vi.useRealTimers()
+    setActivePinia(createPinia())
+    vi.clearAllMocks()
+    vi.mocked(getPendingCommands).mockReset().mockResolvedValue([])
+    mockedApi.put.mockReset()
+  })
+
+  it('[SYNC-G-504] sends the values the user saw, so the server can spot an overwrite', async () => {
+    mockedApi.put.mockResolvedValueOnce(okResponse(null))
+
+    await useCommandQueueStore().enqueue(
+      'PUT',
+      '/api/events/evt-1',
+      { name: 'New' },
+      {
+        kind: 'update',
+        objectType: 'event',
+        objectId: 'evt-1',
+        pendingId: 'p-1',
+        base: { name: 'Old' },
+      }
+    )
+
+    expect(mockedApi.put.mock.calls[0]![2].syncBase).toEqual({
+      objectType: 'event',
+      objectId: 'evt-1',
+      values: { name: 'Old' },
+    })
+  })
+})

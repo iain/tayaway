@@ -23,7 +23,7 @@ module ObjectRegistry
   DEFAULT_TOPICS = ->(obj) { [Topic.workspace(obj.workspace_id)] }
 
   class Entry
-    attr_reader :key, :model, :client_type, :tracks_user, :policy, :serializer_class, :audience
+    attr_reader :key, :model, :client_type, :tracks_user, :policy, :serializer_class, :audience, :merge_rules
 
     def initialize(
       key:,
@@ -33,7 +33,8 @@ module ObjectRegistry
       policy:,
       serializer_class:,
       audience: :workspace,
-      topics: DEFAULT_TOPICS
+      topics: DEFAULT_TOPICS,
+      merge: MergeRules::DEFAULT
     )
       @key = key
       @model = model
@@ -43,6 +44,7 @@ module ObjectRegistry
       @serializer_class = serializer_class
       @audience = audience
       @topics_proc = topics
+      @merge_rules = MergeRules.validate!(MergeRules::DEFAULT.merge(merge))
     end
 
     def workspace_audience?
@@ -105,6 +107,7 @@ module ObjectRegistry
     Entry.new(key: "guest", model: "Guest", client_type: "guest", tracks_user: false, policy: "GuestPolicy", serializer_class: GuestSerializer),
     Entry.new(key: "task_list", model: "TaskList", client_type: "taskList", tracks_user: true, policy: "TaskListPolicy", serializer_class: TaskListSerializer),
     Entry.new(key: "task_item", model: "TaskItem", client_type: "taskItem", tracks_user: true, policy: "TaskItemPolicy", serializer_class: TaskItemSerializer,
+              merge: { groups: [%i[task_list_id position]] },
               topics: ->(item) {
                 ws_id = DB[:task_lists].where(id: item.task_list_id).get(:workspace_id)
                 [Topic.workspace(ws_id)]
