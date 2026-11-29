@@ -34,6 +34,9 @@ module Maintenance
     # that a violation fixed by a deploy stops nagging on its own.
     CSP_REPORT_TTL = 30 * 24 * 60 * 60
 
+    # Sync health reports matter while a problem is current
+    SYNC_REPORT_TTL = 30 * 24 * 60 * 60
+
     class << self
       # Deletes dead rows across the target tables and returns a
       # `{ table => rows_deleted }` hash for the caller to log. Each predicate
@@ -65,7 +68,8 @@ module Maintenance
           # Aggregate rows, so this expires a *violation*, not a report: one
           # that has kept firing keeps its whole history.
           csp_reports: DB[:csp_reports].where { last_seen_at < now - CSP_REPORT_TTL }.delete,
-          sync_changes: Sync::CompactChangeLog.call(now: now)
+          sync_changes: Sync::CompactChangeLog.call(now: now),
+          sync_client_reports: DB[:sync_client_reports].where { created_at < now - SYNC_REPORT_TTL }.delete
         }
       end
 
