@@ -148,6 +148,7 @@ export const useSyncStatusStore = defineStore('syncStatus', () => {
   ): {
     pending: boolean
     failed: boolean
+    contested: boolean
     changedByOthers: boolean
     changedBy: string | null
   } {
@@ -159,6 +160,10 @@ export const useSyncStatusStore = defineStore('syncStatus', () => {
       pending: pool.hasPending(objectType, objectId) || pool.isTemp(objectId),
       failed: queue.rejections.some(
         (r) => r.objectType === objectType && r.objectId === objectId
+      ),
+      contested: queue.pendingList.some(
+        (c) =>
+          c.contested && c.objectType === objectType && c.objectId === objectId
       ),
       changedByOthers: byOther && change.at > viewedAt,
       changedBy: change?.userId ?? null,

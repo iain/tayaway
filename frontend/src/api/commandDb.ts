@@ -58,6 +58,9 @@ export interface StoredCommand {
   // The user who queued it; never sent under anyone else's session
   // (SYNC-G-106, SYNC-G-113). Absent on rows from before the field existed.
   issuerUserId?: string | null
+  // Its success depends on a rule across objects (the last spot), so it is
+  // shown as not certain until confirmed (SYNC-G-508)
+  contested?: boolean
 }
 
 // A command the server rejected, kept until the user acknowledges it, with

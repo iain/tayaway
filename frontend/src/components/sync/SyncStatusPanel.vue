@@ -33,8 +33,10 @@ function stateText(change: {
   state: string
   stuck: boolean
   held: boolean
+  contested?: boolean
 }): string {
   if (change.held) return 'can still be undone'
+  if (change.contested) return 'not certain until saved'
   if (change.stuck) return 'not getting through, still trying'
   if (change.state === 'queued') return 'waiting to be sent'
   return 'being saved'
