@@ -39,7 +39,9 @@ module Websocket
             close_connection(connection)
           end
         when "pull"
-          Websocket::PullDelivery.call(Websocket::ConnectionManager.instance, connection_id, data[:scope].to_s, cursor: data[:cursor])
+          manager = Websocket::ConnectionManager.instance
+          manager.set_client_id(connection_id, data[:clientId].to_s) if data[:clientId]
+          Websocket::PullDelivery.call(manager, connection_id, data[:scope].to_s, cursor: data[:cursor])
         when "switch_workspace"
           switch_workspace(connection, user_id, data[:workspaceId], data[:since])
         else

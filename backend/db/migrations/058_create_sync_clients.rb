@@ -19,6 +19,9 @@ Sequel.migration do
       Bignum :mutation_id, null: false
       Integer :response_status, null: false
       String :response_body, text: true, null: false
+      # The scopes the mutation changed, comma-separated: its confirmation
+      # is a sync message for each of them that includes it
+      String :scopes, text: true, null: false, default: ""
       DateTime :created_at, null: false, default: Sequel::CURRENT_TIMESTAMP
       primary_key %i[client_id mutation_id]
     end

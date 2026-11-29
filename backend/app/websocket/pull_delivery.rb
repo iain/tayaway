@@ -21,7 +21,9 @@ module Websocket
       def deliver(connections, connection_id, scope, cursor)
         poke = cursor.equal?(STORED)
         from = poke ? connections.cursor_for(connection_id, scope) : cursor
-        result = Sync::Pull.call(scope: scope, cursor: from, user_id: connections.user_id_for(connection_id))
+        result = Sync::Pull.call(scope: scope, cursor: from, user_id: connections.user_id_for(connection_id),
+                                 client_id: connections.client_id_for(connection_id)
+        )
         if result.success?
           message = result.value!
           # A poke for changes this connection can't see, or already has

@@ -106,6 +106,20 @@ RSpec.describe Websocket::PullDelivery do
     expect(socket.written).to be_empty
   end
 
+  it "[SYNC-G-403] tells a connection which of its client's mutations a poke includes" do
+    client_id = SecureRandom.uuid
+    Websocket::MessageHandler.handle(socket, connection_id, user[:id],
+                                     { type: "pull", scope: scope, cursor: nil, clientId: client_id }.to_json
+    )
+    DB.run("SET LOCAL sync.client_id = '#{client_id}'")
+    DB.run("SET LOCAL sync.mutation_id = '9'")
+    TestFactories.task_list(workspace: workspace, user: user)
+
+    Websocket::SyncPoker.deliver(scope, manager)
+
+    expect(socket.written.last[:confirmedMutations]).to eq([9])
+  end
+
   describe "the pull message" do
     it "is answered through the connection" do
       Websocket::MessageHandler.handle(socket, connection_id, user[:id], { type: "pull", scope: scope, cursor: nil }.to_json)
