@@ -326,6 +326,24 @@ describe('syncStatus store', () => {
     })
   })
 
+  describe('[SYNC-G-508] contested', () => {
+    it('says a change to an object is not certain until confirmed', () => {
+      useCommandQueueStore().pendingList = [
+        {
+          id: 'c',
+          objectType: 'choreAssignment',
+          objectId: 'ca-1',
+          contested: true,
+        },
+      ]
+
+      expect(
+        useSyncStatusStore().objectState('choreAssignment', 'ca-1').contested
+      ).toBe(true)
+      useCommandQueueStore().pendingList = []
+    })
+  })
+
   describe('[SYNC-G-1001] per object', () => {
     it('says whether an object has pending changes or a failed one', () => {
       const status = useSyncStatusStore()

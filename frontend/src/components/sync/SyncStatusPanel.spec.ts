@@ -75,6 +75,23 @@ describe('SyncStatusPanel', () => {
     expect(text).toContain('still trying')
   })
 
+  it('[SYNC-G-508] says when a change is not certain yet', () => {
+    status.everythingSaved = false
+    queue.pendingList = [
+      {
+        id: 'c',
+        label: 'chore assignment',
+        method: 'POST',
+        state: 'queued',
+        stuck: false,
+        held: false,
+        contested: true,
+      },
+    ]
+
+    expect(render().text()).toContain('not certain until saved')
+  })
+
   it('[SYNC-G-601] shows a failed change with its reason, and acts on it', async () => {
     status.everythingSaved = false
     queue.rejections = [

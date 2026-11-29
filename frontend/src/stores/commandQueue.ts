@@ -242,6 +242,11 @@ export interface PendingSummary {
   stuck: boolean
   // Waiting out an undo window
   held: boolean
+  // Not certain until confirmed (SYNC-G-508)
+  contested: boolean
+  // The object it changes, when it has a rollback linkage
+  objectType?: string
+  objectId?: string
 }
 
 const STUCK_AFTER_ATTEMPTS = 5
@@ -315,7 +320,13 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     pendingList.value = rows.map((row) => {
       const state = states.value[row.id] ?? (row.mutationId ? 'sent' : 'queued')
       if (!states.value[row.id]) setState(row.id, state)
+      const target = optimisticRefs(row.optimistic).find(
+        (ref) => ref.kind !== 'destroy'
+      ) as { objectType: string; objectId: string } | undefined
       return {
+        contested: row.contested === true,
+        objectType: target?.objectType,
+        objectId: target?.objectId,
         id: row.id,
         label: labelForRefs(optimisticRefs(row.optimistic)),
         method: row.method,
@@ -686,7 +697,8 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
     path: string,
     body?: unknown,
-    optimistic?: OptimisticRef | OptimisticRef[]
+    optimistic?: OptimisticRef | OptimisticRef[],
+    queueOptions: { contested?: boolean } = {}
   ): Promise<ApiResponse<T>> {
     const workspaceId = useWorkspaceStore().currentWorkspaceId ?? null
     // The rollback linkage is written atomically with the row — a linkage
@@ -702,6 +714,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       // knows which protocol version wrote it (see StoredCommand).
       protocolVersion: PROTOCOL_VERSION,
       issuerUserId: queueOwner(),
+      ...(queueOptions.contested ? { contested: true } : {}),
     })
     pendingCount.value++
     setState(commandId, 'queued')

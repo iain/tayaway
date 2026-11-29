@@ -2472,3 +2472,54 @@ describe('commandQueue store — health reports', () => {
     )
   })
 })
+
+// SYNC-G-508: a change whose success depends on a rule across objects (the
+// last spot) is shown as not certain until confirmed
+describe('commandQueue store — contested changes', () => {
+  beforeEach(() => {
+    vi.useRealTimers()
+    setActivePinia(createPinia())
+    vi.clearAllMocks()
+    vi.mocked(getPendingCommands).mockReset().mockResolvedValue([])
+  })
+
+  it('[SYNC-G-508] stores a contested change as such and lists it so', async () => {
+    const store = useCommandQueueStore()
+    store.pendingCount = 1
+    vi.mocked(getPendingCommands).mockResolvedValue([
+      {
+        id: 'cmd-claim',
+        method: 'POST',
+        path: '/api/claims',
+        createdAt: 1,
+        contested: true,
+        optimistic: {
+          kind: 'create',
+          objectType: 'choreAssignment',
+          objectId: 'ca-1',
+        },
+      },
+    ])
+
+    await store.refreshPending()
+
+    expect(store.pendingList[0]).toMatchObject({
+      contested: true,
+      objectType: 'choreAssignment',
+      objectId: 'ca-1',
+    })
+  })
+
+  it('[SYNC-G-508] records the flag when the change is queued', async () => {
+    websocketMocks.state = 'disconnected'
+    mockedApi.post.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+
+    await useCommandQueueStore()
+      .enqueue('POST', '/api/claims', {}, undefined, { contested: true })
+      .catch(() => {})
+
+    expect(addCommand).toHaveBeenCalledWith(
+      expect.objectContaining({ contested: true })
+    )
+  })
+})

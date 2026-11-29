@@ -64,7 +64,7 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-G-505 | Believed met | Concurrency | Services validate against the database inside the request |
 | SYNC-G-506 | Believed met | Concurrency | Cross-object rules are unique indexes (one attendance per person per event, one vote per range, one poll per event, one settlement chain), except the host and guest checks, which now run under the event's row lock. Clearing dates against a concurrent poll resolution is not checked |
 | SYNC-G-507 | Believed met | Concurrency | Moving a task item is one PUT that sets position and list together |
-| SYNC-G-508 | Not met | Concurrency | No feature enforces a limit yet (chore slots only guide autofill); a contested state is needed when one does |
+| SYNC-G-508 | Believed met | Concurrency | A command can be queued as contested; the sync status API and panel show it as not certain until confirmed. No feature enforces a limit yet, so none uses it |
 | SYNC-G-509 | Not met | Concurrency | New items are appended in server arrival order, so two clients' runs can interleave; keeping runs contiguous needs a sequence CRDT, which `OQ-5` defers until a feature needs ordered insertion |
 | SYNC-G-510 | Believed met | Concurrency | Rules come from a named set; an unknown name fails at boot |
 | SYNC-G-601 | Believed met | Rejections | Rejections roll back at once, are stored with reason and request until dismissed, survive reloads, and can be retried; covered end to end by the offline-queue Playwright test |
@@ -120,7 +120,7 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-S-011 | Believed met | Cursor and confirmation | Relies on `SYNC-G-318`, `SYNC-G-403` |
 | SYNC-S-012 | Believed met | Cursor and confirmation | Relies on `SYNC-G-302`, `SYNC-G-311` |
 | SYNC-S-013 | Believed met | Mutation model | Relies on `SYNC-G-101`, `SYNC-G-102` |
-| SYNC-S-014 | Not met | Concurrency | Relies on `SYNC-G-508`; no feature has a last spot yet |
+| SYNC-S-014 | Not met | Concurrency | No feature has a limited spot to contest yet; when one does, its claim is queued as contested (`SYNC-G-508`) and its rejection names who got there first (`SYNC-G-604`) |
 | SYNC-S-015 | Believed met | Transparency API | Relies on `SYNC-G-104`, `SYNC-G-1002`, `SYNC-G-1007`, `SYNC-G-1010` |
 | SYNC-S-016 | Believed met | Initial sync | A first load from a link to an event sends that event and its children with the core; lists say when they are still loading |
 | SYNC-S-017 | Believed met | Initial sync | Relies on `SYNC-G-205`, `SYNC-G-306`, `SYNC-G-307`, `SYNC-G-1009` |
