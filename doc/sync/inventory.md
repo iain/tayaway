@@ -43,7 +43,7 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-G-310 | Believed met | Cursor and confirmation | Triggers log every writer, including cascades; no end-to-end test yet |
 | SYNC-G-311 | Believed met | Cursor and confirmation | Rows, log and head are read in one snapshot |
 | SYNC-G-312 | Believed met | Cursor and confirmation | A message that does not follow on triggers a pull; quiet and visibility pulls cover lost pokes |
-| SYNC-G-313 | Not met | Cursor and confirmation | The server decides the periodic full sync from its own clock (bug #8 fixed), but there is no checksum |
+| SYNC-G-313 | Believed met | Cursor and confirmation | Every six hours the client asks for a checksum of its workspace and resets it on a mismatch; the server decides the periodic full sync. The personal scope is not checked |
 | SYNC-G-314 | Believed met | Cursor and confirmation | Broadcasts don't wait on the client's queue; the `OQ-6` bound is unmeasured |
 | SYNC-G-315 | Unknown | Cursor and confirmation | Full and partial sync share `WorkspaceSync` but merge differently on the client; needs a differential test |
 | SYNC-G-316 | Believed met | Cursor and confirmation | Cursor persisted with the object flush and not advanced on apply failure |

@@ -7,6 +7,7 @@ import { useObjectPoolStore } from './objectPool'
 import { useWorkspaceStore } from './workspace'
 import { Scope } from '@/api/scope'
 import { emitSyncApplied } from '@/api/syncEvents'
+import { checksumOf } from '@/api/checksum'
 import type { PoolObject } from '@/types/pool'
 import type { DeletedObject } from '@/types/poolUpdate'
 
@@ -51,6 +52,8 @@ interface PullMessage {
   deleted: DeletedObject[]
   // This client's mutations the message includes (their confirmation)
   confirmedMutations?: number[]
+  // Of the scope's state at `to`, when the pull asked for it
+  checksum?: string
 }
 
 interface AuthenticatedMessage {
@@ -103,14 +106,40 @@ export const useWebSocketStore = defineStore('websocket', () => {
   // of its mutations they include
   let clientId: string | null = null
 
-  function pull(scope: string): void {
+  // Divergence check (SYNC-G-313): a checksum costs the server a full read
+  // of the scope, so the workspace is verified at most this often
+  const VERIFY_INTERVAL_MS = 6 * 60 * 60 * 1000
+  let lastVerifyAt = 0
+
+  function pull(scope: string, verify = false): void {
     const message: Record<string, unknown> = {
       type: 'pull',
       scope,
       cursor: cursors.get(scope) ?? null,
     }
     if (clientId) message.clientId = clientId
+    if (verify) message.verify = true
     send(message)
+  }
+
+  // Compares the server's checksum with this client's copy of the scope,
+  // and resets the scope when they differ. Skipped while local work is
+  // unconfirmed, since local state then differs on purpose.
+  async function verifyChecksum(
+    serverScope: string,
+    scope: Scope,
+    checksum: string
+  ): Promise<void> {
+    const pool = useObjectPoolStore()
+    if (pool.hasUnconfirmedWork()) return
+    const local = await checksumOf(pool.serverObjectsIn(scope))
+    if (local !== checksum) {
+      console.warn(
+        `[WebSocket] ${serverScope} differs from the server; resetting it`
+      )
+      cursors.delete(serverScope)
+      pull(serverScope)
+    }
   }
 
   function setClientId(id: string): void {
@@ -133,9 +162,17 @@ export const useWebSocketStore = defineStore('websocket', () => {
     return scopes
   }
 
+  // Checks the current workspace against the server now
+  function verifyWorkspace(): void {
+    const wsId = useWorkspaceStore().currentWorkspaceId
+    if (wsId) pull(`workspace:${wsId}`, true)
+  }
+
   function pullFollowedScopes(): void {
+    const verify = Date.now() - lastVerifyAt >= VERIFY_INTERVAL_MS
+    if (verify) lastVerifyAt = Date.now()
     for (const scope of followedScopes()) {
-      pull(scope)
+      pull(scope, verify && scope.startsWith('workspace:'))
     }
   }
 
@@ -399,6 +436,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     useWorkspaceStore().initialize(message.workspaceIds)
     userId = message.userId
     lastSyncMessageAt = Date.now()
+    if (lastVerifyAt === 0) lastVerifyAt = Date.now()
     pullFollowedScopes()
 
     // Start ping interval to keep connection alive. Arm a pong timeout on
@@ -460,6 +498,9 @@ export const useWebSocketStore = defineStore('websocket', () => {
 
     if (wsId) {
       hasSynced.value = true
+    }
+    if (message.checksum) {
+      void verifyChecksum(message.scope, scope, message.checksum)
     }
     emitSyncApplied({
       scope: message.scope,
@@ -788,6 +829,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     userId = null
     clientId = null
     lastVisibilityPullAt = 0
+    lastVerifyAt = 0
   }
 
   return {
@@ -814,7 +856,8 @@ export const useWebSocketStore = defineStore('websocket', () => {
     serverScopeOf,
     setClientId,
     follows,
-    pullScope: pull,
+    pullScope: (scope: string) => pull(scope),
+    verifyWorkspace,
     $reset,
   }
 })

@@ -41,7 +41,9 @@ module Websocket
         when "pull"
           manager = Websocket::ConnectionManager.instance
           manager.set_client_id(connection_id, data[:clientId].to_s) if data[:clientId]
-          Websocket::PullDelivery.call(manager, connection_id, data[:scope].to_s, cursor: data[:cursor])
+          Websocket::PullDelivery.call(manager, connection_id, data[:scope].to_s,
+                                       cursor: data[:cursor], verify: data[:verify] == true
+          )
         when "switch_workspace"
           switch_workspace(connection, user_id, data[:workspaceId], data[:since])
         else

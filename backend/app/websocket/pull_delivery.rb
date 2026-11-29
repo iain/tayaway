@@ -9,20 +9,20 @@ module Websocket
     STORED = Object.new.freeze
 
     class << self
-      def call(connections, connection_id, scope, cursor: STORED)
+      def call(connections, connection_id, scope, cursor: STORED, verify: false)
         connections.follow(connection_id, scope) unless cursor.equal?(STORED)
         connections.with_pull_lock(connection_id) do
-          deliver(connections, connection_id, scope, cursor)
+          deliver(connections, connection_id, scope, cursor, verify)
         end
       end
 
       private
 
-      def deliver(connections, connection_id, scope, cursor)
+      def deliver(connections, connection_id, scope, cursor, verify)
         poke = cursor.equal?(STORED)
         from = poke ? connections.cursor_for(connection_id, scope) : cursor
         result = Sync::Pull.call(scope: scope, cursor: from, user_id: connections.user_id_for(connection_id),
-                                 client_id: connections.client_id_for(connection_id)
+                                 client_id: connections.client_id_for(connection_id), verify: verify
         )
         if result.success?
           message = result.value!

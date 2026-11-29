@@ -67,6 +67,20 @@ RSpec.describe Sync::Pull do
     expect(message[:confirmedMutations]).to eq([5, 6])
   end
 
+  it "[SYNC-G-313] adds a checksum of the scope's state when asked" do
+    TestFactories.task_list(workspace: workspace, user: user)
+    cursor = pull(nil)[:to]
+
+    message = described_class.call(scope: scope, cursor: cursor, user_id: user[:id], verify: true).value!
+
+    full = pull(nil)
+    expect(message[:checksum]).to eq(Sync::Checksum.of(full[:objects]))
+  end
+
+  it "leaves the checksum out unless asked" do
+    expect(pull(nil)).not_to have_key(:checksum)
+  end
+
   it "[SYNC-G-308] answers a client at the head with nothing new and the same cursor" do
     cursor = pull(nil)[:to]
 
