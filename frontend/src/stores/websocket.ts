@@ -54,6 +54,8 @@ interface PullMessage {
   confirmedMutations?: number[]
   // Of the scope's state at `to`, when the pull asked for it
   checksum?: string
+  // Object id => the user whose change it carries (SYNC-G-1004)
+  changedBy?: Record<string, string>
 }
 
 interface AuthenticatedMessage {
@@ -83,6 +85,9 @@ export const useWebSocketStore = defineStore('websocket', () => {
     { scope: string; objectType: string; id: string; error: string }[]
   >([])
   const possiblyStale = computed(() => syncProblems.value.length > 0)
+  // Who last changed each object, and when this client learned of it
+  // (SYNC-G-1004); per device, not persisted
+  const changedBy = ref<Record<string, { userId: string; at: number }>>({})
   const hasCachedData = ref(false)
   // Set to true when ticket fetch fails so the loading screen exits and the
   // connection badge becomes visible even before a first successful sync.
@@ -99,6 +104,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
   // last message applied. Only the server reads it (SYNC-G-318).
   const cursors = new Map<string, string>()
   let userId: string | null = null
+  const currentUserId = ref<string | null>(null)
   // When a sync message last arrived, for the lost-poke check below
   let lastSyncMessageAt = 0
 
@@ -445,6 +451,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     // to date from its cursor; the server then pokes as they change.
     useWorkspaceStore().initialize(message.workspaceIds)
     userId = message.userId
+    currentUserId.value = message.userId
     lastSyncMessageAt = Date.now()
     if (lastVerifyAt === 0) lastVerifyAt = Date.now()
     pullFollowedScopes()
@@ -511,6 +518,14 @@ export const useWebSocketStore = defineStore('websocket', () => {
     }
     if (message.checksum) {
       void verifyChecksum(message.scope, scope, message.checksum)
+    }
+    if (message.changedBy && Object.keys(message.changedBy).length > 0) {
+      const at = Date.now()
+      const learned = { ...changedBy.value }
+      for (const [id, user] of Object.entries(message.changedBy)) {
+        learned[id] = { userId: user, at }
+      }
+      changedBy.value = learned
     }
     emitSyncApplied({
       scope: message.scope,
@@ -837,7 +852,9 @@ export const useWebSocketStore = defineStore('websocket', () => {
     fullSyncTimestamps.clear()
     cursors.clear()
     syncProblems.value = []
+    changedBy.value = {}
     userId = null
+    currentUserId.value = null
     clientId = null
     lastVisibilityPullAt = 0
     lastVerifyAt = 0
@@ -864,6 +881,8 @@ export const useWebSocketStore = defineStore('websocket', () => {
     possiblyStale,
     lastContactAt,
     roundTripMs,
+    changedBy,
+    userId: computed(() => currentUserId.value),
     getCursor,
     restoreCursor,
     serverScopeOf,

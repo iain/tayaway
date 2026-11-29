@@ -81,6 +81,20 @@ RSpec.describe Sync::Pull do
     expect(pull(nil)).not_to have_key(:checksum)
   end
 
+  it "[SYNC-G-1004] says who made each change" do
+    cursor = pull(nil)[:to]
+    other = TestFactories.user
+    client_id = SecureRandom.uuid
+    DB[:sync_clients].insert(client_id: client_id, user_id: other[:id])
+    DB.run("SET LOCAL sync.client_id = '#{client_id}'")
+    DB.run("SET LOCAL sync.mutation_id = '1'")
+    list = TestFactories.task_list(workspace: workspace, user: other)
+
+    message = pull(cursor)
+
+    expect(message[:changedBy]).to eq(list[:id].to_s => other[:id].to_s)
+  end
+
   it "[SYNC-G-308] answers a client at the head with nothing new and the same cursor" do
     cursor = pull(nil)[:to]
 

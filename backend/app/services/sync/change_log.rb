@@ -44,13 +44,28 @@ module Sync
           pool.add(object_type, rows) if rows.any?
         end
 
-        { from: after, to: to, objects: pool.to_a, deleted: deleted, mutations: mutations_of(changes) }
+        { from: after, to: to, objects: pool.to_a, deleted: deleted, mutations: mutations_of(changes),
+          changed_by: changed_by(changes) }
       end
 
       private
 
       def deletion(object_type, object_id)
         { objectType: ObjectRegistry::BY_KEY.fetch(object_type).client_type, id: object_id.to_s }
+      end
+
+      # Object id => the user whose client made its latest change, for
+      # changes a client made (SYNC-G-1004). Jobs and admin edits carry no
+      # client and stay unattributed.
+      def changed_by(changes)
+        client_ids = changes.filter_map { |c| c[:client_id] }.uniq
+        return {} if client_ids.empty?
+
+        users = DB[:sync_clients].where(client_id: client_ids).select_hash(:client_id, :user_id)
+        changes.each_with_object({}) do |change, attribution|
+          user_id = users[change[:client_id]]
+          attribution[change[:object_id].to_s] = user_id.to_s if user_id
+        end
       end
 
       def mutations_of(changes)

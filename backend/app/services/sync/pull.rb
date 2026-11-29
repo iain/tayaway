@@ -113,7 +113,8 @@ module Sync
           syncedAt: now.iso8601(3),
           objects: changes[:objects],
           deleted: changes[:deleted],
-          confirmedMutations: changes[:confirmed]
+          confirmedMutations: changes[:confirmed],
+          changedBy: changes[:changed_by] || {}
         }
       end
     end
