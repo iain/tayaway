@@ -34,7 +34,10 @@ test.describe('Named guests', () => {
     const resp = await apiContext.get(
       `${API_BASE}/api/events/${eventId}/attendances`
     )
-    return getObjectsByType((await resp.json()).objects, 'attendance') as Array<{
+    return getObjectsByType(
+      (await resp.json()).objects,
+      'attendance'
+    ) as Array<{
       id: string
       userId: string | null
       guestId: string | null
@@ -147,9 +150,14 @@ test.describe('Named guests', () => {
 
     // The guest row flipped to declined (not deleted), and Milo keeps his
     // workspace identity for the next trip.
-    const attendances = await eventAttendances(eventId)
-    const guestAttendance = attendances.find((a) => a.guestId !== null)!
-    expect(guestAttendance.status).toBe('declined')
+    // Commands go out one at a time, so the server may still be catching up
+    // with the optimistic UI
+    await expect
+      .poll(async () => {
+        const attendances = await eventAttendances(eventId)
+        return attendances.find((a) => a.guestId !== null)?.status
+      })
+      .toBe('declined')
     const workspaceId = await getWorkspaceId(apiContext)
     const guestsResp = await apiContext.get(
       `${API_BASE}/api/workspaces/${workspaceId}/guests`

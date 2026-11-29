@@ -10,7 +10,10 @@ RSpec.describe Sync::Cursor do
     token = described_class.encode(scope: "workspace:abc", epoch: epoch, seq: 42, full_due_at: full_due_at)
 
     expect(described_class.decode(token))
-      .to eq(described_class::Fields.new(scope: "workspace:abc", epoch: epoch, seq: 42, full_due_at: full_due_at))
+      .to eq(described_class::Fields.new(scope: "workspace:abc", epoch: epoch, seq: 42, full_due_at: full_due_at,
+                                         policies: described_class.policy_digest
+      )
+            )
   end
 
   it "[SYNC-G-318] is an opaque string" do
