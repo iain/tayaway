@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SyncStatusPanel from '@/components/sync/SyncStatusPanel.vue'
 import { useSignOut } from '@/composables/useSignOut'
 import {
   computed,
@@ -92,13 +93,22 @@ onBeforeUnmount(() => {
 // progress, or a backoff retry armed (fetch failed while the socket stayed
 // up). Direct in-flight mutations also bump pendingCount but match none of
 // these, so normal online clicks don't flash the pill.
+// Failed and stuck changes always show: they need the user (SYNC-G-601,
+// SYNC-G-110).
+const failedCount = computed(() => commandQueueStore.rejections.length)
+const stuckCount = computed(
+  () => commandQueueStore.pendingList.filter((c) => c.stuck).length
+)
 const showPendingPill = computed(
   () =>
-    pendingCount.value > 0 &&
-    (wsState.value !== 'authenticated' ||
-      isProcessing.value ||
-      retryScheduled.value)
+    failedCount.value > 0 ||
+    stuckCount.value > 0 ||
+    (pendingCount.value > 0 &&
+      (wsState.value !== 'authenticated' ||
+        isProcessing.value ||
+        retryScheduled.value))
 )
+const syncPanelOpen = ref(false)
 const { currentWorkspace, otherWorkspaces } = storeToRefs(workspaceStore)
 const inboxStore = useInboxStore()
 const { unreadCountByOtherWorkspace } = storeToRefs(inboxStore)
@@ -698,16 +708,27 @@ const { signOut: handleSignOut } = useSignOut()
       data-testid="pending-changes-pill"
       class="fixed bottom-20 left-1/2 z-50 -translate-x-1/2"
     >
-      <div
+      <button
+        type="button"
         class="bg-primary text-primary-ink flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium shadow-lg"
+        @click="syncPanelOpen = true"
       >
-        <template v-if="isProcessing">
+        <template v-if="failedCount > 0">
+          {{ failedCount }} change{{ failedCount === 1 ? '' : 's' }}
+          couldn't be saved
+        </template>
+        <template v-else-if="stuckCount > 0">
+          {{ stuckCount }} change{{ stuckCount === 1 ? ' is' : 's are' }}
+          not getting through
+        </template>
+        <template v-else-if="isProcessing">
           Syncing {{ pendingCount }} change{{ pendingCount === 1 ? '' : 's' }}…
         </template>
         <template v-else>
           {{ pendingCount }} pending change{{ pendingCount === 1 ? '' : 's' }}
         </template>
-      </div>
+      </button>
     </div>
   </Transition>
+  <SyncStatusPanel :open="syncPanelOpen" @close="syncPanelOpen = false" />
 </template>
