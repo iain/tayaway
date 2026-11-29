@@ -214,6 +214,8 @@ export const useSyncStatusStore = defineStore('syncStatus', () => {
     const health = await checkStorageHealth()
     storageAtRisk.value = health.atRisk
     if (health.lost) {
+      const { reportSyncEvent } = await import('@/api/syncReporter')
+      reportSyncEvent('storage_lost', {})
       const { useNotificationsStore } = await import('./notifications')
       useNotificationsStore().showError(
         "This device deleted the app's stored data, so changes made here that hadn't been sent may be lost."

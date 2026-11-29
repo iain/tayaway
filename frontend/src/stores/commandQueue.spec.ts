@@ -49,6 +49,9 @@ vi.mock('@/api/commandDb', () => {
   }
 })
 
+const reporter = vi.hoisted(() => ({ reportSyncEvent: vi.fn() }))
+vi.mock('@/api/syncReporter', () => reporter)
+
 // Mock api client — commandQueue uses rawApi (the pure client) directly
 // and calls processPoolResponse itself on success. The mock below satisfies
 // both import paths.
@@ -2375,5 +2378,81 @@ describe('commandQueue store — base values', () => {
       objectId: 'evt-1',
       values: { name: 'Old' },
     })
+  })
+})
+
+describe('commandQueue store — health reports', () => {
+  beforeEach(() => {
+    vi.useRealTimers()
+    setActivePinia(createPinia())
+    vi.clearAllMocks()
+    vi.mocked(getPendingCommands).mockReset().mockResolvedValue([])
+    mockedApi.put.mockReset()
+  })
+
+  it('[SYNC-G-1102] reports a rejection, without its content', async () => {
+    mockedApi.put.mockRejectedValueOnce({ status: 422, message: 'My secret' })
+
+    await useCommandQueueStore()
+      .enqueue(
+        'PUT',
+        '/api/events/1',
+        { name: 'x' },
+        {
+          kind: 'update',
+          objectType: 'event',
+          objectId: '1',
+          pendingId: 'p',
+        }
+      )
+      .catch(() => {})
+
+    expect(reporter.reportSyncEvent).toHaveBeenCalledWith('rejection', {
+      status: 422,
+      method: 'PUT',
+      objectType: 'event',
+    })
+  })
+
+  it('[SYNC-G-1102] reports a command once it is stuck', async () => {
+    vi.mocked(getPendingCommands).mockResolvedValue([
+      {
+        id: 'a',
+        method: 'PUT',
+        path: '/api/events/a',
+        body: {},
+        createdAt: 1,
+        protocolVersion: 3,
+      },
+    ])
+    mockedApi.put.mockRejectedValue(new TypeError('Failed to fetch'))
+    const store = useCommandQueueStore()
+
+    for (let i = 0; i < 6; i++) await store.processQueue()
+
+    expect(
+      reporter.reportSyncEvent.mock.calls.filter(([kind]) => kind === 'stuck')
+    ).toEqual([['stuck', { attempts: 5 }]])
+  })
+
+  it('[SYNC-G-1101] reports how long a flush took', async () => {
+    vi.mocked(getPendingCommands).mockResolvedValueOnce([
+      {
+        id: 'a',
+        method: 'PUT',
+        path: '/api/events/a',
+        body: {},
+        createdAt: 1,
+        protocolVersion: 3,
+      },
+    ])
+    mockedApi.put.mockResolvedValue(okResponse(null))
+
+    await useCommandQueueStore().processQueue()
+
+    expect(reporter.reportSyncEvent).toHaveBeenCalledWith(
+      'replay',
+      expect.objectContaining({ count: 1, ms: expect.any(Number) })
+    )
   })
 })

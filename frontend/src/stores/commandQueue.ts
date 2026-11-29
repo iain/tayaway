@@ -22,6 +22,7 @@ import {
 import { PROTOCOL_VERSION } from '@/api/protocolVersion'
 import { onSyncApplied, type SyncApplied } from '@/api/syncEvents'
 import { tabCoordinator, type TabMessage } from '@/api/tabCoordinator'
+import { reportSyncEvent } from '@/api/syncReporter'
 import { useWebSocketStore } from './websocket'
 import { useWorkspaceStore } from './workspace'
 import { useObjectPoolStore } from './objectPool'
@@ -287,10 +288,11 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   const attempts = new Map<string, { count: number; firstAt: number }>()
   function failedAttempt(id: string): void {
     const seen = attempts.get(id)
-    attempts.set(id, {
-      count: (seen?.count ?? 0) + 1,
-      firstAt: seen?.firstAt ?? Date.now(),
-    })
+    const count = (seen?.count ?? 0) + 1
+    attempts.set(id, { count, firstAt: seen?.firstAt ?? Date.now() })
+    if (count === STUCK_AFTER_ATTEMPTS) {
+      reportSyncEvent('stuck', { attempts: count })
+    }
   }
   function isStuck(id: string): boolean {
     const seen = attempts.get(id)
@@ -357,6 +359,12 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       rejectedAt: Date.now(),
     }
     rejections.value = [...rejections.value, rejection]
+    // For operators: codes only, never the reason or the request
+    const details: Record<string, string | number> = { method: command.method }
+    const status = (error as { status?: unknown } | null)?.status
+    if (typeof status === 'number') details.status = status
+    if (target) details.objectType = target.objectType
+    reportSyncEvent('rejection', details)
     try {
       await addRejection(rejection)
     } catch {
@@ -866,6 +874,8 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     let sawRetryableFailure = false
     let retryAfterMs: number | undefined
 
+    const drainStarted = Date.now()
+    let sent = 0
     try {
       do {
         retryRequested.value = false
@@ -930,6 +940,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
             pendingCount.value -= command.originalIds.length
             retryDelayMs = BASE_RETRY_DELAY_MS
             advanceProgress()
+            sent++
           } catch (e) {
             if (isAuthError(e)) {
               // Session expired — keep commands, redirect to login
@@ -1004,6 +1015,12 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       }
       isProcessing.value = false
       progress.value = null
+      if (sent > 0) {
+        reportSyncEvent('replay', {
+          count: sent,
+          ms: Date.now() - drainStarted,
+        })
+      }
       await resyncPendingCount()
       await refreshPending()
       tabs.post({ type: 'changed' })

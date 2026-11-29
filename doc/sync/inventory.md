@@ -99,13 +99,13 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-G-1010 | Believed met | Transparency API | Worse shows at once; back to connected after a 10 s hold, doubling per flap within 5 minutes, up to 60 s |
 | SYNC-G-1011 | Believed met | Transparency API | Progress is measured against the commands there were when the flush started |
 | SYNC-G-1012 | Believed met | Cursor and confirmation | Sync runs over the WebSocket; the service worker has only a precache, no runtime caching |
-| SYNC-G-1101 | Not met | Operations | No sync metrics |
-| SYNC-G-1102 | Not met | Operations | No client error reporting |
-| SYNC-G-1103 | Not met | Operations | No view of stuck or diverged clients |
-| SYNC-G-1104 | Not met | Operations | The idempotency key hash reaches request and audit logs, but not the client or broadcasts |
+| SYNC-G-1101 | Believed met | Operations | `[SyncMetrics]` log lines time every mutation (lock wait included) and pull, with sizes and outcomes; clients report flush timings. No dashboards or alerts on them yet |
+| SYNC-G-1102 | Believed met | Operations | Clients report rejections, apply failures, divergence, stuck commands, lost storage and flush timings, queued in localStorage and sent in batches each minute; rate-limited |
+| SYNC-G-1103 | Believed met | Operations | The admin dashboard shows sync clients, report counts for the last day, and the clients reporting most |
+| SYNC-G-1104 | Believed met | Operations | Request logs carry `client:mutation`; log entries carry the mutation tag; sync messages list confirmed mutations |
 | SYNC-G-1105 | Believed met | Operations | "Copy diagnostics" in the sync status panel |
-| SYNC-G-1106 | Not met | Operations | Sessions record the client version; no cursor, contact or rejection view |
-| SYNC-G-1107 | Unknown | Operations | No telemetry yet; request logs not checked for user content |
+| SYNC-G-1106 | Believed met | Operations | Admin sees clients and their recent reports; sessions record versions. No per-user drill-down yet |
+| SYNC-G-1107 | Believed met | Operations | Reports keep only allow-listed codes and numbers; request logs hold method, path, status and duration with query values redacted |
 | SYNC-G-1108 | Believed met | Queue and durability | Full jitter on command retries and reconnects (bug #7 fixed); periodic full syncs were already jittered |
 | SYNC-S-001 | Believed met | Transparency API | Relies on `SYNC-G-1001` and `SYNC-G-101` |
 | SYNC-S-002 | Believed met | Concurrency | Relies on `SYNC-G-501`, `SYNC-G-502`, `SYNC-G-504`, `SYNC-G-1004` |
