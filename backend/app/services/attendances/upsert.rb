@@ -36,22 +36,31 @@ module Attendances
             subject_guest_id: guest_id || (guest && (guest["id"] || guest[:id]))
           }
         ) do
-          Success()
-            .bind { validate_status(status) }
-            .bind { validate_subject_params(user_id, guest_id, guest) }
-            .bind { find_event(event_id) }
-            .bind { |event| EventPolicy.enforce(:create_attendance, event, membership: membership) }
-            .bind { |event| validate_event_has_dates(event) }
-            .bind { |event| resolve_subject(event, user_id, guest_id, guest) }
-            .bind { |ctx| resolve_host(ctx, host_user_id, membership) }
-            .bind { |ctx| validate_host_attending(ctx, status) }
-            .bind { |ctx| validate_member_decline(ctx, status) }
-            .bind { |ctx| resolve_days(ctx, status, days) }
-            .bind { |ctx| upsert_attendance(ctx, status, resolved_id, membership.user_id) }
+          # One transaction, holding the event's row lock from the checks to
+          # the write: the host and guest checks below read each other's
+          # rows, so concurrent upserts must not interleave (SYNC-G-506)
+          DB.transaction do
+            checked_upsert(event_id, membership, resolved_id, status, user_id, guest_id, guest, days, host_user_id)
+          end
         end
       end
 
       private
+
+      def checked_upsert(event_id, membership, resolved_id, status, user_id, guest_id, guest, days, host_user_id)
+        Success()
+          .bind { validate_status(status) }
+          .bind { validate_subject_params(user_id, guest_id, guest) }
+          .bind { find_event(event_id) }
+          .bind { |event| EventPolicy.enforce(:create_attendance, event, membership: membership) }
+          .bind { |event| validate_event_has_dates(event) }
+          .bind { |event| resolve_subject(event, user_id, guest_id, guest) }
+          .bind { |ctx| resolve_host(ctx, host_user_id, membership) }
+          .bind { |ctx| validate_host_attending(ctx, status) }
+          .bind { |ctx| validate_member_decline(ctx, status) }
+          .bind { |ctx| resolve_days(ctx, status, days) }
+          .bind { |ctx| upsert_attendance(ctx, status, resolved_id, membership.user_id) }
+      end
 
       def validate_status(status)
         if status.nil? || status.to_s.empty?
@@ -83,7 +92,8 @@ module Attendances
       end
 
       def find_event(event_id)
-        event = Event.find(event_id)
+        locked = DB[:events].where(id: event_id).for_update.get(:id)
+        event = locked && Event.find(event_id)
         if event
           Success(event)
         else

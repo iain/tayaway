@@ -62,7 +62,7 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-G-503 | Believed met | Concurrency | Collection members are separate objects with client IDs |
 | SYNC-G-504 | Believed met | Concurrency | Updates send base values; the server notices a replaced value changed since its user saw it and notifies its author with their value. Restoring is a manual edit |
 | SYNC-G-505 | Believed met | Concurrency | Services validate against the database inside the request |
-| SYNC-G-506 | Unknown | Concurrency | Some services use `insert_conflict` or locks; not checked for write skew |
+| SYNC-G-506 | Believed met | Concurrency | Cross-object rules are unique indexes (one attendance per person per event, one vote per range, one poll per event, one settlement chain), except the host and guest checks, which now run under the event's row lock. Clearing dates against a concurrent poll resolution is not checked |
 | SYNC-G-507 | Believed met | Concurrency | Moving a task item is one PUT that sets position and list together |
 | SYNC-G-508 | Not met | Concurrency | No feature enforces a limit yet (chore slots only guide autofill); a contested state is needed when one does |
 | SYNC-G-509 | Unknown | Concurrency | Fractional positions; concurrent runs at one position not checked |
