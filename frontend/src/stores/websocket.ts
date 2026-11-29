@@ -168,6 +168,13 @@ export const useWebSocketStore = defineStore('websocket', () => {
     return scopes
   }
 
+  // Repair (SYNC-G-804): forget every cursor, so each followed scope comes
+  // back whole and replaces the local copy
+  function rebuildFromServer(): void {
+    cursors.clear()
+    pullFollowedScopes()
+  }
+
   // Checks the current workspace against the server now
   function verifyWorkspace(): void {
     const wsId = useWorkspaceStore().currentWorkspaceId
@@ -192,6 +199,10 @@ export const useWebSocketStore = defineStore('websocket', () => {
     const wsId = Scope.workspaceId(poolScope)
     if (wsId) return `workspace:${wsId}`
     return userId ? `user:${userId}` : null
+  }
+
+  function cursorEntries(): [string, string][] {
+    return [...cursors.entries()]
   }
 
   function getCursor(scope: string): string | undefined {
@@ -884,12 +895,14 @@ export const useWebSocketStore = defineStore('websocket', () => {
     changedBy,
     userId: computed(() => currentUserId.value),
     getCursor,
+    cursorEntries,
     restoreCursor,
     serverScopeOf,
     setClientId,
     follows,
     pullScope: (scope: string) => pull(scope),
     verifyWorkspace,
+    rebuildFromServer,
     $reset,
   }
 })

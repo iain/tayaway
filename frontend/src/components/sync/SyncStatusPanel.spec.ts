@@ -9,6 +9,8 @@ const status = reactive({
   everythingSaved: true,
   storageAtRisk: false,
   retryNow: vi.fn(),
+  repair: vi.fn(),
+  diagnostics: vi.fn(() => ({ connection: 'connected' })),
 })
 const queue = reactive({
   pendingList: [] as Record<string, unknown>[],
@@ -110,6 +112,27 @@ describe('SyncStatusPanel', () => {
     queue.progress = { total: 5, done: 2 }
 
     expect(render().text()).toContain('Sending 3 of 5')
+  })
+
+  it('[SYNC-G-804] offers a repair, saying what happens to unsaved changes', async () => {
+    const wrapper = render()
+
+    expect(wrapper.text()).toContain('Changes that are not saved yet are kept')
+    await wrapper.get('[data-testid="repair"]').trigger('click')
+    expect(status.repair).toHaveBeenCalled()
+  })
+
+  it('[SYNC-G-1105] copies diagnostics for a bug report', async () => {
+    const writeText = vi.fn(async () => {})
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    const wrapper = render()
+
+    await wrapper.get('[data-testid="copy-diagnostics"]').trigger('click')
+
+    expect(writeText).toHaveBeenCalledWith(
+      JSON.stringify({ connection: 'connected' }, null, 2)
+    )
+    vi.unstubAllGlobals()
   })
 
   it('[SYNC-G-105] warns when offline changes may not be kept', () => {

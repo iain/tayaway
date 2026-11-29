@@ -1721,3 +1721,29 @@ describe('[SYNC-G-404] pending intents are recomputed', () => {
     expect(pool.get('datePoll', 'poll-1')?.dateRangeIds).toEqual(['a', 'x'])
   })
 })
+
+describe('[SYNC-G-801] a reset keeps unsynced work', () => {
+  const scope = Scope.workspace('test')
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  it('keeps pending changes and unconfirmed creates when the scope is replaced', () => {
+    const pool = useObjectPoolStore()
+    pool.importObjects([makeEvent({ id: 'evt-1', name: 'Server' })], { scope })
+    pool.addPending('event', 'evt-1', { name: 'Mine' })
+    pool.set(makeEvent({ id: 'evt-new', name: 'Not sent yet' }), {
+      scope,
+      isTemp: true,
+    })
+
+    pool.applyUpdate(scope, {
+      kind: 'replace',
+      objects: [makeEvent({ id: 'evt-1', name: 'Server, reset' })],
+    })
+
+    expect(pool.get('event', 'evt-1')?.name).toBe('Mine')
+    expect(pool.get('event', 'evt-new')?.name).toBe('Not sent yet')
+  })
+})
