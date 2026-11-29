@@ -30,7 +30,7 @@ Run `mise tasks ls --all` for the full task surface.
 - **Services** (`app/services/`): Return `Result[Success, ServiceError]` monad. Entry point is `.call()`. Chain with `.bind()` (see "Code conventions" below for chain shape)
 - **Routes** (`app/routes/`): Roda hash_routes organized by domain. Auth via session cookies, CSRF via `X-CSRF-Protection: 1` header
 - **Serializers** (`app/serializers/`): `PoolSerializer` normalizes all objects into a flat pool format `{ objects: [{ id, objectType, ...fields }] }`
-- **WebSocket** (`app/websocket/`): PostgreSQL NOTIFY → per-worker Listener fiber → broadcasts serialized objects to connected clients
+- **WebSocket** (`app/websocket/`): change-log poke (PostgreSQL NOTIFY) → per-worker Listener fiber → pulls from each following connection's cursor
 - **Object Registry** (`app/object_registry.rb`): Central registry mapping object types to their models/serializers
 - **Admin site** (`admin/`): Operator-only maintenance dashboard — separate Roda app and process, mTLS at the edge. See `doc/admin.md`
 
@@ -47,11 +47,12 @@ Run `mise tasks ls --all` for the full task surface.
 
 ### Real-Time Sync Flow
 
-1. Service mutates DB → calls `Broadcaster.object_changed`
-2. PostgreSQL NOTIFY wakes the per-worker Listener fiber
-3. Listener fetches full object, serializes via PoolSerializer, broadcasts to WebSocket clients
-4. Clients merge into local object pool (strictly newer `updatedAt` wins)
-5. Optimistic updates are tracked as pending until server confirms
+1. Service mutates DB; a deferred trigger writes each change to the scope's change log at commit (`sync_changes`) and pokes with PostgreSQL NOTIFY. Services announce nothing, except rows whose permissions changed without their data (`Broadcaster.object_changed`)
+2. The per-worker Listener fiber pulls for every connection following that scope, from the cursor last sent to it
+3. Clients merge into the local object pool (strictly newer `updatedAt` wins) and store the opaque cursor
+4. Optimistic updates stay pending until a pull confirms their mutation number
+
+See `doc/backend-sync.md` and `doc/sync/protocol-redesign.md`.
 
 ## Testing
 

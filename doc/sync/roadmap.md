@@ -52,11 +52,10 @@ What happened in each, and why it sometimes differs from the plan, is in [findin
 
 ### Still open
 
-- **Phase E, retiring the timestamp path.** Needs a separate deploy once the fleet runs protocol 3 (doc/protocol-versioning.md): raise `ClientProtocol::MIN_SUPPORTED_VERSION` to 3, then remove `WorkspaceSync`'s timestamp catch-up, `OVERLAP`, broadcasts, the new-member bootstrap, `deleted_items` and `Idempotency` for queued routes. The `SYNC-G-302` known-gap test describes that old path and goes with it.
-- **`SYNC-G-508` and `SYNC-S-014`:** no feature enforces a limit yet; a contested state is needed when one does.
-- **`SYNC-G-406`:** only task items mark server-assigned values as provisional.
-- **`SYNC-S-016`:** a deep link's event isn't loaded first.
-- **`SYNC-G-506`, `SYNC-G-509`:** not yet checked for write skew or interleaved insertions.
+- **Phase E ships in its own deploy.** It is built on a branch stacked on PR #644 and raises `ClientProtocol::MIN_SUPPORTED_VERSION` to 3, so it goes out only once the fleet runs protocol 3 (doc/protocol-versioning.md). It removes the timestamp catch-up, `OVERLAP`, broadcasts and topics, the new-member bootstrap, and every use of `deleted_items`. Two things stay behind on purpose:
+  - **Dropping `deleted_items`** is the second deploy of the two-deploy pattern (doc/database-migrations.md), after phase E is live.
+  - **`Idempotency`** stays for commands queued before a device updated: those may have been applied under their idempotency key without a mutation number.
+- **`SYNC-G-509` and `SYNC-S-014`:** not met, by decision. Interleaved runs need a sequence CRDT, which `OQ-5` defers. Nothing has a limited spot to contest yet; the contested state (`SYNC-G-508`) is ready for when something does.
 - **Infra repository:** the restore runbook must rotate epochs (`UPDATE sync_scopes SET epoch = gen_random_uuid()`), and the admin site's read-only user needs `SELECT` on `sync_clients` and `sync_client_reports`.
 
 The order follows priority: data loss (`SYNC-P-3`) first, then silent incorrectness, then transparency, then operations. Within that, the protocol redesign comes early because later workstreams build on it.

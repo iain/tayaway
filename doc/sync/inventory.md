@@ -32,7 +32,7 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-G-205 | Believed met | Initial sync | `useCollectionReady`; the Events and Tasks screens show "loading" until their collection arrives. Other screens still show empty states early |
 | SYNC-G-206 | Believed met | Initial sync | Completeness per scope and per collection (`isComplete`), from the first load's `completeTypes`, the cursor or the cache |
 | SYNC-G-301 | Believed met | Cursor and confirmation | Every message is a consistent snapshot chained by cursor, catch-up equals reset (differential test), and a checksum check repairs drift |
-| SYNC-G-302 | Believed met | Cursor and confirmation | Protocol 3 reads a log numbered at commit; the timestamp path older clients use keeps bug #9 until phase E |
+| SYNC-G-302 | Believed met | Cursor and confirmation | Catch-up reads a log numbered at commit; phase E removes the timestamp path that had bug #9 |
 | SYNC-G-303 | Believed met | Mutation model | Bug #2 fixed; deletion entries are kept 30 days, older cursors reset |
 | SYNC-G-304 | Believed met | Cursor and confirmation | Protocol 3 serves live updates and catch-up with the same pull |
 | SYNC-G-305 | Believed met | Local storage and users | Pool, cursors and pending overlays persist to IndexedDB, flushed when the page is hidden |
