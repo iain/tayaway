@@ -820,6 +820,45 @@ describe('useWebSocketStore — pulling scopes', () => {
     ])
   })
 
+  it('[SYNC-G-403] names its client in pulls, so messages can say what they confirm', async () => {
+    await store.connect()
+    authenticate()
+    lastSocket.send.mockClear()
+
+    store.setClientId('client-1')
+
+    expect(sent('pull')).toContainEqual({
+      type: 'pull',
+      scope: 'workspace:ws-1',
+      cursor: null,
+      clientId: 'client-1',
+    })
+  })
+
+  it('[SYNC-G-403] reports what each applied message confirmed', async () => {
+    const { onSyncApplied } = await import('@/api/syncEvents')
+    const seen: unknown[] = []
+    const stop = onSyncApplied((event) => seen.push(event))
+    await store.connect()
+    authenticate()
+
+    receive(syncMessage({ reset: false, from: null, confirmedMutations: [4] }))
+    stop()
+
+    expect(seen).toEqual([
+      { scope: 'workspace:ws-1', confirmedMutations: [4], reset: false },
+    ])
+  })
+
+  it('knows which scopes it follows', async () => {
+    await store.connect()
+    authenticate()
+
+    expect(store.follows('workspace:ws-1')).toBe(true)
+    expect(store.follows('user:u1')).toBe(true)
+    expect(store.follows('workspace:ws-2')).toBe(false)
+  })
+
   it('pulls when the tab becomes visible, at most once a minute', async () => {
     await store.connect()
     authenticate()
