@@ -106,4 +106,24 @@ RSpec.describe Broadcaster do
       end.not_to raise_error
     end
   end
+
+  # Some calls re-announce a row whose data didn't change, so clients
+  # recompute its permissions (a predecessor settlement after a delete).
+  # Protocol 3 clients only hear about rows in the change log.
+  describe "re-announcing in the change log" do
+    it "[SYNC-G-702] logs the row even when nothing in it changed" do
+      DB.run("SET CONSTRAINTS ALL IMMEDIATE")
+      workspace = TestFactories.workspace
+      event = TestFactories.event(workspace: workspace, user: TestFactories.user)
+      before = DB[:sync_changes].where(object_id: event[:id]).count
+
+      described_class.object_changed("event", event[:id])
+
+      expect(DB[:sync_changes].where(object_type: "event", object_id: event[:id]).count).to eq(before + 1)
+    end
+
+    it "ignores a type it doesn't know" do
+      expect { described_class.object_changed("hologram", SecureRandom.uuid) }.not_to raise_error
+    end
+  end
 end
