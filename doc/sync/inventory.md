@@ -85,7 +85,7 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-G-806 | Not met | Operations | No diagnostic snapshot |
 | SYNC-G-807 | Unknown | Reset and versioning | Commands are stamped with a protocol version, but nothing migrates or tests old rows |
 | SYNC-G-808 | Unknown | Reset and versioning | Depends on replay (`SYNC-G-404`) |
-| SYNC-G-901 | Not met | Multiple tabs | Every tab drains the same IndexedDB queue without coordination (`OQ-7`) |
+| SYNC-G-901 | Believed met | Multiple tabs | One tab, elected with a Web Lock, sends every command; the others queue, notify it over a BroadcastChannel and apply the outcomes it reports. Without Web Locks every tab sends |
 | SYNC-G-902 | Believed met | Multiple tabs | Other devices are separate connections with no special handling |
 | SYNC-G-1001 | Believed met | Transparency API | `syncStatus.objectState`: pending, failed, and changed by someone else since last viewed on this device |
 | SYNC-G-1002 | Believed met | Transparency API | Offline, degraded (slow pongs or failing requests) or connected, from measurements; last contact known; retry now |
@@ -116,7 +116,7 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-S-007 | Not met | Cursor and confirmation | Relies on `SYNC-G-309`, `SYNC-G-803`, `SYNC-G-1005` |
 | SYNC-S-008 | Not met | Reset and versioning | Relies on `SYNC-G-101`, `SYNC-G-807` |
 | SYNC-S-009 | Believed met | Rejections | Relies on `SYNC-G-601`, `SYNC-G-1003` |
-| SYNC-S-010 | Not met | Multiple tabs | Relies on `SYNC-G-901` |
+| SYNC-S-010 | Believed met | Multiple tabs | Relies on `SYNC-G-901`; a Playwright test edits from two tabs at once |
 | SYNC-S-011 | Believed met | Cursor and confirmation | Relies on `SYNC-G-318`, `SYNC-G-403` |
 | SYNC-S-012 | Believed met | Cursor and confirmation | Relies on `SYNC-G-302`, `SYNC-G-311` |
 | SYNC-S-013 | Not met | Mutation model | Relies on `SYNC-G-101`, `SYNC-G-102` |

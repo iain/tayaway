@@ -21,6 +21,7 @@ import {
 } from '@/api/commandDb'
 import { PROTOCOL_VERSION } from '@/api/protocolVersion'
 import { onSyncApplied, type SyncApplied } from '@/api/syncEvents'
+import { tabCoordinator, type TabMessage } from '@/api/tabCoordinator'
 import { useWebSocketStore } from './websocket'
 import { useWorkspaceStore } from './workspace'
 import { useObjectPoolStore } from './objectPool'
@@ -415,6 +416,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     if (scopes.length === 0 || mutationId === undefined) {
       confirmOptimistic(optimistic)
       setState(commandId, 'confirmed')
+      announce(commandId, 'confirmed', optimistic)
     } else {
       awaitingConfirmation.set(mutationId, {
         commandId,
@@ -447,6 +449,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       awaitingConfirmation.delete(mutationId)
       confirmOptimistic(awaiting.optimistic)
       setState(awaiting.commandId, 'confirmed')
+      announce(awaiting.commandId, 'confirmed', awaiting.optimistic)
       countAwaiting()
     }
   }
@@ -467,11 +470,42 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
         awaitingConfirmation.delete(mutationId)
         confirmOptimistic(awaiting.optimistic)
         setState(awaiting.commandId, 'confirmed')
+        announce(awaiting.commandId, 'confirmed', awaiting.optimistic)
       }
     }
     countAwaiting()
   }
   onSyncApplied(confirmFromSync)
+
+  // OQ-7: only the sending tab sends; the others queue, tell it, and hear
+  // back how their commands ended (SYNC-G-901)
+  const tabs = tabCoordinator()
+  tabs.onBecomeSender(() => void processQueue())
+  tabs.onMessage((message: TabMessage) => {
+    if (message.type === 'enqueued') {
+      if (tabs.isSender()) void processQueue()
+    } else if (message.type === 'changed') {
+      void resyncPendingCount()
+      void refreshPending()
+      void getRejections().then((stored) => (rejections.value = stored))
+    } else if (message.outcome === 'confirmed') {
+      confirmOptimistic(message.optimistic as OptimisticRef | OptimisticRef[])
+    } else {
+      const refs = optimisticRefs(
+        message.optimistic as OptimisticRef | OptimisticRef[]
+      )
+      for (const ref of refs) rollbackOptimistic(ref)
+      clearPendingDestroysFor(refs)
+    }
+  })
+
+  function announce(
+    commandId: string,
+    outcome: 'confirmed' | 'rejected',
+    optimistic: OptimisticRef | OptimisticRef[] | undefined
+  ): void {
+    tabs.post({ type: 'outcome', commandId, outcome, optimistic })
+  }
 
   let retryTimer: ReturnType<typeof setTimeout> | null = null
   let releaseTimer: ReturnType<typeof setTimeout> | null = null
@@ -563,6 +597,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       useObjectPoolStore().markPendingDestroy(destroyedIds)
     }
     scheduleRelease(await getPendingCommands())
+    if (!tabs.isSender()) tabs.post({ type: 'enqueued' })
     return commandId
   }
 
@@ -664,6 +699,11 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     const destroyedIds = destroyedIdsOf(optimisticRefs(optimistic))
     if (destroyedIds.length > 0) {
       useObjectPoolStore().markPendingDestroy(destroyedIds)
+    }
+
+    if (!tabs.isSender()) {
+      tabs.post({ type: 'enqueued' })
+      throw new CommandQueuedError()
     }
 
     // One command in flight at a time, in order (doc/sync/protocol-
@@ -783,6 +823,10 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   }
 
   async function processQueue(): Promise<void> {
+    if (!tabs.isSender()) {
+      tabs.post({ type: 'enqueued' })
+      return
+    }
     if (isProcessing.value) {
       retryRequested.value = true
       return
@@ -905,6 +949,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
               const original = commandsById.get(id)
               attempts.delete(id)
               setState(id, 'rejected')
+              announce(id, 'rejected', original?.optimistic)
               if (original) await recordRejection(original, e)
               const refs = optimisticRefs(commandsById.get(id)?.optimistic)
               if (refs.length > 0) {
@@ -948,6 +993,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       progress.value = null
       await resyncPendingCount()
       await refreshPending()
+      tabs.post({ type: 'changed' })
       if (pendingCount.value === 0) {
         // Fully drained — disarm any pending retry and reset the backoff
         clearRetry()

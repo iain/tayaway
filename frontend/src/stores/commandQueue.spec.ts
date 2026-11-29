@@ -4,6 +4,11 @@ import { useCommandQueueStore, CommandQueuedError } from './commandQueue'
 import { useObjectPoolStore } from './objectPool'
 import { Scope } from '@/api/scope'
 import { emitSyncApplied } from '@/api/syncEvents'
+import {
+  setTabCoordinatorForTests,
+  type TabCoordinator,
+  type TabMessage,
+} from '@/api/tabCoordinator'
 import { makeEvent } from '@/test/factories'
 import type { ApiResponse } from '@/api/client'
 
@@ -2241,5 +2246,101 @@ describe('commandQueue store — observable state', () => {
 
     expect(seen).toEqual(['0/2', '1/2'])
     expect(store.progress).toBeNull()
+  })
+})
+
+// OQ-7: one tab sends; the others queue and hear back (SYNC-G-901)
+describe('commandQueue store — several tabs', () => {
+  let sender = true
+  let posted: TabMessage[] = []
+  let deliver: (message: TabMessage) => void = () => {}
+
+  beforeEach(() => {
+    vi.useRealTimers()
+    sender = true
+    posted = []
+    const fake: TabCoordinator = {
+      isSender: () => sender,
+      post: (message) => posted.push(message),
+      onMessage: (listener) => (deliver = listener),
+      onBecomeSender: () => {},
+    }
+    setTabCoordinatorForTests(fake)
+    setActivePinia(createPinia())
+    vi.clearAllMocks()
+    vi.mocked(getPendingCommands).mockReset().mockResolvedValue([])
+    mockedApi.put.mockReset()
+    websocketMocks.state = 'disconnected'
+  })
+
+  afterEach(() => {
+    setTabCoordinatorForTests(null)
+  })
+
+  it('[SYNC-G-901] queues in a tab that is not the sender, and tells the sender', async () => {
+    sender = false
+    const store = useCommandQueueStore()
+
+    await expect(store.enqueue('PUT', '/api/events/1', {})).rejects.toThrow(
+      CommandQueuedError
+    )
+
+    expect(mockedApi.put).not.toHaveBeenCalled()
+    expect(posted).toContainEqual({ type: 'enqueued' })
+  })
+
+  it('[SYNC-G-901] sends what another tab queued', async () => {
+    const store = useCommandQueueStore()
+    vi.mocked(getPendingCommands).mockResolvedValue([
+      {
+        id: 'cmd-x',
+        method: 'PUT',
+        path: '/api/events/1',
+        body: {},
+        createdAt: 1,
+        protocolVersion: 3,
+      },
+    ])
+    mockedApi.put.mockResolvedValue(okResponse(null))
+
+    deliver({ type: 'enqueued' })
+
+    await vi.waitFor(() => expect(mockedApi.put).toHaveBeenCalled())
+    vi.mocked(getPendingCommands).mockResolvedValue([])
+    await vi.waitFor(() => expect(store.isProcessing).toBe(false))
+  })
+
+  it('[SYNC-G-901] tells the other tabs how a command ended', async () => {
+    const store = useCommandQueueStore()
+    mockedApi.put.mockResolvedValueOnce(okResponse(null))
+
+    await store.enqueue('PUT', '/api/events/1', {})
+
+    expect(posted).toContainEqual(
+      expect.objectContaining({ type: 'outcome', outcome: 'confirmed' })
+    )
+  })
+
+  it("[SYNC-G-901] ends this tab's overlay when the sender reports the outcome", () => {
+    useCommandQueueStore()
+    const pool = useObjectPoolStore()
+    pool.importObjects([makeEvent({ name: 'Original' })], {
+      scope: Scope.workspace('ws-1'),
+    })
+    const pendingId = pool.addPending('event', 'evt-1', { name: 'Mine' })
+
+    deliver({
+      type: 'outcome',
+      commandId: 'cmd-1',
+      outcome: 'rejected',
+      optimistic: {
+        kind: 'update',
+        objectType: 'event',
+        objectId: 'evt-1',
+        pendingId,
+      },
+    })
+
+    expect(pool.hasPending('event', 'evt-1')).toBe(false)
   })
 })
