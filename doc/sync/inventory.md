@@ -13,18 +13,18 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | ID | Status | Workstream | Evidence |
 |---|---|---|---|
 | SYNC-G-101 | Not met | Mutation model | Undoable deletes are now stored at once, held until the undo window closes (bug #12 fixed); the stored command format is not yet versioned for replay (phase D) |
-| SYNC-G-102 | Not met | Mutation model | Merged and cancelled commands, 409, expiring keys (bugs #1–#4, #6) |
+| SYNC-G-102 | Believed met | Mutation model | Mutation numbers recognise every resend; commands are never merged (bugs #1–#4, #6 fixed) |
 | SYNC-G-103 | Believed met | Queue and durability | Session expiry keeps the queue; a different user signing in reports what it discards; sign-out asks first (bug #11 fixed) |
 | SYNC-G-104 | Believed met | Queue and durability | 429 and hinted 409 are retryable and `Retry-After` is honoured (bug #5 fixed); a flush resumes at the first unsent command |
 | SYNC-G-105 | Not met | Local storage and users | No `navigator.storage.persist()`; storage failures are not detected or shown |
-| SYNC-G-106 | Not met | Cursor and confirmation | Sign-out sends the queue first and asks before discarding the rest; the server doesn't yet refuse a client that belongs to another user (needs `Sync-Client-ID`, phase B) |
-| SYNC-G-107 | Not met | Mutation model | Coalescing merges and cancels commands that may have been sent (bugs #1–#3) |
+| SYNC-G-106 | Believed met | Cursor and confirmation | Sign-out sends the queue first and asks before discarding the rest; the server refuses a client that belongs to another user and forgets a client at sign-out |
+| SYNC-G-107 | Believed met | Mutation model | Same numbers on every resend, no merging or cancelling |
 | SYNC-G-108 | Believed met | Queue and durability | Session expiry keeps the queue and the owner marker; the login page says the changes are kept; signing in again resumes them (bug #11 fixed) |
-| SYNC-G-109 | Not met | Cursor and confirmation | `Idempotency` documents that a concurrent retry fires side effects before rolling back |
+| SYNC-G-109 | Not met | Cursor and confirmation | A concurrent resend now waits on the client lock instead of running, but side effects still run inside the request before commit |
 | SYNC-G-110 | Not met | Transparency API | Retries back off forever; the pill shows a count, never that a command is stuck |
-| SYNC-G-111 | Unknown | Cursor and confirmation | Confirmed commands leave IndexedDB, but persisted pending overlays are cleared by clock comparison (bug #10) |
+| SYNC-G-111 | Believed met | Cursor and confirmation | The server recognises every resend by mutation number; confirmed commands leave IndexedDB |
 | SYNC-G-112 | Believed met | Queue and durability | The queue sends one request per coalesced command, so request size doesn't grow with the backlog |
-| SYNC-G-113 | Not met | Cursor and confirmation | Stored commands carry workspace and protocol version, but no issuer, client ID or mutation ID |
+| SYNC-G-113 | Not met | Cursor and confirmation | Commands carry client and mutation IDs from their first send, but no issuing user |
 | SYNC-G-201 | Believed met | Initial sync | Pages render from the pool hydrated from IndexedDB |
 | SYNC-G-202 | Believed met | Mutation model | `useMutation` applies to the pool before the request |
 | SYNC-G-203 | Believed met | Mutation model | Creates use `crypto.randomUUID()` and servers accept client IDs |
@@ -32,30 +32,30 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-G-205 | Not met | Initial sync | Only a global `hasSynced` flag; screens can't tell loading from empty per data set |
 | SYNC-G-206 | Not met | Initial sync | Completeness is one flag for the client, not per scope or collection |
 | SYNC-G-301 | Unknown | Cursor and confirmation | Depends on `SYNC-G-302`, `304` and `311`; needs a model-based or differential test |
-| SYNC-G-302 | Not met | Cursor and confirmation | Timestamp cursor misses long transactions (bug #9) |
-| SYNC-G-303 | Not met | Mutation model | A lost create plus a delete leaves the object on the server (bug #2); tombstones expire after 7 days |
-| SYNC-G-304 | Unknown | Cursor and confirmation | Live broadcasts and catch-up are separate code paths |
+| SYNC-G-302 | Believed met | Cursor and confirmation | Protocol 3 reads a log numbered at commit; the timestamp path older clients use keeps bug #9 until phase E |
+| SYNC-G-303 | Believed met | Mutation model | Bug #2 fixed; deletion entries are kept 30 days, older cursors reset |
+| SYNC-G-304 | Believed met | Cursor and confirmation | Protocol 3 serves live updates and catch-up with the same pull |
 | SYNC-G-305 | Believed met | Local storage and users | Pool, cursors and pending overlays persist to IndexedDB, flushed when the page is hidden |
 | SYNC-G-306 | Unknown | Initial sync | No declared relationships; a live update can deliver a child before its parent |
-| SYNC-G-307 | Not met | Cursor and confirmation | NOTIFY and broadcasts are per object, so a transaction's changes arrive one by one |
-| SYNC-G-308 | Not met | Cursor and confirmation | "Newer wins" compares `updated_at`, which is a transaction's start time, not its commit order |
-| SYNC-G-309 | Not met | Cursor and confirmation | Only a cursor older than retention gets a full sync; a future or unknown timestamp gets an empty delta |
-| SYNC-G-310 | Not met | Cursor and confirmation | Only code that calls `Broadcaster` propagates; admin edits, migrations and DB cascades don't |
-| SYNC-G-311 | Not met | Cursor and confirmation | Catch-up reads tables one by one outside a single snapshot |
-| SYNC-G-312 | Not met | Cursor and confirmation | Redelivery is harmless (newer wins), but gaps in live updates are never detected |
-| SYNC-G-313 | Not met | Cursor and confirmation | No checksum; the periodic full sync depends on the phone's clock (bug #8) |
+| SYNC-G-307 | Believed met | Cursor and confirmation | Each message is read in one REPEATABLE READ snapshot; a large catch-up is not paged |
+| SYNC-G-308 | Believed met | Cursor and confirmation | Messages chain by from/to and the client drops one that does not follow on |
+| SYNC-G-309 | Believed met | Cursor and confirmation | Unknown, foreign, other-epoch, ahead and behind-horizon cursors get a reset |
+| SYNC-G-310 | Believed met | Cursor and confirmation | Triggers log every writer, including cascades; no end-to-end test yet |
+| SYNC-G-311 | Believed met | Cursor and confirmation | Rows, log and head are read in one snapshot |
+| SYNC-G-312 | Believed met | Cursor and confirmation | A message that does not follow on triggers a pull; quiet and visibility pulls cover lost pokes |
+| SYNC-G-313 | Not met | Cursor and confirmation | The server decides the periodic full sync from its own clock (bug #8 fixed), but there is no checksum |
 | SYNC-G-314 | Believed met | Cursor and confirmation | Broadcasts don't wait on the client's queue; the `OQ-6` bound is unmeasured |
 | SYNC-G-315 | Unknown | Cursor and confirmation | Full and partial sync share `WorkspaceSync` but merge differently on the client; needs a differential test |
 | SYNC-G-316 | Believed met | Cursor and confirmation | Cursor persisted with the object flush and not advanced on apply failure |
 | SYNC-G-317 | Not met | Cursor and confirmation | An apply error throws for the whole payload |
-| SYNC-G-318 | Not met | Cursor and confirmation | The client parses the timestamp cursor and compares it with its clock (bug #8) |
-| SYNC-G-401 | Not met | Cursor and confirmation | Only commands for the same resource are ordered; a direct request can overtake queued commands for other resources |
-| SYNC-G-402 | Not met | Cursor and confirmation | Pending overlays are cleared early when the phone clock runs behind (bug #10) |
-| SYNC-G-403 | Not met | Cursor and confirmation | Pending cleared by clock comparison (bug #10) |
+| SYNC-G-318 | Believed met | Cursor and confirmation | The client stores and returns the cursor unchanged |
+| SYNC-G-401 | Believed met | Cursor and confirmation | One command in flight, in order, numbered on first send |
+| SYNC-G-402 | Believed met | Cursor and confirmation | Imports never clear pending changes; only confirmation does |
+| SYNC-G-403 | Believed met | Cursor and confirmation | Pending ends when a sync message for each followed scope includes the mutation, or on rejection |
 | SYNC-G-404 | Not met | Mutation model | Pending changes are diffs over server state, not recomputed (`OQ-3`) |
 | SYNC-G-405 | Not met | Mutation model | No replay exists yet |
 | SYNC-G-406 | Not met | Mutation model | Server-assigned values (positions, timestamps) get local guesses that aren't marked provisional |
-| SYNC-G-407 | Not met | Cursor and confirmation | A response is taken as confirmation; nothing detects a missing broadcast |
+| SYNC-G-407 | Believed met | Cursor and confirmation | A late confirmation pulls the scope again; a second wait ends the pending state with a warning |
 | SYNC-G-408 | Not met | Mutation model | Commands store method, path and body; no intent name or base values |
 | SYNC-G-501 | Not met | Concurrency | No declared merge rules; last-writer-wins per row by `updated_at` |
 | SYNC-G-502 | Unknown | Concurrency | Field-level PUTs merge on the server, but forms that send every field overwrite the others |
@@ -79,7 +79,7 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-G-706 | Not met | Transparency API | No declaration of online-only actions |
 | SYNC-G-801 | Unknown | Reset and versioning | A stale cache is cleared while the queue survives; whether overlays and temp objects replay correctly is untested |
 | SYNC-G-802 | Believed met | Reset and versioning | Protocol version gate with the update-required flow; commands kept |
-| SYNC-G-803 | Not met | Cursor and confirmation | Idempotency keys expire after 24–48 h (bug #6) |
+| SYNC-G-803 | Believed met | Cursor and confirmation | Mutation numbers never expire while the client is signed in (bug #6 fixed) |
 | SYNC-G-804 | Not met | Reset and versioning | No repair action for users |
 | SYNC-G-805 | Not met | Reset and versioning | Only a global `cacheVersion` bump in a release; no targeted reset |
 | SYNC-G-806 | Not met | Operations | No diagnostic snapshot |
@@ -112,13 +112,13 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-S-003 | Not met | Mutation model | Relies on `SYNC-G-102`, `SYNC-G-303`, `SYNC-G-401` |
 | SYNC-S-004 | Not met | Rejections | Relies on `SYNC-G-601` |
 | SYNC-S-005 | Not met | Visibility | Relies on `SYNC-G-701`, `SYNC-G-703` |
-| SYNC-S-006 | Not met | Cursor and confirmation | Relies on `SYNC-G-102`, `SYNC-G-403` |
+| SYNC-S-006 | Believed met | Cursor and confirmation | Relies on `SYNC-G-102`, `SYNC-G-403` |
 | SYNC-S-007 | Not met | Cursor and confirmation | Relies on `SYNC-G-309`, `SYNC-G-803`, `SYNC-G-1005` |
 | SYNC-S-008 | Not met | Reset and versioning | Relies on `SYNC-G-101`, `SYNC-G-807` |
 | SYNC-S-009 | Not met | Rejections | Relies on `SYNC-G-601`, `SYNC-G-1003` |
 | SYNC-S-010 | Not met | Multiple tabs | Relies on `SYNC-G-901` |
-| SYNC-S-011 | Not met | Cursor and confirmation | Relies on `SYNC-G-318`, `SYNC-G-403` |
-| SYNC-S-012 | Not met | Cursor and confirmation | Relies on `SYNC-G-302`, `SYNC-G-311` |
+| SYNC-S-011 | Believed met | Cursor and confirmation | Relies on `SYNC-G-318`, `SYNC-G-403` |
+| SYNC-S-012 | Believed met | Cursor and confirmation | Relies on `SYNC-G-302`, `SYNC-G-311` |
 | SYNC-S-013 | Not met | Mutation model | Relies on `SYNC-G-101`, `SYNC-G-102` |
 | SYNC-S-014 | Not met | Concurrency | Relies on `SYNC-G-508`, `SYNC-G-601`, `SYNC-G-604` |
 | SYNC-S-015 | Not met | Transparency API | Relies on `SYNC-G-104`, `SYNC-G-1002`, `SYNC-G-1007`, `SYNC-G-1010` |
@@ -126,12 +126,12 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-S-017 | Not met | Initial sync | Relies on `SYNC-G-205`, `SYNC-G-307`, `SYNC-G-1009` |
 | SYNC-S-018 | Not met | Reset and versioning | Relies on `SYNC-G-804`, `SYNC-G-806` |
 | SYNC-S-019 | Not met | Visibility | Relies on `SYNC-G-705`, `SYNC-G-302`, `SYNC-G-205` |
-| SYNC-S-020 | Not met | Mutation model | Relies on `SYNC-G-102`, `SYNC-G-107`, `SYNC-G-303` |
+| SYNC-S-020 | Believed met | Mutation model | Relies on `SYNC-G-102`, `SYNC-G-107`, `SYNC-G-303`; covered by the lost-response Playwright tests |
 | SYNC-S-021 | Not met | Local storage and users | Relies on `SYNC-G-106`, `SYNC-G-103` |
 | SYNC-S-022 | Believed met | Queue and durability | Relies on `SYNC-G-108`, `SYNC-G-101`; needs a Playwright scenario |
 | SYNC-S-023 | Not met | Local storage and users | Relies on `SYNC-G-105` |
-| SYNC-S-024 | Not met | Cursor and confirmation | Relies on `SYNC-G-309` |
-| SYNC-S-025 | Not met | Cursor and confirmation | Relies on `SYNC-G-308`, `SYNC-G-302` |
+| SYNC-S-024 | Believed met | Cursor and confirmation | Relies on `SYNC-G-309` |
+| SYNC-S-025 | Believed met | Cursor and confirmation | Relies on `SYNC-G-308`, `SYNC-G-302` |
 | SYNC-S-026 | Not met | Rejections | Relies on `SYNC-G-601`, `SYNC-G-1003` |
 | SYNC-S-027 | Not met | Transparency API | Relies on `SYNC-G-1009`, `SYNC-G-206`, `SYNC-G-1003` |
 | SYNC-S-028 | Not met | Visibility | Relies on `SYNC-G-705` |
