@@ -16,6 +16,7 @@ import {
   type StoredCommand,
 } from '@/api/commandDb'
 import { PROTOCOL_VERSION } from '@/api/protocolVersion'
+import { onSyncApplied, type SyncApplied } from '@/api/syncEvents'
 import { useWebSocketStore } from './websocket'
 import { useWorkspaceStore } from './workspace'
 import { useObjectPoolStore } from './objectPool'
@@ -208,6 +209,11 @@ function replayFailureMessage(
   } undone.`
 }
 
+// How long a confirmed request may wait for the sync message that includes
+// it before the scope is pulled again (SYNC-G-407); after a second wait the
+// change is taken as confirmed, so nothing stays pending for ever.
+const CONFIRMATION_WAIT_MS = 10_000
+
 // Backoff for replays that fail while the WebSocket stays healthy. Without
 // a self-scheduled retry, a command queued by a fetch blip too short to
 // drop the socket sits in IndexedDB until the next reconnect or app
@@ -239,6 +245,78 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   // True while a backoff retry is armed — surfaced so the pending-changes
   // pill can show queued work even when the socket looks healthy.
   const retryScheduled = ref(false)
+
+  // Requests the server applied whose changes haven't yet arrived through
+  // the sync stream, by mutation number
+  const awaitingConfirmation = new Map<
+    number,
+    {
+      scopes: Set<string>
+      optimistic: OptimisticRef | OptimisticRef[] | undefined
+      timer: ReturnType<typeof setTimeout>
+    }
+  >()
+
+  // Ends a request's pending state once server state including it has
+  // arrived for every scope it changed that this client follows. Scopes it
+  // doesn't follow never arrive, so they don't count.
+  function awaitConfirmation(
+    response: ApiResponse<unknown>,
+    options: MutationOptions,
+    optimistic: OptimisticRef | OptimisticRef[] | undefined
+  ): void {
+    const websocket = useWebSocketStore()
+    const scopes = (response.syncScopes ?? []).filter((scope) =>
+      websocket.follows(scope)
+    )
+    const mutationId = options.syncMutation?.mutationId
+    if (scopes.length === 0 || mutationId === undefined) {
+      confirmOptimistic(optimistic)
+    } else {
+      awaitingConfirmation.set(mutationId, {
+        scopes: new Set(scopes),
+        optimistic,
+        timer: setTimeout(
+          () => confirmationLate(mutationId, 1),
+          CONFIRMATION_WAIT_MS
+        ),
+      })
+    }
+  }
+
+  function confirmationLate(mutationId: number, waits: number): void {
+    const awaiting = awaitingConfirmation.get(mutationId)
+    if (!awaiting) return
+    if (waits === 1) {
+      for (const scope of awaiting.scopes) {
+        useWebSocketStore().pullScope(scope)
+      }
+      awaiting.timer = setTimeout(
+        () => confirmationLate(mutationId, 2),
+        CONFIRMATION_WAIT_MS
+      )
+    } else {
+      console.warn(
+        `[CommandQueue] No sync message included mutation ${mutationId}; ending its pending state`
+      )
+      awaitingConfirmation.delete(mutationId)
+      confirmOptimistic(awaiting.optimistic)
+    }
+  }
+
+  function confirmFromSync(event: SyncApplied): void {
+    for (const [mutationId, awaiting] of awaitingConfirmation) {
+      if (event.reset || event.confirmedMutations.includes(mutationId)) {
+        awaiting.scopes.delete(event.scope)
+      }
+      if (awaiting.scopes.size === 0) {
+        clearTimeout(awaiting.timer)
+        awaitingConfirmation.delete(mutationId)
+        confirmOptimistic(awaiting.optimistic)
+      }
+    }
+  }
+  onSyncApplied(confirmFromSync)
 
   let retryTimer: ReturnType<typeof setTimeout> | null = null
   let releaseTimer: ReturnType<typeof setTimeout> | null = null
@@ -345,6 +423,8 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   }
 
   async function initialize(): Promise<void> {
+    const knownClientId = await currentClientId()
+    if (knownClientId) useWebSocketStore().setClientId(knownClientId)
     const commands = await getPendingCommands()
     pendingCount.value = commands.length
 
@@ -459,7 +539,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       pendingCount.value--
       retryDelayMs = BASE_RETRY_DELAY_MS
       clearPendingDestroysFor(optimistic)
-      confirmOptimistic(optimistic)
+      awaitConfirmation(response, options, optimistic)
       return response
     } catch (e) {
       if (isRetryableError(e)) {
@@ -509,6 +589,8 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       command.clientId && command.mutationId
         ? { clientId: command.clientId, mutationId: command.mutationId }
         : await assignMutationId(command.id)
+    // Pulls carry it, so sync messages can say what they confirm
+    useWebSocketStore().setClientId(numbers.clientId)
     const options: MutationOptions = {
       syncMutation: { ...numbers, ackedMutationId: lastOutcomeMutationId },
     }
@@ -589,7 +671,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
             mutationId: command.mutationId,
           })
           try {
-            await executeRequest(
+            const response = await executeRequest(
               command.method,
               command.path,
               command.body,
@@ -599,7 +681,11 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
             settled(options)
             for (const id of command.originalIds) {
               clearPendingDestroysFor(commandsById.get(id)?.optimistic)
-              confirmOptimistic(commandsById.get(id)?.optimistic)
+              awaitConfirmation(
+                response,
+                options,
+                commandsById.get(id)?.optimistic
+              )
               await removeCommand(id)
               await new Promise<void>((r) => setTimeout(r, 0))
             }

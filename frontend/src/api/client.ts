@@ -9,6 +9,9 @@ import { PROTOCOL_VERSION } from '@/api/protocolVersion'
 export interface ApiResponse<T> {
   data: T
   status: number
+  // The scopes a queued mutation changed (Sync-Mutation-Scopes): its
+  // confirmation is a sync message for each that includes it
+  syncScopes?: string[]
 }
 
 const DEFAULT_TIMEOUT_MS = 15_000
@@ -254,6 +257,10 @@ class RawApiClient {
     } catch (parseError) {
       console.error(`API ${method} ${url} response parse failed:`, parseError)
       throw parseError
+    }
+    const scopes = response.headers?.get('Sync-Mutation-Scopes')
+    if (scopes) {
+      return { data, status: response.status, syncScopes: scopes.split(',') }
     }
     return { data, status: response.status }
   }

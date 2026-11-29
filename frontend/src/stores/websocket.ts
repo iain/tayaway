@@ -6,6 +6,7 @@ import { PROTOCOL_VERSION } from '@/api/protocolVersion'
 import { useObjectPoolStore } from './objectPool'
 import { useWorkspaceStore } from './workspace'
 import { Scope } from '@/api/scope'
+import { emitSyncApplied } from '@/api/syncEvents'
 import type { PoolObject } from '@/types/pool'
 import type { DeletedObject } from '@/types/poolUpdate'
 
@@ -48,6 +49,8 @@ interface PullMessage {
   syncedAt: string
   objects: PoolObject[]
   deleted: DeletedObject[]
+  // This client's mutations the message includes (their confirmation)
+  confirmedMutations?: number[]
 }
 
 interface AuthenticatedMessage {
@@ -90,8 +93,30 @@ export const useWebSocketStore = defineStore('websocket', () => {
   // When a sync message last arrived, for the lost-poke check below
   let lastSyncMessageAt = 0
 
+  // The command queue's client, named in pulls so messages can list which
+  // of its mutations they include
+  let clientId: string | null = null
+
   function pull(scope: string): void {
-    send({ type: 'pull', scope, cursor: cursors.get(scope) ?? null })
+    const message: Record<string, unknown> = {
+      type: 'pull',
+      scope,
+      cursor: cursors.get(scope) ?? null,
+    }
+    if (clientId) message.clientId = clientId
+    send(message)
+  }
+
+  function setClientId(id: string): void {
+    if (id !== clientId) {
+      clientId = id
+      // Tell the server now, before the first mutation's changes arrive
+      if (state.value === 'authenticated') pullFollowedScopes()
+    }
+  }
+
+  function follows(scope: string): boolean {
+    return followedScopes().includes(scope)
   }
 
   function followedScopes(): string[] {
@@ -445,6 +470,11 @@ export const useWebSocketStore = defineStore('websocket', () => {
     if (wsId) {
       hasSynced.value = true
     }
+    emitSyncApplied({
+      scope: message.scope,
+      confirmedMutations: message.confirmedMutations ?? [],
+      reset: message.reset,
+    })
   }
 
   function handleSync(message: SyncMessage | PullMessage): void {
@@ -714,6 +744,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     fullSyncTimestamps.clear()
     cursors.clear()
     userId = null
+    clientId = null
     lastVisibilityPullAt = 0
   }
 
@@ -737,6 +768,9 @@ export const useWebSocketStore = defineStore('websocket', () => {
     getCursor,
     restoreCursor,
     serverScopeOf,
+    setClientId,
+    follows,
+    pullScope: pull,
     $reset,
   }
 })

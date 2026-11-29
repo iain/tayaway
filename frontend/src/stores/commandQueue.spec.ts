@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { useCommandQueueStore, CommandQueuedError } from './commandQueue'
 import { useObjectPoolStore } from './objectPool'
 import { Scope } from '@/api/scope'
+import { emitSyncApplied } from '@/api/syncEvents'
 import { makeEvent } from '@/test/factories'
 import type { ApiResponse } from '@/api/client'
 
@@ -23,6 +24,7 @@ vi.mock('@/api/commandDb', () => {
     }),
     getPendingCommands: vi.fn(async () => []),
     getCommand: vi.fn(async () => undefined),
+    currentClientId: vi.fn(async () => undefined),
     assignMutationId: vi.fn(async () => ({
       clientId: 'client-1',
       mutationId: ++mutationCounter,
@@ -71,6 +73,9 @@ vi.mock('./notifications', () => ({
 // `state` is hoisted and mutable so tests can simulate a healthy socket.
 const websocketMocks = vi.hoisted(() => ({
   state: 'disconnected',
+  followed: [] as string[],
+  pullScope: vi.fn(),
+  setClientId: vi.fn(),
 }))
 
 vi.mock('./websocket', () => ({
@@ -79,6 +84,9 @@ vi.mock('./websocket', () => ({
       return websocketMocks.state
     },
     disconnect: vi.fn(),
+    follows: (scope: string) => websocketMocks.followed.includes(scope),
+    pullScope: websocketMocks.pullScope,
+    setClientId: websocketMocks.setClientId,
   }),
 }))
 
@@ -101,6 +109,7 @@ import {
   getPendingCommands,
   getCommand,
   assignMutationId,
+  currentClientId,
   count as dbCount,
   clearAll,
 } from '@/api/commandDb'
@@ -1842,5 +1851,115 @@ describe('commandQueue store — mutation numbers', () => {
     expect(mockedApi.put.mock.calls[0]![2]).toMatchObject({
       idempotencyKey: 'legacy',
     })
+  })
+})
+
+// Confirmation by tag (doc/sync/protocol-redesign.md, section 4): the
+// response says which scopes the mutation changed; the change stays
+// pending until a sync message for each followed scope includes it.
+describe('commandQueue store — confirmation by tag', () => {
+  beforeEach(() => {
+    vi.useRealTimers()
+    setActivePinia(createPinia())
+    vi.clearAllMocks()
+    vi.mocked(getPendingCommands).mockReset().mockResolvedValue([])
+    mockedApi.put.mockReset()
+    websocketMocks.state = 'disconnected'
+    websocketMocks.followed = ['workspace:ws-1']
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    websocketMocks.followed = []
+  })
+
+  async function renameConfirmedBy(syncScopes: string[]) {
+    const store = useCommandQueueStore()
+    const pool = useObjectPoolStore()
+    pool.importObjects([makeEvent({ name: 'Original' })], {
+      scope: Scope.workspace('ws-1'),
+    })
+    const pendingId = pool.addPending('event', 'evt-1', { name: 'Renamed' })
+    mockedApi.put.mockResolvedValueOnce({ data: null, status: 200, syncScopes })
+    await store.enqueue(
+      'PUT',
+      '/api/events/evt-1',
+      { name: 'Renamed' },
+      {
+        kind: 'update',
+        objectType: 'event',
+        objectId: 'evt-1',
+        pendingId,
+      }
+    )
+    const mutationId = mockedApi.put.mock.calls[0]![2].syncMutation.mutationId
+    return { pool, mutationId }
+  }
+
+  it('[SYNC-G-403] keeps the change pending until server state including it arrives', async () => {
+    const { pool, mutationId } = await renameConfirmedBy(['workspace:ws-1'])
+    expect(pool.hasPending('event', 'evt-1')).toBe(true)
+
+    emitSyncApplied({
+      scope: 'workspace:ws-1',
+      confirmedMutations: [mutationId],
+      reset: false,
+    })
+
+    expect(pool.hasPending('event', 'evt-1')).toBe(false)
+  })
+
+  it('[SYNC-G-403] is not confirmed by a message that does not include it', async () => {
+    const { pool } = await renameConfirmedBy(['workspace:ws-1'])
+
+    emitSyncApplied({
+      scope: 'workspace:ws-1',
+      confirmedMutations: [],
+      reset: false,
+    })
+
+    expect(pool.hasPending('event', 'evt-1')).toBe(true)
+  })
+
+  it('is confirmed by a reset of the scope, which includes everything', async () => {
+    const { pool } = await renameConfirmedBy(['workspace:ws-1'])
+
+    emitSyncApplied({
+      scope: 'workspace:ws-1',
+      confirmedMutations: [],
+      reset: true,
+    })
+
+    expect(pool.hasPending('event', 'evt-1')).toBe(false)
+  })
+
+  it('ends at once when the mutation changed nothing this client follows', async () => {
+    const { pool } = await renameConfirmedBy(['workspace:ws-other'])
+
+    expect(pool.hasPending('event', 'evt-1')).toBe(false)
+  })
+
+  it('[SYNC-G-407] pulls the scope again when the confirming state is late', async () => {
+    vi.useFakeTimers()
+    await renameConfirmedBy(['workspace:ws-1'])
+
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    expect(websocketMocks.pullScope).toHaveBeenCalledWith('workspace:ws-1')
+  })
+})
+
+describe('commandQueue store — client identity', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.clearAllMocks()
+  })
+
+  it('names its client to the sync connection on start', async () => {
+    vi.mocked(currentClientId).mockResolvedValueOnce('client-7')
+
+    await useCommandQueueStore().initialize()
+
+    expect(websocketMocks.setClientId).toHaveBeenCalledWith('client-7')
   })
 })
