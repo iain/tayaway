@@ -26,6 +26,26 @@ RSpec.describe Attendances::Upsert do
     described_class.call(**defaults.merge(kwargs))
   end
 
+  # A guest may only go while the host isn't declining, and the host may
+  # only decline while no guest is going. Checked separately, a decline and
+  # a guest's "going" could both pass; serialising per event stops that.
+  it "[SYNC-G-506] holds the event's lock while it checks and writes" do
+    set_event_dates
+    sql = []
+    logger = Object.new
+    logger.define_singleton_method(:info) { |message| sql << message.to_s }
+    %i[debug warn error].each { |level| logger.define_singleton_method(level) { |*| nil } }
+    DB.loggers << logger
+
+    upsert(user_id: user[:id], status: "declined")
+
+    DB.loggers.delete(logger)
+    lock = sql.index { |q| q.include?("FROM \"events\"") && q.include?("FOR UPDATE") }
+    write = sql.index { |q| q =~ /INSERT INTO "attendances"|UPDATE "attendances"/ }
+    expect(lock).not_to be_nil
+    expect(lock).to be < write
+  end
+
   describe "parameter validation" do
     it "requires a known status" do
       set_event_dates
