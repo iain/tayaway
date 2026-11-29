@@ -71,11 +71,11 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-G-602 | Unknown | Rejections | Skip and continue; whether dependants fail cleanly is untested |
 | SYNC-G-603 | Believed met | Rejections | A rejected command is removed and the drain continues |
 | SYNC-G-604 | Not met | Rejections | Rejection messages don't name the conflicting change |
-| SYNC-G-701 | Unknown | Visibility | Losing workspace access: not checked what clients remove, and when |
-| SYNC-G-702 | Not met | Visibility | Permissions arrive with object payloads only; a policy change that touches no object doesn't propagate |
+| SYNC-G-701 | Believed met | Visibility | Visibility is per workspace. When the personal scope deletes a workspace, or a pull for it is refused, its data leaves memory and storage, its cursor goes, and the user is told; the app moves off it if it was current |
+| SYNC-G-702 | Believed met | Visibility | A change to the user's own membership reloads that workspace; the cursor carries a digest of the policy code, so a deploy that changes a policy resets every client |
 | SYNC-G-703 | Believed met | Visibility | A 403 replay is a permanent failure, rolled back and reported |
 | SYNC-G-704 | Believed met | Visibility | New members get a full workspace sync on join and on connect |
-| SYNC-G-705 | Not met | Visibility | Catch-up selects changed rows only; visibility changes without a row change are missed |
+| SYNC-G-705 | Believed met | Visibility | Visibility changes only with membership, which the log carries in the workspace and the member's own scope, with the workspace row itself |
 | SYNC-G-706 | Believed met | Transparency API | Online-only actions are declared in `useOnlineOnly`; session management uses it. Other online-only screens still fail after the fact |
 | SYNC-G-801 | Believed met | Reset and versioning | A reset replaces server state only; pending overlays and unconfirmed creates stay and the queue replays on top (probe test) |
 | SYNC-G-802 | Believed met | Reset and versioning | Protocol version gate with the update-required flow; commands kept |
@@ -111,7 +111,7 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-S-002 | Not met | Concurrency | Relies on `SYNC-G-501`, `SYNC-G-504`, `SYNC-G-1004` |
 | SYNC-S-003 | Not met | Mutation model | Relies on `SYNC-G-102`, `SYNC-G-303`, `SYNC-G-401` |
 | SYNC-S-004 | Not met | Concurrency | Relies on `SYNC-G-601` and on reporting the losing edit (`OQ-5`) |
-| SYNC-S-005 | Not met | Visibility | Relies on `SYNC-G-701`, `SYNC-G-703` |
+| SYNC-S-005 | Believed met | Visibility | Relies on `SYNC-G-701`, `SYNC-G-703` |
 | SYNC-S-006 | Believed met | Cursor and confirmation | Relies on `SYNC-G-102`, `SYNC-G-403` |
 | SYNC-S-007 | Not met | Cursor and confirmation | Relies on `SYNC-G-309`, `SYNC-G-803`, `SYNC-G-1005` |
 | SYNC-S-008 | Believed met | Reset and versioning | Relies on `SYNC-G-101`, `SYNC-G-807` |
@@ -125,7 +125,7 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-S-016 | Not met | Initial sync | Relies on `SYNC-G-204`, `SYNC-G-205`, `SYNC-G-206` |
 | SYNC-S-017 | Not met | Initial sync | Relies on `SYNC-G-205`, `SYNC-G-307`, `SYNC-G-1009` |
 | SYNC-S-018 | Believed met | Reset and versioning | Relies on `SYNC-G-804`, `SYNC-G-806` |
-| SYNC-S-019 | Not met | Visibility | Relies on `SYNC-G-705`, `SYNC-G-302`, `SYNC-G-205` |
+| SYNC-S-019 | Believed met | Visibility | Relies on `SYNC-G-704`, `SYNC-G-705`, `SYNC-G-302`, `SYNC-G-205` |
 | SYNC-S-020 | Believed met | Mutation model | Relies on `SYNC-G-102`, `SYNC-G-107`, `SYNC-G-303`; covered by the lost-response Playwright tests |
 | SYNC-S-021 | Believed met | Local storage and users | Relies on `SYNC-G-106`, `SYNC-G-103` |
 | SYNC-S-022 | Believed met | Queue and durability | Relies on `SYNC-G-108`, `SYNC-G-101`; needs a Playwright scenario |
@@ -134,4 +134,4 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-S-025 | Believed met | Cursor and confirmation | Relies on `SYNC-G-308`, `SYNC-G-302` |
 | SYNC-S-026 | Believed met | Rejections | Relies on `SYNC-G-601`, `SYNC-G-1003` |
 | SYNC-S-027 | Not met | Transparency API | Relies on `SYNC-G-1009`, `SYNC-G-206`, `SYNC-G-1003` |
-| SYNC-S-028 | Not met | Visibility | Relies on `SYNC-G-705` |
+| SYNC-S-028 | Believed met | Visibility | Leaving a workspace says "You left …", from the change's attribution |

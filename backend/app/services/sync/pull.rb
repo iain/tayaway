@@ -71,6 +71,7 @@ module Sync
           fields.scope == scope &&
           fields.epoch == state[:epoch].to_s &&
           fields.seq.between?(state[:horizon], state[:seq]) &&
+          fields.policies == Cursor.policy_digest &&
           now < fields.full_due_at
       end
 

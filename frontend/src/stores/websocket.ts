@@ -5,6 +5,7 @@ import { checkForServiceWorkerUpdate } from '@/api/swUpdate'
 import { PROTOCOL_VERSION } from '@/api/protocolVersion'
 import { useObjectPoolStore } from './objectPool'
 import { useWorkspaceStore } from './workspace'
+import { useNotificationsStore } from './notifications'
 import { Scope } from '@/api/scope'
 import { emitSyncApplied } from '@/api/syncEvents'
 import { checksumOf } from '@/api/checksum'
@@ -391,7 +392,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
         handleSync(message as unknown as SyncMessage | PullMessage)
         break
       case 'sync_error':
-        console.warn('[WebSocket] Sync refused:', message.message)
+        handleSyncError(message as unknown as { scope?: string })
         break
       case 'broadcast':
         handleBroadcast(message as unknown as BroadcastMessage)
@@ -408,6 +409,18 @@ export const useWebSocketStore = defineStore('websocket', () => {
       case 'error':
         console.warn('[WebSocket] Server error:', message.message)
         break
+    }
+  }
+
+  // The server refuses a scope the user may not follow; for a workspace
+  // that means access was lost
+  function handleSyncError(message: { scope?: string }): void {
+    console.warn('[WebSocket] Sync refused:', message.scope)
+    const scope = message.scope ?? ''
+    if (scope.startsWith('workspace:')) {
+      const id = scope.slice('workspace:'.length)
+      const name = useObjectPoolStore().get('workspace', id)?.name
+      loseAccess(id, name ?? 'a workspace', false)
     }
   }
 
@@ -508,6 +521,15 @@ export const useWebSocketStore = defineStore('websocket', () => {
       if (message.reset) fullSyncTimestamps.set(wsId, message.syncedAt)
     }
 
+    // Names of workspaces this message takes away, read before it applies
+    const lostNames = new Map<string, string>()
+    for (const gone of message.deleted) {
+      if (!wsId && gone.objectType === 'workspace') {
+        const workspace = useObjectPoolStore().get('workspace', gone.id)
+        lostNames.set(gone.id, workspace?.name ?? 'a workspace')
+      }
+    }
+
     // A change this client can't apply doesn't stop the rest (SYNC-G-317):
     // it is recorded, and the scope counts as possibly out of date until a
     // reset of it applies cleanly.
@@ -527,6 +549,15 @@ export const useWebSocketStore = defineStore('websocket', () => {
     if (wsId) {
       hasSynced.value = true
     }
+    for (const [lostId, name] of lostNames) {
+      loseAccess(lostId, name, message.changedBy?.[lostId] === userId)
+    }
+    if (wsId && !message.reset && ownMembershipChanged(message.objects)) {
+      // Permissions ride on every object and depend on the user's role
+      // here, so a change to it means reloading the workspace (SYNC-G-702)
+      cursors.delete(message.scope)
+      pull(message.scope)
+    }
     if (message.checksum) {
       void verifyChecksum(message.scope, scope, message.checksum)
     }
@@ -543,6 +574,34 @@ export const useWebSocketStore = defineStore('websocket', () => {
       confirmedMutations: message.confirmedMutations ?? [],
       reset: message.reset,
     })
+  }
+
+  function ownMembershipChanged(objects: PoolObject[]): boolean {
+    return objects.some(
+      (o) =>
+        o.objectType === 'member' &&
+        (o as { userId?: string | null }).userId === userId
+    )
+  }
+
+  // The user can no longer see a workspace (SYNC-G-701): its data leaves
+  // memory and storage, and the user is told why, including when it was
+  // their own change (SYNC-S-028)
+  function loseAccess(workspaceId: string, name: string, byMe: boolean): void {
+    useObjectPoolStore().clearScope(Scope.workspace(workspaceId))
+    cursors.delete(`workspace:${workspaceId}`)
+    syncTimestamps.delete(workspaceId)
+    fullSyncTimestamps.delete(workspaceId)
+    useNotificationsStore().showInfo(
+      byMe ? `You left ${name}.` : `You no longer have access to ${name}.`
+    )
+    const workspaces = useWorkspaceStore()
+    if (workspaces.currentWorkspaceId === workspaceId) {
+      const next = useObjectPoolStore()
+        .getAll('workspace')
+        .find((w) => w.id !== workspaceId)
+      if (next) void workspaces.switchWorkspace(next.id)
+    }
   }
 
   // Applies a message in one step; if that throws, object by object, so

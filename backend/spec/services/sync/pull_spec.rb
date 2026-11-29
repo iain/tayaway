@@ -129,9 +129,18 @@ RSpec.describe Sync::Pull do
 
     it "ahead of the scope's counter" do
       fields = Sync::Cursor.decode(pull(nil)[:to])
-      ahead = Sync::Cursor.encode(scope: scope, epoch: fields.epoch, seq: fields.seq + 5, full_due_at: fields.full_due_at)
+      ahead = Sync::Cursor.encode(scope: scope, epoch: fields.epoch, seq: fields.seq + 5,
+                                  full_due_at: fields.full_due_at
+      )
 
       expect(pull(ahead)[:reset]).to be(true)
+    end
+
+    it "[SYNC-G-702] from before a change to the permission policies" do
+      cursor = pull(nil)[:to]
+      allow(Sync::Cursor).to receive(:policy_digest).and_return("policies-after-a-deploy")
+
+      expect(pull(cursor)[:reset]).to be(true)
     end
 
     it "for another scope" do

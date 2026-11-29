@@ -14,6 +14,8 @@ import {
   makeDatePoll,
   makeDateRange,
   makeVote,
+  makeWorkspace,
+  makeMember,
 } from '@/test/factories'
 
 // ---- WebSocket mock --------------------------------------------------------
@@ -941,6 +943,94 @@ describe('useWebSocketStore — pulling scopes', () => {
 
     expect(sent('pull')).toEqual([
       { type: 'pull', scope: 'user:u1', cursor: null },
+      { type: 'pull', scope: 'workspace:ws-1', cursor: null },
+    ])
+  })
+
+  describe('losing access', () => {
+    async function inWorkspaceBeta() {
+      await store.connect()
+      authenticate()
+      const pool = useObjectPoolStore()
+      receive(
+        syncMessage({
+          scope: 'user:u1',
+          to: 'u1-c1',
+          objects: [makeWorkspace({ id: 'ws-2', name: 'Beta' })],
+        })
+      )
+      pool.importObjects([makeEvent({ id: 'evt-beta' })], {
+        scope: Scope.workspace('ws-2'),
+      })
+      return pool
+    }
+
+    async function toasts() {
+      const { useNotificationsStore } = await import('./notifications')
+      return useNotificationsStore().notifications.map((n) => n.message)
+    }
+
+    it('[SYNC-G-701] removes a workspace the user lost access to, and says so', async () => {
+      const pool = await inWorkspaceBeta()
+
+      receive(
+        syncMessage({
+          scope: 'user:u1',
+          from: 'u1-c1',
+          to: 'u1-c2',
+          reset: false,
+          deleted: [{ objectType: 'workspace', id: 'ws-2' }],
+        })
+      )
+
+      expect(pool.get('event', 'evt-beta')).toBeUndefined()
+      expect(await toasts()).toContain('You no longer have access to Beta.')
+    })
+
+    it("[SYNC-S-028] says when it was the user's own change", async () => {
+      await inWorkspaceBeta()
+
+      receive(
+        syncMessage({
+          scope: 'user:u1',
+          from: 'u1-c1',
+          to: 'u1-c2',
+          reset: false,
+          deleted: [{ objectType: 'workspace', id: 'ws-2' }],
+          changedBy: { 'ws-2': 'u1' },
+        })
+      )
+
+      expect(await toasts()).toContain('You left Beta.')
+    })
+
+    it('[SYNC-G-701] treats a refused workspace pull as lost access', async () => {
+      const pool = await inWorkspaceBeta()
+
+      receive({ type: 'sync_error', scope: 'workspace:ws-2', message: 'nope' })
+
+      expect(pool.get('event', 'evt-beta')).toBeUndefined()
+    })
+  })
+
+  it("[SYNC-G-702] reloads a workspace when the user's own membership in it changes", async () => {
+    await store.connect()
+    authenticate()
+    receive(syncMessage({}))
+    lastSocket.send.mockClear()
+
+    receive(
+      syncMessage({
+        from: 'c1',
+        to: 'c2',
+        reset: false,
+        objects: [
+          makeMember({ userId: 'u1', workspaceId: 'ws-1', role: 'admin' }),
+        ],
+      })
+    )
+
+    expect(sent('pull')).toEqual([
       { type: 'pull', scope: 'workspace:ws-1', cursor: null },
     ])
   })
