@@ -60,11 +60,6 @@ module Maintenance
           email_change_tokens: delete_consumed_or_expired(:email_change_tokens, :used_at, now),
           workspace_invites: delete_consumed_or_expired(:workspace_invites, :accepted_at, now),
           idempotency_keys: DB[:idempotency_keys].where { created_at < now - IDEMPOTENCY_TTL }.delete,
-          # Tombstones only feed partial syncs, which the server caps at
-          # RETENTION_PERIOD — a `since` older than that forces a full sync
-          # that ignores deleted_items entirely. Tie the window to that
-          # constant so this stays correct if the sync horizon ever moves.
-          deleted_items: DB[:deleted_items].where { deleted_at < now - Sync::WorkspaceSync::RETENTION_PERIOD }.delete,
           # Aggregate rows, so this expires a *violation*, not a report: one
           # that has kept firing keeps its whole history.
           csp_reports: DB[:csp_reports].where { last_seen_at < now - CSP_REPORT_TTL }.delete,

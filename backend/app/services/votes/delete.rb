@@ -21,7 +21,7 @@ module Votes
             .bind { |vote| VotePolicy.enforce(:delete, vote, membership: membership) }
             .bind { |vote| validate_vote_belongs_to_event(vote, event_id) }
             .bind { |vote| validate_poll_open(vote) }
-            .bind { |vote| delete_vote(vote, event_id) }
+            .bind { |vote| delete_vote(vote) }
         end
       end
 
@@ -31,7 +31,7 @@ module Votes
         vote = Vote.find(vote_id)
         if vote
           Success(vote)
-        elsif DB[:deleted_items].where(object_type: "vote", object_id: vote_id).first
+        elsif DB[:sync_changes].where(object_type: "vote", object_id: vote_id.to_s, op: "delete").any?
           Failure(ServiceError.gone("Vote not found"))
         else
           Failure(ServiceError.not_found("Vote not found"))
@@ -60,18 +60,9 @@ module Votes
         Failure(ServiceError.validation("Poll is not open for voting"))
       end
 
-      def delete_vote(vote, event_id)
+      def delete_vote(vote)
         vote_id = vote.id
-
-        # Get workspace_id from the event
-        event = Event.find(event_id)
-        workspace_id = event.workspace_id
-
-        DB.transaction do
-          DB[:deleted_items].insert(workspace_id: workspace_id, object_type: "vote", object_id: vote_id)
-          DB[:votes].where(id: vote_id).delete
-          Broadcaster.object_deleted("vote", vote_id, topics: [Topic.workspace(workspace_id)])
-        end
+        DB[:votes].where(id: vote_id).delete
 
         Success({ deleted: [{ objectType: "vote", id: vote_id.to_s }] })
       end

@@ -68,12 +68,12 @@ tayaway/
 
 The app uses a normalized **object pool** pattern for state management:
 
-1. Backend services mutate the database and call `Broadcaster.object_changed`
+1. Backend services mutate the database; triggers write every change to a per-scope change log at commit
 2. PostgreSQL `NOTIFY` wakes a per-worker `Listener` fiber on the Falcon reactor
-3. Listener fetches the full object, serializes it, and broadcasts via WebSocket
-4. All connected clients merge the update into their local object pool (newer timestamp wins)
+3. The listener pulls the new changes for each connected client that follows that scope, from the client's cursor
+4. Clients merge the changes into their local object pool (newer timestamp wins)
 5. Vue reactivity re-renders affected components automatically
-6. On reconnect, partial sync via `since=<timestamp>` fetches only changed objects
+6. On reconnect, a client pulls from its stored cursor and gets only what it missed
 
 ### Data Model
 

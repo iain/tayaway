@@ -120,16 +120,6 @@ namespace :db do
     end
   end
 
-  desc "Delete deleted_items rows older than DELETED_ITEMS_RETENTION_DAYS (default: 7)"
-  task :cleanup_deleted_items do
-    require_relative "config/database"
-
-    retention_days = APP_CONFIG.deleted_items_retention_days
-    cutoff = Time.now - (retention_days * 24 * 60 * 60)
-    count = DB[:deleted_items].where { deleted_at < cutoff }.delete
-    puts "Deleted #{count} deleted_items rows older than #{retention_days} days"
-  end
-
   desc "Delete idempotency_keys rows older than IDEMPOTENCY_KEY_TTL_HOURS (default: 24)"
   task :cleanup_idempotency_keys do
     require_relative "config/database"

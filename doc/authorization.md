@@ -17,8 +17,9 @@ them — it never computes permissions from user IDs.
 3. **PoolSerializer** attaches `permissions: { action: { allowed: true/false, reason: "..." } }`
    to every serialized object when a `membership:` is provided.
 
-4. **WebSocket broadcasts** compute per-user permissions for each connected client
-   via `Websocket::PolicyContext`.
+4. **Pulls** serialize with the connection's membership, so each client gets its own
+   permissions; cursors carry a digest of the policy code, so a deploy that changes a
+   policy resets every client.
 
 5. **Frontend** reads permissions with `can(obj.permissions, 'action')` and
    `permissionUx(obj.permissions, 'action')` — never checks user IDs directly.
@@ -95,25 +96,17 @@ So the actor/invariant axis is the right lens for thinking about a _policy_; pat
 
 ### Keep invariants in policies, not on models
 
-A model predicate (`expense.settled?`) runs once per object inside PoolSerializer and WebSocket broadcasts. Most invariants eventually need related data (`event.has_expenses?` queries `expenses`), so a model predicate N+1's the sync path. Context passing (below) exists to batch those queries — invariants stay in policies so they can use it.
+A model predicate (`expense.settled?`) runs once per object inside PoolSerializer, on every pull. Most invariants eventually need related data (`event.has_expenses?` queries `expenses`), so a model predicate N+1's the sync path. Context passing (below) exists to batch those queries — invariants stay in policies so they can use it.
 
 ### Change-risk asymmetry
 
 Actor rules can be relaxed or tightened freely. Invariants are usually load-bearing — `:settled` exists for accounting integrity, not ergonomics — and should move only with a clear reason. Identify which axis a change touches before making it.
 
-### Shipping a policy change: bump `CACHE_VERSION`
+### Shipping a policy change
 
-Permissions are computed per viewer, but they ride on the object and are versioned by the row's `updatedAt`. Policy code isn't in that key, so a deployed policy change reaches nobody on its own:
+Permissions are computed per viewer, but they ride on the object and are versioned by the row's `updatedAt`, so a policy edit, which changes no row, reaches nobody through ordinary pulls. #624 widened the date-poll actions to workspace admins and owners, and the button stayed hidden for a day.
 
-- partial sync only sends rows that changed, and a policy edit changes no row;
-- the pool merge only replaces a cached copy on a strictly newer `updatedAt`, so even a re-delivered copy loses;
-- a full sync does re-read permissions, but each client only reconciles once every ~22–24h.
-
-The result is a policy that is live on the server and invisible in the UI for a day — #624 widened the date-poll actions to workspace admins and owners, and the button stayed hidden for every client whose poll row hadn't been touched since.
-
-So: **any change to who may do what, or to which reason a denial returns, needs a `CACHE_VERSION` bump** in `frontend/src/api/poolDb.ts`. The wipe drops the cursors too, so the next connect is a full sync and every object re-reads its permissions.
-
-Touching the affected rows works for one deploy's worth of objects (`DatePolls::AddDateRange` bumps the poll so its `close` permission is re-derived), but it only covers rows a service happens to write. The cache bump is what covers the rest.
+Pull cursors carry a digest of `backend/app/policies/**/*.rb` (`Sync::Cursor`), so a deploy that changes a policy file resets every client's scopes on their next pull, and every object re-reads its permissions. Nothing to do by hand, with one exception: a permission that depends on code **outside** the policies, such as a model predicate or a serializer's policy context, isn't in the digest. Change that and you still need a `CACHE_VERSION` bump in `frontend/src/api/poolDb.ts`, or a touch of the affected rows.
 
 ## Context passing for performance
 
