@@ -1,0 +1,140 @@
+import { computed, ref, watch } from 'vue'
+import { defineStore } from 'pinia'
+import { useWebSocketStore } from './websocket'
+import { useCommandQueueStore } from './commandQueue'
+import { useObjectPoolStore } from './objectPool'
+import type { ObjectType } from '@/types/pool'
+
+// The transparency API (doc/sync/spec.md, 10xx): what the user should be
+// able to see about sync, independent of screen design. Derived from the
+// command queue and the WebSocket; it keeps no state of its own beyond the
+// connection hold.
+
+export type ConnectionQuality = 'connected' | 'degraded' | 'offline'
+
+// OQ-12: degraded when acknowledgements are slow; back to connected only
+// after a hold period, doubling on each flap up to a maximum
+const SLOW_ROUND_TRIP_MS = 3_000
+const HOLD_MS = 10_000
+const MAX_HOLD_MS = 60_000
+// A degradation within this long of the last one counts as a flap
+const FLAP_WINDOW_MS = 5 * 60_000
+
+export const useSyncStatusStore = defineStore('syncStatus', () => {
+  const socket = useWebSocketStore()
+  const queue = useCommandQueueStore()
+
+  // What the measurements say right now, before the hold
+  const measured = computed<ConnectionQuality>(() => {
+    if (socket.state !== 'authenticated') return 'offline'
+    const slow =
+      socket.roundTripMs !== null && socket.roundTripMs > SLOW_ROUND_TRIP_MS
+    if (slow || queue.retryScheduled) return 'degraded'
+    return 'connected'
+  })
+
+  const connection = ref<ConnectionQuality>(measured.value)
+  let holdMs = HOLD_MS
+  let lastDegradedAt: number | null = null
+  let holdTimer: ReturnType<typeof setTimeout> | null = null
+
+  function cancelHold(): void {
+    if (holdTimer !== null) {
+      clearTimeout(holdTimer)
+      holdTimer = null
+    }
+  }
+
+  // Worse is shown at once (SYNC-G-1010); better only after the hold
+  watch(measured, (quality) => {
+    if (quality === 'connected') {
+      if (connection.value !== 'connected' && holdTimer === null) {
+        holdTimer = setTimeout(() => {
+          holdTimer = null
+          if (measured.value === 'connected') connection.value = 'connected'
+        }, holdMs)
+      }
+    } else {
+      cancelHold()
+      const now = Date.now()
+      const flapped =
+        lastDegradedAt !== null && now - lastDegradedAt < FLAP_WINDOW_MS
+      if (flapped) {
+        holdMs = Math.min(holdMs * 2, MAX_HOLD_MS)
+      } else {
+        holdMs = HOLD_MS
+      }
+      lastDegradedAt = now
+      connection.value = quality
+    }
+  })
+
+  // When reachability returns, or the user asks, retry now rather than
+  // waiting out the backoff (SYNC-G-1002)
+  function retryNow(): void {
+    socket.reconnect()
+    void queue.processQueue()
+  }
+
+  const hasPendingChanges = computed(
+    () => queue.pendingCount > 0 || queue.awaitingCount > 0
+  )
+
+  // Might what's shown be out of date? Separate from pending changes
+  // (SYNC-G-1005)
+  const possiblyOutOfDate = computed(
+    () =>
+      connection.value === 'offline' ||
+      !socket.hasSynced ||
+      socket.possiblyStale
+  )
+
+  // Nothing pending, nothing failed, everything downloaded (SYNC-G-1009)
+  const everythingSaved = computed(
+    () =>
+      !hasPendingChanges.value &&
+      queue.rejections.length === 0 &&
+      measured.value !== 'offline' &&
+      !possiblyOutOfDate.value
+  )
+
+  function waitUntilSaved(): Promise<void> {
+    return new Promise((resolve) => {
+      if (everythingSaved.value) {
+        resolve()
+        return
+      }
+      const stop = watch(everythingSaved, (saved) => {
+        if (saved) {
+          stop()
+          resolve()
+        }
+      })
+    })
+  }
+
+  // SYNC-G-1001: pending changes, or a failed one, on this object
+  function objectState(
+    objectType: ObjectType,
+    objectId: string
+  ): { pending: boolean; failed: boolean } {
+    const pool = useObjectPoolStore()
+    return {
+      pending: pool.hasPending(objectType, objectId) || pool.isTemp(objectId),
+      failed: queue.rejections.some(
+        (r) => r.objectType === objectType && r.objectId === objectId
+      ),
+    }
+  }
+
+  return {
+    connection,
+    lastContactAt: computed(() => socket.lastContactAt),
+    retryNow,
+    hasPendingChanges,
+    possiblyOutOfDate,
+    everythingSaved,
+    waitUntilSaved,
+    objectState,
+  }
+})

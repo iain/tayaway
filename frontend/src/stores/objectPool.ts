@@ -742,6 +742,11 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     )
   }
 
+  // An optimistic create the server hasn't confirmed yet
+  function isTemp(objectId: string): boolean {
+    return tempObjectIds.has(objectId)
+  }
+
   function isKnownType(objectType: string): boolean {
     return objects.value.has(objectType as ObjectType)
   }
@@ -1294,6 +1299,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     removePending,
     retainPending,
     isKnownType,
+    isTemp,
     serverObjectsIn,
     hasUnconfirmedWork,
     hasPending,

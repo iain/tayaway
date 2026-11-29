@@ -425,6 +425,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
           CONFIRMATION_WAIT_MS
         ),
       })
+      countAwaiting()
     }
   }
 
@@ -446,7 +447,14 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       awaitingConfirmation.delete(mutationId)
       confirmOptimistic(awaiting.optimistic)
       setState(awaiting.commandId, 'confirmed')
+      countAwaiting()
     }
+  }
+
+  // How many applied requests still wait for their confirming sync message
+  const awaitingCount = ref(0)
+  function countAwaiting(): void {
+    awaitingCount.value = awaitingConfirmation.size
   }
 
   function confirmFromSync(event: SyncApplied): void {
@@ -461,6 +469,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
         setState(awaiting.commandId, 'confirmed')
       }
     }
+    countAwaiting()
   }
   onSyncApplied(confirmFromSync)
 
@@ -981,6 +990,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     acknowledgeRejection,
     retryRejection,
     mutationState,
+    awaitingCount,
     pendingList,
     refreshPending,
     progress,
