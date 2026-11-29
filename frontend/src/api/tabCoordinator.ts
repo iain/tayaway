@@ -1,0 +1,79 @@
+// Coordinates the tabs of one browser profile around the shared command
+// queue (OQ-7, SYNC-G-901). One tab, elected with a Web Lock, sends every
+// command: mutation numbers come from one shared counter, and two tabs
+// sending at once could let a higher number overtake a lower one, which the
+// server would then drop as a duplicate. The others queue and tell the
+// sender over a BroadcastChannel, and hear back what happened.
+//
+// Where Web Locks are missing every tab sends (the lock-free fallback);
+// that is only safe with one tab open.
+
+export type TabMessage =
+  | { type: 'enqueued' }
+  | { type: 'changed' }
+  | {
+      type: 'outcome'
+      commandId: string
+      outcome: 'confirmed' | 'rejected'
+      optimistic: unknown
+    }
+
+export interface TabCoordinator {
+  isSender(): boolean
+  post(message: TabMessage): void
+  onMessage(listener: (message: TabMessage) => void): void
+  onBecomeSender(listener: () => void): void
+}
+
+const LOCK_NAME = 'tayaway-command-queue'
+const CHANNEL_NAME = 'tayaway-command-queue'
+
+export function createTabCoordinator(): TabCoordinator {
+  let sender = false
+  const becomeSenderListeners: (() => void)[] = []
+  const messageListeners: ((message: TabMessage) => void)[] = []
+  const channel =
+    typeof BroadcastChannel === 'function'
+      ? new BroadcastChannel(CHANNEL_NAME)
+      : null
+
+  if (channel) {
+    channel.onmessage = (event: MessageEvent<TabMessage>) => {
+      for (const listener of messageListeners) listener(event.data)
+    }
+  }
+
+  const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined
+  if (locks) {
+    // Held for the tab's lifetime; the next tab in line gets it when this
+    // one closes
+    void locks.request(LOCK_NAME, () => {
+      sender = true
+      for (const listener of becomeSenderListeners) listener()
+      return new Promise<never>(() => {})
+    })
+  } else {
+    sender = true
+  }
+
+  return {
+    isSender: () => sender,
+    post: (message) => channel?.postMessage(message),
+    onMessage: (listener) => messageListeners.push(listener),
+    onBecomeSender: (listener) => becomeSenderListeners.push(listener),
+  }
+}
+
+// One per tab
+let instance: TabCoordinator | null = null
+
+export function tabCoordinator(): TabCoordinator {
+  instance ??= createTabCoordinator()
+  return instance
+}
+
+export function setTabCoordinatorForTests(
+  coordinator: TabCoordinator | null
+): void {
+  instance = coordinator
+}
