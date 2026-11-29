@@ -183,6 +183,27 @@ RSpec.describe "Sync mutation numbers" do
     end
   end
 
+  it "[SYNC-G-1104] runs the request with its mutation in the log context" do
+    seen = nil
+    allow(Events::Update).to receive(:call).and_wrap_original do |original, **args|
+      seen = RequestContext.sync_mutation
+      original.call(**args)
+    end
+
+    rename("Renamed", mutation_id: 3)
+
+    expect(seen).to eq("#{client_id}:3")
+  end
+
+  it "[SYNC-G-1101] logs how long each mutation took and how it ended" do
+    lines = []
+    allow(APP_LOGGER).to receive(:info) { |&block| lines << block&.call }
+
+    rename("Renamed", mutation_id: 1)
+
+    expect(lines).to include(match(/\[SyncMetrics\] mutation outcome=applied status=200 ms=\d+/))
+  end
+
   it "forgets outcomes the client acknowledged" do
     rename("First", mutation_id: 1)
     rename("Second", mutation_id: 2, extra: { "HTTP_SYNC_ACKED_MUTATION_ID" => "1" })
