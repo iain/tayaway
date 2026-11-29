@@ -165,6 +165,20 @@ RSpec.describe Websocket::PullDelivery do
   end
 
   describe "the pull message" do
+    it "[SYNC-G-204] passes a first load and its deep link on" do
+      event = TestFactories.event(workspace: workspace, user: user)
+      roster = TestFactories.chore_roster(event: event, user: user)
+
+      Websocket::MessageHandler.handle(
+        socket, connection_id, user[:id],
+        { type: "pull", scope: scope, cursor: nil, firstLoad: true, focusEventId: event[:id] }.to_json
+      )
+
+      first = socket.written.last(2).first
+      expect(first).to include(complete: false)
+      expect(first[:objects].map { |o| o[:id] }).to include(roster[:id].to_s)
+    end
+
     it "is answered through the connection" do
       Websocket::MessageHandler.handle(socket, connection_id, user[:id], { type: "pull", scope: scope, cursor: nil }.to_json)
 
