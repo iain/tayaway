@@ -579,8 +579,9 @@ describe('commandQueue store', () => {
       await first
       await second
 
-      // getPendingCommands called twice: once for original, once for retry
-      expect(getPendingCommands).toHaveBeenCalledTimes(2)
+      // getPendingCommands called three times: the pending list refresh,
+      // plus once for original, once for retry
+      expect(getPendingCommands).toHaveBeenCalledTimes(3)
     })
 
     it('resets isProcessing when done', async () => {
@@ -1254,7 +1255,8 @@ describe('commandQueue store', () => {
       await vi.waitFor(() => expect(store.isProcessing).toBe(false))
 
       // Once from initialize itself, once from the triggered processQueue
-      expect(getPendingCommands).toHaveBeenCalledTimes(2)
+      // and once for its pending list refresh
+      expect(getPendingCommands).toHaveBeenCalledTimes(3)
     })
 
     it('does not trigger processQueue when queue is empty', async () => {
@@ -2113,5 +2115,131 @@ describe('commandQueue store — rejections', () => {
       expect.anything()
     )
     expect(store.rejections).toEqual([])
+  })
+})
+
+// The queue's side of the transparency API (doc/sync/spec.md, 10xx)
+describe('commandQueue store — observable state', () => {
+  beforeEach(() => {
+    vi.useRealTimers()
+    setActivePinia(createPinia())
+    vi.clearAllMocks()
+    vi.mocked(getPendingCommands).mockReset().mockResolvedValue([])
+    vi.mocked(dbCount).mockReset().mockResolvedValue(0)
+    mockedApi.put.mockReset()
+    websocketMocks.state = 'disconnected'
+    websocketMocks.followed = ['workspace:ws-1']
+  })
+
+  afterEach(() => {
+    websocketMocks.followed = []
+  })
+
+  function queued(id: string) {
+    return {
+      id,
+      method: 'PUT' as const,
+      path: `/api/events/${id}`,
+      body: {},
+      createdAt: 1,
+      protocolVersion: 3,
+      optimistic: {
+        kind: 'update' as const,
+        objectType: 'event' as const,
+        objectId: id,
+        pendingId: `p-${id}`,
+      },
+    }
+  }
+
+  it('[SYNC-G-1008] follows a mutation from sent to confirmed', async () => {
+    const store = useCommandQueueStore()
+    let answer!: (value: unknown) => void
+    mockedApi.put.mockImplementationOnce(
+      () => new Promise((resolve) => (answer = resolve))
+    )
+
+    const request = store.enqueue('PUT', '/api/events/1', {})
+    await vi.waitFor(() => expect(mockedApi.put).toHaveBeenCalled())
+    const id = vi.mocked(addCommand).mock.calls.length
+      ? await vi.mocked(addCommand).mock.results[0]!.value
+      : undefined
+    expect(store.mutationState(id)).toBe('sent')
+
+    answer({ data: null, status: 200, syncScopes: ['workspace:ws-1'] })
+    await request
+    expect(store.mutationState(id)).toBe('sent')
+
+    const mutationId = mockedApi.put.mock.calls[0]![2].syncMutation.mutationId
+    emitSyncApplied({
+      scope: 'workspace:ws-1',
+      confirmedMutations: [mutationId],
+      reset: false,
+    })
+    expect(store.mutationState(id)).toBe('confirmed')
+  })
+
+  it('[SYNC-G-1008] reports a queued mutation as queued and a rejected one as rejected', async () => {
+    const store = useCommandQueueStore()
+    vi.mocked(getPendingCommands).mockResolvedValue([queued('a')])
+    await store.refreshPending()
+    expect(store.mutationState('a')).toBe('queued')
+
+    mockedApi.put.mockRejectedValueOnce({ status: 422, message: 'No' })
+    vi.mocked(getPendingCommands).mockResolvedValueOnce([queued('a')])
+    await store.processQueue()
+
+    expect(store.mutationState('a')).toBe('rejected')
+  })
+
+  it('[SYNC-G-1003] lists pending work in words', async () => {
+    const store = useCommandQueueStore()
+    vi.mocked(getPendingCommands).mockResolvedValue([queued('a')])
+
+    await store.refreshPending()
+
+    expect(store.pendingList).toEqual([
+      expect.objectContaining({
+        id: 'a',
+        label: 'event',
+        state: 'queued',
+        stuck: false,
+      }),
+    ])
+  })
+
+  it('[SYNC-G-110] marks a command stuck after repeated temporary failures, and keeps it', async () => {
+    const store = useCommandQueueStore()
+    vi.mocked(getPendingCommands).mockResolvedValue([queued('a')])
+    mockedApi.put.mockRejectedValue(new TypeError('Failed to fetch'))
+
+    for (let i = 0; i < 5; i++) await store.processQueue()
+
+    expect(store.pendingList[0]).toMatchObject({
+      id: 'a',
+      stuck: true,
+      attempts: 5,
+    })
+    expect(removeCommand).not.toHaveBeenCalled()
+  })
+
+  it('[SYNC-G-1011] measures progress against the work there was when the flush started', async () => {
+    const store = useCommandQueueStore()
+    const seen: (string | null)[] = []
+    vi.mocked(getPendingCommands).mockResolvedValueOnce([
+      queued('a'),
+      queued('b'),
+    ])
+    mockedApi.put.mockImplementation(async () => {
+      seen.push(
+        store.progress ? `${store.progress.done}/${store.progress.total}` : null
+      )
+      return okResponse(null)
+    })
+
+    await store.processQueue()
+
+    expect(seen).toEqual(['0/2', '1/2'])
+    expect(store.progress).toBeNull()
   })
 })

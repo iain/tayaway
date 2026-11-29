@@ -222,6 +222,24 @@ function replayFailureMessage(
   } undone.`
 }
 
+export type MutationState = 'queued' | 'sent' | 'confirmed' | 'rejected'
+
+export interface PendingSummary {
+  id: string
+  label: string | null
+  method: StoredCommand['method']
+  path: string
+  state: MutationState
+  attempts: number
+  // Kept failing with temporary errors; still queued (SYNC-G-110)
+  stuck: boolean
+  // Waiting out an undo window
+  held: boolean
+}
+
+const STUCK_AFTER_ATTEMPTS = 5
+const STUCK_AFTER_MS = 2 * 60 * 1000
+
 // How long a confirmed request may wait for the sync message that includes
 // it before the scope is pulled again (SYNC-G-407); after a second wait the
 // change is taken as confirmed, so nothing stays pending for ever.
@@ -253,6 +271,63 @@ function retryDelay(backoffMs: number, retryAfterMs: number | undefined) {
 
 export const useCommandQueueStore = defineStore('commandQueue', () => {
   const pendingCount = ref(0)
+
+  // Per command (SYNC-G-1008): queued (not sent yet), sent (outcome
+  // unknown, or applied but not yet confirmed), confirmed or rejected
+  const states = ref<Record<string, MutationState>>({})
+  function setState(id: string, state: MutationState): void {
+    states.value = { ...states.value, [id]: state }
+  }
+  function mutationState(id: string): MutationState | undefined {
+    return states.value[id]
+  }
+
+  // Temporary failures per command, for SYNC-G-110
+  const attempts = new Map<string, { count: number; firstAt: number }>()
+  function failedAttempt(id: string): void {
+    const seen = attempts.get(id)
+    attempts.set(id, {
+      count: (seen?.count ?? 0) + 1,
+      firstAt: seen?.firstAt ?? Date.now(),
+    })
+  }
+  function isStuck(id: string): boolean {
+    const seen = attempts.get(id)
+    if (!seen) return false
+    return (
+      seen.count >= STUCK_AFTER_ATTEMPTS ||
+      Date.now() - seen.firstAt >= STUCK_AFTER_MS
+    )
+  }
+
+  // Pending work in words (SYNC-G-1003), refreshed as the queue changes
+  const pendingList = ref<PendingSummary[]>([])
+  async function refreshPending(): Promise<void> {
+    const rows = await getPendingCommands()
+    pendingList.value = rows.map((row) => {
+      const state = states.value[row.id] ?? (row.mutationId ? 'sent' : 'queued')
+      if (!states.value[row.id]) setState(row.id, state)
+      return {
+        id: row.id,
+        label: labelForRefs(optimisticRefs(row.optimistic)),
+        method: row.method,
+        path: row.path,
+        state,
+        attempts: attempts.get(row.id)?.count ?? 0,
+        stuck: isStuck(row.id),
+        held: isHeld(row),
+      }
+    })
+  }
+
+  // The current flush, measured against the commands there were when it
+  // started (SYNC-G-1011); null when nothing is being sent
+  const progress = ref<{ total: number; done: number } | null>(null)
+  function advanceProgress(): void {
+    if (progress.value) {
+      progress.value = { ...progress.value, done: progress.value.done + 1 }
+    }
+  }
   // Rejected commands the user hasn't acknowledged yet, oldest first
   const rejections = ref<Rejection[]>([])
 
@@ -316,6 +391,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   const awaitingConfirmation = new Map<
     number,
     {
+      commandId: string
       scopes: Set<string>
       optimistic: OptimisticRef | OptimisticRef[] | undefined
       timer: ReturnType<typeof setTimeout>
@@ -326,6 +402,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   // arrived for every scope it changed that this client follows. Scopes it
   // doesn't follow never arrive, so they don't count.
   function awaitConfirmation(
+    commandId: string,
     response: ApiResponse<unknown>,
     options: MutationOptions,
     optimistic: OptimisticRef | OptimisticRef[] | undefined
@@ -337,8 +414,10 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     const mutationId = options.syncMutation?.mutationId
     if (scopes.length === 0 || mutationId === undefined) {
       confirmOptimistic(optimistic)
+      setState(commandId, 'confirmed')
     } else {
       awaitingConfirmation.set(mutationId, {
+        commandId,
         scopes: new Set(scopes),
         optimistic,
         timer: setTimeout(
@@ -366,6 +445,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       )
       awaitingConfirmation.delete(mutationId)
       confirmOptimistic(awaiting.optimistic)
+      setState(awaiting.commandId, 'confirmed')
     }
   }
 
@@ -378,6 +458,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
         clearTimeout(awaiting.timer)
         awaitingConfirmation.delete(mutationId)
         confirmOptimistic(awaiting.optimistic)
+        setState(awaiting.commandId, 'confirmed')
       }
     }
   }
@@ -467,6 +548,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       notBefore: Date.now() + delayMs,
     })
     pendingCount.value++
+    setState(commandId, 'queued')
     const destroyedIds = destroyedIdsOf(optimisticRefs(optimistic))
     if (destroyedIds.length > 0) {
       useObjectPoolStore().markPendingDestroy(destroyedIds)
@@ -565,6 +647,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       issuerUserId: queueOwner(),
     })
     pendingCount.value++
+    setState(commandId, 'queued')
 
     // While a destroy is unresolved, suppress its objects in the pool so a
     // full sync can't resurrect them; cleared on success or permanent
@@ -589,6 +672,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     }
 
     inFlightCommandIds.add(commandId)
+    setState(commandId, 'sent')
 
     let options: MutationOptions | undefined
     try {
@@ -608,11 +692,15 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       pendingCount.value--
       retryDelayMs = BASE_RETRY_DELAY_MS
       clearPendingDestroysFor(optimistic)
-      awaitConfirmation(response, options, optimistic)
+      attempts.delete(commandId)
+      awaitConfirmation(commandId, response, options, optimistic)
+      void refreshPending()
       return response
     } catch (e) {
       if (isRetryableError(e)) {
+        failedAttempt(commandId)
         scheduleRetry(retryAfterMsOf(e))
+        void refreshPending()
         throw new CommandQueuedError()
       }
       if (isAuthError(e)) {
@@ -627,6 +715,8 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       // Server error — remove from queue and rethrow; the caller rolls the
       // optimistic state back, so the destroy suppression lifts too
       if (options) settled(options)
+      attempts.delete(commandId)
+      setState(commandId, 'rejected')
       await recordRejection(
         { id: commandId, method, path, body, optimistic },
         e
@@ -738,6 +828,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
         }))
 
         // Execute commands in order, removing each on success
+        progress.value = { total: coalesced.length, done: 0 }
         for (const command of coalesced) {
           // Yield to the event loop between commands so the browser can paint
           // frames and handle user input during a long offline replay.
@@ -748,6 +839,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
             clientId: command.clientId,
             mutationId: command.mutationId,
           })
+          setState(command.originalIds[0]!, 'sent')
           try {
             const response = await executeRequest(
               command.method,
@@ -759,7 +851,9 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
             settled(options)
             for (const id of command.originalIds) {
               clearPendingDestroysFor(commandsById.get(id)?.optimistic)
+              attempts.delete(id)
               awaitConfirmation(
+                id,
                 response,
                 options,
                 commandsById.get(id)?.optimistic
@@ -769,6 +863,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
             }
             pendingCount.value -= command.originalIds.length
             retryDelayMs = BASE_RETRY_DELAY_MS
+            advanceProgress()
           } catch (e) {
             if (isAuthError(e)) {
               // Session expired — keep commands, redirect to login
@@ -787,6 +882,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
               // processing; the queue replays on the next trigger.
               sawRetryableFailure = true
               retryAfterMs = retryAfterMsOf(e)
+              failedAttempt(command.originalIds[0]!)
               break
             }
             settled(options)
@@ -795,8 +891,11 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
             // the combined toast below. Counted per original command (one
             // user change), not per coalesced group and not per ref — a
             // composite linkage still rolls back all of its refs.
+            advanceProgress()
             for (const id of command.originalIds) {
               const original = commandsById.get(id)
+              attempts.delete(id)
+              setState(id, 'rejected')
               if (original) await recordRejection(original, e)
               const refs = optimisticRefs(commandsById.get(id)?.optimistic)
               if (refs.length > 0) {
@@ -837,7 +936,9 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
         }
       }
       isProcessing.value = false
+      progress.value = null
       await resyncPendingCount()
+      await refreshPending()
       if (pendingCount.value === 0) {
         // Fully drained — disarm any pending retry and reset the backoff
         clearRetry()
@@ -879,6 +980,10 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     rejections,
     acknowledgeRejection,
     retryRejection,
+    mutationState,
+    pendingList,
+    refreshPending,
+    progress,
     enqueue,
     hold,
     cancelHeld,
