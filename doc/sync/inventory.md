@@ -47,7 +47,7 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-G-314 | Believed met | Cursor and confirmation | Broadcasts don't wait on the client's queue; the `OQ-6` bound is unmeasured |
 | SYNC-G-315 | Unknown | Cursor and confirmation | Full and partial sync share `WorkspaceSync` but merge differently on the client; needs a differential test |
 | SYNC-G-316 | Believed met | Cursor and confirmation | Cursor persisted with the object flush and not advanced on apply failure |
-| SYNC-G-317 | Not met | Cursor and confirmation | An apply error throws for the whole payload |
+| SYNC-G-317 | Believed met | Cursor and confirmation | Unknown types and failing objects are skipped and recorded; the rest applies and the scope counts as possibly out of date until a clean reset. Not yet shown to the user or reported to the server (`SYNC-G-1005`, `SYNC-G-1102`) |
 | SYNC-G-318 | Believed met | Cursor and confirmation | The client stores and returns the cursor unchanged |
 | SYNC-G-401 | Believed met | Cursor and confirmation | One command in flight, in order, numbered on first send |
 | SYNC-G-402 | Believed met | Cursor and confirmation | Imports never clear pending changes; only confirmation does |

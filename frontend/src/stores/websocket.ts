@@ -74,6 +74,12 @@ export const useWebSocketStore = defineStore('websocket', () => {
   const state = ref<ConnectionState>('disconnected')
   const workspaceIds = ref<string[]>([])
   const hasSynced = ref(false)
+  // Server changes this client couldn't apply (SYNC-G-317), for
+  // diagnostics; while any remain, local state may be out of date
+  const syncProblems = ref<
+    { scope: string; objectType: string; id: string; error: string }[]
+  >([])
+  const possiblyStale = computed(() => syncProblems.value.length > 0)
   const hasCachedData = ref(false)
   // Set to true when ticket fetch fails so the loading screen exits and the
   // connection badge becomes visible even before a first successful sync.
@@ -429,42 +435,27 @@ export const useWebSocketStore = defineStore('websocket', () => {
     const scope = wsId ? Scope.workspace(wsId) : Scope.personal()
 
     // Advance before applying, since persistence reads the cursor when the
-    // replace fires; revert if the apply throws (SYNC-G-316).
-    const previous = {
-      cursor: held,
-      since: wsId ? syncTimestamps.get(wsId) : undefined,
-      full: wsId ? fullSyncTimestamps.get(wsId) : undefined,
-    }
+    // replace fires.
     cursors.set(message.scope, message.to)
     if (wsId) {
       syncTimestamps.set(wsId, message.syncedAt)
       if (message.reset) fullSyncTimestamps.set(wsId, message.syncedAt)
     }
 
-    try {
-      if (message.reset) {
-        useObjectPoolStore().applyUpdate(scope, {
-          kind: 'replace',
-          objects: message.objects,
-        })
-      } else {
-        useObjectPoolStore().applyUpdate(scope, {
-          kind: 'merge',
-          objects: message.objects,
-          deleted: message.deleted,
-        })
-      }
-    } catch (e) {
-      if (previous.cursor === null) {
-        cursors.delete(message.scope)
-      } else {
-        cursors.set(message.scope, previous.cursor)
-      }
-      if (wsId) {
-        restoreTimestamp(syncTimestamps, wsId, previous.since)
-        restoreTimestamp(fullSyncTimestamps, wsId, previous.full)
-      }
-      throw e
+    // A change this client can't apply doesn't stop the rest (SYNC-G-317):
+    // it is recorded, and the scope counts as possibly out of date until a
+    // reset of it applies cleanly.
+    const pool = useObjectPoolStore()
+    const known = message.objects.filter((o) => {
+      if (pool.isKnownType(o.objectType)) return true
+      recordProblem(message.scope, o, 'unknown object type')
+      return false
+    })
+    if (message.reset) {
+      clearProblems(message.scope)
+      applyTolerantly(message.scope, scope, 'replace', known, [])
+    } else {
+      applyTolerantly(message.scope, scope, 'merge', known, message.deleted)
     }
 
     if (wsId) {
@@ -475,6 +466,56 @@ export const useWebSocketStore = defineStore('websocket', () => {
       confirmedMutations: message.confirmedMutations ?? [],
       reset: message.reset,
     })
+  }
+
+  // Applies a message in one step; if that throws, object by object, so
+  // one bad change can't block the others.
+  function applyTolerantly(
+    serverScope: string,
+    scope: Scope,
+    kind: 'replace' | 'merge',
+    objects: PoolObject[],
+    deleted: DeletedObject[]
+  ): void {
+    const pool = useObjectPoolStore()
+    try {
+      if (kind === 'replace') {
+        pool.applyUpdate(scope, { kind: 'replace', objects })
+      } else {
+        pool.applyUpdate(scope, { kind: 'merge', objects, deleted })
+      }
+    } catch {
+      if (kind === 'replace') {
+        pool.applyUpdate(scope, { kind: 'replace', objects: [] })
+      } else if (deleted.length > 0) {
+        pool.applyUpdate(scope, { kind: 'merge', deleted })
+      }
+      for (const object of objects) {
+        try {
+          pool.applyUpdate(scope, { kind: 'merge', objects: [object] })
+        } catch (e) {
+          recordProblem(serverScope, object, String(e))
+        }
+      }
+    }
+  }
+
+  function recordProblem(
+    scope: string,
+    object: { objectType: string; id: string },
+    error: string
+  ): void {
+    console.warn(
+      `[WebSocket] Could not apply ${object.objectType} ${object.id}: ${error}`
+    )
+    syncProblems.value = [
+      ...syncProblems.value,
+      { scope, objectType: object.objectType, id: object.id, error },
+    ]
+  }
+
+  function clearProblems(scope: string): void {
+    syncProblems.value = syncProblems.value.filter((p) => p.scope !== scope)
   }
 
   function handleSync(message: SyncMessage | PullMessage): void {
@@ -743,6 +784,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     syncTimestamps.clear()
     fullSyncTimestamps.clear()
     cursors.clear()
+    syncProblems.value = []
     userId = null
     clientId = null
     lastVisibilityPullAt = 0
@@ -765,6 +807,8 @@ export const useWebSocketStore = defineStore('websocket', () => {
     restoreSyncTimestamp,
     getFullSyncedAt,
     restoreFullSyncTimestamp,
+    syncProblems,
+    possiblyStale,
     getCursor,
     restoreCursor,
     serverScopeOf,
