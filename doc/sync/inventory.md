@@ -28,7 +28,7 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-G-201 | Believed met | Initial sync | Pages render from the pool hydrated from IndexedDB |
 | SYNC-G-202 | Believed met | Mutation model | `useMutation` applies to the pool before the request |
 | SYNC-G-203 | Believed met | Mutation model | Creates use `crypto.randomUUID()` and servers accept client IDs |
-| SYNC-G-204 | Believed met | Initial sync | A first load sends the core (workspace, members, events, notifications) first and the rest with the cursor, from one snapshot. Not yet focused on what a deep link points at |
+| SYNC-G-204 | Believed met | Initial sync | A first load sends the core (workspace, members, events, notifications) and the children of a deep-linked event first, then the rest with the cursor, from one snapshot |
 | SYNC-G-205 | Believed met | Initial sync | `useCollectionReady`; the Events and Tasks screens show "loading" until their collection arrives. Other screens still show empty states early |
 | SYNC-G-206 | Believed met | Initial sync | Completeness per scope and per collection (`isComplete`), from the first load's `completeTypes`, the cursor or the cache |
 | SYNC-G-301 | Believed met | Cursor and confirmation | Every message is a consistent snapshot chained by cursor, catch-up equals reset (differential test), and a checksum check repairs drift |
@@ -65,7 +65,7 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-G-506 | Believed met | Concurrency | Cross-object rules are unique indexes (one attendance per person per event, one vote per range, one poll per event, one settlement chain), except the host and guest checks, which now run under the event's row lock. Clearing dates against a concurrent poll resolution is not checked |
 | SYNC-G-507 | Believed met | Concurrency | Moving a task item is one PUT that sets position and list together |
 | SYNC-G-508 | Not met | Concurrency | No feature enforces a limit yet (chore slots only guide autofill); a contested state is needed when one does |
-| SYNC-G-509 | Unknown | Concurrency | Fractional positions; concurrent runs at one position not checked |
+| SYNC-G-509 | Not met | Concurrency | New items are appended in server arrival order, so two clients' runs can interleave; keeping runs contiguous needs a sequence CRDT, which `OQ-5` defers until a feature needs ordered insertion |
 | SYNC-G-510 | Believed met | Concurrency | Rules come from a named set; an unknown name fails at boot |
 | SYNC-G-601 | Believed met | Rejections | Rejections roll back at once, are stored with reason and request until dismissed, survive reloads, and can be retried; covered end to end by the offline-queue Playwright test |
 | SYNC-G-602 | Believed met | Rejections | Skip and continue (`OQ-4`): dependants are rejected on their own by the server and grouped in one report |
@@ -122,7 +122,7 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-S-013 | Believed met | Mutation model | Relies on `SYNC-G-101`, `SYNC-G-102` |
 | SYNC-S-014 | Not met | Concurrency | Relies on `SYNC-G-508`; no feature has a last spot yet |
 | SYNC-S-015 | Believed met | Transparency API | Relies on `SYNC-G-104`, `SYNC-G-1002`, `SYNC-G-1007`, `SYNC-G-1010` |
-| SYNC-S-016 | Not met | Initial sync | The core loads first and lists say when they are loading, but a deep link's event isn't prioritised |
+| SYNC-S-016 | Believed met | Initial sync | A first load from a link to an event sends that event and its children with the core; lists say when they are still loading |
 | SYNC-S-017 | Believed met | Initial sync | Relies on `SYNC-G-205`, `SYNC-G-306`, `SYNC-G-307`, `SYNC-G-1009` |
 | SYNC-S-018 | Believed met | Reset and versioning | Relies on `SYNC-G-804`, `SYNC-G-806` |
 | SYNC-S-019 | Believed met | Visibility | Relies on `SYNC-G-704`, `SYNC-G-705`, `SYNC-G-302`, `SYNC-G-205` |

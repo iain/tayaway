@@ -53,6 +53,19 @@ RSpec.describe Websocket::PullDelivery do
       expect(manager.cursor_for(connection_id, scope)).to eq(second[:to])
     end
 
+    it "[SYNC-G-204] puts the event a deep link points at into the first part, with its children" do
+      event = TestFactories.event(workspace: workspace, user: user)
+      roster = TestFactories.chore_roster(event: event, user: user)
+      other_event = TestFactories.event(workspace: workspace, user: user)
+      TestFactories.chore_roster(event: other_event, user: user)
+
+      described_class.call(manager, connection_id, scope, cursor: nil, first_load: true, focus_event_id: event[:id])
+
+      first = socket.written.last(2).first
+      rosters = first[:objects].select { |o| o[:objectType] == "choreRoster" }.map { |o| o[:id] }
+      expect(rosters).to eq([roster[:id].to_s])
+    end
+
     it "sends a reset of a scope the client already holds in one message" do
       described_class.call(manager, connection_id, scope, cursor: nil)
 

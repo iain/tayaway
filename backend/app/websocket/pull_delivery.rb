@@ -11,10 +11,11 @@ module Websocket
     class << self
       # first_load: the client holds nothing for this scope, so a full
       # answer is sent core first (Sync::Prioritize)
-      def call(connections, connection_id, scope, cursor: STORED, verify: false, first_load: false)
+      def call(connections, connection_id, scope, cursor: STORED, verify: false, first_load: false,
+               focus_event_id: nil)
         connections.follow(connection_id, scope) unless cursor.equal?(STORED)
         connections.with_pull_lock(connection_id) do
-          deliver(connections, connection_id, scope, cursor, verify, first_load)
+          deliver(connections, connection_id, scope, cursor, verify, first_load && { focus: focus_event_id })
         end
       end
 
@@ -41,7 +42,7 @@ module Websocket
           # A poke for changes this connection can't see, or already has
           if !poke || message[:to] != from
             parts = if message[:reset] && first_load
-                      Sync::Prioritize.split(message)
+                      Sync::Prioritize.split(message, focus_event_id: first_load[:focus])
                     else
                       [Sync::Prioritize.complete(message)]
                     end

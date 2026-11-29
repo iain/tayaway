@@ -1052,6 +1052,18 @@ describe('useWebSocketStore — pulling scopes', () => {
       )
     })
 
+    it('[SYNC-S-016] names the event a deep link points at in a first load', async () => {
+      const id = '0b5c3a7e-1111-4222-8333-444455556666'
+      window.history.pushState({}, '', `/events/${id}/expenses`)
+      await store.connect()
+      authenticate()
+      window.history.pushState({}, '', '/')
+
+      expect(sent('pull')).toContainEqual(
+        expect.objectContaining({ scope: 'workspace:ws-1', focusEventId: id })
+      )
+    })
+
     it('[SYNC-G-205] counts nothing as complete before anything arrived', async () => {
       await store.connect()
       authenticate()
