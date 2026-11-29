@@ -82,6 +82,12 @@ interface ClientMeta {
   lastMutationId: number
 }
 
+// See storageHealth.ts
+interface StorageMarker {
+  key: 'marker'
+  marker: string
+}
+
 interface CommandQueueDB {
   commands: {
     key: string
@@ -90,7 +96,7 @@ interface CommandQueueDB {
   }
   meta: {
     key: string
-    value: ClientMeta
+    value: ClientMeta | StorageMarker
   }
   rejections: {
     key: string
@@ -195,7 +201,8 @@ export async function assignMutationId(
     await tx.done
     return { clientId: command.clientId, mutationId: command.mutationId }
   }
-  const meta: ClientMeta = (await tx.objectStore('meta').get('client')) ?? {
+  const meta: ClientMeta = ((await tx.objectStore('meta').get('client')) as
+    ClientMeta | undefined) ?? {
     key: 'client',
     clientId: crypto.randomUUID(),
     lastMutationId: 0,
@@ -216,7 +223,17 @@ export async function assignMutationId(
 // The client ID, if this queue has numbered a command yet
 export async function currentClientId(): Promise<string | undefined> {
   const db = await getDb()
-  return (await db.get('meta', 'client'))?.clientId
+  return ((await db.get('meta', 'client')) as ClientMeta | undefined)?.clientId
+}
+
+export async function getStorageMarker(): Promise<string | undefined> {
+  const db = await getDb()
+  return ((await db.get('meta', 'marker')) as StorageMarker | undefined)?.marker
+}
+
+export async function setStorageMarker(marker: string): Promise<void> {
+  const db = await getDb()
+  await db.put('meta', { key: 'marker', marker })
 }
 
 export async function count(): Promise<number> {

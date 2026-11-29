@@ -4,6 +4,7 @@ import { useWebSocketStore } from './websocket'
 import { useCommandQueueStore } from './commandQueue'
 import { useObjectPoolStore } from './objectPool'
 import type { ObjectType } from '@/types/pool'
+import { checkStorage as checkStorageHealth } from '@/api/storageHealth'
 
 // The transparency API (doc/sync/spec.md, 10xx): what the user should be
 // able to see about sync, independent of screen design. Derived from the
@@ -163,8 +164,24 @@ export const useSyncStatusStore = defineStore('syncStatus', () => {
     }
   }
 
+  // SYNC-G-105: whether offline changes might not survive on this device
+  const storageAtRisk = ref(false)
+
+  async function checkStorage(): Promise<void> {
+    const health = await checkStorageHealth()
+    storageAtRisk.value = health.atRisk
+    if (health.lost) {
+      const { useNotificationsStore } = await import('./notifications')
+      useNotificationsStore().showError(
+        "This device deleted the app's stored data, so changes made here that hadn't been sent may be lost."
+      )
+    }
+  }
+
   return {
     connection,
+    storageAtRisk,
+    checkStorage,
     lastContactAt: computed(() => socket.lastContactAt),
     retryNow,
     hasPendingChanges,

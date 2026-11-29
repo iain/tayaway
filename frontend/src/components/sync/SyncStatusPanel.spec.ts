@@ -7,6 +7,7 @@ const status = reactive({
   lastContactAt: Date.now() as number | null,
   possiblyOutOfDate: false,
   everythingSaved: true,
+  storageAtRisk: false,
   retryNow: vi.fn(),
 })
 const queue = reactive({
@@ -109,6 +110,13 @@ describe('SyncStatusPanel', () => {
     queue.progress = { total: 5, done: 2 }
 
     expect(render().text()).toContain('Sending 3 of 5')
+  })
+
+  it('[SYNC-G-105] warns when offline changes may not be kept', () => {
+    status.storageAtRisk = true
+
+    expect(render().text()).toContain('may not keep changes made offline')
+    status.storageAtRisk = false
   })
 
   it('[SYNC-G-1005] says when what is shown may be out of date', () => {
