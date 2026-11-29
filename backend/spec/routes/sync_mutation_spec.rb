@@ -16,7 +16,14 @@ RSpec.describe "Sync mutation numbers" do
   let(:event) { TestFactories.event(workspace: workspace, user: user, name: "Original") }
   let(:client_id) { SecureRandom.uuid }
 
-  before { TestFactories.workspace_membership(workspace: workspace, user: user, role: "admin") }
+  before do
+    TestFactories.workspace_membership(workspace: workspace, user: user, role: "admin")
+    event
+    # Fire the setup's deferred change-log triggers now. In production a
+    # request's transaction holds only its own writes; here the spec's setup
+    # shares it, and would otherwise be logged under the first mutation.
+    DB.run("SET CONSTRAINTS ALL IMMEDIATE")
+  end
 
   def rename(name, mutation_id:, client: client_id, extra: {})
     put "/api/events/#{event[:id]}", { name: name }.to_json,
@@ -108,12 +115,23 @@ RSpec.describe "Sync mutation numbers" do
   end
 
   it "tags the changes it makes with the mutation" do
-    DB.run("SET CONSTRAINTS ALL IMMEDIATE")
-
     rename("Renamed", mutation_id: 4)
 
     entry = DB[:sync_changes].where(object_type: "event", object_id: event[:id]).order(:seq).last
     expect(entry).to include(client_id: client_id, mutation_id: 4)
+  end
+
+  it "[SYNC-G-403] names the scopes a mutation changed, so the client knows what confirms it" do
+    rename("Renamed", mutation_id: 1)
+
+    expect(last_response.headers["Sync-Mutation-Scopes"]).to eq("workspace:#{workspace[:id]}")
+  end
+
+  it "names the same scopes when answering a resend" do
+    rename("Renamed", mutation_id: 1)
+    rename("Renamed", mutation_id: 1)
+
+    expect(last_response.headers["Sync-Mutation-Scopes"]).to eq("workspace:#{workspace[:id]}")
   end
 
   it "forgets outcomes the client acknowledged" do

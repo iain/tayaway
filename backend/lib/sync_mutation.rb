@@ -22,6 +22,7 @@ module SyncMutation
   MUTATION_HEADER = "HTTP_SYNC_MUTATION_ID"
   ACKED_HEADER = "HTTP_SYNC_ACKED_MUTATION_ID"
   OUTCOME_HEADER = "Sync-Mutation-Outcome"
+  SCOPES_HEADER = "Sync-Mutation-Scopes"
   MUTATING_METHODS = %w[POST PUT PATCH DELETE].freeze
   JSON_HEADERS = { "Content-Type" => "application/json" }.freeze
 
@@ -71,7 +72,8 @@ module SyncMutation
     def replay(client_id, mutation_id)
       stored = DB[:sync_mutation_outcomes].where(client_id: client_id, mutation_id: mutation_id).first
       if stored
-        [stored[:response_status], outcome_headers(stored[:response_status]), [stored[:response_body]]]
+        status = stored[:response_status]
+        [status, outcome_headers(status, stored[:scopes]), [stored[:response_body]]]
       else
         # Acknowledged and forgotten: the client already had the outcome
         [200, JSON_HEADERS.merge(OUTCOME_HEADER => "duplicate"), ["{}"]]
@@ -79,10 +81,8 @@ module SyncMutation
     end
 
     def run(client_id, mutation_id)
-      DB.run(Sequel.lit("SELECT set_config('sync.client_id', ?, true), set_config('sync.mutation_id', ?, true)",
-                        client_id, mutation_id.to_s
-      )
-            )
+      settings = "SELECT set_config('sync.client_id', ?, true), set_config('sync.mutation_id', ?, true)"
+      DB.run(Sequel.lit(settings, client_id, mutation_id.to_s))
       captured = nil
       DB.transaction(savepoint: true) do
         captured = catch(:halt) do
@@ -109,16 +109,28 @@ module SyncMutation
     def record(client_id, mutation_id, captured)
       status, _headers, body_parts = captured
       body = Idempotency.serialise_body(body_parts)
+      scopes = scopes_changed(client_id, mutation_id)
       DB[:sync_clients].where(client_id: client_id)
                        .update(last_mutation_id: mutation_id, updated_at: Sequel::CURRENT_TIMESTAMP)
-      DB[:sync_mutation_outcomes].insert(client_id: client_id, mutation_id: mutation_id,
-                                         response_status: status, response_body: body
-      )
-      [status, outcome_headers(status), [body]]
+      outcome = { client_id: client_id, mutation_id: mutation_id, response_status: status,
+                  response_body: body, scopes: scopes }
+      DB[:sync_mutation_outcomes].insert(outcome)
+      [status, outcome_headers(status, scopes), [body]]
     end
 
-    def outcome_headers(status)
-      JSON_HEADERS.merge(OUTCOME_HEADER => applied?(status) ? "applied" : "rejected")
+    # Fires the deferred change-log triggers now, at the end of the
+    # transaction, so the mutation's entries can be read before commit.
+    # The counter locks they take are held until the commit right after.
+    def scopes_changed(client_id, mutation_id)
+      DB.run("SET CONSTRAINTS ALL IMMEDIATE")
+      DB[:sync_changes].where(client_id: client_id, mutation_id: mutation_id)
+                       .distinct.order(:scope).select_map(:scope).join(",")
+    end
+
+    def outcome_headers(status, scopes)
+      headers = JSON_HEADERS.merge(OUTCOME_HEADER => applied?(status) ? "applied" : "rejected")
+      headers[SCOPES_HEADER] = scopes unless scopes.empty?
+      headers
     end
   end
 end

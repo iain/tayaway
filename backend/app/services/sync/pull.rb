@@ -16,10 +16,12 @@ module Sync
     FULL_SYNC_JITTER = 2 * 60 * 60
 
     class << self
-      def call(scope:, cursor:, user_id:, now: Time.now)
+      # client_id: the requesting client's, to list which of its mutations
+      # the answer includes (their confirmation, SYNC-G-403)
+      def call(scope:, cursor:, user_id:, client_id: nil, now: Time.now)
         Success()
           .bind { authorize(scope, user_id.to_s) }
-          .bind { |membership| Success(read(scope, cursor, membership, now)) }
+          .bind { |membership| Success(read(scope, cursor, membership, client_id, now)) }
       end
 
       private
@@ -38,13 +40,13 @@ module Sync
         end
       end
 
-      def read(scope, cursor, membership, now)
+      def read(scope, cursor, membership, client_id, now)
         DB[:sync_scopes].insert_conflict.insert(scope: scope)
         DB.transaction(isolation: :repeatable) do
           state = DB[:sync_scopes].where(scope: scope).first
           fields = Cursor.decode(cursor)
           if resumable?(fields, scope, state, now)
-            partial(scope, cursor, fields, membership, now)
+            partial(scope, cursor, fields, membership, client_id, now)
           else
             full(scope, cursor, state, membership, now)
           end
@@ -59,10 +61,23 @@ module Sync
           now < fields.full_due_at
       end
 
-      def partial(scope, cursor, fields, membership, now)
+      def partial(scope, cursor, fields, membership, client_id, now)
         changes = ChangeLog.catch_up(scope: scope, after: fields.seq, membership: membership)
         to = Cursor.encode(scope: scope, epoch: fields.epoch, seq: changes[:to], full_due_at: fields.full_due_at)
-        message(scope, cursor, to, false, now, changes)
+        confirmed = confirmed_mutations(scope, client_id, fields.seq, changes[:to])
+        message(scope, cursor, to, false, now, changes.merge(confirmed: confirmed))
+      end
+
+      # Every entry in the range counts, not just each object's latest: a
+      # mutation whose change was overwritten in the same range is still
+      # included in the state the client receives.
+      def confirmed_mutations(scope, client_id, after, to)
+        return [] unless client_id && UUID::REGEX.match?(client_id.to_s)
+
+        DB[:sync_changes]
+          .where(scope: scope, client_id: client_id.to_s)
+          .where { (seq > after) & (seq <= to) }
+          .distinct.order(:mutation_id).select_map(:mutation_id)
       end
 
       def full(scope, cursor, state, membership, now)
@@ -73,7 +88,9 @@ module Sync
                    else
                      PersonalSync.call(user_id: scope.delete_prefix("user:"))
                    end
-        message(scope, cursor, to, true, now, { objects: snapshot[:objects], deleted: [], mutations: [] })
+        # A reset includes everything, so it confirms every mutation in this
+        # scope; the client knows that from `reset`
+        message(scope, cursor, to, true, now, { objects: snapshot[:objects], deleted: [], confirmed: [] })
       end
 
       def message(scope, from, to, reset, now, changes)
@@ -87,7 +104,7 @@ module Sync
           syncedAt: now.iso8601(3),
           objects: changes[:objects],
           deleted: changes[:deleted],
-          mutations: changes[:mutations]
+          confirmedMutations: changes[:confirmed]
         }
       end
     end

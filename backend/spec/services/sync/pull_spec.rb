@@ -53,6 +53,20 @@ RSpec.describe Sync::Pull do
     expect(object_ids(pull(cursor), "taskList")).to eq([list[:id].to_s])
   end
 
+  it "[SYNC-G-403] lists the requesting client's mutations the message includes" do
+    cursor = pull(nil)[:to]
+    client_id = SecureRandom.uuid
+    DB.run("SET LOCAL sync.client_id = '#{client_id}'")
+    DB.run("SET LOCAL sync.mutation_id = '5'")
+    list = TestFactories.task_list(workspace: workspace, user: user)
+    DB.run("SET LOCAL sync.mutation_id = '6'")
+    DB[:task_lists].where(id: list[:id]).update(name: "Renamed by a later mutation")
+
+    message = described_class.call(scope: scope, cursor: cursor, user_id: user[:id], client_id: client_id).value!
+
+    expect(message[:confirmedMutations]).to eq([5, 6])
+  end
+
   it "[SYNC-G-308] answers a client at the head with nothing new and the same cursor" do
     cursor = pull(nil)[:to]
 

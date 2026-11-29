@@ -226,6 +226,19 @@ module Websocket
       end
     end
 
+    # The sync client a connection pulls for, to tell it which of that
+    # client's mutations each message includes
+    def set_client_id(connection_id, client_id)
+      @mutex.synchronize do
+        connection = @connections[connection_id]
+        connection.client_id = client_id if connection
+      end
+    end
+
+    def client_id_for(connection_id)
+      @mutex.synchronize { @connections[connection_id]&.client_id }
+    end
+
     def user_id_for(connection_id)
       @mutex.synchronize { @connections[connection_id]&.user_id }
     end
@@ -394,7 +407,7 @@ module Websocket
 
       attr_reader :id, :websocket, :user_id, :session_id, :topics, :memberships,
                   :protocol_version, :cursors, :pull_lock
-      attr_accessor :last_pong_at
+      attr_accessor :last_pong_at, :client_id
 
       def initialize(
         id:,
