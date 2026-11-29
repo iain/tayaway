@@ -21,7 +21,7 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-G-107 | Believed met | Mutation model | Same numbers on every resend, no merging or cancelling |
 | SYNC-G-108 | Believed met | Queue and durability | Session expiry keeps the queue and the owner marker; the login page says the changes are kept; signing in again resumes them (bug #11 fixed) |
 | SYNC-G-109 | Believed met | Cursor and confirmation | Notifications and emails are queued as jobs in the mutation's transaction, and a resend gets the stored outcome |
-| SYNC-G-110 | Not met | Transparency API | Retries back off forever; the pill shows a count, never that a command is stuck |
+| SYNC-G-110 | Believed met | Transparency API | A command is marked stuck after 5 temporary failures or 2 minutes, stays queued, and the pill and panel say so |
 | SYNC-G-111 | Believed met | Cursor and confirmation | The server recognises every resend by mutation number; confirmed commands leave IndexedDB |
 | SYNC-G-112 | Believed met | Queue and durability | The queue sends one request per coalesced command, so request size doesn't grow with the backlog |
 | SYNC-G-113 | Believed met | Cursor and confirmation | Commands record their issuer and protocol version when queued, and their client and mutation IDs on first send (so a held command is numbered when released) |
@@ -67,7 +67,7 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-G-508 | Not met | Concurrency | No contested state |
 | SYNC-G-509 | Unknown | Concurrency | Fractional positions; concurrent runs at one position not checked |
 | SYNC-G-510 | Not met | Concurrency | No named merge rules |
-| SYNC-G-601 | Not met | Rejections | Rollback and a toast naming the change, but no reason and nothing that survives a reload (`OQ-9`) |
+| SYNC-G-601 | Believed met | Rejections | Rejections roll back at once, are stored with reason and request until dismissed, survive reloads, and can be retried; covered end to end by the offline-queue Playwright test |
 | SYNC-G-602 | Unknown | Rejections | Skip and continue; whether dependants fail cleanly is untested |
 | SYNC-G-603 | Believed met | Rejections | A rejected command is removed and the drain continues |
 | SYNC-G-604 | Not met | Rejections | Rejection messages don't name the conflicting change |
@@ -76,7 +76,7 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-G-703 | Believed met | Visibility | A 403 replay is a permanent failure, rolled back and reported |
 | SYNC-G-704 | Believed met | Visibility | New members get a full workspace sync on join and on connect |
 | SYNC-G-705 | Not met | Visibility | Catch-up selects changed rows only; visibility changes without a row change are missed |
-| SYNC-G-706 | Not met | Transparency API | No declaration of online-only actions |
+| SYNC-G-706 | Believed met | Transparency API | Online-only actions are declared in `useOnlineOnly`; session management uses it. Other online-only screens still fail after the fact |
 | SYNC-G-801 | Unknown | Reset and versioning | A stale cache is cleared while the queue survives; whether overlays and temp objects replay correctly is untested |
 | SYNC-G-802 | Believed met | Reset and versioning | Protocol version gate with the update-required flow; commands kept |
 | SYNC-G-803 | Believed met | Cursor and confirmation | Mutation numbers never expire while the client is signed in (bug #6 fixed) |
@@ -87,17 +87,17 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-G-808 | Unknown | Reset and versioning | Depends on replay (`SYNC-G-404`) |
 | SYNC-G-901 | Not met | Multiple tabs | Every tab drains the same IndexedDB queue without coordination (`OQ-7`) |
 | SYNC-G-902 | Believed met | Multiple tabs | Other devices are separate connections with no special handling |
-| SYNC-G-1001 | Not met | Transparency API | `hasPending` exists; failed and changed-by-others states don't |
-| SYNC-G-1002 | Not met | Transparency API | Connected or not, from the WebSocket; no degraded state |
-| SYNC-G-1003 | Not met | Transparency API | Only a pending count; no list of pending or failed changes |
-| SYNC-G-1004 | Not met | Transparency API | Changes don't carry who made them |
-| SYNC-G-1005 | Not met | Transparency API | No freshness signal beyond the connection badge |
+| SYNC-G-1001 | Believed met | Transparency API | `syncStatus.objectState`: pending, failed, and changed by someone else since last viewed on this device |
+| SYNC-G-1002 | Believed met | Transparency API | Offline, degraded (slow pongs or failing requests) or connected, from measurements; last contact known; retry now |
+| SYNC-G-1003 | Believed met | Transparency API | Pending changes and rejections are listed in words in the sync status panel; both persist across reloads |
+| SYNC-G-1004 | Believed met | Transparency API | Catch-ups name the user behind each change made by a client; resets are not attributed |
+| SYNC-G-1005 | Believed met | Transparency API | `possiblyOutOfDate`, separate from pending changes; per scope only as far as `syncProblems` and `hasSynced` go |
 | SYNC-G-1006 | Believed met | Transparency API | Pong timeout forces a reconnect; fetches time out |
-| SYNC-G-1007 | Not met | Transparency API | "Syncing N changes" for the queue; no progress for catch-up |
-| SYNC-G-1008 | Not met | Transparency API | No per-mutation state |
-| SYNC-G-1009 | Not met | Transparency API | No "everything is saved" signal |
-| SYNC-G-1010 | Not met | Transparency API | No hold period; state follows the socket directly |
-| SYNC-G-1011 | Not met | Transparency API | The pending count changes as commands arrive; no fixed denominator |
+| SYNC-G-1007 | Believed met | Transparency API | Flushes report progress; a catch-up is one message, so it has no progress of its own |
+| SYNC-G-1008 | Believed met | Transparency API | `mutationState`: queued, sent, confirmed or rejected, confirmed meaning server state including it arrived |
+| SYNC-G-1009 | Believed met | Transparency API | `everythingSaved` and `waitUntilSaved()`; the panel says when all changes are saved |
+| SYNC-G-1010 | Believed met | Transparency API | Worse shows at once; back to connected after a 10 s hold, doubling per flap within 5 minutes, up to 60 s |
+| SYNC-G-1011 | Believed met | Transparency API | Progress is measured against the commands there were when the flush started |
 | SYNC-G-1012 | Believed met | Cursor and confirmation | Sync runs over the WebSocket; the service worker has only a precache, no runtime caching |
 | SYNC-G-1101 | Not met | Operations | No sync metrics |
 | SYNC-G-1102 | Not met | Operations | No client error reporting |
@@ -107,21 +107,21 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-G-1106 | Not met | Operations | Sessions record the client version; no cursor, contact or rejection view |
 | SYNC-G-1107 | Unknown | Operations | No telemetry yet; request logs not checked for user content |
 | SYNC-G-1108 | Believed met | Queue and durability | Full jitter on command retries and reconnects (bug #7 fixed); periodic full syncs were already jittered |
-| SYNC-S-001 | Not met | Transparency API | Relies on `SYNC-G-1001` and `SYNC-G-101` |
+| SYNC-S-001 | Believed met | Transparency API | Relies on `SYNC-G-1001` and `SYNC-G-101` |
 | SYNC-S-002 | Not met | Concurrency | Relies on `SYNC-G-501`, `SYNC-G-504`, `SYNC-G-1004` |
 | SYNC-S-003 | Not met | Mutation model | Relies on `SYNC-G-102`, `SYNC-G-303`, `SYNC-G-401` |
-| SYNC-S-004 | Not met | Rejections | Relies on `SYNC-G-601` |
+| SYNC-S-004 | Not met | Concurrency | Relies on `SYNC-G-601` and on reporting the losing edit (`OQ-5`) |
 | SYNC-S-005 | Not met | Visibility | Relies on `SYNC-G-701`, `SYNC-G-703` |
 | SYNC-S-006 | Believed met | Cursor and confirmation | Relies on `SYNC-G-102`, `SYNC-G-403` |
 | SYNC-S-007 | Not met | Cursor and confirmation | Relies on `SYNC-G-309`, `SYNC-G-803`, `SYNC-G-1005` |
 | SYNC-S-008 | Not met | Reset and versioning | Relies on `SYNC-G-101`, `SYNC-G-807` |
-| SYNC-S-009 | Not met | Rejections | Relies on `SYNC-G-601`, `SYNC-G-1003` |
+| SYNC-S-009 | Believed met | Rejections | Relies on `SYNC-G-601`, `SYNC-G-1003` |
 | SYNC-S-010 | Not met | Multiple tabs | Relies on `SYNC-G-901` |
 | SYNC-S-011 | Believed met | Cursor and confirmation | Relies on `SYNC-G-318`, `SYNC-G-403` |
 | SYNC-S-012 | Believed met | Cursor and confirmation | Relies on `SYNC-G-302`, `SYNC-G-311` |
 | SYNC-S-013 | Not met | Mutation model | Relies on `SYNC-G-101`, `SYNC-G-102` |
 | SYNC-S-014 | Not met | Concurrency | Relies on `SYNC-G-508`, `SYNC-G-601`, `SYNC-G-604` |
-| SYNC-S-015 | Not met | Transparency API | Relies on `SYNC-G-104`, `SYNC-G-1002`, `SYNC-G-1007`, `SYNC-G-1010` |
+| SYNC-S-015 | Believed met | Transparency API | Relies on `SYNC-G-104`, `SYNC-G-1002`, `SYNC-G-1007`, `SYNC-G-1010` |
 | SYNC-S-016 | Not met | Initial sync | Relies on `SYNC-G-204`, `SYNC-G-205`, `SYNC-G-206` |
 | SYNC-S-017 | Not met | Initial sync | Relies on `SYNC-G-205`, `SYNC-G-307`, `SYNC-G-1009` |
 | SYNC-S-018 | Not met | Reset and versioning | Relies on `SYNC-G-804`, `SYNC-G-806` |
@@ -132,6 +132,6 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-S-023 | Not met | Local storage and users | Relies on `SYNC-G-105` |
 | SYNC-S-024 | Believed met | Cursor and confirmation | Relies on `SYNC-G-309` |
 | SYNC-S-025 | Believed met | Cursor and confirmation | Relies on `SYNC-G-308`, `SYNC-G-302` |
-| SYNC-S-026 | Not met | Rejections | Relies on `SYNC-G-601`, `SYNC-G-1003` |
+| SYNC-S-026 | Believed met | Rejections | Relies on `SYNC-G-601`, `SYNC-G-1003` |
 | SYNC-S-027 | Not met | Transparency API | Relies on `SYNC-G-1009`, `SYNC-G-206`, `SYNC-G-1003` |
 | SYNC-S-028 | Not met | Visibility | Relies on `SYNC-G-705` |
