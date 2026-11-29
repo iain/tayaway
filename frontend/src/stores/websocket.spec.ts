@@ -892,7 +892,7 @@ describe('useWebSocketStore — pulling scopes', () => {
       expect(await toasts()).toContain('You no longer have access to Beta.')
     })
 
-    it("[SYNC-S-028] says when it was the user's own change", async () => {
+    it("[SYNC-G-1004] says when it was the user's own change", async () => {
       await inWorkspaceBeta()
 
       receive(
@@ -950,7 +950,7 @@ describe('useWebSocketStore — pulling scopes', () => {
       )
     })
 
-    it('[SYNC-S-016] names the event a deep link points at in a first load', async () => {
+    it('[SYNC-G-204] names the event a deep link points at in a first load', async () => {
       const id = '0b5c3a7e-1111-4222-8333-444455556666'
       window.history.pushState({}, '', `/events/${id}/expenses`)
       await store.connect()
