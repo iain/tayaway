@@ -42,6 +42,19 @@ export interface MutationOptions {
   // sets this today; the server uses it to dedupe retries of the same
   // logical mutation.
   idempotencyKey?: string
+  // Queued commands (doc/sync/protocol-redesign.md, section 3): the same
+  // numbers on every resend, so the server recognises it (SYNC-G-107).
+  syncMutation?: SyncMutationHeaders
+  // Sign-out names its client, so the server can forget its numbers
+  syncClientId?: string
+}
+
+export interface SyncMutationHeaders {
+  clientId: string
+  mutationId: number
+  // The latest mutation whose outcome this client has, so the server can
+  // forget the outcomes up to it
+  ackedMutationId?: number
 }
 
 function getErrorMessage(status: number): string {
@@ -141,6 +154,17 @@ class RawApiClient {
     if (options?.idempotencyKey) {
       headers['Idempotency-Key'] = options.idempotencyKey
     }
+    if (options?.syncClientId) {
+      headers['Sync-Client-ID'] = options.syncClientId
+    }
+    const sync = options?.syncMutation
+    if (sync) {
+      headers['Sync-Client-ID'] = sync.clientId
+      headers['Sync-Mutation-ID'] = String(sync.mutationId)
+      if (sync.ackedMutationId !== undefined) {
+        headers['Sync-Acked-Mutation-ID'] = String(sync.ackedMutationId)
+      }
+    }
 
     const timeoutSignal = AbortSignal.timeout(DEFAULT_TIMEOUT_MS)
     const signal = options?.signal
@@ -206,8 +230,10 @@ class RawApiClient {
       // A queued command the server asked to retry stays queued, so a
       // failure toast would be wrong too.
       const alreadyDeleted = method === 'DELETE' && response.status === 404
-      const queuedForRetry =
-        options?.idempotencyKey !== undefined && retryAfterMs !== undefined
+      const queued =
+        options?.idempotencyKey !== undefined ||
+        options?.syncMutation !== undefined
+      const queuedForRetry = queued && retryAfterMs !== undefined
       if (
         !options?.silent &&
         !alreadyDeleted &&

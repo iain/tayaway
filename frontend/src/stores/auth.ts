@@ -325,7 +325,10 @@ export const useAuthStore = defineStore('auth', () => {
     }
 
     try {
-      await rawApi.post<LogoutResponse>('/auth/logout')
+      const syncClientId = await useCommandQueueStore().clientId()
+      await rawApi.post<LogoutResponse>('/auth/logout', undefined, {
+        syncClientId,
+      })
     } finally {
       user.value = null
       await teardownSession()
