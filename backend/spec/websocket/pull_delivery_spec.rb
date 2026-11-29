@@ -60,6 +60,15 @@ RSpec.describe Websocket::PullDelivery do
     end
   end
 
+  it "[SYNC-G-1101] logs each catch-up's size and time" do
+    lines = []
+    allow(APP_LOGGER).to receive(:info) { |&block| lines << block&.call }
+
+    described_class.call(manager, connection_id, scope, cursor: nil)
+
+    expect(lines).to include(match(/\[SyncMetrics\] pull scope=workspace trigger=client reset=true objects=\d+ deleted=0 ms=\d+/))
+  end
+
   it "brings a following connection up to date when its scope changes" do
     described_class.call(manager, connection_id, scope, cursor: nil)
     list = TestFactories.task_list(workspace: workspace, user: user)

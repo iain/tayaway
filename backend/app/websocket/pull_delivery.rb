@@ -20,8 +20,18 @@ module Websocket
 
       private
 
+      # SYNC-G-1101: catch-up timings and sizes, per kind of scope
+      def log_metrics(scope, message, poke, started)
+        ms = ((Process.clock_gettime(Process::CLOCK_MONOTONIC) - started) * 1000).round
+        APP_LOGGER.info do
+          "[SyncMetrics] pull scope=#{scope.split(':').first} trigger=#{poke ? 'poke' : 'client'} " \
+            "reset=#{message[:reset]} objects=#{message[:objects].size} deleted=#{message[:deleted].size} ms=#{ms}"
+        end
+      end
+
       def deliver(connections, connection_id, scope, cursor, verify, first_load)
         poke = cursor.equal?(STORED)
+        started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
         from = poke ? connections.cursor_for(connection_id, scope) : cursor
         result = Sync::Pull.call(scope: scope, cursor: from, user_id: connections.user_id_for(connection_id),
                                  client_id: connections.client_id_for(connection_id), verify: verify
@@ -37,6 +47,7 @@ module Websocket
                     end
             parts.each { |part| connections.write_to(connection_id, part) }
             connections.set_cursor(connection_id, scope, message[:to])
+            log_metrics(scope, message, poke, started)
           end
         else
           connections.unfollow(connection_id, scope)

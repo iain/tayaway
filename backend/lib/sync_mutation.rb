@@ -32,7 +32,18 @@ module SyncMutation
       return yield if mutation.nil?
 
       client_id, mutation_id = mutation
-      response = DB.transaction do
+      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      response = RequestContext.with(sync_mutation: "#{client_id}:#{mutation_id}") do
+        locked_transaction(client_id, mutation_id, request, user, &)
+      end
+      log_metrics(response, started)
+      throw :halt, response
+    end
+
+    private
+
+    def locked_transaction(client_id, mutation_id, request, user, &)
+      DB.transaction do
         client = lock_client(client_id, user.id)
         if client[:user_id].to_s != user.id.to_s
           [403, JSON_HEADERS.dup, [JSON.dump({ error: "This client belongs to another user" })]]
@@ -45,10 +56,15 @@ module SyncMutation
           end
         end
       end
-      throw :halt, response
     end
 
-    private
+    # SYNC-G-1101: how long mutations take, lock wait included, and how
+    # they end
+    def log_metrics(response, started)
+      ms = ((Process.clock_gettime(Process::CLOCK_MONOTONIC) - started) * 1000).round
+      outcome = response[1][OUTCOME_HEADER] || "refused"
+      APP_LOGGER.info { "[SyncMetrics] mutation outcome=#{outcome} status=#{response[0]} ms=#{ms}" }
+    end
 
     # [client_id, mutation_id] when the request carries valid sync headers
     def mutation_of(request, user)
