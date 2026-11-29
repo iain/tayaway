@@ -9,16 +9,18 @@ module Websocket
     STORED = Object.new.freeze
 
     class << self
-      def call(connections, connection_id, scope, cursor: STORED, verify: false)
+      # first_load: the client holds nothing for this scope, so a full
+      # answer is sent core first (Sync::Prioritize)
+      def call(connections, connection_id, scope, cursor: STORED, verify: false, first_load: false)
         connections.follow(connection_id, scope) unless cursor.equal?(STORED)
         connections.with_pull_lock(connection_id) do
-          deliver(connections, connection_id, scope, cursor, verify)
+          deliver(connections, connection_id, scope, cursor, verify, first_load)
         end
       end
 
       private
 
-      def deliver(connections, connection_id, scope, cursor, verify)
+      def deliver(connections, connection_id, scope, cursor, verify, first_load)
         poke = cursor.equal?(STORED)
         from = poke ? connections.cursor_for(connection_id, scope) : cursor
         result = Sync::Pull.call(scope: scope, cursor: from, user_id: connections.user_id_for(connection_id),
@@ -28,7 +30,12 @@ module Websocket
           message = result.value!
           # A poke for changes this connection can't see, or already has
           if !poke || message[:to] != from
-            connections.write_to(connection_id, message)
+            parts = if message[:reset] && first_load
+                      Sync::Prioritize.split(message)
+                    else
+                      [Sync::Prioritize.complete(message)]
+                    end
+            parts.each { |part| connections.write_to(connection_id, part) }
             connections.set_cursor(connection_id, scope, message[:to])
           end
         else

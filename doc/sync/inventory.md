@@ -28,9 +28,9 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-G-201 | Believed met | Initial sync | Pages render from the pool hydrated from IndexedDB |
 | SYNC-G-202 | Believed met | Mutation model | `useMutation` applies to the pool before the request |
 | SYNC-G-203 | Believed met | Mutation model | Creates use `crypto.randomUUID()` and servers accept client IDs |
-| SYNC-G-204 | Not met | Initial sync | A full sync sends the whole workspace in one payload, without priority |
-| SYNC-G-205 | Not met | Initial sync | Only a global `hasSynced` flag; screens can't tell loading from empty per data set |
-| SYNC-G-206 | Not met | Initial sync | Completeness is one flag for the client, not per scope or collection |
+| SYNC-G-204 | Believed met | Initial sync | A first load sends the core (workspace, members, events, notifications) first and the rest with the cursor, from one snapshot. Not yet focused on what a deep link points at |
+| SYNC-G-205 | Believed met | Initial sync | `useCollectionReady`; the Events and Tasks screens show "loading" until their collection arrives. Other screens still show empty states early |
+| SYNC-G-206 | Believed met | Initial sync | Completeness per scope and per collection (`isComplete`), from the first load's `completeTypes`, the cursor or the cache |
 | SYNC-G-301 | Unknown | Cursor and confirmation | Depends on `SYNC-G-302`, `304` and `311`; needs a model-based or differential test |
 | SYNC-G-302 | Believed met | Cursor and confirmation | Protocol 3 reads a log numbered at commit; the timestamp path older clients use keeps bug #9 until phase E |
 | SYNC-G-303 | Believed met | Mutation model | Bug #2 fixed; deletion entries are kept 30 days, older cursors reset |
