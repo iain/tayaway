@@ -44,10 +44,12 @@ const menuActions: ActionMenuAction[] = [
 // A getter (not a computed bound into the row) so the member lookup and
 // date formatting only run once the menu is opened, not on every row render.
 function menuMeta(): string[] {
-  const lines = [
-    `Added by ${getMemberName(props.item.userId, pool)}`,
-    `Added ${formatDateTime(props.item.createdAt, locale.value)}`,
-  ]
+  // The server assigns the time; until it has, the phone's guess isn't
+  // shown as final (SYNC-G-406)
+  const added = pool.isTemp(props.item.id)
+    ? 'Added just now, not saved yet'
+    : `Added ${formatDateTime(props.item.createdAt, locale.value)}`
+  const lines = [`Added by ${getMemberName(props.item.userId, pool)}`, added]
   if (props.item.completedAt) {
     lines.push(
       `Completed ${formatDateTime(props.item.completedAt, locale.value)}`
