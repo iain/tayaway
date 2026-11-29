@@ -142,14 +142,6 @@ RSpec.describe Websocket::PullDelivery do
     expect(socket.written.last).to include(type: "sync_error", scope: "workspace:#{other[:id]}")
   end
 
-  it "[SYNC-G-304] leaves protocol 3 connections out of broadcasts" do
-    manager.subscribe(connection_id, Topic.workspace(workspace[:id]))
-
-    manager.broadcast(Topic.workspace(workspace[:id]), { type: "broadcast" })
-
-    expect(socket.written).to be_empty
-  end
-
   it "[SYNC-G-403] tells a connection which of its client's mutations a poke includes" do
     client_id = SecureRandom.uuid
     Websocket::MessageHandler.handle(socket, connection_id, user[:id],

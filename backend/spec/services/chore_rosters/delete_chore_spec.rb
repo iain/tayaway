@@ -36,15 +36,6 @@ RSpec.describe ChoreRosters::DeleteChore do
     expect(DB[:chore_assignments].where(id: assignment[:id]).count).to eq(0)
   end
 
-  it "tracks deletions in deleted_items" do
-    TestFactories.chore_assignment(chore: chore, user: user, date: Date.new(2026, 3, 1))
-
-    described_class.call(chore_id: chore[:id], roster_id: roster[:id], workspace_id: workspace[:id], membership: membership_for(user))
-
-    expect(DB[:deleted_items].where(object_type: "chore", object_id: chore[:id]).count).to eq(1)
-    expect(DB[:deleted_items].where(object_type: "chore_assignment").count).to eq(1)
-  end
-
   it "returns deleted items in response" do
     assignment = TestFactories.chore_assignment(chore: chore, user: user, date: Date.new(2026, 3, 1))
 

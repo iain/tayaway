@@ -7,14 +7,6 @@ module Websocket
   # defining private methods on App from route files (which risks name collisions).
   module MessageHandler
     class << self
-      def safe_parse_time(value)
-        return nil unless value
-
-        Time.parse(value)
-      rescue ArgumentError
-        nil
-      end
-
       def handle(connection, connection_id, user_id, raw_message)
         data = JSON.parse(raw_message, symbolize_names: true)
         type = data[:type]
@@ -48,8 +40,6 @@ module Websocket
             first_load: data[:firstLoad] == true,
             focus_event_id: data[:focusEventId]
           )
-        when "switch_workspace"
-          switch_workspace(connection, user_id, data[:workspaceId], data[:since])
         else
           connection.write({ type: "error", message: "Unknown message type" }.to_json)
         end
@@ -66,27 +56,6 @@ module Websocket
         connection.close(Protocol::WebSocket::Error::GOING_AWAY, "not registered")
       rescue StandardError
         nil
-      end
-
-      # The connection is already subscribed to every workspace the user
-      # belongs to (subscribed at auth), so switching is purely "send me a
-      # fresh sync for this workspace". No subscription change, no
-      # membership update — both were established at auth time.
-      def switch_workspace(connection, user_id, workspace_id, since = nil)
-        unless workspace_id
-          connection.write({ type: "error", message: "Missing workspaceId" }.to_json)
-          return
-        end
-
-        membership = WorkspaceMembership.find_by_workspace_and_user(workspace_id, user_id)
-        unless membership
-          connection.write({ type: "error", message: "Not a member of this workspace" }.to_json)
-          return
-        end
-
-        since_time = safe_parse_time(since)
-        result = Sync::WorkspaceSync.call(workspace_id: workspace_id, since: since_time, membership: membership)
-        connection.write({ type: "sync", data: result }.to_json)
       end
     end
   end

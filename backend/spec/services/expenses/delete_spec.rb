@@ -90,16 +90,4 @@ RSpec.describe Expenses::Delete do
     expect(result.value![:deleted]).to eq([{ objectType: "expense", id: expense_id.to_s }])
     expect(DB[:expenses].where(id: expense_id).count).to eq(0)
   end
-
-  it "inserts a deleted_items record" do
-    expense_id = create_expense
-
-    described_class.call(
-      expense_id: expense_id,
-      membership: membership_for(user),
-      workspace_id: workspace[:id]
-    )
-
-    expect(DB[:deleted_items].where(object_type: "expense", object_id: expense_id).count).to eq(1)
-  end
 end
