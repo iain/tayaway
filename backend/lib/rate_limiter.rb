@@ -126,6 +126,12 @@ module RateLimiter
         req.ip if req.post? && req.path.start_with?("/api/auth/passkeys/register")
       end
 
+      # Sync health reports are batched by the client (one call a minute at
+      # most), so anything beyond this is a loop or a script
+      Rack::Attack.throttle("sync/reports", limit: 20, period: 60) do |req|
+        req.ip if req.post? && req.path == "/api/sync/reports"
+      end
+
       # CSP violation reports are unauthenticated by design (browsers send
       # them without cookies). A real browser posts a handful per page load
       # at worst — anything beyond that is a script pointed at the endpoint.
