@@ -1619,3 +1619,105 @@ describe('[SYNC-G-403] pending state ends only on confirmation', () => {
     expect(pool.hasPending('event', 'evt-1')).toBe(true)
   })
 })
+
+// Local state is server state with pending intents replayed on top
+// (doc/sync/protocol-redesign.md, section 5): an intent is recomputed
+// against the latest server state, not kept as a stale snapshot.
+describe('[SYNC-G-404] pending intents are recomputed', () => {
+  const scope = Scope.workspace('test')
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  it('adds a date range on top of ranges others added meanwhile', () => {
+    const pool = useObjectPoolStore()
+    pool.importObjects([makeDatePoll({ id: 'poll-1', dateRangeIds: ['a'] })], {
+      scope,
+    })
+    pool.addPending(
+      'datePoll',
+      'poll-1',
+      { dateRangeIds: ['a', 'mine'] },
+      { name: 'datePoll.addDateRange', args: { dateRangeId: 'mine' } }
+    )
+
+    pool.importObjects(
+      [
+        makeDatePoll({
+          id: 'poll-1',
+          dateRangeIds: ['a', 'theirs'],
+          updatedAt: '2099-01-01T00:00:00.000Z',
+        }),
+      ],
+      { scope }
+    )
+
+    expect(pool.get('datePoll', 'poll-1')?.dateRangeIds).toEqual([
+      'a',
+      'theirs',
+      'mine',
+    ])
+  })
+
+  it('removes a date range from whatever the server holds now', () => {
+    const pool = useObjectPoolStore()
+    pool.importObjects(
+      [makeDatePoll({ id: 'poll-1', dateRangeIds: ['a', 'b'] })],
+      { scope }
+    )
+    pool.addPending(
+      'datePoll',
+      'poll-1',
+      { dateRangeIds: ['b'] },
+      { name: 'datePoll.removeDateRange', args: { dateRangeId: 'a' } }
+    )
+
+    pool.importObjects(
+      [
+        makeDatePoll({
+          id: 'poll-1',
+          dateRangeIds: ['a', 'b', 'c'],
+          updatedAt: '2099-01-01T00:00:00.000Z',
+        }),
+      ],
+      { scope }
+    )
+
+    expect(pool.get('datePoll', 'poll-1')?.dateRangeIds).toEqual(['b', 'c'])
+  })
+
+  it('[SYNC-G-405] gives the same result every time, without touching server state', () => {
+    const pool = useObjectPoolStore()
+    pool.importObjects([makeDatePoll({ id: 'poll-1', dateRangeIds: ['a'] })], {
+      scope,
+    })
+    pool.addPending(
+      'datePoll',
+      'poll-1',
+      { dateRangeIds: ['a', 'mine'] },
+      { name: 'datePoll.addDateRange', args: { dateRangeId: 'mine' } }
+    )
+
+    const first = pool.get('datePoll', 'poll-1')?.dateRangeIds
+    const second = pool.get('datePoll', 'poll-1')?.dateRangeIds
+
+    expect(second).toEqual(first)
+    expect(pool.getServer('datePoll', 'poll-1')?.dateRangeIds).toEqual(['a'])
+  })
+
+  it('falls back to the recorded changes for an intent this build does not know', () => {
+    const pool = useObjectPoolStore()
+    pool.importObjects([makeDatePoll({ id: 'poll-1', dateRangeIds: ['a'] })], {
+      scope,
+    })
+    pool.addPending(
+      'datePoll',
+      'poll-1',
+      { dateRangeIds: ['a', 'x'] },
+      { name: 'datePoll.fromTheFuture', args: {} }
+    )
+
+    expect(pool.get('datePoll', 'poll-1')?.dateRangeIds).toEqual(['a', 'x'])
+  })
+})

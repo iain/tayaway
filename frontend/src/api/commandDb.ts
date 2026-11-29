@@ -17,6 +17,10 @@ export type OptimisticRef =
       objectType: ObjectType
       objectId: string
       pendingId: string
+      // What the change means and the touched fields as the user saw them
+      // (SYNC-G-408), for replay and overwrite detection
+      intent?: { name: string; version: number; args: unknown }
+      base?: Record<string, unknown>
     }
   | { kind: 'destroy'; removed: RemovedEntry[] }
 

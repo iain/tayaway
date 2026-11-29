@@ -278,4 +278,7 @@ export interface PendingUpdate<T extends ObjectType = ObjectType> {
   objectId: string
   changes: Partial<ObjectTypeMap[T]>
   timestamp: number
+  // When set, the change is recomputed from this intent against the latest
+  // server state; `changes` is the fallback for an unknown intent
+  intent?: { name: string; args: unknown }
 }

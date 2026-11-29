@@ -70,7 +70,9 @@ interface PoolCacheDB {
 // its updatedAt, so widening a policy leaves every cached copy of an untouched
 // row saying "no" — a partial sync never re-sends it, and the merge would drop
 // it anyway. Only a wipe → full sync re-reads them.
-const CACHE_VERSION = 21
+// Bumped to 22 for Sync Engine v2: per-scope pull cursors in meta, and
+// pending updates that may carry an intent. A wipe means one full pull.
+const CACHE_VERSION = 22
 
 const CACHE_VERSION_META_KEY = 'cacheVersion'
 const SYNCED_AT_META_PREFIX = 'syncedAt:'
