@@ -702,6 +702,30 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     triggerRef(pendingUpdates)
   }
 
+  // The server's copies of a scope's objects, without local changes or
+  // unconfirmed creates: what a checksum of the scope should match
+  function serverObjectsIn(scope: Scope): PoolObject[] {
+    const ids = scopeToIds.get(scope)
+    const found: PoolObject[] = []
+    if (!ids) return found
+    for (const typeMap of objects.value.values()) {
+      for (const [id, object] of typeMap) {
+        if (ids.has(id) && !tempObjectIds.has(id)) found.push(object)
+      }
+    }
+    return found
+  }
+
+  // Local changes the server hasn't confirmed yet, which make local
+  // server state differ from the server's on purpose
+  function hasUnconfirmedWork(): boolean {
+    return (
+      pendingUpdates.value.size > 0 ||
+      tempObjectIds.size > 0 ||
+      pendingDestroyIds.size > 0
+    )
+  }
+
   function isKnownType(objectType: string): boolean {
     return objects.value.has(objectType as ObjectType)
   }
@@ -1254,6 +1278,8 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     removePending,
     retainPending,
     isKnownType,
+    serverObjectsIn,
+    hasUnconfirmedWork,
     hasPending,
     set,
     markTemp,

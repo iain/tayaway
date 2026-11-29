@@ -931,6 +931,61 @@ describe('useWebSocketStore — pulling scopes', () => {
     expect(store.follows('workspace:ws-2')).toBe(false)
   })
 
+  it('[SYNC-G-313] asks for a checksum of its workspace every six hours', async () => {
+    await store.connect()
+    authenticate()
+    lastSocket.send.mockClear()
+    vi.useFakeTimers({ now: Date.now() + 6 * 60 * 60 * 1000, toFake: ['Date'] })
+    Object.defineProperty(document, 'visibilityState', {
+      value: 'visible',
+      configurable: true,
+    })
+
+    document.dispatchEvent(new Event('visibilitychange'))
+
+    expect(sent('pull')).toContainEqual(
+      expect.objectContaining({ scope: 'workspace:ws-1', verify: true })
+    )
+  })
+
+  it('[SYNC-G-313] resets a scope whose checksum differs from its own', async () => {
+    await store.connect()
+    authenticate()
+    receive(syncMessage({ objects: [makeEvent({ id: 'evt-1' })] }))
+    lastSocket.send.mockClear()
+
+    receive(
+      syncMessage({ from: 'c1', to: 'c2', reset: false, checksum: 'not-ours' })
+    )
+    await vi.waitFor(() => expect(sent('pull')).toHaveLength(1))
+
+    expect(sent('pull')).toEqual([
+      { type: 'pull', scope: 'workspace:ws-1', cursor: null },
+    ])
+  })
+
+  it('keeps its cursor when the checksum matches', async () => {
+    await store.connect()
+    authenticate()
+    const event = makeEvent({ id: 'evt-1' })
+    receive(syncMessage({ objects: [event] }))
+    lastSocket.send.mockClear()
+    const { checksumOf } = await import('@/api/checksum')
+
+    receive(
+      syncMessage({
+        from: 'c1',
+        to: 'c2',
+        reset: false,
+        checksum: await checksumOf([event]),
+      })
+    )
+    await new Promise((r) => setTimeout(r, 20))
+
+    expect(sent('pull')).toEqual([])
+    expect(store.getCursor('workspace:ws-1')).toBe('c2')
+  })
+
   it('pulls when the tab becomes visible, at most once a minute', async () => {
     await store.connect()
     authenticate()

@@ -18,10 +18,13 @@ module Sync
     class << self
       # client_id: the requesting client's, to list which of its mutations
       # the answer includes (their confirmation, SYNC-G-403)
-      def call(scope:, cursor:, user_id:, client_id: nil, now: Time.now)
+      # verify: also send a checksum of the scope's state at the new cursor,
+      # for the client to compare with its own (SYNC-G-313). It costs a full
+      # read of the scope, so clients ask rarely.
+      def call(scope:, cursor:, user_id:, client_id: nil, verify: false, now: Time.now)
         Success()
           .bind { authorize(scope, user_id.to_s) }
-          .bind { |membership| Success(read(scope, cursor, membership, client_id, now)) }
+          .bind { |membership| Success(read(scope, cursor, membership, client_id, now, verify)) }
       end
 
       private
@@ -40,16 +43,26 @@ module Sync
         end
       end
 
-      def read(scope, cursor, membership, client_id, now)
+      def read(scope, cursor, membership, client_id, now, verify)
         DB[:sync_scopes].insert_conflict.insert(scope: scope)
         DB.transaction(isolation: :repeatable) do
           state = DB[:sync_scopes].where(scope: scope).first
           fields = Cursor.decode(cursor)
-          if resumable?(fields, scope, state, now)
-            partial(scope, cursor, fields, membership, client_id, now)
-          else
-            full(scope, cursor, state, membership, now)
-          end
+          message = if resumable?(fields, scope, state, now)
+                      partial(scope, cursor, fields, membership, client_id, now)
+                    else
+                      full(scope, cursor, state, membership, now)
+                    end
+          message[:checksum] = Checksum.of(snapshot(scope, membership)[:objects]) if verify
+          message
+        end
+      end
+
+      def snapshot(scope, membership)
+        if membership
+          WorkspaceSync.call(workspace_id: membership.workspace_id, membership: membership)
+        else
+          PersonalSync.call(user_id: scope.delete_prefix("user:"))
         end
       end
 
@@ -83,14 +96,10 @@ module Sync
       def full(scope, cursor, state, membership, now)
         full_due_at = now + FULL_SYNC_INTERVAL - (rand * FULL_SYNC_JITTER)
         to = Cursor.encode(scope: scope, epoch: state[:epoch].to_s, seq: state[:seq], full_due_at: full_due_at)
-        snapshot = if membership
-                     WorkspaceSync.call(workspace_id: membership.workspace_id, membership: membership)
-                   else
-                     PersonalSync.call(user_id: scope.delete_prefix("user:"))
-                   end
+        objects = snapshot(scope, membership)[:objects]
         # A reset includes everything, so it confirms every mutation in this
         # scope; the client knows that from `reset`
-        message(scope, cursor, to, true, now, { objects: snapshot[:objects], deleted: [], confirmed: [] })
+        message(scope, cursor, to, true, now, { objects: objects, deleted: [], confirmed: [] })
       end
 
       def message(scope, from, to, reset, now, changes)
