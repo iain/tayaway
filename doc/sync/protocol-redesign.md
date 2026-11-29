@@ -1,6 +1,6 @@
 # Sync Engine v2: protocol redesign
 
-**Status: signed off 2026-11-28**, including the proposed answers to the open points at the end. Answers the four connected one-way doors in the spec: the cursor (`OQ-1`), confirmation (`OQ-2`), overlay or replay (`OQ-3`) and retention (`OQ-14`). The four rows in [Answers](spec.md#answers) are *Decided*, and this document is the implementation plan for the *Cursor and confirmation* and *Mutation model* workstreams ([roadmap.md](roadmap.md)).
+**Status: signed off 2026-11-28**, including the proposed answers to the open points at the end. **Phases A–D built 2026-11-29**; phase E waits for the fleet to update. Where the build differs from this plan (numbers given on first send, coalescing removed in C, the REST request kept with the command, replay per pending change, rejections committed), [findings.md](findings.md) says why. Answers the four connected one-way doors in the spec: the cursor (`OQ-1`), confirmation (`OQ-2`), overlay or replay (`OQ-3`) and retention (`OQ-14`). The four rows in [Answers](spec.md#answers) are *Decided*, and this document is the implementation plan for the *Cursor and confirmation* and *Mutation model* workstreams ([roadmap.md](roadmap.md)).
 
 ## Decisions
 
