@@ -206,6 +206,20 @@ describe('TaskItemRow', () => {
       expect(meta).not.toMatch(/Jul/)
     })
 
+    it('[SYNC-G-406] marks the completion time as provisional while it is not saved yet', async () => {
+      const pool = useObjectPoolStore()
+      const item = mkItem({ createdAt: '2026-07-10T09:30:00.000Z' })
+      pool.set(item, { scope: Scope.workspace('test') })
+      pool.addPending('taskItem', item.id, {
+        completedAt: '2026-07-11T14:05:00.000Z',
+      })
+      const wrapper = mountRow(pool.get('taskItem', item.id)!)
+      await wrapper.get('[data-testid="item-menu-button"]').trigger('click')
+
+      const meta = wrapper.get('[data-testid="action-menu-meta"]').text()
+      expect(meta).toContain('Completed just now, not saved yet')
+    })
+
     it('adds the completion moment for completed items', async () => {
       const wrapper = mountRow(
         mkItem({ completedAt: '2026-07-11T14:05:00.000Z' })

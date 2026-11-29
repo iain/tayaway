@@ -50,7 +50,13 @@ function menuMeta(): string[] {
     ? 'Added just now, not saved yet'
     : `Added ${formatDateTime(props.item.createdAt, locale.value)}`
   const lines = [`Added by ${getMemberName(props.item.userId, pool)}`, added]
-  if (props.item.completedAt) {
+  // Differs from the server's copy only while the toggle isn't saved
+  const server = pool.getServer('taskItem', props.item.id)
+  const completionPending =
+    server !== undefined && server.completedAt !== props.item.completedAt
+  if (props.item.completedAt && completionPending) {
+    lines.push('Completed just now, not saved yet')
+  } else if (props.item.completedAt) {
     lines.push(
       `Completed ${formatDateTime(props.item.completedAt, locale.value)}`
     )
