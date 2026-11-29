@@ -48,6 +48,18 @@ module SyncOverwrites
       replaced.each_key { |field| notify(seen, author, user, field) }
     end
 
+    # For a rejected mutation: who changed the fields it touched since its
+    # user saw them, as the likely cause (SYNC-G-604); nil if nobody did
+    def conflict_author_name(seen, user, client_id)
+      return nil if seen.nil? || seen.before.nil?
+
+      changed = seen.values.any? { |field, value| seen.before[field.to_sym] != value }
+      author = changed ? last_author(seen, client_id) : nil
+      return nil if author.nil? || author == user.id.to_s || !member?(seen.before[:workspaceId], author)
+
+      DB[:users].where(id: author).get(:name) || "Someone"
+    end
+
     private
 
     def member?(workspace_id, user_id)

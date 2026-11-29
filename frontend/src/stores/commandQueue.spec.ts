@@ -2078,6 +2078,22 @@ describe('commandQueue store — rejections', () => {
     expect(store.rejections).toEqual([rejection])
   })
 
+  it('[SYNC-G-604] says when someone else changed it first', async () => {
+    vi.mocked(getPendingCommands).mockResolvedValueOnce([queuedRename()])
+    mockedApi.put.mockRejectedValueOnce({
+      status: 422,
+      message: 'Name is taken',
+      conflictBy: 'Alex',
+    })
+    const store = useCommandQueueStore()
+
+    await store.processQueue()
+
+    expect(store.rejections[0]!.reason).toBe(
+      'Name is taken (Alex changed it first)'
+    )
+  })
+
   it('[SYNC-G-601] shows rejections from before a reload until they are acknowledged', async () => {
     vi.mocked(getRejections).mockResolvedValueOnce([
       {

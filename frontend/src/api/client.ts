@@ -22,6 +22,8 @@ export interface ApiError {
   // From the Retry-After header: the server asks to try again later, so
   // the failure is temporary (SYNC-G-104).
   retryAfterMs?: number
+  // On a rejection: who changed what the request touched first (SYNC-G-604)
+  conflictBy?: string
 }
 
 // Retry-After is either a number of seconds or an HTTP date.
@@ -228,6 +230,10 @@ class RawApiClient {
       const retryAfterMs = parseRetryAfter(response.headers.get('Retry-After'))
       if (retryAfterMs !== undefined) {
         error.retryAfterMs = retryAfterMs
+      }
+      const conflictBy = response.headers?.get('Sync-Conflict-By')
+      if (conflictBy) {
+        error.conflictBy = decodeURIComponent(conflictBy)
       }
 
       console.error(

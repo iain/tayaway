@@ -114,6 +114,16 @@ describe('Retry-After', () => {
     })
   })
 
+  it('[SYNC-G-604] passes on who changed it first', async () => {
+    mockFetchResponse(422, { error: 'Nope' }, false, {
+      'Sync-Conflict-By': encodeURIComponent('Zoë'),
+    })
+
+    await expect(rawApi.post('/x', {})).rejects.toMatchObject({
+      conflictBy: 'Zoë',
+    })
+  })
+
   it('leaves the hint out when the server gives none', async () => {
     mockFetchResponse(409, { error: 'Conflict' }, false)
 

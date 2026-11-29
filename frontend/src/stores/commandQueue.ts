@@ -113,11 +113,16 @@ function rollbackOptimistic(ref: OptimisticRef): void {
 
 // The server's message for a rejection, or a generic one
 function reasonOf(error: unknown): string {
+  let reason = 'The server refused this change.'
   if (typeof error === 'object' && error !== null && 'message' in error) {
     const message = String((error as { message: unknown }).message)
-    if (message) return message
+    if (message) reason = message
   }
-  return 'The server refused this change.'
+  const conflictBy = (error as { conflictBy?: unknown } | null)?.conflictBy
+  if (typeof conflictBy === 'string') {
+    reason = `${reason} (${conflictBy} changed it first)`
+  }
+  return reason
 }
 
 function humanObjectType(type: string): string {

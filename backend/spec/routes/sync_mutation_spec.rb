@@ -192,6 +192,16 @@ RSpec.describe "Sync mutation numbers" do
       expect(SyncOverwrites.before(request, User.find(other[:id]))).to be_nil
     end
 
+    it "[SYNC-G-604] names who changed it first when a stale change is rejected" do
+      rename("Mine", mutation_id: 1)
+      user_row = DB[:users].where(id: user[:id]).first
+
+      rename_as_other("", seen: "Original")
+
+      expect(last_response.status).to eq(400)
+      expect(URI.decode_www_form_component(last_response.headers["Sync-Conflict-By"].to_s)).to eq(user_row[:name])
+    end
+
     it "says nothing when the other user had seen the change" do
       rename("Mine", mutation_id: 1)
 

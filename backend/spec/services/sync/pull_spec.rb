@@ -95,6 +95,26 @@ RSpec.describe Sync::Pull do
     expect(message[:changedBy]).to eq(list[:id].to_s => other[:id].to_s)
   end
 
+  # A client that catches up from its cursor ends up where a client that
+  # resets does (SYNC-G-315, and with it SYNC-G-301 for these changes)
+  it "[SYNC-G-315] reaches the same state by catching up as by resetting" do
+    kept = TestFactories.task_list(workspace: workspace, user: user)
+    doomed = TestFactories.task_list(workspace: workspace, user: user)
+    event = TestFactories.event(workspace: workspace, user: user)
+    first = pull(nil)
+    state = first[:objects].to_h { |o| [[o[:objectType], o[:id]], o] }
+
+    DB[:task_lists].where(id: kept[:id]).update(name: "Renamed")
+    DB[:task_lists].where(id: doomed[:id]).delete
+    TestFactories.task_item(task_list: kept, user: user)
+    DB[:events].where(id: event[:id]).update(name: "Moved")
+    caught_up = pull(first[:to])
+    caught_up[:objects].each { |o| state[[o[:objectType], o[:id]]] = o }
+    caught_up[:deleted].each { |d| state.delete([d[:objectType], d[:id]]) }
+
+    expect(Sync::Checksum.of(state.values)).to eq(Sync::Checksum.of(pull(nil)[:objects]))
+  end
+
   it "[SYNC-G-308] answers a client at the head with nothing new and the same cursor" do
     cursor = pull(nil)[:to]
 
