@@ -98,6 +98,12 @@ vi.mock('@/api/updateRequired', () => ({
   handleUpdateRequired: updateRequiredMocks.handleUpdateRequired,
 }))
 
+const reporter = vi.hoisted(() => ({
+  reportSyncEvent: vi.fn(),
+  flushSyncReports: vi.fn(async () => {}),
+}))
+vi.mock('@/api/syncReporter', () => reporter)
+
 vi.mock('@/router', () => ({
   default: { push: vi.fn() },
 }))
@@ -1077,6 +1083,51 @@ describe('useWebSocketStore — pulling scopes', () => {
       expect(store.getCursor('workspace:ws-1')).toBe('c1')
       expect(useObjectPoolStore().get('event', 'evt-1')).toBeDefined()
     })
+  })
+
+  it('[SYNC-G-1102] reports a change it could not apply, and a divergence', async () => {
+    await store.connect()
+    authenticate()
+    receive(syncMessage({}))
+
+    receive(
+      syncMessage({
+        from: 'c1',
+        to: 'c2',
+        reset: false,
+        objects: [
+          {
+            id: 'x',
+            objectType: 'hologram',
+            updatedAt: '2026-01-01T00:00:00Z',
+          },
+        ],
+        checksum: 'not-ours',
+      })
+    )
+    await vi.waitFor(() =>
+      expect(reporter.reportSyncEvent).toHaveBeenCalledWith('divergence', {
+        scopeKind: 'workspace',
+      })
+    )
+
+    expect(reporter.reportSyncEvent).toHaveBeenCalledWith('apply_failure', {
+      objectType: 'hologram',
+    })
+  })
+
+  it('[SYNC-G-1102] sends its reports on the ping tick, at most once a minute', async () => {
+    vi.useFakeTimers()
+    await store.connect()
+    authenticate()
+    reporter.flushSyncReports.mockClear()
+
+    for (let i = 0; i < 7; i++) {
+      await vi.advanceTimersByTimeAsync(10_000)
+      receive({ type: 'pong' })
+    }
+
+    expect(reporter.flushSyncReports).toHaveBeenCalledTimes(1)
   })
 
   it('knows which scopes it follows', async () => {

@@ -54,6 +54,8 @@ const poolDb = vi.hoisted(() => ({ clearServerData: vi.fn(async () => {}) }))
 vi.mock('@/api/poolDb', () => poolDb)
 
 const toasts = vi.hoisted(() => ({ showError: vi.fn() }))
+const reporter = vi.hoisted(() => ({ reportSyncEvent: vi.fn() }))
+vi.mock('@/api/syncReporter', () => reporter)
 vi.mock('./notifications', () => ({ useNotificationsStore: () => toasts }))
 
 import { useSyncStatusStore } from './syncStatus'
@@ -284,6 +286,7 @@ describe('syncStatus store', () => {
       expect(toasts.showError).toHaveBeenCalledWith(
         "This device deleted the app's stored data, so changes made here that hadn't been sent may be lost."
       )
+      expect(reporter.reportSyncEvent).toHaveBeenCalledWith('storage_lost', {})
     })
   })
 

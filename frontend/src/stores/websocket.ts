@@ -9,6 +9,7 @@ import { useNotificationsStore } from './notifications'
 import { Scope } from '@/api/scope'
 import { emitSyncApplied } from '@/api/syncEvents'
 import { checksumOf } from '@/api/checksum'
+import { reportSyncEvent, flushSyncReports } from '@/api/syncReporter'
 import type { PoolObject } from '@/types/pool'
 import type { DeletedObject } from '@/types/poolUpdate'
 
@@ -176,6 +177,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
       console.warn(
         `[WebSocket] ${serverScope} differs from the server; resetting it`
       )
+      reportSyncEvent('divergence', { scopeKind: serverScope.split(':')[0]! })
       cursors.delete(serverScope)
       pull(serverScope)
     }
@@ -511,6 +513,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     userId = message.userId
     currentUserId.value = message.userId
     lastSyncMessageAt = Date.now()
+    lastReportFlushAt = Date.now()
     if (lastVerifyAt === 0) lastVerifyAt = Date.now()
     pullFollowedScopes()
 
@@ -522,6 +525,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     pingInterval = setInterval(() => {
       sendPingWithWatchdog()
       pullIfQuiet()
+      flushReportsIfDue()
     }, PING_INTERVAL_MS)
 
     // Process any queued commands on reconnect
@@ -694,6 +698,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     console.warn(
       `[WebSocket] Could not apply ${object.objectType} ${object.id}: ${error}`
     )
+    reportSyncEvent('apply_failure', { objectType: object.objectType })
     syncProblems.value = [
       ...syncProblems.value,
       { scope, objectType: object.objectType, id: object.id, error },
@@ -905,6 +910,17 @@ export const useWebSocketStore = defineStore('websocket', () => {
     if (now - lastVisibilityPullAt >= VISIBILITY_PULL_MIN_INTERVAL_MS) {
       lastVisibilityPullAt = now
       pullFollowedScopes()
+    }
+  }
+
+  // Sync health reports go out on the ping tick, at most this often
+  const REPORT_FLUSH_INTERVAL_MS = 60_000
+  let lastReportFlushAt = 0
+
+  function flushReportsIfDue(): void {
+    if (Date.now() - lastReportFlushAt >= REPORT_FLUSH_INTERVAL_MS) {
+      lastReportFlushAt = Date.now()
+      void flushSyncReports(clientId ?? undefined)
     }
   }
 
