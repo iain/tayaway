@@ -54,7 +54,7 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-G-403 | Believed met | Cursor and confirmation | Pending ends when a sync message for each followed scope includes the mutation, or on rejection |
 | SYNC-G-404 | Believed met | Mutation model | Pending changes with an intent are recomputed against the latest server state on every read; plain field updates carry absolute values, which recompute to themselves |
 | SYNC-G-405 | Believed met | Mutation model | Intent `apply` functions are pure; IDs come from their arguments |
-| SYNC-G-406 | Not met | Mutation model | The data says which objects are unconfirmed (`isTemp`, `hasPending`), but screens show local guesses for server-assigned fields as final |
+| SYNC-G-406 | Not met | Mutation model | Task items show an unsaved item's time as "not saved yet"; other screens still show local guesses for server-assigned fields as final |
 | SYNC-G-407 | Believed met | Cursor and confirmation | A late confirmation pulls the scope again; a second wait ends the pending state with a warning |
 | SYNC-G-408 | Believed met | Mutation model | Updates record an intent name, arguments and the touched fields as the user saw them, stored with the command |
 | SYNC-G-501 | Believed met | Concurrency | Every registry entry declares its merge rules by name (`MergeRules`): last writer wins per field, deletion wins, and field groups; a spec checks them all |
