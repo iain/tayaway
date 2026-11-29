@@ -98,7 +98,6 @@ test.describe('[SYNC-G-102] lost responses', () => {
     'a resent change does not undo a later change by someone else',
     { tag: '@SYNC-G-107' },
     async ({ page, playwright }) => {
-      test.fail(true, 'Known gap: bug 1 in doc/sync/bugs-to-verify.md')
       api = await newApiContext(playwright)
       const { token, listId, card } = await openList(
         page,
@@ -139,7 +138,6 @@ test.describe('[SYNC-G-102] lost responses', () => {
     'deleting an item whose create response was lost deletes it on the server',
     { tag: ['@SYNC-G-107', '@SYNC-G-303', '@SYNC-S-020'] },
     async ({ page, playwright }) => {
-      test.fail(true, 'Known gap: bug 2 in doc/sync/bugs-to-verify.md')
       api = await newApiContext(playwright)
       const { token, listId, card } = await openList(
         page,
@@ -164,8 +162,8 @@ test.describe('[SYNC-G-102] lost responses', () => {
         .click()
       await page.getByTestId('delete-item-button').click()
       await expect(card.getByText('Bread')).toBeHidden()
-      // The delete joins the queue when its undo window closes. The pill then
-      // counts both changes, or disappears if the queue cancelled them out.
+      // The delete is queued at once and sent when its undo window closes.
+      // The pill then counts both changes.
       const pill = page.getByTestId('pending-changes-pill')
       await expect
         .poll(
@@ -173,11 +171,14 @@ test.describe('[SYNC-G-102] lost responses', () => {
             (await pill.isVisible()) ? pill.innerText() : 'nothing pending',
           { timeout: 15_000 }
         )
-        .toMatch(/2 change|2 pending|nothing pending/)
+        .toMatch(/2 change|2 pending/)
       network.release()
-      await waitForQueueToDrain(page)
 
-      expect(await itemsOnServer(api, listId)).toEqual([])
+      // The pill hides while the delete waits out its undo window, so
+      // wait for the outcome on the server instead
+      await expect
+        .poll(() => itemsOnServer(api, listId), { timeout: 30_000 })
+        .toEqual([])
     }
   )
 
@@ -185,7 +186,6 @@ test.describe('[SYNC-G-102] lost responses', () => {
     'editing an item whose create response was lost saves the edit on the server',
     { tag: ['@SYNC-G-107', '@SYNC-S-020'] },
     async ({ page, playwright }) => {
-      test.fail(true, 'Known gap: bug 3 in doc/sync/bugs-to-verify.md')
       api = await newApiContext(playwright)
       const { token, listId, card } = await openList(
         page,

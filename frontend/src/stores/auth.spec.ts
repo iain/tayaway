@@ -12,6 +12,7 @@ vi.mock('@/api/poolPersistence', () => ({
 }))
 
 const queueMocks = vi.hoisted(() => ({
+  clientId: vi.fn(async (): Promise<string | undefined> => undefined),
   initialize: vi.fn(),
   processQueue: vi.fn(async () => {}),
   storedCount: vi.fn(async () => 0),
@@ -34,6 +35,7 @@ vi.mock('./commandQueue', () => ({
     processQueue: queueMocks.processQueue,
     initialize: queueMocks.initialize,
     storedCount: queueMocks.storedCount,
+    clientId: queueMocks.clientId,
   })),
 }))
 
@@ -394,6 +396,21 @@ describe('auth store – logout()', () => {
     await useAuthStore().logout()
 
     expect(queueMocks.processQueue).toHaveBeenCalledOnce()
+  })
+
+  it('tells the server which client signs out, so it can forget its mutation numbers', async () => {
+    queueMocks.clientId.mockResolvedValueOnce('client-9')
+    vi.mocked(fetch).mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({}),
+    } as Response)
+
+    const { useAuthStore } = await import('./auth')
+    await useAuthStore().logout()
+
+    const init = vi.mocked(fetch).mock.calls[0]![1]!
+    expect(init.headers).toMatchObject({ 'Sync-Client-ID': 'client-9' })
   })
 
   it('[SYNC-G-106] refuses to sign out while changes are still unsent', async () => {

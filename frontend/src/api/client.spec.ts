@@ -137,6 +137,35 @@ describe('Retry-After', () => {
   })
 })
 
+describe('sync mutation headers', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('[SYNC-G-107] sends the client and mutation numbers of a queued command', async () => {
+    mockFetchResponse(200, {})
+
+    await rawApi.put(
+      '/events/1',
+      {},
+      {
+        syncMutation: { clientId: 'c-1', mutationId: 7, ackedMutationId: 6 },
+      }
+    )
+
+    const init = vi.mocked(fetch).mock.calls[0]![1]!
+    expect(init.headers).toMatchObject({
+      'Sync-Client-ID': 'c-1',
+      'Sync-Mutation-ID': '7',
+      'Sync-Acked-Mutation-ID': '6',
+    })
+  })
+})
+
 describe('ApiClient console logging', () => {
   beforeEach(() => {
     setActivePinia(createPinia())

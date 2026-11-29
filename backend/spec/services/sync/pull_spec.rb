@@ -41,6 +41,18 @@ RSpec.describe Sync::Pull do
     expect(object_ids(message, "taskList")).to eq([added[:id].to_s])
   end
 
+  # Bug #9: the timestamp path misses a row stamped before the cursor but
+  # committed after it (a long transaction). The log numbers at commit.
+  it "[SYNC-G-302] returns a change committed after the cursor, however old its timestamps" do
+    cursor = pull(nil)[:to]
+    list = TestFactories.task_list(workspace: workspace, user: user)
+    DB.run("ALTER TABLE task_lists DISABLE TRIGGER update_task_lists_updated_at")
+    DB[:task_lists].where(id: list[:id]).update(created_at: Time.now - 3600, updated_at: Time.now - 3600)
+    DB.run("ALTER TABLE task_lists ENABLE TRIGGER update_task_lists_updated_at")
+
+    expect(object_ids(pull(cursor), "taskList")).to eq([list[:id].to_s])
+  end
+
   it "[SYNC-G-308] answers a client at the head with nothing new and the same cursor" do
     cursor = pull(nil)[:to]
 

@@ -1,6 +1,6 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
-import { rawApi, type ApiResponse } from '@/api/client'
+import { rawApi, type ApiResponse, type MutationOptions } from '@/api/client'
 import { processPoolResponse } from '@/api/processPoolResponse'
 import { Scope } from '@/api/scope'
 import {
@@ -8,12 +8,13 @@ import {
   removeCommand,
   getPendingCommands,
   getCommand,
+  assignMutationId,
+  currentClientId,
   count as dbCount,
   clearAll,
   type OptimisticRef,
   type StoredCommand,
 } from '@/api/commandDb'
-import { coalesceCommands, getResourceKey } from '@/api/coalesceCommands'
 import { PROTOCOL_VERSION } from '@/api/protocolVersion'
 import { useWebSocketStore } from './websocket'
 import { useWorkspaceStore } from './workspace'
@@ -376,6 +377,10 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     pendingCount.value = await dbCount()
   }
 
+  async function clientId(): Promise<string | undefined> {
+    return currentClientId()
+  }
+
   // What IndexedDB holds, whether or not initialize() has run.
   async function storedCount(): Promise<number> {
     return dbCount()
@@ -385,6 +390,11 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   // them: replaying one duplicates the request and double-decrements
   // pendingCount when both paths succeed.
   const inFlightCommandIds = new Set<string>()
+  // A drain asked for while a direct request was in flight runs after it
+  let drainAfterInFlight = false
+  // The latest mutation this client has an outcome for, acknowledged on
+  // the next request so the server can forget the outcomes up to it
+  let lastOutcomeMutationId: number | undefined
 
   async function enqueue<T>(
     method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
@@ -416,35 +426,35 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       useObjectPoolStore().markPendingDestroy(destroyedIds)
     }
 
-    // Per-resource ordering: if an older command for the same resource is
-    // still queued (not in flight), executing this one directly could
-    // reach the server before the older write's replay — the stale write
-    // would land last and win. Queue this one behind it instead; the
-    // drain coalesces them and sends in order.
-    if (pendingCount.value > 1) {
-      const key = getResourceKey({
-        id: commandId,
-        method,
-        path,
-        body,
-        createdAt: 0,
-      })
-      if (key !== null && (await hasQueuedResourceConflict(key, commandId))) {
-        void processQueue()
-        throw new CommandQueuedError()
-      }
+    // One command in flight at a time, in order (doc/sync/protocol-
+    // redesign.md, section 3): the server treats any number at or below the
+    // last one it processed as done, so a change that overtook an earlier
+    // one would make the earlier one look like a duplicate. Anything
+    // queued, draining or in flight goes first (SYNC-G-401).
+    if (
+      pendingCount.value > 1 ||
+      isProcessing.value ||
+      inFlightCommandIds.size > 0
+    ) {
+      void processQueue()
+      throw new CommandQueuedError()
     }
 
     inFlightCommandIds.add(commandId)
 
     try {
+      const options = await sendOptionsFor({
+        id: commandId,
+        protocolVersion: PROTOCOL_VERSION,
+      })
       const response = await executeRequest<T>(
         method,
         path,
         body,
-        idempotencyKeyFor([commandId]),
+        options,
         workspaceId
       )
+      settled(options)
       await removeCommand(commandId)
       pendingCount.value--
       retryDelayMs = BASE_RETRY_DELAY_MS
@@ -478,22 +488,38 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       throw e
     } finally {
       inFlightCommandIds.delete(commandId)
+      if (drainAfterInFlight) {
+        drainAfterInFlight = false
+        void processQueue()
+      }
     }
   }
 
-  // True when another queued (not in-flight) command targets the same
-  // resource as `key`.
-  async function hasQueuedResourceConflict(
-    key: string,
-    selfId: string
-  ): Promise<boolean> {
-    const commands = await getPendingCommands()
-    return commands.some(
-      (c) =>
-        c.id !== selfId &&
-        !inFlightCommandIds.has(c.id) &&
-        getResourceKey(c) === key
-    )
+  // Numbers the command on its first send (assignMutationId keeps them
+  // for every resend) and acknowledges the latest outcome this client has.
+  // Commands queued by a build from before mutation numbers also carry
+  // their old idempotency key, which the server still honours.
+  async function sendOptionsFor(command: {
+    id: string
+    protocolVersion?: number
+    clientId?: string
+    mutationId?: number
+  }): Promise<MutationOptions> {
+    const numbers =
+      command.clientId && command.mutationId
+        ? { clientId: command.clientId, mutationId: command.mutationId }
+        : await assignMutationId(command.id)
+    const options: MutationOptions = {
+      syncMutation: { ...numbers, ackedMutationId: lastOutcomeMutationId },
+    }
+    if ((command.protocolVersion ?? 0) < MUTATION_NUMBERS_PROTOCOL_VERSION) {
+      options.idempotencyKey = command.id
+    }
+    return options
+  }
+
+  function settled(options: MutationOptions): void {
+    lastOutcomeMutationId = options.syncMutation?.mutationId
   }
 
   async function handleAuthError(): Promise<void> {
@@ -504,6 +530,10 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   async function processQueue(): Promise<void> {
     if (isProcessing.value) {
       retryRequested.value = true
+      return
+    }
+    if (inFlightCommandIds.size > 0) {
+      drainAfterInFlight = true
       return
     }
     isProcessing.value = true
@@ -534,34 +564,39 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
           (c) => !inFlightCommandIds.has(c.id) && !isHeld(c)
         )
         const commandsById = new Map(commands.map((c) => [c.id, c]))
-        const coalesced = coalesceCommands(commands)
+        // Never merged: a command that may have reached the server must be
+        // resent as itself (SYNC-G-107)
+        const coalesced = commands.map((c) => ({
+          method: c.method,
+          path: c.path,
+          body: c.body,
+          workspaceId: c.workspaceId,
+          protocolVersion: c.protocolVersion,
+          clientId: c.clientId,
+          mutationId: c.mutationId,
+          originalIds: [c.id],
+        }))
 
-        // Remove cancelled-out commands from IndexedDB immediately
-        const survivingIds = new Set(coalesced.flatMap((c) => c.originalIds))
-        for (const cmd of commands) {
-          if (!survivingIds.has(cmd.id)) {
-            // Cancelled out (e.g. POST+DELETE) — nothing will replay, so
-            // lift any destroy suppression its refs held
-            clearPendingDestroysFor(cmd.optimistic)
-            await removeCommand(cmd.id)
-            pendingCount.value--
-            await new Promise<void>((r) => setTimeout(r, 0))
-          }
-        }
-
-        // Execute coalesced commands, removing original IDs on success
+        // Execute commands in order, removing each on success
         for (const command of coalesced) {
           // Yield to the event loop between commands so the browser can paint
           // frames and handle user input during a long offline replay.
           await new Promise<void>((r) => setTimeout(r, 0))
+          const options = await sendOptionsFor({
+            id: command.originalIds[0]!,
+            protocolVersion: command.protocolVersion,
+            clientId: command.clientId,
+            mutationId: command.mutationId,
+          })
           try {
             await executeRequest(
               command.method,
               command.path,
               command.body,
-              idempotencyKeyFor(command.originalIds),
+              options,
               command.workspaceId ?? null
             )
+            settled(options)
             for (const id of command.originalIds) {
               clearPendingDestroysFor(commandsById.get(id)?.optimistic)
               confirmOptimistic(commandsById.get(id)?.optimistic)
@@ -590,6 +625,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
               retryAfterMs = retryAfterMsOf(e)
               break
             }
+            settled(options)
             // Permanent server rejection — undo whatever optimistic state
             // the original commands registered and record the failures for
             // the combined toast below. Counted per original command (one
@@ -673,6 +709,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     isOnline,
     initialize,
     storedCount,
+    clientId,
     enqueue,
     hold,
     cancelHeld,
@@ -682,26 +719,16 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   }
 })
 
-// Exported for tests. The key for a coalesced command is the sorted set of
-// its source command ids joined with a comma. Each source id is a UUID
-// generated at enqueue time and persisted in IndexedDB, so the derived key
-// is stable across retries of the same logical operation. A retry that
-// follows a *different* coalescing pass (new commands queued during the
-// offline window) produces a different key and is treated as a fresh
-// request — acceptable because the routes the queue retries are themselves
-// idempotent at the row level.
-export function idempotencyKeyFor(originalIds: string[]): string {
-  return [...originalIds].sort().join(',')
-}
+// The protocol version from which queued commands carry mutation numbers
+const MUTATION_NUMBERS_PROTOCOL_VERSION = 3
 
 async function executeRequest<T>(
   method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   path: string,
-  body?: unknown,
-  idempotencyKey?: string,
+  body: unknown,
+  opts: MutationOptions,
   workspaceId?: string | null
 ): Promise<ApiResponse<T>> {
-  const opts = idempotencyKey ? { idempotencyKey } : undefined
   let response: ApiResponse<T>
   try {
     response =

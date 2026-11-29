@@ -10,6 +10,7 @@ import type { ApiResponse } from '@/api/client'
 vi.mock('@/api/commandDb', () => {
   let commandStore: Map<string, unknown> = new Map()
   let nextId = 0
+  let mutationCounter = 0
 
   return {
     addCommand: vi.fn(async () => {
@@ -22,6 +23,10 @@ vi.mock('@/api/commandDb', () => {
     }),
     getPendingCommands: vi.fn(async () => []),
     getCommand: vi.fn(async () => undefined),
+    assignMutationId: vi.fn(async () => ({
+      clientId: 'client-1',
+      mutationId: ++mutationCounter,
+    })),
     count: vi.fn(async () => 0),
     clearAll: vi.fn(async () => {
       commandStore.clear()
@@ -31,32 +36,6 @@ vi.mock('@/api/commandDb', () => {
       commandStore = new Map()
       nextId = 0
     },
-  }
-})
-
-// Mock coalesceCommands to pass through by default; the real getResourceKey
-// is kept because enqueue's per-resource conflict check uses it.
-vi.mock('@/api/coalesceCommands', async () => {
-  const actual = await vi.importActual<typeof import('@/api/coalesceCommands')>(
-    '@/api/coalesceCommands'
-  )
-  return {
-    getResourceKey: actual.getResourceKey,
-    coalesceCommands: vi.fn((commands) =>
-      commands.map(
-        (cmd: {
-          id: string
-          method: string
-          path: string
-          body?: unknown
-        }) => ({
-          method: cmd.method,
-          path: cmd.path,
-          body: cmd.body,
-          originalIds: [cmd.id],
-        })
-      )
-    ),
   }
 })
 
@@ -121,6 +100,7 @@ import {
   removeCommand,
   getPendingCommands,
   getCommand,
+  assignMutationId,
   count as dbCount,
   clearAll,
 } from '@/api/commandDb'
@@ -156,7 +136,7 @@ describe('commandQueue store', () => {
       expect(mockedApi.post).toHaveBeenCalledWith(
         '/api/events',
         { name: 'Test' },
-        { idempotencyKey: expect.any(String) }
+        { syncMutation: expect.objectContaining({ clientId: 'client-1' }) }
       )
     })
 
@@ -368,7 +348,7 @@ describe('commandQueue store', () => {
       mockedApi.delete.mockResolvedValueOnce(okResponse(null))
       await store.enqueue('DELETE', '/api/events/1')
       expect(mockedApi.delete).toHaveBeenCalledWith('/api/events/1', {
-        idempotencyKey: expect.any(String),
+        syncMutation: expect.objectContaining({ clientId: 'client-1' }),
       })
 
       mockedApi.patch.mockResolvedValueOnce(okResponse(null))
@@ -376,7 +356,7 @@ describe('commandQueue store', () => {
       expect(mockedApi.patch).toHaveBeenCalledWith(
         '/api/events/1',
         { name: 'x' },
-        { idempotencyKey: expect.any(String) }
+        { syncMutation: expect.objectContaining({ clientId: 'client-1' }) }
       )
     })
   })
@@ -411,12 +391,16 @@ describe('commandQueue store', () => {
       expect(mockedApi.post).toHaveBeenCalledWith(
         '/api/events',
         { name: 'A' },
-        { idempotencyKey: expect.any(String) }
+        expect.objectContaining({
+          syncMutation: expect.objectContaining({ clientId: 'client-1' }),
+        })
       )
       expect(mockedApi.put).toHaveBeenCalledWith(
         '/api/events/1',
         { name: 'B' },
-        { idempotencyKey: expect.any(String) }
+        expect.objectContaining({
+          syncMutation: expect.objectContaining({ clientId: 'client-1' }),
+        })
       )
       expect(store.pendingCount).toBe(0)
     })
@@ -900,16 +884,7 @@ describe('commandQueue store', () => {
         },
       ]
       vi.mocked(getPendingCommands).mockResolvedValueOnce(commands)
-      // Both edits coalesce into one PUT
-      const { coalesceCommands } = await import('@/api/coalesceCommands')
-      vi.mocked(coalesceCommands).mockReturnValueOnce([
-        {
-          method: 'PUT',
-          path: '/api/events/evt-1',
-          body: { name: 'Edit two' },
-          originalIds: ['cmd-a', 'cmd-b'],
-        },
-      ])
+      mockedApi.put.mockRejectedValueOnce({ status: 422, message: 'nope' })
       mockedApi.put.mockRejectedValueOnce({ status: 422, message: 'nope' })
 
       await store.processQueue()
@@ -1076,28 +1051,6 @@ describe('commandQueue store', () => {
       ).rejects.toThrow(CommandQueuedError)
 
       expect(mockedApi.put).not.toHaveBeenCalled()
-      vi.useRealTimers()
-    })
-
-    it('executes directly when queued commands target other resources', async () => {
-      vi.useFakeTimers()
-      websocketMocks.state = 'authenticated'
-      const store = useCommandQueueStore()
-      store.pendingCount = 1
-      vi.mocked(getPendingCommands).mockResolvedValue([
-        {
-          id: 'cmd-old',
-          method: 'PUT' as const,
-          path: '/api/events/2',
-          body: {},
-          createdAt: 1,
-        },
-      ])
-      mockedApi.put.mockResolvedValueOnce(okResponse(null))
-
-      await store.enqueue('PUT', '/api/events/1', { name: 'New edit' })
-
-      expect(mockedApi.put).toHaveBeenCalledTimes(1)
       vi.useRealTimers()
     })
   })
@@ -1759,5 +1712,135 @@ describe('commandQueue store — confirmation', () => {
     await useCommandQueueStore().initialize()
 
     expect(pool.hasPending('event', 'evt-1')).toBe(false)
+  })
+})
+
+// Mutation numbers (doc/sync/protocol-redesign.md, section 3): numbered on
+// first send, the same numbers on every resend, one command in flight at
+// a time and in order, never merged.
+describe('commandQueue store — mutation numbers', () => {
+  beforeEach(() => {
+    vi.useRealTimers()
+    setActivePinia(createPinia())
+    vi.clearAllMocks()
+    // Earlier tests leave persistent implementations behind
+    vi.mocked(getPendingCommands).mockReset().mockResolvedValue([])
+    vi.mocked(dbCount).mockReset().mockResolvedValue(0)
+    mockedApi.put.mockReset()
+    websocketMocks.state = 'disconnected'
+  })
+
+  function queued(id: string, extra: Record<string, unknown> = {}) {
+    return {
+      id,
+      method: 'PUT' as const,
+      path: `/api/events/${id}`,
+      body: { name: id },
+      createdAt: 1,
+      protocolVersion: 3,
+      ...extra,
+    }
+  }
+
+  it('[SYNC-G-107] numbers a command before first sending it, and resends it with the same numbers', async () => {
+    const store = useCommandQueueStore()
+    vi.mocked(getPendingCommands).mockResolvedValueOnce([queued('a')])
+    mockedApi.put.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+
+    await store.processQueue()
+
+    expect(assignMutationId).toHaveBeenCalledWith('a')
+    const [, , firstOptions] = mockedApi.put.mock.calls[0]!
+    expect(firstOptions.syncMutation).toMatchObject({ clientId: 'client-1' })
+
+    vi.mocked(getPendingCommands).mockResolvedValueOnce([
+      queued('a', firstOptions.syncMutation),
+    ])
+    mockedApi.put.mockResolvedValueOnce(okResponse(null))
+    await store.processQueue()
+
+    const [, , secondOptions] = mockedApi.put.mock.calls[1]!
+    expect(secondOptions.syncMutation).toMatchObject(firstOptions.syncMutation)
+    expect(assignMutationId).toHaveBeenCalledOnce()
+  })
+
+  it('[SYNC-G-107] sends queued commands one by one, never merged', async () => {
+    const store = useCommandQueueStore()
+    vi.mocked(getPendingCommands).mockResolvedValueOnce([
+      queued('a', { path: '/api/events/x' }),
+      queued('b', { path: '/api/events/x' }),
+    ])
+    mockedApi.put.mockResolvedValue(okResponse(null))
+
+    await store.processQueue()
+
+    expect(mockedApi.put.mock.calls.map((c) => c[1])).toEqual([
+      { name: 'a' },
+      { name: 'b' },
+    ])
+  })
+
+  it('[SYNC-G-401] keeps a new change behind a queued one', async () => {
+    const store = useCommandQueueStore()
+    store.pendingCount = 1
+    vi.mocked(getPendingCommands).mockResolvedValue([queued('older')])
+    mockedApi.put.mockImplementation(() => new Promise(() => {}))
+
+    await expect(
+      store.enqueue('PUT', '/api/events/other', { name: 'newer' })
+    ).rejects.toThrow(CommandQueuedError)
+
+    await vi.waitFor(() => expect(mockedApi.put).toHaveBeenCalled())
+    expect(mockedApi.put.mock.calls[0]![1]).toEqual({ name: 'older' })
+    mockedApi.put.mockReset()
+    vi.mocked(getPendingCommands).mockReset().mockResolvedValue([])
+  })
+
+  it('[SYNC-G-401] keeps a new change waiting while another is in flight', async () => {
+    const store = useCommandQueueStore()
+    let answerFirst!: (value: unknown) => void
+    mockedApi.put.mockImplementationOnce(
+      () => new Promise((resolve) => (answerFirst = resolve))
+    )
+    vi.mocked(dbCount).mockResolvedValue(1)
+
+    const first = store.enqueue('PUT', '/api/events/a', { name: 'first' })
+    await new Promise((r) => setTimeout(r, 0))
+    const second = store.enqueue('PUT', '/api/events/b', { name: 'second' })
+
+    await expect(second).rejects.toThrow(CommandQueuedError)
+    expect(mockedApi.put).toHaveBeenCalledOnce()
+
+    answerFirst(okResponse(null))
+    await first
+    vi.mocked(dbCount).mockResolvedValue(0)
+  })
+
+  it('acknowledges the latest outcome on the next request', async () => {
+    const store = useCommandQueueStore()
+    mockedApi.put.mockResolvedValue(okResponse(null))
+    vi.mocked(getPendingCommands).mockResolvedValue([])
+
+    await store.enqueue('PUT', '/api/events/a', { name: 'a' })
+    await store.enqueue('PUT', '/api/events/b', { name: 'b' })
+
+    const firstNumber = mockedApi.put.mock.calls[0]![2].syncMutation.mutationId
+    expect(mockedApi.put.mock.calls[1]![2].syncMutation.ackedMutationId).toBe(
+      firstNumber
+    )
+  })
+
+  it('also sends the old idempotency key for a command queued by an older version', async () => {
+    const store = useCommandQueueStore()
+    vi.mocked(getPendingCommands).mockResolvedValueOnce([
+      queued('legacy', { protocolVersion: 2 }),
+    ])
+    mockedApi.put.mockResolvedValueOnce(okResponse(null))
+
+    await store.processQueue()
+
+    expect(mockedApi.put.mock.calls[0]![2]).toMatchObject({
+      idempotencyKey: 'legacy',
+    })
   })
 })

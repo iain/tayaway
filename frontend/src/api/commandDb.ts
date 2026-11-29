@@ -47,6 +47,18 @@ export interface StoredCommand {
   // Held back until this time (local clock) so an undo can still cancel
   // it; stored at once so it survives a reload meanwhile (SYNC-G-101).
   notBefore?: number
+  // Mutation numbers (doc/sync/protocol-redesign.md, section 3), given on
+  // first send by assignMutationId and resent unchanged ever after
+  clientId?: string
+  mutationId?: number
+}
+
+// The client's identity and its last mutation number. One record, cleared
+// with the queue, so a new queue (sign-out, another user) is a new client.
+interface ClientMeta {
+  key: 'client'
+  clientId: string
+  lastMutationId: number
 }
 
 interface CommandQueueDB {
@@ -55,13 +67,17 @@ interface CommandQueueDB {
     value: StoredCommand
     indexes: { workspaceId: string }
   }
+  meta: {
+    key: string
+    value: ClientMeta
+  }
 }
 
 let dbPromise: Promise<IDBPDatabase<CommandQueueDB>> | null = null
 
 function getDb(): Promise<IDBPDatabase<CommandQueueDB>> {
   if (!dbPromise) {
-    dbPromise = openDB<CommandQueueDB>('tayaway-command-queue', 4, {
+    dbPromise = openDB<CommandQueueDB>('tayaway-command-queue', 5, {
       upgrade(db, oldVersion, _newVersion, transaction) {
         if (oldVersion < 1) {
           db.createObjectStore('commands', { keyPath: 'id' })
@@ -86,6 +102,9 @@ function getDb(): Promise<IDBPDatabase<CommandQueueDB>> {
           if (store.indexNames.contains('createdAt')) {
             store.deleteIndex('createdAt')
           }
+        }
+        if (oldVersion < 5) {
+          db.createObjectStore('meta', { keyPath: 'key' })
         }
       },
     })
@@ -134,6 +153,44 @@ export async function getCommand(
   return db.get('commands', id)
 }
 
+// Gives a command its mutation numbers if it has none yet, in one
+// transaction with the counter, and returns them. Called right before a
+// command is first sent, so numbers follow send order: a command held back
+// (an undo window) gets its number when it is released.
+export async function assignMutationId(
+  id: string
+): Promise<{ clientId: string; mutationId: number }> {
+  const db = await getDb()
+  const tx = db.transaction(['commands', 'meta'], 'readwrite')
+  const command = await tx.objectStore('commands').get(id)
+  if (command?.clientId && command.mutationId) {
+    await tx.done
+    return { clientId: command.clientId, mutationId: command.mutationId }
+  }
+  const meta: ClientMeta = (await tx.objectStore('meta').get('client')) ?? {
+    key: 'client',
+    clientId: crypto.randomUUID(),
+    lastMutationId: 0,
+  }
+  meta.lastMutationId += 1
+  await tx.objectStore('meta').put(meta)
+  if (command) {
+    await tx.objectStore('commands').put({
+      ...command,
+      clientId: meta.clientId,
+      mutationId: meta.lastMutationId,
+    })
+  }
+  await tx.done
+  return { clientId: meta.clientId, mutationId: meta.lastMutationId }
+}
+
+// The client ID, if this queue has numbered a command yet
+export async function currentClientId(): Promise<string | undefined> {
+  const db = await getDb()
+  return (await db.get('meta', 'client'))?.clientId
+}
+
 export async function count(): Promise<number> {
   const db = await getDb()
   return db.count('commands')
@@ -141,5 +198,8 @@ export async function count(): Promise<number> {
 
 export async function clearAll(): Promise<void> {
   const db = await getDb()
-  await db.clear('commands')
+  const tx = db.transaction(['commands', 'meta'], 'readwrite')
+  await tx.objectStore('commands').clear()
+  await tx.objectStore('meta').clear()
+  await tx.done
 }
