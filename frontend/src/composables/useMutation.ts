@@ -33,6 +33,26 @@ function withOptimistic(
   }
 }
 
+// The touched fields as the user saw them before the change (SYNC-G-408),
+// as plain data so the command row can be stored
+function baseValues(
+  current: object | undefined,
+  changes: object
+): Record<string, unknown> {
+  const base: Record<string, unknown> = {}
+  const seen = (current ?? {}) as Record<string, unknown>
+  for (const key of Object.keys(changes)) {
+    base[key] = seen[key] ?? null
+  }
+  return plainCopy(base)
+}
+
+// Changes and values are JSON data; a JSON copy also drops Vue's reactive
+// proxies, which IndexedDB can't store
+function plainCopy<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T
+}
+
 export type MutationResult<T> = { queued: false; data: T } | { queued: true }
 
 /**
@@ -129,6 +149,7 @@ export function useMutation() {
     fn: (commandQueue: CommandEnqueuer) => Promise<ApiResponse<T>>
   ): Promise<MutationResult<T>> {
     const pool = useObjectPoolStore()
+    const base = baseValues(pool.get(objectType, objectId), changes)
     const pendingId = pool.addPending(objectType, objectId, changes)
 
     loading.value = true
@@ -141,6 +162,12 @@ export function useMutation() {
           objectType,
           objectId,
           pendingId,
+          intent: {
+            name: `${objectType}.update`,
+            version: 1,
+            args: plainCopy(changes),
+          },
+          base,
         })
       )
       // The response import (inside the command queue) only clears overlays

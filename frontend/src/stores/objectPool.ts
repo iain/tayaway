@@ -1,5 +1,6 @@
 import { ref, computed, triggerRef, toRaw } from 'vue'
 import { defineStore } from 'pinia'
+import { applyIntent, type IntentRef } from '@/api/intents'
 import {
   OBJECT_TYPES,
   type ObjectType,
@@ -137,6 +138,19 @@ function notifyChange(change: PoolChange): void {
 }
 
 // Create empty storage maps from OBJECT_TYPES
+// A pending update's effect on `current`: recomputed from its intent when
+// it has one this build knows (SYNC-G-404), else the recorded changes
+function changesOf(
+  update: PendingUpdate,
+  current: PoolObject
+): Partial<PoolObject> {
+  if (update.intent) {
+    const recomputed = applyIntent(update.intent, current)
+    if (recomputed) return recomputed
+  }
+  return update.changes as Partial<PoolObject>
+}
+
 function createEmptyStorage(): Map<ObjectType, Map<string, PoolObject>> {
   return new Map(OBJECT_TYPES.map((type) => [type, new Map()]))
 }
@@ -575,9 +589,9 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     const pending = pendingUpdates.value.get(pendingKey)
     if (!pending?.length) return applyTransform(type, server)
 
-    // Merge all pending changes onto the server data
+    // Replay the pending changes on the server data, in order
     const merged = pending.reduce(
-      (acc, update) => ({ ...acc, ...update.changes }),
+      (acc, update) => ({ ...acc, ...changesOf(update, acc) }),
       { ...server }
     )
     return applyTransform(type, merged)
@@ -618,8 +632,8 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
       const pending = pendingUpdates.value.get(pendingKey)
       if (!pending?.length) return applyTransform(type, obj as ObjectTypeMap[T])
 
-      const merged = pending.reduce<Record<string, unknown>>(
-        (acc, update) => ({ ...acc, ...update.changes }),
+      const merged = pending.reduce<PoolObject>(
+        (acc, update) => ({ ...acc, ...changesOf(update, acc) }) as PoolObject,
         { ...obj }
       ) as unknown as ObjectTypeMap[T]
       return applyTransform(type, merged)
@@ -659,7 +673,8 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
   function addPending<T extends ObjectType>(
     objectType: T,
     objectId: string,
-    changes: Partial<ObjectTypeMap[T]>
+    changes: Partial<ObjectTypeMap[T]>,
+    intent?: IntentRef
   ): string {
     const pendingId = generatePendingId()
     const pendingKey = `${objectType}:${objectId}`
@@ -670,6 +685,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
       objectId,
       changes,
       timestamp: Date.now(),
+      ...(intent ? { intent } : {}),
     }
 
     const existing = pendingUpdates.value.get(pendingKey) || []

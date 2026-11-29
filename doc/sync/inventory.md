@@ -12,7 +12,7 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 
 | ID | Status | Workstream | Evidence |
 |---|---|---|---|
-| SYNC-G-101 | Not met | Mutation model | Undoable deletes are now stored at once, held until the undo window closes (bug #12 fixed); the stored command format is not yet versioned for replay (phase D) |
+| SYNC-G-101 | Believed met | Mutation model | Commands are stored before they are shown as applied, undoable deletes included; intents are named and never change meaning, and rows from older builds replay with their old idempotency key |
 | SYNC-G-102 | Believed met | Mutation model | Mutation numbers recognise every resend; commands are never merged (bugs #1–#4, #6 fixed) |
 | SYNC-G-103 | Believed met | Queue and durability | Session expiry keeps the queue; a different user signing in reports what it discards; sign-out asks first (bug #11 fixed) |
 | SYNC-G-104 | Believed met | Queue and durability | 429 and hinted 409 are retryable and `Retry-After` is honoured (bug #5 fixed); a flush resumes at the first unsent command |
@@ -52,11 +52,11 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-G-401 | Believed met | Cursor and confirmation | One command in flight, in order, numbered on first send |
 | SYNC-G-402 | Believed met | Cursor and confirmation | Imports never clear pending changes; only confirmation does |
 | SYNC-G-403 | Believed met | Cursor and confirmation | Pending ends when a sync message for each followed scope includes the mutation, or on rejection |
-| SYNC-G-404 | Not met | Mutation model | Pending changes are diffs over server state, not recomputed (`OQ-3`) |
-| SYNC-G-405 | Not met | Mutation model | No replay exists yet |
+| SYNC-G-404 | Believed met | Mutation model | Pending changes with an intent are recomputed against the latest server state on every read; plain field updates carry absolute values, which recompute to themselves |
+| SYNC-G-405 | Believed met | Mutation model | Intent `apply` functions are pure; IDs come from their arguments |
 | SYNC-G-406 | Not met | Mutation model | Server-assigned values (positions, timestamps) get local guesses that aren't marked provisional |
 | SYNC-G-407 | Believed met | Cursor and confirmation | A late confirmation pulls the scope again; a second wait ends the pending state with a warning |
-| SYNC-G-408 | Not met | Mutation model | Commands store method, path and body; no intent name or base values |
+| SYNC-G-408 | Believed met | Mutation model | Updates record an intent name, arguments and the touched fields as the user saw them, stored with the command |
 | SYNC-G-501 | Not met | Concurrency | No declared merge rules; last-writer-wins per row by `updated_at` |
 | SYNC-G-502 | Unknown | Concurrency | Field-level PUTs merge on the server, but forms that send every field overwrite the others |
 | SYNC-G-503 | Believed met | Concurrency | Collection members are separate objects with client IDs |

@@ -1,0 +1,56 @@
+import type { PoolObject } from '@/types/pool'
+
+// Named intents (doc/sync/protocol-redesign.md, section 5): what a pending
+// change means, so its effect can be recomputed against the latest server
+// state (SYNC-G-404) instead of kept as a snapshot. `apply` must be pure and
+// deterministic (SYNC-G-405): same input, same output, nothing changed.
+//
+// A name is never removed or changed in meaning while a supported client
+// may have queued it (SYNC-G-101); a changed argument shape is a new name.
+export interface IntentRef {
+  name: string
+  args: unknown
+}
+
+type Apply = (current: PoolObject, args: never) => Partial<PoolObject>
+
+const registry = new Map<string, Apply>()
+
+function register<A>(
+  name: string,
+  apply: (current: PoolObject, args: A) => Partial<PoolObject>
+): void {
+  registry.set(name, apply as Apply)
+}
+
+// The intent's effect on `current`, or undefined when this build doesn't
+// know the intent (the recorded changes stand in for it then)
+export function applyIntent(
+  intent: IntentRef,
+  current: PoolObject
+): Partial<PoolObject> | undefined {
+  const apply = registry.get(intent.name)
+  return apply ? apply(current, intent.args as never) : undefined
+}
+
+function dateRangeIds(current: PoolObject): string[] {
+  return (current as unknown as { dateRangeIds?: string[] }).dateRangeIds ?? []
+}
+
+register<{ dateRangeId: string }>(
+  'datePoll.addDateRange',
+  (current, { dateRangeId }) => {
+    const ids = dateRangeIds(current)
+    return {
+      dateRangeIds: ids.includes(dateRangeId) ? ids : [...ids, dateRangeId],
+    } as Partial<PoolObject>
+  }
+)
+
+register<{ dateRangeId: string }>(
+  'datePoll.removeDateRange',
+  (current, { dateRangeId }) =>
+    ({
+      dateRangeIds: dateRangeIds(current).filter((id) => id !== dateRangeId),
+    }) as Partial<PoolObject>
+)
