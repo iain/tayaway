@@ -38,6 +38,28 @@ RSpec.describe Websocket::PullDelivery do
     expect(manager.cursor_for(connection_id, scope)).to eq(message[:to])
   end
 
+  describe "[SYNC-G-204] a first load" do
+    it "sends the core of the workspace first, then the rest with the cursor" do
+      list = TestFactories.task_list(workspace: workspace, user: user)
+
+      described_class.call(manager, connection_id, scope, cursor: nil, first_load: true)
+
+      first, second = socket.written.last(2)
+      expect(first).to include(reset: true, complete: false, to: nil)
+      expect(first[:objects].map { |o| o[:objectType] }.uniq).to contain_exactly("workspace", "member")
+      expect(first[:completeTypes]).to include("workspace", "member", "event")
+      expect(second).to include(reset: false, complete: true, from: nil)
+      expect(second[:objects].map { |o| o[:id] }).to include(list[:id].to_s)
+      expect(manager.cursor_for(connection_id, scope)).to eq(second[:to])
+    end
+
+    it "sends a reset of a scope the client already holds in one message" do
+      described_class.call(manager, connection_id, scope, cursor: nil)
+
+      expect(socket.written.last).to include(reset: true, complete: true)
+    end
+  end
+
   it "brings a following connection up to date when its scope changes" do
     described_class.call(manager, connection_id, scope, cursor: nil)
     list = TestFactories.task_list(workspace: workspace, user: user)

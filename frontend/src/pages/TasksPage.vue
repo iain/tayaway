@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useCollectionReady } from '@/composables/useCollectionReady'
 import {
   ref,
   computed,
@@ -245,6 +246,9 @@ function handleNewListBlur(): void {
     cancelNewList()
   }
 }
+
+// Not "empty" before the lists have arrived (SYNC-G-205)
+const collectionReady = useCollectionReady('taskList')
 </script>
 
 <template>
@@ -296,8 +300,16 @@ function handleNewListBlur(): void {
       </form>
     </div>
 
+    <p
+      v-if="taskListsLocal.length === 0 && !collectionReady"
+      class="text-ink-muted text-sm"
+      data-testid="task-lists-loading"
+    >
+      Loading lists…
+    </p>
+
     <EmptyState
-      v-if="taskListsLocal.length === 0 && !showNewListInput"
+      v-else-if="taskListsLocal.length === 0 && !showNewListInput"
       :icon="ClipboardDocumentListIcon"
       heading="No task lists yet"
       description="Create a list to track what needs doing — packing, shopping, or anything your group needs to coordinate."

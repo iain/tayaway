@@ -46,7 +46,7 @@ interface PullMessage {
   type: 'sync'
   scope: string
   from: string | null
-  to: string
+  to: string | null
   reset: boolean
   syncedAt: string
   objects: PoolObject[]
@@ -57,6 +57,10 @@ interface PullMessage {
   checksum?: string
   // Object id => the user whose change it carries (SYNC-G-1004)
   changedBy?: Record<string, string>
+  // false on the first part of a first load (SYNC-G-204), which carries
+  // no cursor; completeTypes then lists the collections it completes
+  complete?: boolean
+  completeTypes?: string[] | null
 }
 
 interface AuthenticatedMessage {
@@ -126,7 +130,35 @@ export const useWebSocketStore = defineStore('websocket', () => {
     }
     if (clientId) message.clientId = clientId
     if (verify) message.verify = true
+    if (!cursors.has(scope) && holdsNothingFor(scope)) message.firstLoad = true
     send(message)
+  }
+
+  function holdsNothingFor(serverScope: string): boolean {
+    const scope = serverScope.startsWith('workspace:')
+      ? Scope.workspace(serverScope.slice('workspace:'.length))
+      : Scope.personal()
+    return useObjectPoolStore().serverObjectsIn(scope).length === 0
+  }
+
+  // Scopes whose first load is still arriving, with the collections that
+  // already have (SYNC-G-206)
+  const incomplete = ref<Record<string, string[]>>({})
+
+  // Scopes that have arrived whole at least once, from the server or the
+  // cache
+  const loadedScopes = ref<string[]>([])
+
+  function markLoaded(serverScope: string): void {
+    if (!loadedScopes.value.includes(serverScope)) {
+      loadedScopes.value = [...loadedScopes.value, serverScope]
+    }
+  }
+
+  function isComplete(serverScope: string, objectType?: string): boolean {
+    const arrived = incomplete.value[serverScope]
+    if (arrived) return objectType !== undefined && arrived.includes(objectType)
+    return loadedScopes.value.includes(serverScope)
   }
 
   // Compares the server's checksum with this client's copy of the scope,
@@ -211,6 +243,8 @@ export const useWebSocketStore = defineStore('websocket', () => {
   }
 
   function restoreCursor(scope: string, cursor: string): void {
+    // Restored with the cached data it describes
+    markLoaded(scope)
     cursors.set(scope, cursor)
   }
 
@@ -514,8 +548,21 @@ export const useWebSocketStore = defineStore('websocket', () => {
     const scope = wsId ? Scope.workspace(wsId) : Scope.personal()
 
     // Advance before applying, since persistence reads the cursor when the
-    // replace fires.
-    cursors.set(message.scope, message.to)
+    // replace fires. The first part of a first load has no cursor yet.
+    if (message.to !== null) cursors.set(message.scope, message.to)
+    if (message.complete === false) {
+      incomplete.value = {
+        ...incomplete.value,
+        [message.scope]: message.completeTypes ?? [],
+      }
+    } else {
+      markLoaded(message.scope)
+      if (incomplete.value[message.scope]) {
+        const rest = { ...incomplete.value }
+        delete rest[message.scope]
+        incomplete.value = rest
+      }
+    }
     if (wsId) {
       syncTimestamps.set(wsId, message.syncedAt)
       if (message.reset) fullSyncTimestamps.set(wsId, message.syncedAt)
@@ -569,11 +616,14 @@ export const useWebSocketStore = defineStore('websocket', () => {
       }
       changedBy.value = learned
     }
-    emitSyncApplied({
-      scope: message.scope,
-      confirmedMutations: message.confirmedMutations ?? [],
-      reset: message.reset,
-    })
+    // A first load confirms once it has all arrived
+    if (message.complete !== false) {
+      emitSyncApplied({
+        scope: message.scope,
+        confirmedMutations: message.confirmedMutations ?? [],
+        reset: message.reset,
+      })
+    }
   }
 
   function ownMembershipChanged(objects: PoolObject[]): boolean {
@@ -923,6 +973,8 @@ export const useWebSocketStore = defineStore('websocket', () => {
     cursors.clear()
     syncProblems.value = []
     changedBy.value = {}
+    incomplete.value = {}
+    loadedScopes.value = []
     userId = null
     currentUserId.value = null
     clientId = null
@@ -962,6 +1014,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     pullScope: (scope: string) => pull(scope),
     verifyWorkspace,
     rebuildFromServer,
+    isComplete,
     $reset,
   }
 })

@@ -665,8 +665,8 @@ describe('useWebSocketStore — pulling scopes', () => {
     authenticate()
 
     expect(sent('pull')).toEqual([
-      { type: 'pull', scope: 'user:u1', cursor: null },
-      { type: 'pull', scope: 'workspace:ws-1', cursor: null },
+      { type: 'pull', scope: 'user:u1', cursor: null, firstLoad: true },
+      { type: 'pull', scope: 'workspace:ws-1', cursor: null, firstLoad: true },
     ])
   })
 
@@ -866,7 +866,7 @@ describe('useWebSocketStore — pulling scopes', () => {
     store.sendSwitchWorkspace('ws-2')
 
     expect(sent('pull')).toEqual([
-      { type: 'pull', scope: 'workspace:ws-2', cursor: null },
+      { type: 'pull', scope: 'workspace:ws-2', cursor: null, firstLoad: true },
     ])
   })
 
@@ -906,6 +906,7 @@ describe('useWebSocketStore — pulling scopes', () => {
       scope: 'workspace:ws-1',
       cursor: null,
       clientId: 'client-1',
+      firstLoad: true,
     })
   })
 
@@ -942,8 +943,8 @@ describe('useWebSocketStore — pulling scopes', () => {
     store.rebuildFromServer()
 
     expect(sent('pull')).toEqual([
-      { type: 'pull', scope: 'user:u1', cursor: null },
-      { type: 'pull', scope: 'workspace:ws-1', cursor: null },
+      { type: 'pull', scope: 'user:u1', cursor: null, firstLoad: true },
+      { type: 'pull', scope: 'workspace:ws-1', cursor: null, firstLoad: true },
     ])
   })
 
@@ -1033,6 +1034,49 @@ describe('useWebSocketStore — pulling scopes', () => {
     expect(sent('pull')).toEqual([
       { type: 'pull', scope: 'workspace:ws-1', cursor: null },
     ])
+  })
+
+  describe('initial sync', () => {
+    it('[SYNC-G-204] asks for a first load when it holds nothing for a scope', async () => {
+      await store.connect()
+      authenticate()
+
+      expect(sent('pull')).toContainEqual(
+        expect.objectContaining({ scope: 'workspace:ws-1', firstLoad: true })
+      )
+    })
+
+    it('[SYNC-G-205] counts nothing as complete before anything arrived', async () => {
+      await store.connect()
+      authenticate()
+
+      expect(store.isComplete('workspace:ws-1', 'event')).toBe(false)
+    })
+
+    it('[SYNC-G-206] knows which collections of a scope have arrived', async () => {
+      await store.connect()
+      authenticate()
+
+      receive(
+        syncMessage({
+          to: null,
+          complete: false,
+          completeTypes: ['workspace', 'member', 'event'],
+          objects: [makeEvent({ id: 'evt-1' })],
+        })
+      )
+      expect(store.isComplete('workspace:ws-1', 'event')).toBe(true)
+      expect(store.isComplete('workspace:ws-1', 'expense')).toBe(false)
+      expect(store.hasSynced).toBe(true)
+      expect(store.getCursor('workspace:ws-1')).toBeUndefined()
+
+      receive(
+        syncMessage({ reset: false, from: null, to: 'c1', complete: true })
+      )
+      expect(store.isComplete('workspace:ws-1', 'expense')).toBe(true)
+      expect(store.getCursor('workspace:ws-1')).toBe('c1')
+      expect(useObjectPoolStore().get('event', 'evt-1')).toBeDefined()
+    })
   })
 
   it('knows which scopes it follows', async () => {
