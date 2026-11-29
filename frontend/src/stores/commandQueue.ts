@@ -398,6 +398,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       workspaceId: useWorkspaceStore().currentWorkspaceId ?? null,
       optimistic,
       protocolVersion: PROTOCOL_VERSION,
+      issuerUserId: queueOwner(),
       notBefore: Date.now() + delayMs,
     })
     pendingCount.value++
@@ -495,6 +496,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       // Stamped so a future build replaying this row after a forced update
       // knows which protocol version wrote it (see StoredCommand).
       protocolVersion: PROTOCOL_VERSION,
+      issuerUserId: queueOwner(),
     })
     pendingCount.value++
 
@@ -642,8 +644,12 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
         retryRequested.value = false
         const stored = await getPendingCommands()
         scheduleRelease(stored)
+        const owner = queueOwner()
         const commands = stored.filter(
-          (c) => !inFlightCommandIds.has(c.id) && !isHeld(c)
+          (c) =>
+            !inFlightCommandIds.has(c.id) &&
+            !isHeld(c) &&
+            (!c.issuerUserId || c.issuerUserId === owner)
         )
         const commandsById = new Map(commands.map((c) => [c.id, c]))
         // Never merged: a command that may have reached the server must be
@@ -804,6 +810,14 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     $reset,
   }
 })
+
+// Who the queue belongs to: auth.ts keeps this marker for the signed-in
+// user, and keeps it across an expired session with the queue
+const QUEUE_OWNER_KEY = 'tayaway_last_user_id'
+
+function queueOwner(): string | null {
+  return localStorage.getItem(QUEUE_OWNER_KEY)
+}
 
 // The protocol version from which queued commands carry mutation numbers
 const MUTATION_NUMBERS_PROTOCOL_VERSION = 3

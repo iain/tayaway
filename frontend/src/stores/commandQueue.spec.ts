@@ -177,6 +177,7 @@ describe('commandQueue store', () => {
         body: { name: 'Updated' },
         workspaceId: null,
         protocolVersion: expect.any(Number),
+        issuerUserId: null,
       })
     })
 
@@ -1961,5 +1962,48 @@ describe('commandQueue store — client identity', () => {
     await useCommandQueueStore().initialize()
 
     expect(websocketMocks.setClientId).toHaveBeenCalledWith('client-7')
+  })
+})
+
+describe('commandQueue store — issuer', () => {
+  beforeEach(() => {
+    vi.useRealTimers()
+    setActivePinia(createPinia())
+    vi.clearAllMocks()
+    vi.mocked(getPendingCommands).mockReset().mockResolvedValue([])
+    mockedApi.put.mockReset()
+    localStorage.setItem('tayaway_last_user_id', 'user-1')
+  })
+
+  afterEach(() => {
+    localStorage.removeItem('tayaway_last_user_id')
+  })
+
+  it('[SYNC-G-113] records who issued a command', async () => {
+    mockedApi.put.mockResolvedValueOnce(okResponse(null))
+
+    await useCommandQueueStore().enqueue('PUT', '/api/events/1', {})
+
+    expect(addCommand).toHaveBeenCalledWith(
+      expect.objectContaining({ issuerUserId: 'user-1' })
+    )
+  })
+
+  it("[SYNC-G-106] never sends another user's command", async () => {
+    vi.mocked(getPendingCommands).mockResolvedValueOnce([
+      {
+        id: 'cmd-other',
+        method: 'PUT' as const,
+        path: '/api/events/1',
+        body: {},
+        createdAt: 1,
+        protocolVersion: 3,
+        issuerUserId: 'user-2',
+      },
+    ])
+
+    await useCommandQueueStore().processQueue()
+
+    expect(mockedApi.put).not.toHaveBeenCalled()
   })
 })

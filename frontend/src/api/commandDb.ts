@@ -51,6 +51,9 @@ export interface StoredCommand {
   // first send by assignMutationId and resent unchanged ever after
   clientId?: string
   mutationId?: number
+  // The user who queued it; never sent under anyone else's session
+  // (SYNC-G-106, SYNC-G-113). Absent on rows from before the field existed.
+  issuerUserId?: string | null
 }
 
 // The client's identity and its last mutation number. One record, cleared
