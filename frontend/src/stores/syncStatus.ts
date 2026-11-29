@@ -20,6 +20,19 @@ const MAX_HOLD_MS = 60_000
 // A degradation within this long of the last one counts as a flap
 const FLAP_WINDOW_MS = 5 * 60_000
 
+const LAST_VIEWED_KEY = 'tayaway_last_viewed'
+
+function readLastViewed(): Record<string, number> {
+  try {
+    return JSON.parse(localStorage.getItem(LAST_VIEWED_KEY) ?? '{}') as Record<
+      string,
+      number
+    >
+  } catch {
+    return {}
+  }
+}
+
 export const useSyncStatusStore = defineStore('syncStatus', () => {
   const socket = useWebSocketStore()
   const queue = useCommandQueueStore()
@@ -113,17 +126,40 @@ export const useSyncStatusStore = defineStore('syncStatus', () => {
     })
   }
 
-  // SYNC-G-1001: pending changes, or a failed one, on this object
+  // When the user last looked at each object, on this device only (OQ-8);
+  // localStorage, so sign-out clears it with the rest
+  const lastViewed = ref<Record<string, number>>(readLastViewed())
+
+  function markViewed(objectType: ObjectType, objectId: string): void {
+    lastViewed.value = {
+      ...lastViewed.value,
+      [`${objectType}:${objectId}`]: Date.now(),
+    }
+    localStorage.setItem(LAST_VIEWED_KEY, JSON.stringify(lastViewed.value))
+  }
+
+  // SYNC-G-1001: pending changes, a failed one, or a change by someone
+  // else since the user last looked
   function objectState(
     objectType: ObjectType,
     objectId: string
-  ): { pending: boolean; failed: boolean } {
+  ): {
+    pending: boolean
+    failed: boolean
+    changedByOthers: boolean
+    changedBy: string | null
+  } {
     const pool = useObjectPoolStore()
+    const change = socket.changedBy[objectId]
+    const viewedAt = lastViewed.value[`${objectType}:${objectId}`] ?? 0
+    const byOther = change !== undefined && change.userId !== socket.userId
     return {
       pending: pool.hasPending(objectType, objectId) || pool.isTemp(objectId),
       failed: queue.rejections.some(
         (r) => r.objectType === objectType && r.objectId === objectId
       ),
+      changedByOthers: byOther && change.at > viewedAt,
+      changedBy: change?.userId ?? null,
     }
   }
 
@@ -136,5 +172,6 @@ export const useSyncStatusStore = defineStore('syncStatus', () => {
     everythingSaved,
     waitUntilSaved,
     objectState,
+    markViewed,
   }
 })

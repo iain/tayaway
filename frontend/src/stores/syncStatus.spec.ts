@@ -9,6 +9,8 @@ const ws = vi.hoisted(() => ({
   hasSynced: true,
   possiblyStale: false,
   reconnect: vi.fn(),
+  userId: 'me' as string | null,
+  changedBy: {} as Record<string, { userId: string; at: number }>,
 }))
 const queue = vi.hoisted(() => ({
   pendingCount: 0,
@@ -183,6 +185,42 @@ describe('syncStatus store', () => {
       useCommandQueueStore().pendingCount = 0
 
       await expect(saved).resolves.toBeUndefined()
+    })
+  })
+
+  describe('[SYNC-G-1001] changed by someone else', () => {
+    beforeEach(() => localStorage.clear())
+
+    it('says an object changed since the user last looked, and by whom', () => {
+      const status = useSyncStatusStore()
+      useWebSocketStore().changedBy = {
+        'evt-1': { userId: 'them', at: Date.now() },
+      }
+
+      expect(status.objectState('event', 'evt-1')).toMatchObject({
+        changedByOthers: true,
+        changedBy: 'them',
+      })
+    })
+
+    it('forgets it once the user has looked', () => {
+      const status = useSyncStatusStore()
+      useWebSocketStore().changedBy = {
+        'evt-1': { userId: 'them', at: Date.now() - 1000 },
+      }
+
+      status.markViewed('event', 'evt-1')
+
+      expect(status.objectState('event', 'evt-1').changedByOthers).toBe(false)
+    })
+
+    it("doesn't count the user's own changes", () => {
+      const status = useSyncStatusStore()
+      useWebSocketStore().changedBy = {
+        'evt-1': { userId: 'me', at: Date.now() },
+      }
+
+      expect(status.objectState('event', 'evt-1').changedByOthers).toBe(false)
     })
   })
 

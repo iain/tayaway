@@ -922,6 +922,15 @@ describe('useWebSocketStore — pulling scopes', () => {
     ])
   })
 
+  it('[SYNC-G-1004] remembers who changed each object', async () => {
+    await store.connect()
+    authenticate()
+
+    receive(syncMessage({ changedBy: { 'evt-1': 'u2' } }))
+
+    expect(store.changedBy['evt-1']).toMatchObject({ userId: 'u2' })
+  })
+
   it('knows which scopes it follows', async () => {
     await store.connect()
     authenticate()
