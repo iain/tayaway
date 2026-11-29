@@ -146,6 +146,30 @@ describe('sync mutation headers', () => {
     vi.unstubAllGlobals()
   })
 
+  it('[SYNC-G-504] sends the values the user saw', async () => {
+    mockFetchResponse(200, {})
+
+    await rawApi.put(
+      '/events/1',
+      {},
+      {
+        syncBase: {
+          objectType: 'event',
+          objectId: '1',
+          values: { name: 'Café' },
+        },
+      }
+    )
+
+    const init = vi.mocked(fetch).mock.calls[0]![1]!
+    const header = (init.headers as Record<string, string>)['Sync-Base']!
+    expect(JSON.parse(decodeURIComponent(header))).toEqual({
+      objectType: 'event',
+      objectId: '1',
+      values: { name: 'Café' },
+    })
+  })
+
   it('[SYNC-G-107] sends the client and mutation numbers of a queued command', async () => {
     mockFetchResponse(200, {})
 

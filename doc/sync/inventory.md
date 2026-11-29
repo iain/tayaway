@@ -57,16 +57,16 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-G-406 | Not met | Mutation model | Server-assigned values (positions, timestamps) get local guesses that aren't marked provisional |
 | SYNC-G-407 | Believed met | Cursor and confirmation | A late confirmation pulls the scope again; a second wait ends the pending state with a warning |
 | SYNC-G-408 | Believed met | Mutation model | Updates record an intent name, arguments and the touched fields as the user saw them, stored with the command |
-| SYNC-G-501 | Not met | Concurrency | No declared merge rules; last-writer-wins per row by `updated_at` |
-| SYNC-G-502 | Unknown | Concurrency | Field-level PUTs merge on the server, but forms that send every field overwrite the others |
+| SYNC-G-501 | Believed met | Concurrency | Every registry entry declares its merge rules by name (`MergeRules`): last writer wins per field, deletion wins, and field groups; a spec checks them all |
+| SYNC-G-502 | Believed met | Concurrency | Event edits send only changed fields and the server leaves the rest; other forms send what their callers set |
 | SYNC-G-503 | Believed met | Concurrency | Collection members are separate objects with client IDs |
-| SYNC-G-504 | Not met | Concurrency | Overwrites are not detected or kept (`OQ-10`) |
+| SYNC-G-504 | Believed met | Concurrency | Updates send base values; the server notices a replaced value changed since its user saw it and notifies its author with their value. Restoring is a manual edit |
 | SYNC-G-505 | Believed met | Concurrency | Services validate against the database inside the request |
 | SYNC-G-506 | Unknown | Concurrency | Some services use `insert_conflict` or locks; not checked for write skew |
 | SYNC-G-507 | Believed met | Concurrency | Moving a task item is one PUT that sets position and list together |
 | SYNC-G-508 | Not met | Concurrency | No contested state |
 | SYNC-G-509 | Unknown | Concurrency | Fractional positions; concurrent runs at one position not checked |
-| SYNC-G-510 | Not met | Concurrency | No named merge rules |
+| SYNC-G-510 | Believed met | Concurrency | Rules come from a named set; an unknown name fails at boot |
 | SYNC-G-601 | Believed met | Rejections | Rejections roll back at once, are stored with reason and request until dismissed, survive reloads, and can be retried; covered end to end by the offline-queue Playwright test |
 | SYNC-G-602 | Unknown | Rejections | Skip and continue; whether dependants fail cleanly is untested |
 | SYNC-G-603 | Believed met | Rejections | A rejected command is removed and the drain continues |
@@ -108,7 +108,7 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-G-1107 | Unknown | Operations | No telemetry yet; request logs not checked for user content |
 | SYNC-G-1108 | Believed met | Queue and durability | Full jitter on command retries and reconnects (bug #7 fixed); periodic full syncs were already jittered |
 | SYNC-S-001 | Believed met | Transparency API | Relies on `SYNC-G-1001` and `SYNC-G-101` |
-| SYNC-S-002 | Not met | Concurrency | Relies on `SYNC-G-501`, `SYNC-G-504`, `SYNC-G-1004` |
+| SYNC-S-002 | Believed met | Concurrency | Relies on `SYNC-G-501`, `SYNC-G-502`, `SYNC-G-504`, `SYNC-G-1004` |
 | SYNC-S-003 | Not met | Mutation model | Relies on `SYNC-G-102`, `SYNC-G-303`, `SYNC-G-401` |
 | SYNC-S-004 | Not met | Concurrency | Relies on `SYNC-G-601` and on reporting the losing edit (`OQ-5`) |
 | SYNC-S-005 | Believed met | Visibility | Relies on `SYNC-G-701`, `SYNC-G-703` |

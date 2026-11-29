@@ -728,6 +728,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       options = await sendOptionsFor({
         id: commandId,
         protocolVersion: PROTOCOL_VERSION,
+        optimistic,
       })
       const response = await executeRequest<T>(
         method,
@@ -797,6 +798,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     protocolVersion?: number
     clientId?: string
     mutationId?: number
+    optimistic?: OptimisticRef | OptimisticRef[]
   }): Promise<MutationOptions> {
     const numbers =
       command.clientId && command.mutationId
@@ -809,6 +811,16 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     }
     if ((command.protocolVersion ?? 0) < MUTATION_NUMBERS_PROTOCOL_VERSION) {
       options.idempotencyKey = command.id
+    }
+    const seen = optimisticRefs(command.optimistic).find(
+      (ref) => ref.kind === 'update' && ref.base
+    )
+    if (seen?.kind === 'update' && seen.base) {
+      options.syncBase = {
+        objectType: seen.objectType,
+        objectId: seen.objectId,
+        values: seen.base,
+      }
     }
     return options
   }
@@ -891,6 +903,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
             protocolVersion: command.protocolVersion,
             clientId: command.clientId,
             mutationId: command.mutationId,
+            optimistic: commandsById.get(command.originalIds[0]!)?.optimistic,
           })
           setState(command.originalIds[0]!, 'sent')
           try {

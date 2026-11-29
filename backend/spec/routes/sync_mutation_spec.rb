@@ -146,6 +146,43 @@ RSpec.describe "Sync mutation numbers" do
     expect(last_response.headers["Sync-Mutation-Scopes"]).to eq("workspace:#{workspace[:id]}")
   end
 
+  describe "[SYNC-G-504] overwrites" do
+    let(:other) { TestFactories.user }
+    let(:other_session) { TestFactories.session(user: other) }
+
+    before { TestFactories.workspace_membership(workspace: workspace, user: other, role: "admin") }
+
+    def rename_as_other(name, seen:)
+      base = URI.encode_www_form_component({ objectType: "event", objectId: event[:id], values: { name: seen } }.to_json)
+      put "/api/events/#{event[:id]}", { name: name }.to_json,
+          headers.merge("HTTP_COOKIE" => "session_token=#{other_session[:token]}",
+                        "HTTP_SYNC_CLIENT_ID" => SecureRandom.uuid, "HTTP_SYNC_MUTATION_ID" => "1",
+                        "HTTP_SYNC_BASE" => base
+          )
+    end
+
+    def overwrite_notices
+      DB[:notifications].where(user_id: user[:id], kind: "change_overwritten").all
+    end
+
+    it "tells a user whose value a concurrent change replaced, and what it was" do
+      rename("Mine", mutation_id: 1)
+
+      rename_as_other("Theirs", seen: "Original")
+
+      expect(overwrite_notices.size).to eq(1)
+      expect(overwrite_notices.first[:data].to_s).to include("Mine")
+    end
+
+    it "says nothing when the other user had seen the change" do
+      rename("Mine", mutation_id: 1)
+
+      rename_as_other("Theirs", seen: "Mine")
+
+      expect(overwrite_notices).to be_empty
+    end
+  end
+
   it "forgets outcomes the client acknowledged" do
     rename("First", mutation_id: 1)
     rename("Second", mutation_id: 2, extra: { "HTTP_SYNC_ACKED_MUTATION_ID" => "1" })
