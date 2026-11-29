@@ -702,6 +702,10 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     triggerRef(pendingUpdates)
   }
 
+  function isKnownType(objectType: string): boolean {
+    return objects.value.has(objectType as ObjectType)
+  }
+
   // Drops every pending update not in `keep` (see commandQueue.initialize)
   function retainPending(keep: Set<string>): void {
     for (const pendingId of [...pendingIdToKey.keys()]) {
@@ -1249,6 +1253,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     addPending,
     removePending,
     retainPending,
+    isKnownType,
     hasPending,
     set,
     markTemp,

@@ -753,19 +753,91 @@ describe('useWebSocketStore — pulling scopes', () => {
     ])
   })
 
-  it('[SYNC-G-316] does not advance the cursor when applying the message throws', async () => {
+  it('[SYNC-G-317] applies the rest of a message when one change cannot be applied', async () => {
     await store.connect()
     authenticate()
     receive(syncMessage({}))
     const pool = useObjectPoolStore()
-    vi.spyOn(pool, 'applyUpdate').mockImplementation(() => {
-      throw new Error('apply failed')
+    const apply = pool.applyUpdate.bind(pool)
+    vi.spyOn(pool, 'applyUpdate').mockImplementation((scope, update) => {
+      if (
+        update.kind === 'merge' &&
+        update.objects?.some((o) => o.id === 'evt-bad')
+      ) {
+        throw new Error('apply failed')
+      }
+      apply(scope, update)
     })
 
-    expect(() =>
-      receive(syncMessage({ from: 'c1', to: 'c2', reset: false }))
-    ).toThrow('apply failed')
-    expect(store.getCursor('workspace:ws-1')).toBe('c1')
+    receive(
+      syncMessage({
+        from: 'c1',
+        to: 'c2',
+        reset: false,
+        objects: [makeEvent({ id: 'evt-bad' }), makeEvent({ id: 'evt-good' })],
+      })
+    )
+
+    expect(pool.get('event', 'evt-good')).toBeDefined()
+    expect(store.getCursor('workspace:ws-1')).toBe('c2')
+    expect(store.possiblyStale).toBe(true)
+    expect(store.syncProblems).toEqual([
+      expect.objectContaining({
+        scope: 'workspace:ws-1',
+        objectType: 'event',
+        id: 'evt-bad',
+      }),
+    ])
+  })
+
+  it('[SYNC-G-317] records a change of a type it does not know, and goes on', async () => {
+    await store.connect()
+    authenticate()
+    receive(syncMessage({}))
+
+    receive(
+      syncMessage({
+        from: 'c1',
+        to: 'c2',
+        reset: false,
+        objects: [
+          {
+            id: 'x-1',
+            objectType: 'hologram',
+            updatedAt: '2026-01-01T00:00:00Z',
+          },
+        ],
+      })
+    )
+
+    expect(store.getCursor('workspace:ws-1')).toBe('c2')
+    expect(store.syncProblems).toEqual([
+      expect.objectContaining({ objectType: 'hologram', id: 'x-1' }),
+    ])
+  })
+
+  it('is no longer possibly out of date once a reset of that scope applies', async () => {
+    await store.connect()
+    authenticate()
+    receive(syncMessage({}))
+    receive(
+      syncMessage({
+        from: 'c1',
+        to: 'c2',
+        reset: false,
+        objects: [
+          {
+            id: 'x-1',
+            objectType: 'hologram',
+            updatedAt: '2026-01-01T00:00:00Z',
+          },
+        ],
+      })
+    )
+
+    receive(syncMessage({ to: 'c3' }))
+
+    expect(store.possiblyStale).toBe(false)
   })
 
   it('puts its own scope in the personal part of the pool', async () => {
