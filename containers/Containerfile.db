@@ -69,7 +69,7 @@ RUN CGO_ENABLED=0 go install "github.com/tianon/gosu@${GOSU_VERSION}"
 # Named so images.yml can exclude this stage from the registry layer cache
 # (no-cache-filters) — a cached layer would freeze the `apt-get upgrade` below
 # at whenever the base digest last moved, silently skipping security fixes.
-FROM docker.io/library/postgres:18 AS db
+FROM docker.io/library/postgres:19 AS db
 # apt-get upgrade pulls debian security fixes for the postgres base packages
 # the image scan gates on; ca-certificates is wal-g's only functional add.
 RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
