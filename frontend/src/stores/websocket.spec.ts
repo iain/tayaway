@@ -1532,6 +1532,29 @@ describe('useWebSocketStore — pong timeout', () => {
     expect(closeSpy).toHaveBeenCalled()
   })
 
+  it('[SYNC-G-1006] drops the connection as soon as the browser goes offline', async () => {
+    // Without this the socket looks up until the pong watchdog fires, and
+    // the command queue keeps arming retries against a dead network
+    const { useWebSocketStore } = await import('./websocket')
+    const store = useWebSocketStore()
+    await store.connect()
+    lastSocket.onopen!(new Event('open'))
+    lastSocket.onmessage!({
+      data: JSON.stringify({
+        type: 'authenticated',
+        userId: 'u1',
+        workspaceIds: ['ws-1'],
+      }),
+    } as MessageEvent)
+    await vi.advanceTimersByTimeAsync(0)
+    const closeSpy = vi.spyOn(lastSocket, 'close')
+
+    window.dispatchEvent(new Event('offline'))
+
+    expect(store.state).toBe('disconnected')
+    expect(closeSpy).toHaveBeenCalled()
+  })
+
   it('[SYNC-G-1006] pings immediately when the tab becomes visible and reconnects if no pong follows', async () => {
     // A tab that was frozen in the background can resume on a socket the
     // server has already pruned. Waiting for the next 30s interval tick

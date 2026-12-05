@@ -369,6 +369,8 @@ export const useWebSocketStore = defineStore('websocket', () => {
     // removeEventListener before adding ensures idempotency across reconnect cycles.
     window.removeEventListener('online', onOnline)
     window.addEventListener('online', onOnline)
+    window.removeEventListener('offline', onOffline)
+    window.addEventListener('offline', onOffline)
     document.removeEventListener('visibilitychange', onVisibilityChange)
     document.addEventListener('visibilitychange', onVisibilityChange)
 
@@ -909,6 +911,19 @@ export const useWebSocketStore = defineStore('websocket', () => {
     }
   }
 
+  // Unlike `online`, an `offline` event is trustworthy: the browser has no
+  // network at all. Drop the socket now instead of waiting for the pong
+  // watchdog, so nothing treats a dead connection as working meanwhile.
+  // The `online` event (or the backoff) brings it back.
+  const onOffline = (): void => {
+    if (socket) {
+      socket.onclose = null
+      socket.close()
+      cleanup()
+      scheduleReconnect()
+    }
+  }
+
   // A visible tab pulls on becoming visible, at most this often: pokes
   // lost while it was frozen leave it stale with nothing else to catch it
   // up. A quiet connection pulls too, in case a poke was lost while it
@@ -965,6 +980,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
 
   function disconnect(): void {
     window.removeEventListener('online', onOnline)
+    window.removeEventListener('offline', onOffline)
     document.removeEventListener('visibilitychange', onVisibilityChange)
 
     if (reconnectTimeout) {

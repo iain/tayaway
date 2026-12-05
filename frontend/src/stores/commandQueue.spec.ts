@@ -1197,6 +1197,36 @@ describe('commandQueue store', () => {
       expect(vi.getTimerCount()).toBe(0)
     })
 
+    it('drops an armed retry when the socket goes down before it fires', async () => {
+      vi.useFakeTimers()
+      websocketMocks.state = 'authenticated'
+      const store = useCommandQueueStore()
+      vi.mocked(getPendingCommands).mockResolvedValue([
+        {
+          id: 'cmd-0',
+          method: 'POST' as const,
+          path: '/api/events',
+          body: {},
+          createdAt: 1,
+        },
+      ])
+      vi.mocked(dbCount).mockResolvedValue(1)
+      mockedApi.post.mockRejectedValue(new TypeError('Failed to fetch'))
+
+      await expect(store.enqueue('POST', '/api/events', {})).rejects.toThrow(
+        CommandQueuedError
+      )
+      expect(store.retryScheduled).toBe(true)
+
+      // The pong watchdog notices the dead connection after the retry was
+      // armed; the reconnect replays, so the timer must not
+      websocketMocks.state = 'disconnected'
+      await vi.runAllTimersAsync()
+
+      expect(mockedApi.post).toHaveBeenCalledTimes(1)
+      expect(store.retryScheduled).toBe(false)
+    })
+
     it('does not schedule a retry after an auth error', async () => {
       vi.useFakeTimers()
       websocketMocks.state = 'authenticated'

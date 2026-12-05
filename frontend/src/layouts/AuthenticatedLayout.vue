@@ -35,6 +35,7 @@ import {
 } from '@/stores'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useInboxStore } from '@/stores/inbox'
+import { useSyncStatusStore } from '@/stores/syncStatus'
 import { useMinuteTicker } from '@/composables/useMinuteTicker'
 import {
   getStaleness,
@@ -68,8 +69,7 @@ const {
   hasCachedData,
   connectionFailed,
 } = storeToRefs(wsStore)
-const { pendingCount, isProcessing, retryScheduled } =
-  storeToRefs(commandQueueStore)
+const { pendingCount, isProcessing } = storeToRefs(commandQueueStore)
 
 const showConnectionBadge = computed(() => wsState.value !== 'authenticated')
 
@@ -89,25 +89,11 @@ onBeforeUnmount(() => {
   if (loaderTimer !== null) clearTimeout(loaderTimer)
 })
 
-// Surface queued offline work whenever it exists: socket down, replay in
-// progress, or a backoff retry armed (fetch failed while the socket stayed
-// up). Direct in-flight mutations also bump pendingCount but match none of
-// these, so normal online clicks don't flash the pill.
-// Failed and stuck changes always show: they need the user (SYNC-G-601,
-// SYNC-G-110).
 const failedCount = computed(() => commandQueueStore.rejections.length)
 const stuckCount = computed(
   () => commandQueueStore.pendingList.filter((c) => c.stuck).length
 )
-const showPendingPill = computed(
-  () =>
-    failedCount.value > 0 ||
-    stuckCount.value > 0 ||
-    (pendingCount.value > 0 &&
-      (wsState.value !== 'authenticated' ||
-        isProcessing.value ||
-        retryScheduled.value))
-)
+const { showPendingPill } = storeToRefs(useSyncStatusStore())
 const syncPanelOpen = ref(false)
 const { currentWorkspace, otherWorkspaces } = storeToRefs(workspaceStore)
 const inboxStore = useInboxStore()

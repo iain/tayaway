@@ -20,6 +20,7 @@ const queue = vi.hoisted(() => ({
   pendingCount: 0,
   awaitingCount: 0,
   retryScheduled: false,
+  isProcessing: false,
   rejections: [] as Record<string, unknown>[],
   pendingList: [] as Record<string, unknown>[],
   processQueue: vi.fn(),
@@ -80,7 +81,9 @@ describe('syncStatus store', () => {
     commands.pendingCount = 0
     commands.awaitingCount = 0
     commands.retryScheduled = false
+    commands.isProcessing = false
     commands.rejections = []
+    commands.pendingList = []
   })
 
   afterEach(() => {
@@ -151,6 +154,42 @@ describe('syncStatus store', () => {
 
       expect(useWebSocketStore().reconnect).toHaveBeenCalled()
       expect(useCommandQueueStore().processQueue).toHaveBeenCalled()
+    })
+  })
+
+  describe('[SYNC-G-1001] pending changes pill', () => {
+    it('stays up between retries instead of hiding and coming back', async () => {
+      const status = useSyncStatusStore()
+      const commands = useCommandQueueStore()
+      commands.pendingCount = 1
+      commands.isProcessing = true
+      await nextTick()
+      expect(status.showPendingPill).toBe(true)
+
+      // The drain failed and the retry isn't armed yet
+      commands.isProcessing = false
+      await nextTick()
+      expect(status.showPendingPill).toBe(true)
+    })
+
+    it('stays down for a change sent directly while online', async () => {
+      const status = useSyncStatusStore()
+      useCommandQueueStore().pendingCount = 1
+      await nextTick()
+
+      expect(status.showPendingPill).toBe(false)
+    })
+
+    it('goes once nothing is pending', async () => {
+      const status = useSyncStatusStore()
+      const commands = useCommandQueueStore()
+      commands.pendingCount = 1
+      useWebSocketStore().state = 'disconnected'
+      await nextTick()
+      commands.pendingCount = 0
+      await nextTick()
+
+      expect(status.showPendingPill).toBe(false)
     })
   })
 

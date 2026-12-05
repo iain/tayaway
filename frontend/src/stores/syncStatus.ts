@@ -1,4 +1,4 @@
-import { computed, ref, watch } from 'vue'
+import { computed, ref, watch, watchEffect } from 'vue'
 import { defineStore } from 'pinia'
 import { useWebSocketStore } from './websocket'
 import { useCommandQueueStore } from './commandQueue'
@@ -94,6 +94,30 @@ export const useSyncStatusStore = defineStore('syncStatus', () => {
   const hasPendingChanges = computed(
     () => queue.pendingCount > 0 || queue.awaitingCount > 0
   )
+
+  // Queued work shows when the socket is down, a replay is running or a
+  // retry is armed, so normal online clicks don't flash the pill. Once up
+  // it stays until nothing is pending: the queue passes through moments
+  // with none of those set (between a failed drain and its retry, between
+  // reconnecting and replaying), and hiding then would replay the
+  // enter animation on every attempt. Failed and stuck changes always
+  // show: they need the user (SYNC-G-601, SYNC-G-110).
+  const showPendingPill = ref(false)
+  watchEffect(() => {
+    const needsUser =
+      queue.rejections.length > 0 || queue.pendingList.some((c) => c.stuck)
+    const queuedWorkActive =
+      socket.state !== 'authenticated' ||
+      queue.isProcessing ||
+      queue.retryScheduled
+    if (needsUser) {
+      showPendingPill.value = true
+    } else if (queue.pendingCount === 0) {
+      showPendingPill.value = false
+    } else if (queuedWorkActive) {
+      showPendingPill.value = true
+    }
+  })
 
   // Might what's shown be out of date? Separate from pending changes
   // (SYNC-G-1005)
@@ -237,6 +261,7 @@ export const useSyncStatusStore = defineStore('syncStatus', () => {
     lastContactAt: computed(() => socket.lastContactAt),
     retryNow,
     hasPendingChanges,
+    showPendingPill,
     possiblyOutOfDate,
     everythingSaved,
     waitUntilSaved,

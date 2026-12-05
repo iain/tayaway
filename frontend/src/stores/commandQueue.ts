@@ -1,4 +1,4 @@
-import { computed, ref } from 'vue'
+import { ref } from 'vue'
 import { defineStore } from 'pinia'
 import { rawApi, type ApiResponse, type MutationOptions } from '@/api/client'
 import { processPoolResponse } from '@/api/processPoolResponse'
@@ -541,20 +541,25 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   // Reconnecting the WS already triggers processQueue() from the websocket
   // store's handleAuthenticated callback, so we don't need separate online
   // listeners here.
-  const isOnline = computed(() => useWebSocketStore().state === 'authenticated')
+  function isOnline(): boolean {
+    return useWebSocketStore().state === 'authenticated'
+  }
 
   // Arm a retry for queued commands. Only while the socket is up — when it
   // is down, the reconnect's processQueue trigger covers replay, and a
-  // timer would just burn failed fetches.
+  // timer would just burn failed fetches. The same holds when the socket
+  // dropped after the retry was armed.
   function scheduleRetry(retryAfterMs?: number): void {
     if (retryTimer !== null) return
-    if (!isOnline.value) return
+    if (!isOnline()) return
     retryScheduled.value = true
     retryTimer = setTimeout(
       () => {
         retryTimer = null
         retryScheduled.value = false
-        void processQueue()
+        if (isOnline()) {
+          void processQueue()
+        }
       },
       retryDelay(retryDelayMs, retryAfterMs)
     )
@@ -1076,7 +1081,6 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     pendingCount,
     isProcessing,
     retryScheduled,
-    isOnline,
     initialize,
     storedCount,
     clientId,
