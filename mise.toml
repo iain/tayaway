@@ -22,6 +22,7 @@ monorepo_root = true
 
 [monorepo]
 config_roots = ["backend", "frontend"]
+lockfile = false
 
 [hooks]
 # After installing or updating any tool, refresh the project's deps so a
