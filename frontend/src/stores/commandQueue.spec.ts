@@ -2371,7 +2371,8 @@ describe('commandQueue store — observable state', () => {
   it('[SYNC-G-110] marks a command stuck after repeated temporary failures, and keeps it', async () => {
     const store = useCommandQueueStore()
     vi.mocked(getPendingCommands).mockResolvedValue([queued('a')])
-    mockedApi.put.mockRejectedValue(new TypeError('Failed to fetch'))
+    mockedApi.put.mockRejectedValue({ status: 503, message: 'Unavailable' })
+    websocketMocks.state = 'authenticated'
 
     for (let i = 0; i < 5; i++) await store.processQueue()
 
@@ -2381,6 +2382,33 @@ describe('commandQueue store — observable state', () => {
       attempts: 5,
     })
     expect(removeCommand).not.toHaveBeenCalled()
+  })
+
+  // Offline every send fails; that is being offline, which the status
+  // already says, not a change that can't get through
+  it('[SYNC-G-110] does not count failures while offline', async () => {
+    const store = useCommandQueueStore()
+    vi.mocked(getPendingCommands).mockResolvedValue([queued('a')])
+    mockedApi.put.mockRejectedValue(new TypeError('Failed to fetch'))
+    websocketMocks.state = 'disconnected'
+
+    for (let i = 0; i < 5; i++) await store.processQueue()
+
+    expect(store.pendingList[0]).toMatchObject({ stuck: false, attempts: 0 })
+  })
+
+  // The socket can outlive going offline for a while
+  it('[SYNC-G-110] does not count failures while the browser is offline', async () => {
+    const store = useCommandQueueStore()
+    vi.mocked(getPendingCommands).mockResolvedValue([queued('a')])
+    mockedApi.put.mockRejectedValue(new TypeError('Failed to fetch'))
+    websocketMocks.state = 'authenticated'
+    const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+
+    for (let i = 0; i < 5; i++) await store.processQueue()
+
+    expect(store.pendingList[0]).toMatchObject({ stuck: false, attempts: 0 })
+    onLine.mockRestore()
   })
 
   it('[SYNC-G-1011] measures progress against the work there was when the flush started', async () => {
@@ -2577,7 +2605,8 @@ describe('commandQueue store — health reports', () => {
         protocolVersion: 3,
       },
     ])
-    mockedApi.put.mockRejectedValue(new TypeError('Failed to fetch'))
+    mockedApi.put.mockRejectedValue({ status: 503, message: 'Unavailable' })
+    websocketMocks.state = 'authenticated'
     const store = useCommandQueueStore()
 
     for (let i = 0; i < 6; i++) await store.processQueue()

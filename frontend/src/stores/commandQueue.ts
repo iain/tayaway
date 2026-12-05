@@ -296,7 +296,10 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
 
   // Temporary failures per command, for SYNC-G-110
   const attempts = new Map<string, { count: number; firstAt: number }>()
+  // Offline every send fails: that is being offline, which the status
+  // already shows, not a change that can't get through
   function failedAttempt(id: string): void {
+    if (!isOnline() || !navigator.onLine) return
     const seen = attempts.get(id)
     const count = (seen?.count ?? 0) + 1
     attempts.set(id, { count, firstAt: seen?.firstAt ?? Date.now() })
