@@ -130,6 +130,13 @@ RUN mise exec -- ruby -e 'require "fileutils"; require "rbconfig"; \
       FileUtils.rm_rf([File.join(lib, name), File.join(arch, name)], verbose: true); \
     end'
 
+# The precompiled ruby (jdx/ruby) ships bootsnap and msgpack as regular gems
+# in its own gem dir. The app uses neither (they aren't in Gemfile.lock and
+# bundler never activates them), but the scanner gates on msgpack 1.8.0's
+# CVE-2026-126366. Unlike the default gem above, rubygems can uninstall these.
+RUN mise exec -- gem uninstall --all --executables --ignore-dependencies \
+    bootsnap msgpack
+
 WORKDIR /app/backend
 
 COPY --from=gem-build /app/backend/vendor ./vendor
