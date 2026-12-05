@@ -317,7 +317,7 @@ export const useAuthStore = defineStore('auth', () => {
   async function logout(options: LogoutOptions = {}): Promise<void> {
     if (!options.discardUnsent) {
       const commandQueue = useCommandQueueStore()
-      await commandQueue.processQueue()
+      await commandQueue.sendEverythingNow()
       const unsent = await commandQueue.storedCount()
       if (unsent > 0) {
         throw new UnsentChangesError(unsent)

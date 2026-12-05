@@ -1682,6 +1682,46 @@ describe('commandQueue store — held commands', () => {
     expect(removeCommand).toHaveBeenCalledWith('cmd-held')
   })
 
+  // Signing out deletes the queue, so a change still in its undo window
+  // goes now rather than never
+  it('sends a held command at once when asked to send everything', async () => {
+    vi.mocked(getPendingCommands).mockResolvedValueOnce([heldDelete(1_005_000)])
+    vi.mocked(getPendingCommands).mockResolvedValue([])
+    mockedApi.delete.mockResolvedValue(okResponse(null))
+    const store = useCommandQueueStore()
+
+    const sending = store.sendEverythingNow()
+    await vi.advanceTimersByTimeAsync(10)
+    await sending
+
+    expect(mockedApi.delete).toHaveBeenCalledOnce()
+    expect(removeCommand).toHaveBeenCalledWith('cmd-held')
+  })
+
+  it('waits for a send already under way when asked to send everything', async () => {
+    const sent = heldDelete(0)
+    vi.mocked(getPendingCommands).mockResolvedValueOnce([sent])
+    vi.mocked(getPendingCommands).mockResolvedValue([])
+    mockedApi.delete.mockImplementation(
+      () =>
+        new Promise((resolve) =>
+          setTimeout(() => resolve(okResponse(null)), 1_000)
+        )
+    )
+    const store = useCommandQueueStore()
+    void store.processQueue()
+    await vi.advanceTimersByTimeAsync(10)
+
+    let done = false
+    void store.sendEverythingNow().then(() => (done = true))
+    await vi.advanceTimersByTimeAsync(500)
+    expect(done).toBe(false)
+
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(done).toBe(true)
+    expect(removeCommand).toHaveBeenCalledWith('cmd-held')
+  })
+
   it('refuses to cancel a command that may already have been sent', async () => {
     vi.setSystemTime(1_006_000)
     vi.mocked(getCommand).mockResolvedValue(heldDelete(1_005_000))

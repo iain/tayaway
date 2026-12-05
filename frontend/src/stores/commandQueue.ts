@@ -905,7 +905,23 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     await handleSessionExpired()
   }
 
-  async function processQueue(): Promise<void> {
+  // Signing out deletes the queue, so everything goes now: commands still
+  // in their undo window too, after any send already under way
+  async function sendEverythingNow(): Promise<void> {
+    await untilIdle()
+    await processQueue({ includeHeld: true })
+    await untilIdle()
+  }
+
+  async function untilIdle(): Promise<void> {
+    while (isProcessing.value || inFlightCommandIds.size > 0) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 50))
+    }
+  }
+
+  async function processQueue(
+    options: { includeHeld?: boolean } = {}
+  ): Promise<void> {
     if (!tabs.isSender()) {
       tabs.post({ type: 'enqueued' })
       return
@@ -948,7 +964,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
         const commands = stored.filter(
           (c) =>
             !inFlightCommandIds.has(c.id) &&
-            !isHeld(c) &&
+            (options.includeHeld || !isHeld(c)) &&
             (!c.issuerUserId || c.issuerUserId === owner)
         )
         const commandsById = new Map(commands.map((c) => [c.id, c]))
@@ -1136,6 +1152,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     hold,
     cancelHeld,
     processQueue,
+    sendEverythingNow,
     reset,
     $reset,
   }

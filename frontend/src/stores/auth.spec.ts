@@ -14,7 +14,7 @@ vi.mock('@/api/poolPersistence', () => ({
 const queueMocks = vi.hoisted(() => ({
   clientId: vi.fn(async (): Promise<string | undefined> => undefined),
   initialize: vi.fn(),
-  processQueue: vi.fn(async () => {}),
+  sendEverythingNow: vi.fn(async () => {}),
   storedCount: vi.fn(async () => 0),
 }))
 
@@ -32,7 +32,7 @@ vi.mock('./commandQueue', () => ({
     enqueue: vi.fn(),
     reset: vi.fn(),
     pendingCount: 0,
-    processQueue: queueMocks.processQueue,
+    sendEverythingNow: queueMocks.sendEverythingNow,
     initialize: queueMocks.initialize,
     storedCount: queueMocks.storedCount,
     clientId: queueMocks.clientId,
@@ -364,7 +364,7 @@ describe('auth store – logout()', () => {
     vi.stubGlobal('fetch', vi.fn())
     localStorage.clear()
     mockStopPersisting.mockClear()
-    queueMocks.processQueue.mockClear()
+    queueMocks.sendEverythingNow.mockClear()
   })
 
   afterEach(() => {
@@ -395,7 +395,7 @@ describe('auth store – logout()', () => {
     const { useAuthStore } = await import('./auth')
     await useAuthStore().logout()
 
-    expect(queueMocks.processQueue).toHaveBeenCalledOnce()
+    expect(queueMocks.sendEverythingNow).toHaveBeenCalledOnce()
   })
 
   it('tells the server which client signs out, so it can forget its mutation numbers', async () => {
