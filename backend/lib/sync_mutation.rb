@@ -29,6 +29,17 @@ module SyncMutation
   MUTATING_METHODS = %w[POST PUT PATCH DELETE].freeze
   JSON_HEADERS = { "Content-Type" => "application/json" }.freeze
 
+  # Rolls back the whole transaction, carrying the route's own response
+  # (nil when no route matched) out to the caller
+  class Unsettled < StandardError
+    attr_reader :response
+
+    def initialize(response)
+      super("mutation not settled")
+      @response = response
+    end
+  end
+
   class << self
     def wrap(request:, user:, &)
       mutation = mutation_of(request, user)
@@ -36,11 +47,16 @@ module SyncMutation
 
       client_id, mutation_id = mutation
       started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-      response = RequestContext.with(sync_mutation: "#{client_id}:#{mutation_id}") do
-        locked_transaction(client_id, mutation_id, request, user, &)
+      response = begin
+        RequestContext.with(sync_mutation: "#{client_id}:#{mutation_id}") do
+          locked_transaction(client_id, mutation_id, request, user, &)
+        end
+      rescue Unsettled => e
+        e.response
       end
       log_metrics(response, started)
-      throw :halt, response
+      # No response: no route matched, so routing goes on as without headers
+      throw :halt, response if response
     end
 
     private
@@ -65,8 +81,14 @@ module SyncMutation
     # they end
     def log_metrics(response, started)
       ms = ((Process.clock_gettime(Process::CLOCK_MONOTONIC) - started) * 1000).round
-      outcome = response[1][OUTCOME_HEADER] || "refused"
-      APP_LOGGER.info { "[SyncMetrics] mutation outcome=#{outcome} status=#{response[0]} ms=#{ms}" }
+      if response
+        outcome = response[1][OUTCOME_HEADER] || "refused"
+        status = response[0]
+      else
+        outcome = "unrouted"
+        status = "none"
+      end
+      APP_LOGGER.info { "[SyncMetrics] mutation outcome=#{outcome} status=#{status} ms=#{ms}" }
     end
 
     # [client_id, mutation_id] when the request carries valid sync headers
@@ -111,7 +133,7 @@ module SyncMutation
         end
         raise Sequel::Rollback if captured.nil? || !settled?(captured[0])
       end
-      raise Sequel::Rollback unless captured && settled?(captured[0])
+      raise Unsettled, captured unless captured && settled?(captured[0])
 
       if applied?(captured[0])
         SyncOverwrites.report(seen, user, client_id)

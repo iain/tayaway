@@ -239,6 +239,31 @@ RSpec.describe "Sync mutation numbers" do
     expect(DB[:sync_mutation_outcomes].where(client_id: client_id).select_map(:mutation_id)).to eq([2])
   end
 
+  # The client retries a 5xx but rejects a plain 500 without a body it knows,
+  # so the route's own answer must reach it
+  it "passes on a route's server error and keeps the mutation open for a retry" do
+    allow(Events::Update).to receive(:call)
+      .and_return(Dry::Monads::Failure(ServiceError.new(code: :unavailable, message: "Try again soon")))
+
+    rename("Renamed", mutation_id: 1)
+
+    expect(last_response.status).to eq(500)
+    expect(JSON.parse(last_response.body)).to include("error" => "Try again soon")
+    expect(DB[:sync_mutation_outcomes].where(client_id: client_id).count).to eq(0)
+
+    allow(Events::Update).to receive(:call).and_call_original
+    rename("Renamed", mutation_id: 1)
+
+    expect(event_name).to eq("Renamed")
+  end
+
+  it "answers a path no route serves with 404" do
+    post "/api/no-such-thing", "{}",
+         headers.merge("HTTP_SYNC_CLIENT_ID" => client_id, "HTTP_SYNC_MUTATION_ID" => "1")
+
+    expect(last_response.status).to eq(404)
+  end
+
   it "leaves requests without the headers to Idempotency" do
     put "/api/events/#{event[:id]}", { name: "Plain" }.to_json, headers
 
