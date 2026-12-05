@@ -4,6 +4,7 @@ import { storeToRefs } from 'pinia'
 import { RouterView } from 'vue-router'
 import { useAuthStore, useCommandQueueStore } from '@/stores'
 import { useWebSocketStore } from '@/stores/websocket'
+import { useWorkspaceStore } from '@/stores/workspace'
 import { poolPersistence } from '@/api/poolPersistence'
 import { updateRequired } from '@/api/updateRequired'
 import ToastContainer from '@/components/common/ToastContainer.vue'
@@ -32,6 +33,10 @@ onMounted(async () => {
         setTimeout(resolve, CACHE_HYDRATION_TIMEOUT_MS)
       ),
     ])
+    // Offline, the socket's authenticated message never arrives, so select
+    // from the cached workspaces; the socket re-runs this with the server's.
+    const workspaceStore = useWorkspaceStore()
+    workspaceStore.initialize(workspaceStore.allWorkspaces.map((w) => w.id))
     poolPersistence.startPersisting()
     // The queue re-marks still-queued creates as temp before the socket
     // connects — a reconciliation full sync arriving first would otherwise
