@@ -61,7 +61,9 @@ module ObjectRegistry
   end
 
   TYPES = [
-    Entry.new(key: "event", model: "Event", client_type: "event", tracks_user: true, policy: "EventPolicy", serializer_class: EventSerializer),
+    Entry.new(key: "event", model: "Event", client_type: "event", tracks_user: true, policy: "EventPolicy", serializer_class: EventSerializer,
+              merge: { groups: [%i[start_date end_date], %i[location_name location_coordinates]] }
+    ),
     Entry.new(key: "workspace", model: "Workspace", client_type: "workspace", tracks_user: false, policy: "WorkspacePolicy", serializer_class: WorkspaceSerializer,
               topics: ->(workspace) { [Topic.workspace(workspace.id)] }
     ),

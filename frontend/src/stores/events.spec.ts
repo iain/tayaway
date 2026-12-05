@@ -169,6 +169,68 @@ describe('events store', () => {
       expect(enqueueCalls[0]![2]).toEqual({ name: 'New Name' })
     })
 
+    // The server takes the dates as a pair and the location as one place
+    it('sends both dates when only one of them changed', async () => {
+      useObjectPoolStore().importObjects(
+        [makeEvent({ startDate: '2026-12-01', endDate: '2026-12-05' })],
+        { scope: Scope.workspace('test') }
+      )
+      enqueueCalls.length = 0
+
+      await useEventsStore().updateEvent('evt-1', {
+        name: 'Test Event',
+        startDate: '2026-12-01',
+        endDate: '2026-12-07',
+      })
+
+      expect(enqueueCalls[0]![2]).toEqual({
+        start_date: '2026-12-01',
+        end_date: '2026-12-07',
+      })
+    })
+
+    it('sends the coordinates with a renamed location', async () => {
+      useObjectPoolStore().importObjects(
+        [makeEvent({ locationName: 'Cafe', latitude: 52.1, longitude: 4.3 })],
+        { scope: Scope.workspace('test') }
+      )
+      enqueueCalls.length = 0
+
+      await useEventsStore().updateEvent('evt-1', {
+        name: 'Test Event',
+        locationName: 'Cafe Rouge',
+        latitude: 52.1,
+        longitude: 4.3,
+      })
+
+      expect(enqueueCalls[0]![2]).toEqual({
+        location_name: 'Cafe Rouge',
+        latitude: 52.1,
+        longitude: 4.3,
+      })
+    })
+
+    it('sends the location name with moved coordinates', async () => {
+      useObjectPoolStore().importObjects(
+        [makeEvent({ locationName: 'Cafe', latitude: 52.1, longitude: 4.3 })],
+        { scope: Scope.workspace('test') }
+      )
+      enqueueCalls.length = 0
+
+      await useEventsStore().updateEvent('evt-1', {
+        name: 'Test Event',
+        locationName: 'Cafe',
+        latitude: 52.2,
+        longitude: 4.3,
+      })
+
+      expect(enqueueCalls[0]![2]).toEqual({
+        location_name: 'Cafe',
+        latitude: 52.2,
+        longitude: 4.3,
+      })
+    })
+
     it('optimistically applies changes to the pool during the API call', async () => {
       const pool = useObjectPoolStore()
       pool.importObjects([makeEvent({ name: 'Old Name' })], {

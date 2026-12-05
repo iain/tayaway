@@ -23,6 +23,28 @@ function changedFields<T extends object>(
   return changed
 }
 
+// The server takes these only together: dates as a pair, a place as its
+// name with its coordinates
+const EVENT_FIELD_GROUPS: (keyof UpdateEventRequest)[][] = [
+  ['startDate', 'endDate'],
+  ['locationName', 'latitude', 'longitude'],
+]
+
+function withWholeGroups(
+  changed: Partial<UpdateEventRequest>,
+  data: UpdateEventRequest
+): Partial<UpdateEventRequest> {
+  const whole = { ...changed }
+  for (const group of EVENT_FIELD_GROUPS) {
+    if (group.some((field) => field in changed)) {
+      for (const field of group) {
+        whole[field] = data[field] as never
+      }
+    }
+  }
+  return whole
+}
+
 export const useEventsStore = defineStore('events', () => {
   const { loading, error, create, update, destroy } = useMutation()
 
@@ -77,7 +99,10 @@ export const useEventsStore = defineStore('events', () => {
   async function updateEvent(id: string, data: UpdateEventRequest) {
     // Only what the user changed, so concurrent edits to other fields
     // survive (SYNC-G-502)
-    const changed = changedFields(useObjectPoolStore().get('event', id), data)
+    const changed = withWholeGroups(
+      changedFields(useObjectPoolStore().get('event', id), data),
+      data
+    )
     if (Object.keys(changed).length === 0) return
     await update(
       'Failed to update event',
