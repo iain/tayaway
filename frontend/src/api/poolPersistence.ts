@@ -159,9 +159,9 @@ async function loadFromCache(): Promise<void> {
       pool.restorePendingUpdates(pendingUpdates)
     }
 
-    // Read from localStorage directly — the workspace store won't be
-    // initialized yet since that happens in the WS handleAuthenticated
-    // callback
+    // Read from localStorage directly — the workspace store selects only
+    // after this load (restoreFromCache) or on the socket's authenticated
+    // message
     const expectedWorkspaceId = localStorage.getItem(WORKSPACE_ID_STORAGE_KEY)
     if (!expectedWorkspaceId) return
     if (wsStore.hasSynced) return // Server already sent authoritative data
