@@ -48,7 +48,7 @@ jobs:
           IN_SHA: ${{ github.event.inputs.sha }}
         run: |
           if [ "$EVENT" = "workflow_dispatch" ]; then sha="$IN_SHA"; else sha="$WR_SHA"; fi
-          if ! printf '%s' "$sha" | grep -Eq '^[0-9a-f]{40}$'; then
+          if ! [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then
             echo "refusing to promote a non-SHA value: '$sha'" >&2
             exit 1
           fi
