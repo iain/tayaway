@@ -62,6 +62,19 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     } else if (workspaceIds.length > 0) {
       currentWorkspaceId.value = workspaceIds[0]!
       localStorage.setItem(STORAGE_KEY, workspaceIds[0]!)
+    } else {
+      currentWorkspaceId.value = null
+      localStorage.removeItem(STORAGE_KEY)
+    }
+  }
+
+  // Cold start, before the server has said which workspaces we belong to:
+  // only reselect what the user last chose. Anything else waits for the
+  // socket's `initialize` so a cache-based guess never overwrites the choice.
+  function restoreFromCache(): void {
+    const stored = localStorage.getItem(STORAGE_KEY)
+    if (stored && pool.get('workspace', stored)) {
+      currentWorkspaceId.value = stored
     }
   }
 
@@ -224,6 +237,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     loading,
     error,
     initialize,
+    restoreFromCache,
     switchWorkspace,
     createWorkspace,
     updateWorkspace,

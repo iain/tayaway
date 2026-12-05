@@ -5,6 +5,7 @@ import { storeToRefs } from 'pinia'
 import { RouterView } from 'vue-router'
 import { useAuthStore, useCommandQueueStore } from '@/stores'
 import { useWebSocketStore } from '@/stores/websocket'
+import { useWorkspaceStore } from '@/stores/workspace'
 import { poolPersistence } from '@/api/poolPersistence'
 import { updateRequired } from '@/api/updateRequired'
 import ToastContainer from '@/components/common/ToastContainer.vue'
@@ -27,8 +28,15 @@ onMounted(async () => {
     // replay rejection rolls back pending overlays by id, which only works
     // once loadFromCache has restored them, and the rollback only reaches
     // the IDB cache once startPersisting is registered.
+    //
+    // Offline, the socket never authenticates, so the workspace selection
+    // comes from the cache. Chained on the load itself rather than the
+    // race, so a slow hydration that loses to the timeout still selects.
+    const cacheLoaded = poolPersistence
+      .loadFromCache()
+      .then(() => useWorkspaceStore().restoreFromCache())
     await Promise.race([
-      poolPersistence.loadFromCache(),
+      cacheLoaded,
       new Promise<void>((resolve) =>
         setTimeout(resolve, CACHE_HYDRATION_TIMEOUT_MS)
       ),

@@ -200,3 +200,63 @@ describe('workspace store — administeredWorkspaces', () => {
     ])
   })
 })
+
+describe('workspace store — restoreFromCache', () => {
+  function cachedWorkspace(id: string): PoolObject {
+    return {
+      id,
+      objectType: 'workspace',
+      name: id,
+      memberIds: [],
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    } as unknown as PoolObject
+  }
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    localStorage.clear()
+  })
+
+  it('selects the stored workspace when the cache holds it', () => {
+    localStorage.setItem('current_workspace_id', 'ws-B')
+    useObjectPoolStore().importObjects(
+      [cachedWorkspace('ws-A'), cachedWorkspace('ws-B')],
+      { scope: Scope.personal(), fromCache: true }
+    )
+
+    const store = useWorkspaceStore()
+    store.restoreFromCache()
+
+    expect(store.currentWorkspaceId).toBe('ws-B')
+  })
+
+  it('selects nothing when the stored workspace is not cached', () => {
+    localStorage.setItem('current_workspace_id', 'ws-A')
+    useObjectPoolStore().importObjects([cachedWorkspace('ws-B')], {
+      scope: Scope.personal(),
+      fromCache: true,
+    })
+
+    const store = useWorkspaceStore()
+    store.restoreFromCache()
+
+    expect(store.currentWorkspaceId).toBeNull()
+    expect(localStorage.getItem('current_workspace_id')).toBe('ws-A')
+  })
+
+  it('drops the restored selection when the server says we have no workspaces', () => {
+    localStorage.setItem('current_workspace_id', 'ws-A')
+    useObjectPoolStore().importObjects([cachedWorkspace('ws-A')], {
+      scope: Scope.personal(),
+      fromCache: true,
+    })
+    const store = useWorkspaceStore()
+    store.restoreFromCache()
+
+    store.initialize([])
+
+    expect(store.currentWorkspaceId).toBeNull()
+    expect(localStorage.getItem('current_workspace_id')).toBeNull()
+  })
+})
