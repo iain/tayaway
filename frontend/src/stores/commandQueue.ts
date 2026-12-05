@@ -433,10 +433,11 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     optimistic: OptimisticRef | OptimisticRef[] | undefined
   ): void {
     const websocket = useWebSocketStore()
-    const scopes = (response.syncScopes ?? []).filter((scope) =>
-      websocket.follows(scope)
-    )
     const mutationId = options.syncMutation?.mutationId
+    const scopes = (response.syncScopes ?? []).filter(
+      (scope) =>
+        websocket.follows(scope) && !alreadyConfirmed(scope, mutationId)
+    )
     if (scopes.length === 0 || mutationId === undefined) {
       confirmOptimistic(optimistic)
       setState(commandId, 'confirmed')
@@ -467,23 +468,40 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
         CONFIRMATION_WAIT_MS
       )
     } else if (waits === 1) {
+      // A scope left since (a workspace switch) never confirms it, and
+      // pulling it would follow it again
+      const websocket = useWebSocketStore()
       for (const scope of awaiting.scopes) {
-        useWebSocketStore().pullScope(scope)
+        if (!websocket.follows(scope)) awaiting.scopes.delete(scope)
       }
-      awaiting.timer = setTimeout(
-        () => confirmationLate(mutationId, 2),
-        CONFIRMATION_WAIT_MS
-      )
+      if (awaiting.scopes.size === 0) {
+        endAwaiting(mutationId)
+      } else {
+        for (const scope of awaiting.scopes) {
+          websocket.pullScope(scope)
+        }
+        awaiting.timer = setTimeout(
+          () => confirmationLate(mutationId, 2),
+          CONFIRMATION_WAIT_MS
+        )
+      }
     } else {
       console.warn(
         `[CommandQueue] No sync message included mutation ${mutationId}; ending its pending state`
       )
-      awaitingConfirmation.delete(mutationId)
-      confirmOptimistic(awaiting.optimistic)
-      setState(awaiting.commandId, 'confirmed')
-      announce(awaiting.commandId, 'confirmed', awaiting.optimistic)
-      countAwaiting()
+      endAwaiting(mutationId)
     }
+  }
+
+  function endAwaiting(mutationId: number): void {
+    const awaiting = awaitingConfirmation.get(mutationId)
+    if (!awaiting) return
+    clearTimeout(awaiting.timer)
+    awaitingConfirmation.delete(mutationId)
+    confirmOptimistic(awaiting.optimistic)
+    setState(awaiting.commandId, 'confirmed')
+    announce(awaiting.commandId, 'confirmed', awaiting.optimistic)
+    countAwaiting()
   }
 
   // How many applied requests still wait for their confirming sync message
@@ -492,17 +510,31 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     awaitingCount.value = awaitingConfirmation.size
   }
 
+  // The highest mutation each scope's sync messages included. The poke
+  // follows the commit, so that message can arrive before the response.
+  // This client's mutations apply in order, so a later one's state
+  // includes every earlier one's.
+  const confirmedUpTo = new Map<string, number>()
+
+  function alreadyConfirmed(
+    scope: string,
+    mutationId: number | undefined
+  ): boolean {
+    if (mutationId === undefined) return false
+    return (confirmedUpTo.get(scope) ?? 0) >= mutationId
+  }
+
   function confirmFromSync(event: SyncApplied): void {
+    const highest = Math.max(0, ...event.confirmedMutations)
+    if (highest > (confirmedUpTo.get(event.scope) ?? 0)) {
+      confirmedUpTo.set(event.scope, highest)
+    }
     for (const [mutationId, awaiting] of awaitingConfirmation) {
       if (event.reset || event.confirmedMutations.includes(mutationId)) {
         awaiting.scopes.delete(event.scope)
       }
       if (awaiting.scopes.size === 0) {
-        clearTimeout(awaiting.timer)
-        awaitingConfirmation.delete(mutationId)
-        confirmOptimistic(awaiting.optimistic)
-        setState(awaiting.commandId, 'confirmed')
-        announce(awaiting.commandId, 'confirmed', awaiting.optimistic)
+        endAwaiting(mutationId)
       }
     }
     countAwaiting()

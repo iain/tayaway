@@ -1980,6 +1980,33 @@ describe('commandQueue store — confirmation by tag', () => {
     expect(pool.hasPending('event', 'evt-1')).toBe(false)
   })
 
+  // The poke follows the commit, so the sync message can beat the response
+  it('is confirmed by a sync message that arrived before the response', async () => {
+    const store = useCommandQueueStore()
+    const pool = useObjectPoolStore()
+    pool.importObjects([makeEvent({ name: 'Original' })], {
+      scope: Scope.workspace('ws-1'),
+    })
+    const pendingId = pool.addPending('event', 'evt-1', { name: 'Renamed' })
+    mockedApi.put.mockImplementationOnce(async (_path, _body, options) => {
+      emitSyncApplied({
+        scope: 'workspace:ws-1',
+        confirmedMutations: [options.syncMutation.mutationId],
+        reset: false,
+      })
+      return { data: null, status: 200, syncScopes: ['workspace:ws-1'] }
+    })
+
+    await store.enqueue(
+      'PUT',
+      '/api/events/evt-1',
+      { name: 'Renamed' },
+      { kind: 'update', objectType: 'event', objectId: 'evt-1', pendingId }
+    )
+
+    expect(pool.hasPending('event', 'evt-1')).toBe(false)
+  })
+
   it('ends at once when the mutation changed nothing this client follows', async () => {
     const { pool } = await renameConfirmedBy(['workspace:ws-other'])
 
@@ -1994,6 +2021,19 @@ describe('commandQueue store — confirmation by tag', () => {
     await vi.advanceTimersByTimeAsync(10_000)
 
     expect(websocketMocks.pullScope).toHaveBeenCalledWith('workspace:ws-1')
+  })
+
+  // After a workspace switch, pulling the old one would follow it again
+  it('ends a late confirmation for a scope this client stopped following', async () => {
+    vi.useFakeTimers()
+    websocketMocks.state = 'authenticated'
+    const { pool } = await renameConfirmedBy(['workspace:ws-1'])
+    websocketMocks.followed = ['workspace:ws-2']
+
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    expect(websocketMocks.pullScope).not.toHaveBeenCalledWith('workspace:ws-1')
+    expect(pool.hasPending('event', 'evt-1')).toBe(false)
   })
 
   it('ends the pending state after a second wait while connected, so nothing stays pending for ever', async () => {
