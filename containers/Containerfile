@@ -130,6 +130,20 @@ RUN mise exec -- ruby -e 'require "fileutils"; require "rbconfig"; \
       FileUtils.rm_rf([File.join(lib, name), File.join(arch, name)], verbose: true); \
     end'
 
+# The precompiled ruby also ships bootsnap and its msgpack dependency as plain
+# installed gems, and that msgpack (1.8.0) trips CVE-2026-126366. Our bundle
+# uses neither — bundler only activates what backend/Gemfile.lock names, from
+# vendor/bundle — so remove both. Unlike default gems these uninstall cleanly.
+# `gem uninstall` shrugs at a gem that isn't there, so check first: once ruby
+# stops shipping msgpack, the build aborts and says to drop this block.
+RUN if mise exec -- gem list --installed --exact msgpack >/dev/null; then \
+      mise exec -- gem uninstall --all --ignore-dependencies --executables \
+        bootsnap msgpack; \
+    else \
+      echo "ruby no longer ships msgpack: drop this block" >&2; \
+      exit 1; \
+    fi
+
 WORKDIR /app/backend
 
 COPY --from=gem-build /app/backend/vendor ./vendor
