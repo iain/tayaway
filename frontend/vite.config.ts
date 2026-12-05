@@ -12,6 +12,9 @@ const apiPort = process.env.API_PORT || '9292'
 // Set FRONTEND_HOST=127.0.0.1 when fronting vite with a reverse proxy that
 // dials 127.0.0.1 (e.g. pitchfork), which otherwise can't reach an IPv6-only bind.
 const host = process.env.FRONTEND_HOST || undefined
+// A second dev server beside `dev` (the e2e one) needs its own cache dir: the
+// dep optimizer and Vite's per-project process lock both live there.
+const cacheDir = process.env.FRONTEND_CACHE_DIR || 'node_modules/.vite'
 
 const apiProxy = {
   '/api': {
@@ -27,6 +30,7 @@ const apiProxy = {
 
 // https://vite.dev/config/
 export default defineConfig({
+  cacheDir,
   plugins: [
     vue(),
     tailwindcss(),
