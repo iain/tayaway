@@ -455,10 +455,18 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     }
   }
 
+  // A wait that runs out while the socket is down starts again: the
+  // reconnect's pulls bring the confirming message, and until then the
+  // change stays marked as not yet confirmed.
   function confirmationLate(mutationId: number, waits: number): void {
     const awaiting = awaitingConfirmation.get(mutationId)
     if (!awaiting) return
-    if (waits === 1) {
+    if (!isOnline()) {
+      awaiting.timer = setTimeout(
+        () => confirmationLate(mutationId, waits),
+        CONFIRMATION_WAIT_MS
+      )
+    } else if (waits === 1) {
       for (const scope of awaiting.scopes) {
         useWebSocketStore().pullScope(scope)
       }

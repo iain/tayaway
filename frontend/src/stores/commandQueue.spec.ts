@@ -1988,11 +1988,37 @@ describe('commandQueue store — confirmation by tag', () => {
 
   it('[SYNC-G-407] pulls the scope again when the confirming state is late', async () => {
     vi.useFakeTimers()
+    websocketMocks.state = 'authenticated'
     await renameConfirmedBy(['workspace:ws-1'])
 
     await vi.advanceTimersByTimeAsync(10_000)
 
     expect(websocketMocks.pullScope).toHaveBeenCalledWith('workspace:ws-1')
+  })
+
+  it('ends the pending state after a second wait while connected, so nothing stays pending for ever', async () => {
+    vi.useFakeTimers()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    websocketMocks.state = 'authenticated'
+    const { pool } = await renameConfirmedBy(['workspace:ws-1'])
+
+    await vi.advanceTimersByTimeAsync(20_000)
+
+    expect(pool.hasPending('event', 'evt-1')).toBe(false)
+    warn.mockRestore()
+  })
+
+  it('[SYNC-G-407] keeps a change unconfirmed while the socket is down', async () => {
+    vi.useFakeTimers()
+    websocketMocks.state = 'authenticated'
+    const { pool } = await renameConfirmedBy(['workspace:ws-1'])
+
+    // The response arrived, then the connection died before the
+    // confirming message
+    websocketMocks.state = 'disconnected'
+    await vi.advanceTimersByTimeAsync(60_000)
+
+    expect(pool.hasPending('event', 'evt-1')).toBe(true)
   })
 })
 
