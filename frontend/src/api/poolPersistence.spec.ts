@@ -1,6 +1,7 @@
 import { Scope } from '@/api/scope'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
+import { reactive } from 'vue'
 import { poolPersistence } from './poolPersistence'
 import * as poolDb from '@/api/poolDb'
 import {
@@ -873,5 +874,63 @@ describe('poolPersistence — progressive cache loading', () => {
       'ws-1',
       fullSyncedAt
     )
+  })
+})
+
+describe('poolPersistence — pending overlays', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    installIdlePolyfill()
+    vi.mocked(poolDb.savePendingUpdates)
+      .mockReset()
+      .mockResolvedValue(undefined)
+    vi.mocked(onPoolChange).mockReset()
+  })
+
+  afterEach(() => {
+    poolPersistence.stopPersisting()
+    vi.useRealTimers()
+  })
+
+  // The store hands out a reactive Map whose values are Vue proxies, and
+  // IndexedDB refuses to clone a proxy
+  it('saves overlays IndexedDB can clone', async () => {
+    const pendingUpdates = reactive(
+      new Map([
+        [
+          'taskItem:item-1',
+          [
+            {
+              id: 'p-1',
+              objectType: 'taskItem',
+              objectId: 'item-1',
+              changes: { content: 'Milk' },
+              timestamp: 1,
+            },
+          ],
+        ],
+      ])
+    )
+    vi.mocked(useObjectPoolStore).mockReturnValue({
+      pendingUpdates,
+    } as unknown as ReturnType<typeof useObjectPoolStore>)
+    let handler: ((change: PoolChange) => void) | null = null
+    vi.mocked(onPoolChange).mockImplementation((h) => {
+      handler = h
+    })
+    poolPersistence.startPersisting()
+
+    handler!({
+      type: 'set',
+      scope: Scope.workspace('ws-1'),
+      object: { id: 'item-1', objectType: 'taskItem' } as PoolObject,
+    })
+    await vi.advanceTimersByTimeAsync(500)
+
+    const saved = vi.mocked(poolDb.savePendingUpdates).mock.calls[0]![0]
+    expect(() => structuredClone(saved)).not.toThrow()
+    expect(structuredClone(saved).get('taskItem:item-1')![0]!.changes).toEqual({
+      content: 'Milk',
+    })
   })
 })
