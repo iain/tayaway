@@ -209,6 +209,26 @@ RSpec.describe "Sync mutation numbers" do
 
       expect(overwrite_notices).to be_empty
     end
+
+    # Their serialized form carries no workspaceId, unlike an event's
+    it "tells the author of a replaced task item's content" do
+      list = TestFactories.task_list(workspace: workspace, user: user)
+      item = TestFactories.task_item(task_list: list, user: user, content: "Original")
+      DB.run("SET CONSTRAINTS ALL IMMEDIATE")
+      path = "/api/task-lists/#{list[:id]}/items/#{item[:id]}"
+      put path, { content: "Mine" }.to_json,
+          headers.merge("HTTP_SYNC_CLIENT_ID" => client_id, "HTTP_SYNC_MUTATION_ID" => "1")
+
+      base = URI.encode_www_form_component({ objectType: "taskItem", objectId: item[:id], values: { content: "Original" } }.to_json)
+      put path, { content: "Theirs" }.to_json,
+          headers.merge("HTTP_COOKIE" => "session_token=#{other_session[:token]}",
+                        "HTTP_SYNC_CLIENT_ID" => SecureRandom.uuid, "HTTP_SYNC_MUTATION_ID" => "1",
+                        "HTTP_SYNC_BASE" => base
+          )
+
+      expect(overwrite_notices.size).to eq(1)
+      expect(overwrite_notices.first[:data].to_s).to include("Mine")
+    end
   end
 
   it "[SYNC-G-1104] runs the request with its mutation in the log context" do
