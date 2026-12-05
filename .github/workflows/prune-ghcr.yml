@@ -46,7 +46,7 @@ jobs:
           - tayaway-toolchain
     steps:
       - name: Prune ${{ matrix.package }}
-        uses: dataaxiom/ghcr-cleanup-action@v1.2.2
+        uses: dataaxiom/ghcr-cleanup-action@v1.3.0
         with:
           package: ${{ matrix.package }}
           owner: ${{ github.repository_owner }}
