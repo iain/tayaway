@@ -1,7 +1,16 @@
+// Who the persisted client state belongs to; see auth.ts.
+const LAST_USER_ID_KEY = 'tayaway_last_user_id'
+
+export interface TeardownOptions {
+  // Session expiry keeps the queue for the same user's next sign-in
+  // (SYNC-G-108), together with the marker that says whose it is.
+  keepQueue?: boolean
+}
+
 /**
  * Shared session teardown used by both the logout flow and the session-
- * expired flow. Stops pool persistence, disconnects the WebSocket, drains
- * and clears the command queue, wipes the IndexedDB pool cache, resets
+ * expired flow. Stops pool persistence, disconnects the WebSocket, clears
+ * the command queue (unless keepQueue), wipes the IndexedDB pool cache, resets
  * Pinia stores that are safe to reset from outside, clears localStorage,
  * and clears user-scoped HTTP caches (preserving the workbox precache).
  *
@@ -14,15 +23,19 @@
  * Uses dynamic imports to mirror the pattern in sessionExpired.ts and
  * avoid bringing the full store graph into any file that needs teardown.
  */
-export async function teardownSession(): Promise<void> {
+export async function teardownSession(
+  options: TeardownOptions = {}
+): Promise<void> {
   const { poolPersistence } = await import('@/api/poolPersistence')
   poolPersistence.stopPersisting()
 
   const { useWebSocketStore } = await import('@/stores/websocket')
   useWebSocketStore().disconnect()
 
-  const { useCommandQueueStore } = await import('@/stores/commandQueue')
-  await useCommandQueueStore().reset()
+  if (!options.keepQueue) {
+    const { useCommandQueueStore } = await import('@/stores/commandQueue')
+    await useCommandQueueStore().reset()
+  }
 
   const { clearAll } = await import('@/api/poolDb')
   await clearAll()
@@ -33,7 +46,11 @@ export async function teardownSession(): Promise<void> {
   const { useWorkspaceStore } = await import('@/stores/workspace')
   useWorkspaceStore().$reset()
 
+  const queueOwner = localStorage.getItem(LAST_USER_ID_KEY)
   localStorage.clear()
+  if (options.keepQueue && queueOwner !== null) {
+    localStorage.setItem(LAST_USER_ID_KEY, queueOwner)
+  }
 
   const { clearUserCaches } = await import('@/api/clearUserCaches')
   await clearUserCaches()

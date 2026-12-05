@@ -84,6 +84,17 @@ RSpec.describe Maintenance::PruneExpired do
       expect(DB[:csp_reports].where(id: stale).count).to eq(0)
     end
 
+    it "compacts the sync change log" do
+      DB.run("SET CONSTRAINTS ALL IMMEDIATE")
+      workspace = TestFactories.workspace
+      list = TestFactories.task_list(workspace: workspace, user: TestFactories.user)
+      DB[:task_lists].where(id: list[:id]).update(name: "Renamed")
+
+      result = described_class.call
+
+      expect(result[:sync_changes]).to eq(superseded: 1, expired_deletions: 0)
+    end
+
     it "returns the number of rows deleted per table" do
       TestFactories.session(expires_at: Time.now - 1)
       TestFactories.session(expires_at: Time.now - 1)

@@ -1,18 +1,28 @@
-import { computed, ref } from 'vue'
+import { ref } from 'vue'
 import { defineStore } from 'pinia'
-import { rawApi, type ApiResponse } from '@/api/client'
+import { rawApi, type ApiResponse, type MutationOptions } from '@/api/client'
 import { processPoolResponse } from '@/api/processPoolResponse'
 import { Scope } from '@/api/scope'
 import {
   addCommand,
   removeCommand,
   getPendingCommands,
+  getCommand,
+  assignMutationId,
+  currentClientId,
+  addRejection,
+  removeRejection,
+  getRejections,
+  type Rejection,
   count as dbCount,
   clearAll,
   type OptimisticRef,
+  type StoredCommand,
 } from '@/api/commandDb'
-import { coalesceCommands, getResourceKey } from '@/api/coalesceCommands'
 import { PROTOCOL_VERSION } from '@/api/protocolVersion'
+import { onSyncApplied, type SyncApplied } from '@/api/syncEvents'
+import { tabCoordinator, type TabMessage } from '@/api/tabCoordinator'
+import { reportSyncEvent } from '@/api/syncReporter'
 import { useWebSocketStore } from './websocket'
 import { useWorkspaceStore } from './workspace'
 import { useObjectPoolStore } from './objectPool'
@@ -42,14 +52,25 @@ function isRetryableError(e: unknown): boolean {
   ) {
     return true
   }
+  if (typeof e !== 'object' || e === null || !('status' in e)) return false
+  const status = (e as { status: number }).status
   // Gateway errors are what a deploy window looks like from the client —
   // the backend is restarting behind the proxy and will be back shortly.
-  return (
-    typeof e === 'object' &&
-    e !== null &&
-    'status' in e &&
-    [502, 503, 504].includes((e as { status: number }).status)
-  )
+  // 429 is overload, never a verdict on the command (SYNC-G-104).
+  if ([429, 502, 503, 504].includes(status)) {
+    return true
+  }
+  // Any other answer carrying Retry-After is the server saying "not yet",
+  // such as a 409 for the same idempotency key still being processed
+  // (SYNC-G-102). A 409 without it is a real conflict.
+  return retryAfterMsOf(e) !== undefined
+}
+
+function retryAfterMsOf(e: unknown): number | undefined {
+  if (typeof e === 'object' && e !== null && 'retryAfterMs' in e) {
+    return (e as { retryAfterMs: number }).retryAfterMs
+  }
+  return undefined
 }
 
 function isAuthError(e: unknown): boolean {
@@ -88,6 +109,20 @@ function rollbackOptimistic(ref: OptimisticRef): void {
   } else {
     pool.restore(ref.removed)
   }
+}
+
+// The server's message for a rejection, or a generic one
+function reasonOf(error: unknown): string {
+  let reason = 'The server refused this change.'
+  if (typeof error === 'object' && error !== null && 'message' in error) {
+    const message = String((error as { message: unknown }).message)
+    if (message) reason = message
+  }
+  const conflictBy = (error as { conflictBy?: unknown } | null)?.conflictBy
+  if (typeof conflictBy === 'string') {
+    reason = `${reason} (${conflictBy} changed it first)`
+  }
+  return reason
 }
 
 function humanObjectType(type: string): string {
@@ -134,6 +169,30 @@ function destroyedIdsOf(refs: OptimisticRef[]): string[] {
     .flatMap((ref) => ref.removed.map((entry) => entry.object.id))
 }
 
+// The command was confirmed, and its response already brought the server
+// state in: its pending overlays have done their job (SYNC-G-403).
+function confirmOptimistic(
+  optimistic: OptimisticRef | OptimisticRef[] | undefined
+): void {
+  const pool = useObjectPoolStore()
+  for (const ref of optimisticRefs(optimistic)) {
+    if (ref.kind === 'update') {
+      pool.removePending(ref.pendingId)
+    }
+  }
+}
+
+// Pending overlays every stored command still links to
+function pendingIdsOf(commands: StoredCommand[]): Set<string> {
+  const ids = new Set<string>()
+  for (const command of commands) {
+    for (const ref of optimisticRefs(command.optimistic)) {
+      if (ref.kind === 'update') ids.add(ref.pendingId)
+    }
+  }
+  return ids
+}
+
 function clearPendingDestroysFor(
   optimistic: OptimisticRef | OptimisticRef[] | undefined
 ): void {
@@ -170,22 +229,353 @@ function replayFailureMessage(
   } undone.`
 }
 
+export type MutationState = 'queued' | 'sent' | 'confirmed' | 'rejected'
+
+export interface PendingSummary {
+  id: string
+  label: string | null
+  method: StoredCommand['method']
+  path: string
+  state: MutationState
+  attempts: number
+  // Kept failing with temporary errors; still queued (SYNC-G-110)
+  stuck: boolean
+  // Waiting out an undo window
+  held: boolean
+  // Not certain until confirmed (SYNC-G-508)
+  contested: boolean
+  // The object it changes, when it has a rollback linkage
+  objectType?: string
+  objectId?: string
+}
+
+const STUCK_AFTER_ATTEMPTS = 5
+const STUCK_AFTER_MS = 2 * 60 * 1000
+
+// How long a confirmed request may wait for the sync message that includes
+// it before the scope is pulled again (SYNC-G-407); after a second wait the
+// change is taken as confirmed, so nothing stays pending for ever.
+const CONFIRMATION_WAIT_MS = 10_000
+
 // Backoff for replays that fail while the WebSocket stays healthy. Without
 // a self-scheduled retry, a command queued by a fetch blip too short to
 // drop the socket sits in IndexedDB until the next reconnect or app
 // restart — the only other processQueue triggers.
 const BASE_RETRY_DELAY_MS = 5_000
 const MAX_RETRY_DELAY_MS = 60_000
+const MIN_RETRY_DELAY_MS = 1_000
+// Spread on top of a server's Retry-After, so clients told the same reset
+// time don't all come back at that instant.
+const RETRY_AFTER_SPREAD_MS = 1_000
+
+// "Full jitter": anywhere up to the backoff, so clients that failed
+// together (a deploy) don't retry together (SYNC-G-1108).
+function jittered(backoffMs: number): number {
+  return Math.max(MIN_RETRY_DELAY_MS, Math.random() * backoffMs)
+}
+
+function retryDelay(backoffMs: number, retryAfterMs: number | undefined) {
+  if (retryAfterMs === undefined) {
+    return jittered(backoffMs)
+  }
+  return retryAfterMs + Math.random() * RETRY_AFTER_SPREAD_MS
+}
 
 export const useCommandQueueStore = defineStore('commandQueue', () => {
   const pendingCount = ref(0)
+
+  // Per command (SYNC-G-1008): queued (not sent yet), sent (outcome
+  // unknown, or applied but not yet confirmed), confirmed or rejected
+  const states = ref<Record<string, MutationState>>({})
+  function setState(id: string, state: MutationState): void {
+    states.value = { ...states.value, [id]: state }
+  }
+  function mutationState(id: string): MutationState | undefined {
+    return states.value[id]
+  }
+
+  // Temporary failures per command, for SYNC-G-110
+  const attempts = new Map<string, { count: number; firstAt: number }>()
+  // Offline every send fails: that is being offline, which the status
+  // already shows, not a change that can't get through
+  function failedAttempt(id: string): void {
+    if (!isOnline() || !navigator.onLine) return
+    const seen = attempts.get(id)
+    const count = (seen?.count ?? 0) + 1
+    attempts.set(id, { count, firstAt: seen?.firstAt ?? Date.now() })
+    if (count === STUCK_AFTER_ATTEMPTS) {
+      reportSyncEvent('stuck', { attempts: count })
+    }
+  }
+  function isStuck(id: string): boolean {
+    const seen = attempts.get(id)
+    if (!seen) return false
+    return (
+      seen.count >= STUCK_AFTER_ATTEMPTS ||
+      Date.now() - seen.firstAt >= STUCK_AFTER_MS
+    )
+  }
+
+  // Pending work in words (SYNC-G-1003), refreshed as the queue changes
+  const pendingList = ref<PendingSummary[]>([])
+  async function refreshPending(): Promise<void> {
+    const rows = await getPendingCommands()
+    pendingList.value = rows.map((row) => {
+      const state = states.value[row.id] ?? (row.mutationId ? 'sent' : 'queued')
+      if (!states.value[row.id]) setState(row.id, state)
+      const target = optimisticRefs(row.optimistic).find(
+        (ref) => ref.kind !== 'destroy'
+      ) as { objectType: string; objectId: string } | undefined
+      return {
+        contested: row.contested === true,
+        objectType: target?.objectType,
+        objectId: target?.objectId,
+        id: row.id,
+        label: labelForRefs(optimisticRefs(row.optimistic)),
+        method: row.method,
+        path: row.path,
+        state,
+        attempts: attempts.get(row.id)?.count ?? 0,
+        stuck: isStuck(row.id),
+        held: isHeld(row),
+      }
+    })
+  }
+
+  // The current flush, measured against the commands there were when it
+  // started (SYNC-G-1011); null when nothing is being sent
+  const progress = ref<{ total: number; done: number } | null>(null)
+  function advanceProgress(): void {
+    if (progress.value) {
+      progress.value = { ...progress.value, done: progress.value.done + 1 }
+    }
+  }
+  // Rejected commands the user hasn't acknowledged yet, oldest first
+  const rejections = ref<Rejection[]>([])
+
+  async function recordRejection(
+    command: {
+      id: string
+      method: StoredCommand['method']
+      path: string
+      body?: unknown
+      optimistic?: OptimisticRef | OptimisticRef[]
+    },
+    error: unknown
+  ): Promise<void> {
+    const refs = optimisticRefs(command.optimistic)
+    const target = refs.find((r) => r.kind !== 'destroy') as
+      { objectType: string; objectId: string } | undefined
+    const rejection: Rejection = {
+      id: command.id,
+      label: labelForRefs(refs),
+      reason: reasonOf(error),
+      method: command.method,
+      path: command.path,
+      body: command.body,
+      objectType: target?.objectType,
+      objectId: target?.objectId,
+      rejectedAt: Date.now(),
+    }
+    rejections.value = [...rejections.value, rejection]
+    // For operators: codes only, never the reason or the request
+    const details: Record<string, string | number> = { method: command.method }
+    const status = (error as { status?: unknown } | null)?.status
+    if (typeof status === 'number') details.status = status
+    if (target) details.objectType = target.objectType
+    reportSyncEvent('rejection', details)
+    try {
+      await addRejection(rejection)
+    } catch {
+      // Still shown for this session; only the reload survival is lost
+    }
+  }
+
+  async function acknowledgeRejection(id: string): Promise<void> {
+    rejections.value = rejections.value.filter((r) => r.id !== id)
+    await removeRejection(id)
+  }
+
+  // Sends the rejected request again, as a new mutation after every
+  // existing one (SYNC-G-401)
+  async function retryRejection(id: string): Promise<void> {
+    const rejection = rejections.value.find((r) => r.id === id)
+    if (!rejection) return
+    await acknowledgeRejection(id)
+    try {
+      await enqueue(rejection.method, rejection.path, rejection.body)
+    } catch (e) {
+      if (!(e instanceof CommandQueuedError)) throw e
+    }
+  }
   const isProcessing = ref(false)
   const retryRequested = ref(false)
   // True while a backoff retry is armed — surfaced so the pending-changes
   // pill can show queued work even when the socket looks healthy.
   const retryScheduled = ref(false)
 
+  // Requests the server applied whose changes haven't yet arrived through
+  // the sync stream, by mutation number
+  const awaitingConfirmation = new Map<
+    number,
+    {
+      commandId: string
+      scopes: Set<string>
+      optimistic: OptimisticRef | OptimisticRef[] | undefined
+      timer: ReturnType<typeof setTimeout>
+    }
+  >()
+
+  // Ends a request's pending state once server state including it has
+  // arrived for every scope it changed that this client follows. Scopes it
+  // doesn't follow never arrive, so they don't count.
+  function awaitConfirmation(
+    commandId: string,
+    response: ApiResponse<unknown>,
+    options: MutationOptions,
+    optimistic: OptimisticRef | OptimisticRef[] | undefined
+  ): void {
+    const websocket = useWebSocketStore()
+    const mutationId = options.syncMutation?.mutationId
+    const scopes = (response.syncScopes ?? []).filter(
+      (scope) =>
+        websocket.follows(scope) && !alreadyConfirmed(scope, mutationId)
+    )
+    if (scopes.length === 0 || mutationId === undefined) {
+      confirmOptimistic(optimistic)
+      setState(commandId, 'confirmed')
+      announce(commandId, 'confirmed', optimistic)
+    } else {
+      awaitingConfirmation.set(mutationId, {
+        commandId,
+        scopes: new Set(scopes),
+        optimistic,
+        timer: setTimeout(
+          () => confirmationLate(mutationId, 1),
+          CONFIRMATION_WAIT_MS
+        ),
+      })
+      countAwaiting()
+    }
+  }
+
+  // A wait that runs out while the socket is down starts again: the
+  // reconnect's pulls bring the confirming message, and until then the
+  // change stays marked as not yet confirmed.
+  function confirmationLate(mutationId: number, waits: number): void {
+    const awaiting = awaitingConfirmation.get(mutationId)
+    if (!awaiting) return
+    if (!isOnline()) {
+      awaiting.timer = setTimeout(
+        () => confirmationLate(mutationId, waits),
+        CONFIRMATION_WAIT_MS
+      )
+    } else if (waits === 1) {
+      // A scope left since (a workspace switch) never confirms it, and
+      // pulling it would follow it again
+      const websocket = useWebSocketStore()
+      for (const scope of awaiting.scopes) {
+        if (!websocket.follows(scope)) awaiting.scopes.delete(scope)
+      }
+      if (awaiting.scopes.size === 0) {
+        endAwaiting(mutationId)
+      } else {
+        for (const scope of awaiting.scopes) {
+          websocket.pullScope(scope)
+        }
+        awaiting.timer = setTimeout(
+          () => confirmationLate(mutationId, 2),
+          CONFIRMATION_WAIT_MS
+        )
+      }
+    } else {
+      console.warn(
+        `[CommandQueue] No sync message included mutation ${mutationId}; ending its pending state`
+      )
+      endAwaiting(mutationId)
+    }
+  }
+
+  function endAwaiting(mutationId: number): void {
+    const awaiting = awaitingConfirmation.get(mutationId)
+    if (!awaiting) return
+    clearTimeout(awaiting.timer)
+    awaitingConfirmation.delete(mutationId)
+    confirmOptimistic(awaiting.optimistic)
+    setState(awaiting.commandId, 'confirmed')
+    announce(awaiting.commandId, 'confirmed', awaiting.optimistic)
+    countAwaiting()
+  }
+
+  // How many applied requests still wait for their confirming sync message
+  const awaitingCount = ref(0)
+  function countAwaiting(): void {
+    awaitingCount.value = awaitingConfirmation.size
+  }
+
+  // The highest mutation each scope's sync messages included. The poke
+  // follows the commit, so that message can arrive before the response.
+  // This client's mutations apply in order, so a later one's state
+  // includes every earlier one's.
+  const confirmedUpTo = new Map<string, number>()
+
+  function alreadyConfirmed(
+    scope: string,
+    mutationId: number | undefined
+  ): boolean {
+    if (mutationId === undefined) return false
+    return (confirmedUpTo.get(scope) ?? 0) >= mutationId
+  }
+
+  function confirmFromSync(event: SyncApplied): void {
+    const highest = Math.max(0, ...event.confirmedMutations)
+    if (highest > (confirmedUpTo.get(event.scope) ?? 0)) {
+      confirmedUpTo.set(event.scope, highest)
+    }
+    for (const [mutationId, awaiting] of awaitingConfirmation) {
+      if (event.reset || event.confirmedMutations.includes(mutationId)) {
+        awaiting.scopes.delete(event.scope)
+      }
+      if (awaiting.scopes.size === 0) {
+        endAwaiting(mutationId)
+      }
+    }
+    countAwaiting()
+  }
+  onSyncApplied(confirmFromSync)
+
+  // OQ-7: only the sending tab sends; the others queue, tell it, and hear
+  // back how their commands ended (SYNC-G-901)
+  const tabs = tabCoordinator()
+  tabs.onBecomeSender(() => void processQueue())
+  tabs.onMessage((message: TabMessage) => {
+    if (message.type === 'enqueued') {
+      if (tabs.isSender()) void processQueue()
+    } else if (message.type === 'changed') {
+      void resyncPendingCount()
+      void refreshPending()
+      void getRejections().then((stored) => (rejections.value = stored))
+    } else if (message.outcome === 'confirmed') {
+      confirmOptimistic(message.optimistic as OptimisticRef | OptimisticRef[])
+    } else {
+      const refs = optimisticRefs(
+        message.optimistic as OptimisticRef | OptimisticRef[]
+      )
+      for (const ref of refs) rollbackOptimistic(ref)
+      clearPendingDestroysFor(refs)
+    }
+  })
+
+  function announce(
+    commandId: string,
+    outcome: 'confirmed' | 'rejected',
+    optimistic: OptimisticRef | OptimisticRef[] | undefined
+  ): void {
+    tabs.post({ type: 'outcome', commandId, outcome, optimistic })
+  }
+
   let retryTimer: ReturnType<typeof setTimeout> | null = null
+  let releaseTimer: ReturnType<typeof setTimeout> | null = null
   let retryDelayMs = BASE_RETRY_DELAY_MS
 
   // A working, authenticated WebSocket is the only reliable "we are online"
@@ -194,20 +584,28 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   // Reconnecting the WS already triggers processQueue() from the websocket
   // store's handleAuthenticated callback, so we don't need separate online
   // listeners here.
-  const isOnline = computed(() => useWebSocketStore().state === 'authenticated')
+  function isOnline(): boolean {
+    return useWebSocketStore().state === 'authenticated'
+  }
 
   // Arm a retry for queued commands. Only while the socket is up — when it
   // is down, the reconnect's processQueue trigger covers replay, and a
-  // timer would just burn failed fetches.
-  function scheduleRetry(): void {
+  // timer would just burn failed fetches. The same holds when the socket
+  // dropped after the retry was armed.
+  function scheduleRetry(retryAfterMs?: number): void {
     if (retryTimer !== null) return
-    if (!isOnline.value) return
+    if (!isOnline()) return
     retryScheduled.value = true
-    retryTimer = setTimeout(() => {
-      retryTimer = null
-      retryScheduled.value = false
-      void processQueue()
-    }, retryDelayMs)
+    retryTimer = setTimeout(
+      () => {
+        retryTimer = null
+        retryScheduled.value = false
+        if (isOnline()) {
+          void processQueue()
+        }
+      },
+      retryDelay(retryDelayMs, retryAfterMs)
+    )
     retryDelayMs = Math.min(retryDelayMs * 2, MAX_RETRY_DELAY_MS)
   }
 
@@ -220,7 +618,78 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     retryDelayMs = BASE_RETRY_DELAY_MS
   }
 
+  // Drain again when the earliest held command's window closes.
+  function scheduleRelease(commands: StoredCommand[]): void {
+    const now = Date.now()
+    const held = commands
+      .map((c) => c.notBefore ?? 0)
+      .filter((notBefore) => notBefore > now)
+    if (releaseTimer !== null) {
+      clearTimeout(releaseTimer)
+      releaseTimer = null
+    }
+    if (held.length > 0) {
+      releaseTimer = setTimeout(
+        () => {
+          releaseTimer = null
+          void processQueue()
+        },
+        Math.min(...held) - now
+      )
+    }
+  }
+
+  function isHeld(command: StoredCommand): boolean {
+    return (command.notBefore ?? 0) > Date.now()
+  }
+
+  // Store a command now and send it after `delayMs`, unless cancelHeld
+  // takes it back first.
+  async function hold(
+    method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
+    path: string,
+    delayMs: number,
+    body?: unknown,
+    optimistic?: OptimisticRef | OptimisticRef[]
+  ): Promise<string> {
+    const commandId = await addCommand({
+      method,
+      path,
+      body,
+      workspaceId: useWorkspaceStore().currentWorkspaceId ?? null,
+      optimistic,
+      protocolVersion: PROTOCOL_VERSION,
+      issuerUserId: queueOwner(),
+      notBefore: Date.now() + delayMs,
+    })
+    pendingCount.value++
+    setState(commandId, 'queued')
+    const destroyedIds = destroyedIdsOf(optimisticRefs(optimistic))
+    if (destroyedIds.length > 0) {
+      useObjectPoolStore().markPendingDestroy(destroyedIds)
+    }
+    scheduleRelease(await getPendingCommands())
+    if (!tabs.isSender()) tabs.post({ type: 'enqueued' })
+    return commandId
+  }
+
+  // True when the held command was taken back before anything sent it.
+  // Once its window closes a drain may have sent it, so it stays.
+  async function cancelHeld(commandId: string): Promise<boolean> {
+    const command = await getCommand(commandId)
+    if (command === undefined || !isHeld(command)) {
+      return false
+    }
+    await removeCommand(commandId)
+    pendingCount.value--
+    clearPendingDestroysFor(command.optimistic)
+    return true
+  }
+
   async function initialize(): Promise<void> {
+    rejections.value = await getRejections()
+    const knownClientId = await currentClientId()
+    if (knownClientId) useWebSocketStore().setClientId(knownClientId)
     const commands = await getPendingCommands()
     pendingCount.value = commands.length
 
@@ -229,6 +698,9 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     // dropped by the next (reconciliation) full sync while their create
     // commands are still waiting to replay.
     const pool = useObjectPoolStore()
+    // An overlay whose command is gone (confirmed or rejected while its
+    // overlay write was still debounced, then a reload) would never end.
+    pool.retainPending(pendingIdsOf(commands))
     for (const command of commands) {
       for (const ref of optimisticRefs(command.optimistic)) {
         if (ref.kind === 'create') {
@@ -250,16 +722,31 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     pendingCount.value = await dbCount()
   }
 
+  async function clientId(): Promise<string | undefined> {
+    return currentClientId()
+  }
+
+  // What IndexedDB holds, whether or not initialize() has run.
+  async function storedCount(): Promise<number> {
+    return dbCount()
+  }
+
   // Rows whose direct request is still in flight. processQueue must skip
   // them: replaying one duplicates the request and double-decrements
   // pendingCount when both paths succeed.
   const inFlightCommandIds = new Set<string>()
+  // A drain asked for while a direct request was in flight runs after it
+  let drainAfterInFlight = false
+  // The latest mutation this client has an outcome for, acknowledged on
+  // the next request so the server can forget the outcomes up to it
+  let lastOutcomeMutationId: number | undefined
 
   async function enqueue<T>(
     method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
     path: string,
     body?: unknown,
-    optimistic?: OptimisticRef | OptimisticRef[]
+    optimistic?: OptimisticRef | OptimisticRef[],
+    queueOptions: { contested?: boolean } = {}
   ): Promise<ApiResponse<T>> {
     const workspaceId = useWorkspaceStore().currentWorkspaceId ?? null
     // The rollback linkage is written atomically with the row — a linkage
@@ -274,8 +761,11 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       // Stamped so a future build replaying this row after a forced update
       // knows which protocol version wrote it (see StoredCommand).
       protocolVersion: PROTOCOL_VERSION,
+      issuerUserId: queueOwner(),
+      ...(queueOptions.contested ? { contested: true } : {}),
     })
     pendingCount.value++
+    setState(commandId, 'queued')
 
     // While a destroy is unresolved, suppress its objects in the pool so a
     // full sync can't resurrect them; cleared on success or permanent
@@ -285,43 +775,56 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       useObjectPoolStore().markPendingDestroy(destroyedIds)
     }
 
-    // Per-resource ordering: if an older command for the same resource is
-    // still queued (not in flight), executing this one directly could
-    // reach the server before the older write's replay — the stale write
-    // would land last and win. Queue this one behind it instead; the
-    // drain coalesces them and sends in order.
-    if (pendingCount.value > 1) {
-      const key = getResourceKey({
-        id: commandId,
-        method,
-        path,
-        body,
-        createdAt: 0,
-      })
-      if (key !== null && (await hasQueuedResourceConflict(key, commandId))) {
-        void processQueue()
-        throw new CommandQueuedError()
-      }
+    if (!tabs.isSender()) {
+      tabs.post({ type: 'enqueued' })
+      throw new CommandQueuedError()
+    }
+
+    // One command in flight at a time, in order (doc/sync/protocol-
+    // redesign.md, section 3): the server treats any number at or below the
+    // last one it processed as done, so a change that overtook an earlier
+    // one would make the earlier one look like a duplicate. Anything
+    // queued, draining or in flight goes first (SYNC-G-401).
+    if (
+      pendingCount.value > 1 ||
+      isProcessing.value ||
+      inFlightCommandIds.size > 0
+    ) {
+      void processQueue()
+      throw new CommandQueuedError()
     }
 
     inFlightCommandIds.add(commandId)
+    setState(commandId, 'sent')
 
+    let options: MutationOptions | undefined
     try {
+      options = await sendOptionsFor({
+        id: commandId,
+        protocolVersion: PROTOCOL_VERSION,
+        optimistic,
+      })
       const response = await executeRequest<T>(
         method,
         path,
         body,
-        idempotencyKeyFor([commandId]),
+        options,
         workspaceId
       )
+      settled(options)
       await removeCommand(commandId)
       pendingCount.value--
       retryDelayMs = BASE_RETRY_DELAY_MS
       clearPendingDestroysFor(optimistic)
+      attempts.delete(commandId)
+      awaitConfirmation(commandId, response, options, optimistic)
+      void refreshPending()
       return response
     } catch (e) {
       if (isRetryableError(e)) {
-        scheduleRetry()
+        failedAttempt(commandId)
+        scheduleRetry(retryAfterMsOf(e))
+        void refreshPending()
         throw new CommandQueuedError()
       }
       if (isAuthError(e)) {
@@ -335,6 +838,13 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       }
       // Server error — remove from queue and rethrow; the caller rolls the
       // optimistic state back, so the destroy suppression lifts too
+      if (options) settled(options)
+      attempts.delete(commandId)
+      setState(commandId, 'rejected')
+      await recordRejection(
+        { id: commandId, method, path, body, optimistic },
+        e
+      )
       clearPendingDestroysFor(optimistic)
       try {
         await removeCommand(commandId)
@@ -346,22 +856,51 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       throw e
     } finally {
       inFlightCommandIds.delete(commandId)
+      if (drainAfterInFlight) {
+        drainAfterInFlight = false
+        void processQueue()
+      }
     }
   }
 
-  // True when another queued (not in-flight) command targets the same
-  // resource as `key`.
-  async function hasQueuedResourceConflict(
-    key: string,
-    selfId: string
-  ): Promise<boolean> {
-    const commands = await getPendingCommands()
-    return commands.some(
-      (c) =>
-        c.id !== selfId &&
-        !inFlightCommandIds.has(c.id) &&
-        getResourceKey(c) === key
+  // Numbers the command on its first send (assignMutationId keeps them
+  // for every resend) and acknowledges the latest outcome this client has.
+  // Commands queued by a build from before mutation numbers also carry
+  // their old idempotency key, which the server still honours.
+  async function sendOptionsFor(command: {
+    id: string
+    protocolVersion?: number
+    clientId?: string
+    mutationId?: number
+    optimistic?: OptimisticRef | OptimisticRef[]
+  }): Promise<MutationOptions> {
+    const numbers =
+      command.clientId && command.mutationId
+        ? { clientId: command.clientId, mutationId: command.mutationId }
+        : await assignMutationId(command.id)
+    // Pulls carry it, so sync messages can say what they confirm
+    useWebSocketStore().setClientId(numbers.clientId)
+    const options: MutationOptions = {
+      syncMutation: { ...numbers, ackedMutationId: lastOutcomeMutationId },
+    }
+    if ((command.protocolVersion ?? 0) < MUTATION_NUMBERS_PROTOCOL_VERSION) {
+      options.idempotencyKey = command.id
+    }
+    const seen = optimisticRefs(command.optimistic).find(
+      (ref) => ref.kind === 'update' && ref.base
     )
+    if (seen?.kind === 'update' && seen.base) {
+      options.syncBase = {
+        objectType: seen.objectType,
+        objectId: seen.objectId,
+        values: seen.base,
+      }
+    }
+    return options
+  }
+
+  function settled(options: MutationOptions): void {
+    lastOutcomeMutationId = options.syncMutation?.mutationId
   }
 
   async function handleAuthError(): Promise<void> {
@@ -369,9 +908,33 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     await handleSessionExpired()
   }
 
-  async function processQueue(): Promise<void> {
+  // Signing out deletes the queue, so everything goes now: commands still
+  // in their undo window too, after any send already under way
+  async function sendEverythingNow(): Promise<void> {
+    await untilIdle()
+    await processQueue({ includeHeld: true })
+    await untilIdle()
+  }
+
+  async function untilIdle(): Promise<void> {
+    while (isProcessing.value || inFlightCommandIds.size > 0) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 50))
+    }
+  }
+
+  async function processQueue(
+    options: { includeHeld?: boolean } = {}
+  ): Promise<void> {
+    if (!tabs.isSender()) {
+      tabs.post({ type: 'enqueued' })
+      return
+    }
     if (isProcessing.value) {
       retryRequested.value = true
+      return
+    }
+    if (inFlightCommandIds.size > 0) {
+      drainAfterInFlight = true
       return
     }
     isProcessing.value = true
@@ -391,49 +954,75 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     // failure; rows left behind for other reasons (in-flight direct
     // requests) don't need one.
     let sawRetryableFailure = false
+    let retryAfterMs: number | undefined
 
+    const drainStarted = Date.now()
+    let sent = 0
     try {
       do {
         retryRequested.value = false
-        const commands = (await getPendingCommands()).filter(
-          (c) => !inFlightCommandIds.has(c.id)
+        const stored = await getPendingCommands()
+        scheduleRelease(stored)
+        const owner = queueOwner()
+        const commands = stored.filter(
+          (c) =>
+            !inFlightCommandIds.has(c.id) &&
+            (options.includeHeld || !isHeld(c)) &&
+            (!c.issuerUserId || c.issuerUserId === owner)
         )
         const commandsById = new Map(commands.map((c) => [c.id, c]))
-        const coalesced = coalesceCommands(commands)
+        // Never merged: a command that may have reached the server must be
+        // resent as itself (SYNC-G-107)
+        const coalesced = commands.map((c) => ({
+          method: c.method,
+          path: c.path,
+          body: c.body,
+          workspaceId: c.workspaceId,
+          protocolVersion: c.protocolVersion,
+          clientId: c.clientId,
+          mutationId: c.mutationId,
+          originalIds: [c.id],
+        }))
 
-        // Remove cancelled-out commands from IndexedDB immediately
-        const survivingIds = new Set(coalesced.flatMap((c) => c.originalIds))
-        for (const cmd of commands) {
-          if (!survivingIds.has(cmd.id)) {
-            // Cancelled out (e.g. POST+DELETE) — nothing will replay, so
-            // lift any destroy suppression its refs held
-            clearPendingDestroysFor(cmd.optimistic)
-            await removeCommand(cmd.id)
-            pendingCount.value--
-            await new Promise<void>((r) => setTimeout(r, 0))
-          }
-        }
-
-        // Execute coalesced commands, removing original IDs on success
+        // Execute commands in order, removing each on success
+        progress.value = { total: coalesced.length, done: 0 }
         for (const command of coalesced) {
           // Yield to the event loop between commands so the browser can paint
           // frames and handle user input during a long offline replay.
           await new Promise<void>((r) => setTimeout(r, 0))
+          const options = await sendOptionsFor({
+            id: command.originalIds[0]!,
+            protocolVersion: command.protocolVersion,
+            clientId: command.clientId,
+            mutationId: command.mutationId,
+            optimistic: commandsById.get(command.originalIds[0]!)?.optimistic,
+          })
+          setState(command.originalIds[0]!, 'sent')
           try {
-            await executeRequest(
+            const response = await executeRequest(
               command.method,
               command.path,
               command.body,
-              idempotencyKeyFor(command.originalIds),
+              options,
               command.workspaceId ?? null
             )
+            settled(options)
             for (const id of command.originalIds) {
               clearPendingDestroysFor(commandsById.get(id)?.optimistic)
+              attempts.delete(id)
+              awaitConfirmation(
+                id,
+                response,
+                options,
+                commandsById.get(id)?.optimistic
+              )
               await removeCommand(id)
               await new Promise<void>((r) => setTimeout(r, 0))
             }
             pendingCount.value -= command.originalIds.length
             retryDelayMs = BASE_RETRY_DELAY_MS
+            advanceProgress()
+            sent++
           } catch (e) {
             if (isAuthError(e)) {
               // Session expired — keep commands, redirect to login
@@ -451,14 +1040,23 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
               // Still offline (or the backend is mid-deploy) — stop
               // processing; the queue replays on the next trigger.
               sawRetryableFailure = true
+              retryAfterMs = retryAfterMsOf(e)
+              failedAttempt(command.originalIds[0]!)
               break
             }
+            settled(options)
             // Permanent server rejection — undo whatever optimistic state
             // the original commands registered and record the failures for
             // the combined toast below. Counted per original command (one
             // user change), not per coalesced group and not per ref — a
             // composite linkage still rolls back all of its refs.
+            advanceProgress()
             for (const id of command.originalIds) {
+              const original = commandsById.get(id)
+              attempts.delete(id)
+              setState(id, 'rejected')
+              announce(id, 'rejected', original?.optimistic)
+              if (original) await recordRejection(original, e)
               const refs = optimisticRefs(commandsById.get(id)?.optimistic)
               if (refs.length > 0) {
                 for (const ref of refs) {
@@ -498,7 +1096,16 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
         }
       }
       isProcessing.value = false
+      progress.value = null
+      if (sent > 0) {
+        reportSyncEvent('replay', {
+          count: sent,
+          ms: Date.now() - drainStarted,
+        })
+      }
       await resyncPendingCount()
+      await refreshPending()
+      tabs.post({ type: 'changed' })
       if (pendingCount.value === 0) {
         // Fully drained — disarm any pending retry and reset the backoff
         clearRetry()
@@ -506,12 +1113,16 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
         // A retryable failure left commands behind — make sure a retry is
         // armed; a no-op when the socket is down, since the reconnect
         // trigger covers that case.
-        scheduleRetry()
+        scheduleRetry(retryAfterMs)
       }
     }
   }
 
   async function reset(): Promise<void> {
+    if (releaseTimer !== null) {
+      clearTimeout(releaseTimer)
+      releaseTimer = null
+    }
     await clearAll()
     pendingCount.value = 0
     isProcessing.value = false
@@ -529,35 +1140,45 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     pendingCount,
     isProcessing,
     retryScheduled,
-    isOnline,
     initialize,
+    storedCount,
+    clientId,
+    rejections,
+    acknowledgeRejection,
+    retryRejection,
+    mutationState,
+    awaitingCount,
+    pendingList,
+    refreshPending,
+    progress,
     enqueue,
+    hold,
+    cancelHeld,
     processQueue,
+    sendEverythingNow,
     reset,
     $reset,
   }
 })
 
-// Exported for tests. The key for a coalesced command is the sorted set of
-// its source command ids joined with a comma. Each source id is a UUID
-// generated at enqueue time and persisted in IndexedDB, so the derived key
-// is stable across retries of the same logical operation. A retry that
-// follows a *different* coalescing pass (new commands queued during the
-// offline window) produces a different key and is treated as a fresh
-// request — acceptable because the routes the queue retries are themselves
-// idempotent at the row level.
-export function idempotencyKeyFor(originalIds: string[]): string {
-  return [...originalIds].sort().join(',')
+// Who the queue belongs to: auth.ts keeps this marker for the signed-in
+// user, and keeps it across an expired session with the queue
+const QUEUE_OWNER_KEY = 'tayaway_last_user_id'
+
+function queueOwner(): string | null {
+  return localStorage.getItem(QUEUE_OWNER_KEY)
 }
+
+// The protocol version from which queued commands carry mutation numbers
+const MUTATION_NUMBERS_PROTOCOL_VERSION = 3
 
 async function executeRequest<T>(
   method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   path: string,
-  body?: unknown,
-  idempotencyKey?: string,
+  body: unknown,
+  opts: MutationOptions,
   workspaceId?: string | null
 ): Promise<ApiResponse<T>> {
-  const opts = idempotencyKey ? { idempotencyKey } : undefined
   let response: ApiResponse<T>
   try {
     response =

@@ -34,7 +34,7 @@ describe('handleUpdateRequired', () => {
     vi.restoreAllMocks()
   })
 
-  it('raises the blocking update-required flag', async () => {
+  it('[SYNC-G-802] raises the blocking update-required flag', async () => {
     const { handleUpdateRequired, updateRequired } = await importModule()
     expect(updateRequired.value).toBe(false)
 

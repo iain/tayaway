@@ -31,6 +31,27 @@
   </article>
 
   <article>
+    <h2>Sync</h2>
+    <div class="stats">
+      <div class="stat"><div class="value"><%= @sync[:clients] %></div><div class="label">clients</div></div>
+      <% %w[rejection apply_failure divergence stuck storage_lost].each do |kind| %>
+        <% count = @sync[:reports_24h].fetch(kind, 0) %>
+        <div class="stat"><div class="value<%= count.zero? ? "" : " warn" %>"><%= count %></div><div class="label"><%= kind.tr("_", " ") %> (24h)</div></div>
+      <% end %>
+    </div>
+    <% if @sync[:troubled].any? %>
+      <table>
+        <thead><tr><th>Client</th><th>User</th><th class="num">Reports (24h)</th></tr></thead>
+        <tbody>
+          <% @sync[:troubled].each do |row| %>
+            <tr><td><code><%= row[:client_id] %></code></td><td><code><%= row[:user_id] %></code></td><td class="num"><%= row[:reports] %></td></tr>
+          <% end %>
+        </tbody>
+      </table>
+    <% end %>
+  </article>
+
+  <article>
     <h2>Client versions</h2>
     <p class="muted">Min supported: v<%= @versions[:min_supported] %> · active sessions by newest advertised version</p>
     <% if @versions[:buckets].any? %>

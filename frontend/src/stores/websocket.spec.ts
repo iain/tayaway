@@ -14,6 +14,8 @@ import {
   makeDatePoll,
   makeDateRange,
   makeVote,
+  makeWorkspace,
+  makeMember,
 } from '@/test/factories'
 
 // ---- WebSocket mock --------------------------------------------------------
@@ -95,6 +97,12 @@ const updateRequiredMocks = vi.hoisted(() => ({
 vi.mock('@/api/updateRequired', () => ({
   handleUpdateRequired: updateRequiredMocks.handleUpdateRequired,
 }))
+
+const reporter = vi.hoisted(() => ({
+  reportSyncEvent: vi.fn(),
+  flushSyncReports: vi.fn(async () => {}),
+}))
+vi.mock('@/api/syncReporter', () => reporter)
 
 vi.mock('@/router', () => ({
   default: { push: vi.fn() },
@@ -284,9 +292,55 @@ describe('useWebSocketStore — connection logging', () => {
   })
 })
 
+describe('useWebSocketStore — reconnect spread', () => {
+  beforeEach(() => {
+    installWebSocketMock()
+    vi.spyOn(console, 'info').mockImplementation(() => {})
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.useFakeTimers()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+    vi.resetModules()
+  })
+
+  // How long a client waits before its sixth reconnect attempt.
+  async function sixthReconnectDelay(random: number): Promise<number> {
+    setActivePinia(createPinia())
+    vi.spyOn(Math, 'random').mockReturnValue(random)
+    const { useWebSocketStore } = await import('./websocket')
+    await useWebSocketStore().connect()
+
+    let delay = 0
+    for (let attempt = 1; attempt <= 6; attempt++) {
+      const failed = lastSocket
+      failed.onclose!(new CloseEvent('close', { code: 1006 }))
+      delay = 0
+      while (lastSocket === failed && delay < 120_000) {
+        await vi.advanceTimersByTimeAsync(100)
+        delay += 100
+      }
+    }
+    useWebSocketStore().disconnect()
+    vi.resetModules()
+    return delay
+  }
+
+  // After a deploy every client loses its socket at once; capped backoff
+  // alone would bring them all back in the same second.
+  it('[SYNC-G-1108] spreads reconnects over a large part of the backoff', async () => {
+    const earliest = await sixthReconnectDelay(0)
+    const latest = await sixthReconnectDelay(0.999)
+
+    expect(latest - earliest).toBeGreaterThanOrEqual(latest / 2)
+  })
+})
+
 // ---- Cascade delete tests --------------------------------------------------
 
-describe('websocket store — cascade delete', () => {
+describe('[SYNC-G-303] websocket store — cascade delete', () => {
   beforeEach(async () => {
     installWebSocketMock()
     setActivePinia(createPinia())
@@ -564,208 +618,621 @@ describe('useWebSocketStore — sync scope routing', () => {
   })
 })
 
-// ---- reconciliation cursor tests --------------------------------------------
+// ---- pulling scopes (protocol 3) ---------------------------------------------
 
-describe('useWebSocketStore — reconciliation cursor', () => {
+describe('useWebSocketStore — pulling scopes', () => {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let store: any
 
   beforeEach(async () => {
     installWebSocketMock()
     setActivePinia(createPinia())
-    localStorage.setItem('current_workspace_id', 'ws-1')
     const { useWebSocketStore } = await import('./websocket')
     store = useWebSocketStore()
   })
 
   afterEach(() => {
-    localStorage.removeItem('current_workspace_id')
+    vi.useRealTimers()
     vi.restoreAllMocks()
     vi.resetModules()
   })
 
-  function hoursAgo(h: number): string {
-    return new Date(Date.now() - h * 60 * 60 * 1000).toISOString()
+  function receive(message: Record<string, unknown>): void {
+    lastSocket.onmessage!({ data: JSON.stringify(message) } as MessageEvent)
   }
 
-  it('connects with the partial-sync cursor while the last full sync is fresh', async () => {
-    store.restoreSyncTimestamp('ws-1', hoursAgo(1))
-    store.restoreFullSyncTimestamp('ws-1', hoursAgo(2))
+  function authenticate(): void {
+    receive({ type: 'authenticated', userId: 'u1', workspaceIds: ['ws-1'] })
+  }
 
+  function sent(type: string): Record<string, unknown>[] {
+    return lastSocket.send.mock.calls
+      .map((c: unknown[]) => JSON.parse(c[0] as string))
+      .filter((m: { type: string }) => m.type === type)
+  }
+
+  function syncMessage(overrides: Record<string, unknown>) {
+    return {
+      type: 'sync',
+      scope: 'workspace:ws-1',
+      from: null,
+      to: 'c1',
+      reset: true,
+      syncedAt: '2026-07-12T10:00:00.000Z',
+      objects: [],
+      deleted: [],
+      mutations: [],
+      ...overrides,
+    }
+  }
+
+  it('pulls its own scope and the current workspace once authenticated', async () => {
     await store.connect()
+    authenticate()
 
-    expect(lastSocket.url).toContain('since=')
+    expect(sent('pull')).toEqual([
+      { type: 'pull', scope: 'user:u1', cursor: null, firstLoad: true },
+      { type: 'pull', scope: 'workspace:ws-1', cursor: null, firstLoad: true },
+    ])
   })
 
-  // A full sync is the only authoritative repair for drift (missed
-  // broadcasts, lost tombstones, zombies) — cap how long a client can go
-  // without one.
-  it('omits the cursor to request a full sync when the last one is older than the interval', async () => {
-    store.restoreSyncTimestamp('ws-1', hoursAgo(1))
-    store.restoreFullSyncTimestamp('ws-1', hoursAgo(48))
+  it('pulls from the cursor restored from the cache', async () => {
+    store.restoreCursor('workspace:ws-1', 'cached-cursor')
+    await store.connect()
+    authenticate()
 
+    expect(sent('pull')).toContainEqual({
+      type: 'pull',
+      scope: 'workspace:ws-1',
+      cursor: 'cached-cursor',
+    })
+  })
+
+  it('[SYNC-G-313] leaves the periodic full sync to the server, whatever the phone clock says', async () => {
+    vi.useFakeTimers({ now: Date.now() - 2 * 24 * 60 * 60 * 1000 })
+    store.restoreCursor('workspace:ws-1', 'cached-cursor')
     await store.connect()
 
     expect(lastSocket.url).not.toContain('since=')
+    authenticate()
+    expect(sent('pull')).toContainEqual(
+      expect.objectContaining({ cursor: 'cached-cursor' })
+    )
   })
 
-  it('omits the cursor when no full sync has ever been recorded', async () => {
-    store.restoreSyncTimestamp('ws-1', hoursAgo(1))
-
+  it('replaces the scope on a reset and keeps the new cursor', async () => {
     await store.connect()
-
-    expect(lastSocket.url).not.toContain('since=')
-  })
-
-  it('records the full-sync timestamp from a full sync payload', async () => {
-    await store.connect()
-    lastSocket.onmessage!({
-      data: JSON.stringify({
-        type: 'sync',
-        data: {
-          syncType: 'full',
-          syncedAt: '2026-07-12T10:00:00.000Z',
-          workspaceId: 'ws-1',
-          objects: [],
-        },
-      }),
-    } as MessageEvent)
-
-    expect(store.getFullSyncedAt('ws-1')).toBe('2026-07-12T10:00:00.000Z')
-  })
-
-  // Every sync-request path must consult the cadence — the reconnect
-  // fallback (no initialWorkspaceId from the server) is one of them.
-  it('applies the cadence to the reconnect fallback sync request', async () => {
-    store.restoreSyncTimestamp('ws-1', hoursAgo(1))
-    store.restoreFullSyncTimestamp('ws-1', hoursAgo(48))
-    await store.connect()
-
-    lastSocket.onmessage!({
-      data: JSON.stringify({
-        type: 'authenticated',
-        userId: 'u1',
-        workspaceIds: ['ws-1'],
-      }),
-    } as MessageEvent)
-
-    const requests = lastSocket.send.mock.calls
-      .map((call) => JSON.parse(call[0] as string))
-      .filter((m: { type: string }) => m.type === 'switch_workspace')
-    expect(requests).toHaveLength(1)
-    expect(requests[0].since).toBeNull()
-  })
-
-  // A pinned tab or kiosk never reconnects, never switches workspace, and
-  // never flips visibility — the ping tick is its only recurring moment,
-  // so the cadence check rides on it.
-  it('requests an overdue reconciliation from the ping tick', async () => {
-    vi.useFakeTimers()
-    store.restoreSyncTimestamp('ws-1', hoursAgo(1))
-    store.restoreFullSyncTimestamp('ws-1', hoursAgo(48))
-    await store.connect()
-    lastSocket.onmessage!({
-      data: JSON.stringify({
-        type: 'authenticated',
-        userId: 'u1',
-        workspaceIds: ['ws-1'],
-        initialWorkspaceId: 'ws-1',
-      }),
-    } as MessageEvent)
-    await vi.advanceTimersByTimeAsync(0)
-    lastSocket.send.mockClear()
-
-    // Answer each tick's ping so the pong watchdog doesn't reconnect out
-    // from under the healthy pinned-tab scenario this test describes.
-    await vi.advanceTimersByTimeAsync(10_000)
-    lastSocket.onmessage!({
-      data: JSON.stringify({ type: 'pong' }),
-    } as MessageEvent)
-
-    const requests = lastSocket.send.mock.calls
-      .map((call) => JSON.parse(call[0] as string))
-      .filter((m: { type: string }) => m.type === 'switch_workspace')
-    expect(requests).toHaveLength(1)
-    expect(requests[0].since).toBeNull()
-
-    // Later ticks are throttled — no request spam while the sync is pending
-    lastSocket.send.mockClear()
-    await vi.advanceTimersByTimeAsync(10_000)
-    lastSocket.onmessage!({
-      data: JSON.stringify({ type: 'pong' }),
-    } as MessageEvent)
-    const repeat = lastSocket.send.mock.calls
-      .map((call) => JSON.parse(call[0] as string))
-      .filter((m: { type: string }) => m.type === 'switch_workspace')
-    expect(repeat).toHaveLength(0)
-    vi.useRealTimers()
-  })
-
-  // Cursors must advance only after the payload actually applied — an
-  // exception mid-apply with an advanced cursor permanently skips the
-  // failed window on every later partial sync.
-  it('does not advance the cursor when applying the sync throws', async () => {
-    await store.connect()
+    authenticate()
     const pool = useObjectPoolStore()
-    vi.spyOn(pool, 'applyUpdate').mockImplementation(() => {
-      throw new Error('malformed payload')
+    pool.importObjects([makeEvent({ id: 'evt-stale' })], {
+      scope: Scope.workspace('ws-1'),
     })
 
-    expect(() =>
-      lastSocket.onmessage!({
-        data: JSON.stringify({
-          type: 'sync',
-          data: {
-            syncType: 'full',
-            syncedAt: '2026-07-12T10:00:00.000Z',
-            workspaceId: 'ws-1',
-            objects: [],
-          },
-        }),
-      } as MessageEvent)
-    ).toThrow('malformed payload')
+    receive(syncMessage({ objects: [makeEvent({ id: 'evt-fresh' })] }))
 
-    expect(store.getSyncedAt('ws-1')).toBeUndefined()
-    expect(store.getFullSyncedAt('ws-1')).toBeUndefined()
+    expect(pool.get('event', 'evt-stale')).toBeUndefined()
+    expect(pool.get('event', 'evt-fresh')).toBeDefined()
+    expect(store.getCursor('workspace:ws-1')).toBe('c1')
+    expect(store.getSyncedAt('ws-1')).toBe('2026-07-12T10:00:00.000Z')
+    expect(store.hasSynced).toBe(true)
   })
 
-  it('requests a reconciliation sync when the tab becomes visible, throttled', async () => {
-    vi.useFakeTimers()
-    store.restoreSyncTimestamp('ws-1', hoursAgo(1))
-    store.restoreFullSyncTimestamp('ws-1', hoursAgo(2))
+  it('merges a message that follows on from its cursor', async () => {
     await store.connect()
-    lastSocket.onmessage!({
-      data: JSON.stringify({
-        type: 'authenticated',
-        userId: 'u1',
-        workspaceIds: ['ws-1'],
-        initialWorkspaceId: 'ws-1',
+    authenticate()
+    const pool = useObjectPoolStore()
+    receive(syncMessage({ objects: [makeEvent({ id: 'evt-1' })] }))
+
+    receive(
+      syncMessage({
+        from: 'c1',
+        to: 'c2',
+        reset: false,
+        objects: [makeEvent({ id: 'evt-2' })],
+        deleted: [{ objectType: 'event', id: 'evt-1' }],
+      })
+    )
+
+    expect(pool.get('event', 'evt-1')).toBeUndefined()
+    expect(pool.get('event', 'evt-2')).toBeDefined()
+    expect(store.getCursor('workspace:ws-1')).toBe('c2')
+  })
+
+  it('[SYNC-G-312] ignores a message that does not follow on, and pulls again from its cursor', async () => {
+    await store.connect()
+    authenticate()
+    const pool = useObjectPoolStore()
+    receive(syncMessage({}))
+    lastSocket.send.mockClear()
+
+    receive(
+      syncMessage({
+        from: 'c-other',
+        to: 'c3',
+        reset: false,
+        objects: [makeEvent({ id: 'evt-skipped' })],
+      })
+    )
+
+    expect(pool.get('event', 'evt-skipped')).toBeUndefined()
+    expect(store.getCursor('workspace:ws-1')).toBe('c1')
+    expect(sent('pull')).toEqual([
+      { type: 'pull', scope: 'workspace:ws-1', cursor: 'c1' },
+    ])
+  })
+
+  it('[SYNC-G-317] applies the rest of a message when one change cannot be applied', async () => {
+    await store.connect()
+    authenticate()
+    receive(syncMessage({}))
+    const pool = useObjectPoolStore()
+    const apply = pool.applyUpdate.bind(pool)
+    vi.spyOn(pool, 'applyUpdate').mockImplementation((scope, update) => {
+      if (
+        update.kind === 'merge' &&
+        update.objects?.some((o) => o.id === 'evt-bad')
+      ) {
+        throw new Error('apply failed')
+      }
+      apply(scope, update)
+    })
+
+    receive(
+      syncMessage({
+        from: 'c1',
+        to: 'c2',
+        reset: false,
+        objects: [makeEvent({ id: 'evt-bad' }), makeEvent({ id: 'evt-good' })],
+      })
+    )
+
+    expect(pool.get('event', 'evt-good')).toBeDefined()
+    expect(store.getCursor('workspace:ws-1')).toBe('c2')
+    expect(store.possiblyStale).toBe(true)
+    expect(store.syncProblems).toEqual([
+      expect.objectContaining({
+        scope: 'workspace:ws-1',
+        objectType: 'event',
+        id: 'evt-bad',
       }),
-    } as MessageEvent)
-    await vi.advanceTimersByTimeAsync(0)
+    ])
+  })
+
+  it('[SYNC-G-317] records a change of a type it does not know, and goes on', async () => {
+    await store.connect()
+    authenticate()
+    receive(syncMessage({}))
+
+    receive(
+      syncMessage({
+        from: 'c1',
+        to: 'c2',
+        reset: false,
+        objects: [
+          {
+            id: 'x-1',
+            objectType: 'hologram',
+            updatedAt: '2026-01-01T00:00:00Z',
+          },
+        ],
+      })
+    )
+
+    expect(store.getCursor('workspace:ws-1')).toBe('c2')
+    expect(store.syncProblems).toEqual([
+      expect.objectContaining({ objectType: 'hologram', id: 'x-1' }),
+    ])
+  })
+
+  it('is no longer possibly out of date once a reset of that scope applies', async () => {
+    await store.connect()
+    authenticate()
+    receive(syncMessage({}))
+    receive(
+      syncMessage({
+        from: 'c1',
+        to: 'c2',
+        reset: false,
+        objects: [
+          {
+            id: 'x-1',
+            objectType: 'hologram',
+            updatedAt: '2026-01-01T00:00:00Z',
+          },
+        ],
+      })
+    )
+
+    receive(syncMessage({ to: 'c3' }))
+
+    expect(store.possiblyStale).toBe(false)
+  })
+
+  it('puts its own scope in the personal part of the pool', async () => {
+    await store.connect()
+    authenticate()
+    const pool = useObjectPoolStore()
+
+    receive(
+      syncMessage({
+        scope: 'user:u1',
+        objects: [makeEvent({ id: 'personal-1' })],
+      })
+    )
+
+    expect(pool.scopesOf('personal-1')).toEqual([Scope.personal()])
+    expect(store.hasSynced).toBe(false)
+  })
+
+  it('pulls a workspace when switching to it', async () => {
+    await store.connect()
+    authenticate()
     lastSocket.send.mockClear()
+
+    store.sendSwitchWorkspace('ws-2')
+
+    expect(sent('pull')).toEqual([
+      { type: 'pull', scope: 'workspace:ws-2', cursor: null, firstLoad: true },
+    ])
+  })
+
+  // Followed, every change there would still cost the server a pull
+  it('stops following the workspace it leaves', async () => {
+    await store.connect()
+    authenticate()
+
+    store.sendSwitchWorkspace('ws-2')
+
+    expect(sent('unfollow')).toEqual([
+      { type: 'unfollow', scope: 'workspace:ws-1' },
+    ])
+  })
+
+  it('[SYNC-G-312] pulls again after a quiet minute, in case a poke was lost', async () => {
+    vi.useFakeTimers()
+    await store.connect()
+    authenticate()
+    lastSocket.send.mockClear()
+
+    // Answer each ping, or the watchdog reconnects
+    async function quietSeconds(seconds: number) {
+      for (let i = 0; i < seconds / 10; i++) {
+        await vi.advanceTimersByTimeAsync(10_000)
+        receive({ type: 'pong' })
+      }
+    }
+
+    await quietSeconds(30)
+    expect(sent('pull')).toEqual([])
+
+    await quietSeconds(40)
+    expect(sent('pull').map((m) => m.scope)).toEqual([
+      'user:u1',
+      'workspace:ws-1',
+    ])
+  })
+
+  it('[SYNC-G-403] names its client in pulls, so messages can say what they confirm', async () => {
+    await store.connect()
+    authenticate()
+    lastSocket.send.mockClear()
+
+    store.setClientId('client-1')
+
+    expect(sent('pull')).toContainEqual({
+      type: 'pull',
+      scope: 'workspace:ws-1',
+      cursor: null,
+      clientId: 'client-1',
+      firstLoad: true,
+    })
+  })
+
+  it('[SYNC-G-403] reports what each applied message confirmed', async () => {
+    const { onSyncApplied } = await import('@/api/syncEvents')
+    const seen: unknown[] = []
+    const stop = onSyncApplied((event) => seen.push(event))
+    await store.connect()
+    authenticate()
+
+    receive(syncMessage({ reset: false, from: null, confirmedMutations: [4] }))
+    stop()
+
+    expect(seen).toEqual([
+      { scope: 'workspace:ws-1', confirmedMutations: [4], reset: false },
+    ])
+  })
+
+  it('[SYNC-G-1004] remembers who changed each object', async () => {
+    await store.connect()
+    authenticate()
+
+    receive(syncMessage({ changedBy: { 'evt-1': 'u2' } }))
+
+    expect(store.changedBy['evt-1']).toMatchObject({ userId: 'u2' })
+  })
+
+  it('[SYNC-G-804] rebuilds every followed scope from the server on request', async () => {
+    store.restoreCursor('workspace:ws-1', 'cached-cursor')
+    await store.connect()
+    authenticate()
+    lastSocket.send.mockClear()
+
+    store.rebuildFromServer()
+
+    expect(sent('pull')).toEqual([
+      { type: 'pull', scope: 'user:u1', cursor: null, firstLoad: true },
+      { type: 'pull', scope: 'workspace:ws-1', cursor: null, firstLoad: true },
+    ])
+  })
+
+  describe('losing access', () => {
+    async function inWorkspaceBeta() {
+      await store.connect()
+      authenticate()
+      const pool = useObjectPoolStore()
+      receive(
+        syncMessage({
+          scope: 'user:u1',
+          to: 'u1-c1',
+          objects: [makeWorkspace({ id: 'ws-2', name: 'Beta' })],
+        })
+      )
+      pool.importObjects([makeEvent({ id: 'evt-beta' })], {
+        scope: Scope.workspace('ws-2'),
+      })
+      return pool
+    }
+
+    async function toasts() {
+      const { useNotificationsStore } = await import('./notifications')
+      return useNotificationsStore().notifications.map((n) => n.message)
+    }
+
+    it('[SYNC-G-701] removes a workspace the user lost access to, and says so', async () => {
+      const pool = await inWorkspaceBeta()
+
+      receive(
+        syncMessage({
+          scope: 'user:u1',
+          from: 'u1-c1',
+          to: 'u1-c2',
+          reset: false,
+          deleted: [{ objectType: 'workspace', id: 'ws-2' }],
+        })
+      )
+
+      expect(pool.get('event', 'evt-beta')).toBeUndefined()
+      expect(await toasts()).toContain('You no longer have access to Beta.')
+    })
+
+    it("[SYNC-G-701] says when it was the user's own change", async () => {
+      await inWorkspaceBeta()
+
+      receive(
+        syncMessage({
+          scope: 'user:u1',
+          from: 'u1-c1',
+          to: 'u1-c2',
+          reset: false,
+          deleted: [{ objectType: 'workspace', id: 'ws-2' }],
+          changedBy: { 'ws-2': 'u1' },
+        })
+      )
+
+      expect(await toasts()).toContain('You left Beta.')
+    })
+
+    it('[SYNC-G-701] treats a refused workspace pull as lost access', async () => {
+      const pool = await inWorkspaceBeta()
+
+      receive({ type: 'sync_error', scope: 'workspace:ws-2', message: 'nope' })
+
+      expect(pool.get('event', 'evt-beta')).toBeUndefined()
+    })
+  })
+
+  it("[SYNC-G-702] reloads a workspace when the user's own membership in it changes", async () => {
+    await store.connect()
+    authenticate()
+    receive(syncMessage({}))
+    lastSocket.send.mockClear()
+
+    receive(
+      syncMessage({
+        from: 'c1',
+        to: 'c2',
+        reset: false,
+        objects: [
+          makeMember({ userId: 'u1', workspaceId: 'ws-1', role: 'admin' }),
+        ],
+      })
+    )
+
+    expect(sent('pull')).toEqual([
+      { type: 'pull', scope: 'workspace:ws-1', cursor: null },
+    ])
+  })
+
+  describe('initial sync', () => {
+    it('[SYNC-G-204] asks for a first load when it holds nothing for a scope', async () => {
+      await store.connect()
+      authenticate()
+
+      expect(sent('pull')).toContainEqual(
+        expect.objectContaining({ scope: 'workspace:ws-1', firstLoad: true })
+      )
+    })
+
+    it('[SYNC-G-204] names the event a deep link points at in a first load', async () => {
+      const id = '0b5c3a7e-1111-4222-8333-444455556666'
+      window.history.pushState({}, '', `/events/${id}/expenses`)
+      await store.connect()
+      authenticate()
+      window.history.pushState({}, '', '/')
+
+      expect(sent('pull')).toContainEqual(
+        expect.objectContaining({ scope: 'workspace:ws-1', focusEventId: id })
+      )
+    })
+
+    it('[SYNC-G-205] counts nothing as complete before anything arrived', async () => {
+      await store.connect()
+      authenticate()
+
+      expect(store.isComplete('workspace:ws-1', 'event')).toBe(false)
+    })
+
+    it('[SYNC-G-206] knows which collections of a scope have arrived', async () => {
+      await store.connect()
+      authenticate()
+
+      receive(
+        syncMessage({
+          to: null,
+          complete: false,
+          completeTypes: ['workspace', 'member', 'event'],
+          objects: [makeEvent({ id: 'evt-1' })],
+        })
+      )
+      expect(store.isComplete('workspace:ws-1', 'event')).toBe(true)
+      expect(store.isComplete('workspace:ws-1', 'expense')).toBe(false)
+      expect(store.hasSynced).toBe(true)
+      expect(store.getCursor('workspace:ws-1')).toBeUndefined()
+
+      receive(
+        syncMessage({ reset: false, from: null, to: 'c1', complete: true })
+      )
+      expect(store.isComplete('workspace:ws-1', 'expense')).toBe(true)
+      expect(store.getCursor('workspace:ws-1')).toBe('c1')
+      expect(useObjectPoolStore().get('event', 'evt-1')).toBeDefined()
+    })
+  })
+
+  it('[SYNC-G-1102] reports a change it could not apply, and a divergence', async () => {
+    await store.connect()
+    authenticate()
+    receive(syncMessage({}))
+
+    receive(
+      syncMessage({
+        from: 'c1',
+        to: 'c2',
+        reset: false,
+        objects: [
+          {
+            id: 'x',
+            objectType: 'hologram',
+            updatedAt: '2026-01-01T00:00:00Z',
+          },
+        ],
+        checksum: 'not-ours',
+      })
+    )
+    await vi.waitFor(() =>
+      expect(reporter.reportSyncEvent).toHaveBeenCalledWith('divergence', {
+        scopeKind: 'workspace',
+      })
+    )
+
+    expect(reporter.reportSyncEvent).toHaveBeenCalledWith('apply_failure', {
+      objectType: 'hologram',
+    })
+  })
+
+  it('[SYNC-G-1102] sends its reports on the ping tick, at most once a minute', async () => {
+    vi.useFakeTimers()
+    await store.connect()
+    authenticate()
+    reporter.flushSyncReports.mockClear()
+
+    for (let i = 0; i < 7; i++) {
+      await vi.advanceTimersByTimeAsync(10_000)
+      receive({ type: 'pong' })
+    }
+
+    expect(reporter.flushSyncReports).toHaveBeenCalledTimes(1)
+  })
+
+  it('knows which scopes it follows', async () => {
+    await store.connect()
+    authenticate()
+
+    expect(store.follows('workspace:ws-1')).toBe(true)
+    expect(store.follows('user:u1')).toBe(true)
+    expect(store.follows('workspace:ws-2')).toBe(false)
+  })
+
+  it('[SYNC-G-313] asks for a checksum of its workspace every six hours', async () => {
+    await store.connect()
+    authenticate()
+    lastSocket.send.mockClear()
+    vi.useFakeTimers({ now: Date.now() + 6 * 60 * 60 * 1000, toFake: ['Date'] })
+    Object.defineProperty(document, 'visibilityState', {
+      value: 'visible',
+      configurable: true,
+    })
 
     document.dispatchEvent(new Event('visibilitychange'))
 
-    const syncRequests = lastSocket.send.mock.calls
-      .map((call) => JSON.parse(call[0] as string))
-      .filter((m: { type: string }) => m.type === 'switch_workspace')
-    expect(syncRequests).toHaveLength(1)
-    expect(syncRequests[0]).toMatchObject({ workspaceId: 'ws-1' })
-    expect(typeof syncRequests[0].since).toBe('string')
+    expect(sent('pull')).toContainEqual(
+      expect.objectContaining({ scope: 'workspace:ws-1', verify: true })
+    )
+  })
 
-    // A second visibility flip right after must not fire another request
+  it('[SYNC-G-313] resets a scope whose checksum differs from its own', async () => {
+    await store.connect()
+    authenticate()
+    receive(syncMessage({ objects: [makeEvent({ id: 'evt-1' })] }))
     lastSocket.send.mockClear()
+
+    receive(
+      syncMessage({ from: 'c1', to: 'c2', reset: false, checksum: 'not-ours' })
+    )
+    await vi.waitFor(() => expect(sent('pull')).toHaveLength(1))
+
+    expect(sent('pull')).toEqual([
+      { type: 'pull', scope: 'workspace:ws-1', cursor: null },
+    ])
+  })
+
+  it('keeps its cursor when the checksum matches', async () => {
+    await store.connect()
+    authenticate()
+    const event = makeEvent({ id: 'evt-1' })
+    receive(syncMessage({ objects: [event] }))
+    lastSocket.send.mockClear()
+    const { checksumOf } = await import('@/api/checksum')
+
+    receive(
+      syncMessage({
+        from: 'c1',
+        to: 'c2',
+        reset: false,
+        checksum: await checksumOf([event]),
+      })
+    )
+    await new Promise((r) => setTimeout(r, 20))
+
+    expect(sent('pull')).toEqual([])
+    expect(store.getCursor('workspace:ws-1')).toBe('c2')
+  })
+
+  it('pulls when the tab becomes visible, at most once a minute', async () => {
+    await store.connect()
+    authenticate()
+    lastSocket.send.mockClear()
+    Object.defineProperty(document, 'visibilityState', {
+      value: 'visible',
+      configurable: true,
+    })
+
     document.dispatchEvent(new Event('visibilitychange'))
-    const repeat = lastSocket.send.mock.calls
-      .map((call) => JSON.parse(call[0] as string))
-      .filter((m: { type: string }) => m.type === 'switch_workspace')
-    expect(repeat).toHaveLength(0)
-    vi.useRealTimers()
+    document.dispatchEvent(new Event('visibilitychange'))
+
+    expect(sent('pull')).toHaveLength(2)
   })
 })
-
-// ---- state reset after ticket failure tests --------------------------------
 
 describe('useWebSocketStore — state reset after ticket failure', () => {
   beforeEach(() => {
@@ -1017,7 +1484,7 @@ describe('useWebSocketStore — protocol version gate', () => {
     expect(lastSocket.url).toContain(`&v=${PROTOCOL_VERSION}`)
   })
 
-  it('hands update_required messages to the update-required flow', async () => {
+  it('[SYNC-G-802] hands update_required messages to the update-required flow', async () => {
     const { useWebSocketStore } = await import('./websocket')
     const store = useWebSocketStore()
     await store.connect()
@@ -1050,7 +1517,7 @@ describe('useWebSocketStore — pong timeout', () => {
     vi.resetModules()
   })
 
-  it('forces a reconnect when no pong arrives within the timeout', async () => {
+  it('[SYNC-G-1006] forces a reconnect when no pong arrives within the timeout', async () => {
     const { useWebSocketStore } = await import('./websocket')
     const store = useWebSocketStore()
     await store.connect()
@@ -1077,7 +1544,30 @@ describe('useWebSocketStore — pong timeout', () => {
     expect(closeSpy).toHaveBeenCalled()
   })
 
-  it('pings immediately when the tab becomes visible and reconnects if no pong follows', async () => {
+  it('[SYNC-G-1006] drops the connection as soon as the browser goes offline', async () => {
+    // Without this the socket looks up until the pong watchdog fires, and
+    // the command queue keeps arming retries against a dead network
+    const { useWebSocketStore } = await import('./websocket')
+    const store = useWebSocketStore()
+    await store.connect()
+    lastSocket.onopen!(new Event('open'))
+    lastSocket.onmessage!({
+      data: JSON.stringify({
+        type: 'authenticated',
+        userId: 'u1',
+        workspaceIds: ['ws-1'],
+      }),
+    } as MessageEvent)
+    await vi.advanceTimersByTimeAsync(0)
+    const closeSpy = vi.spyOn(lastSocket, 'close')
+
+    window.dispatchEvent(new Event('offline'))
+
+    expect(store.state).toBe('disconnected')
+    expect(closeSpy).toHaveBeenCalled()
+  })
+
+  it('[SYNC-G-1006] pings immediately when the tab becomes visible and reconnects if no pong follows', async () => {
     // A tab that was frozen in the background can resume on a socket the
     // server has already pruned. Waiting for the next 30s interval tick
     // leaves the user staring at stale data — probe liveness right away.

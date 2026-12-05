@@ -3,6 +3,8 @@
 # Read-only date range model.
 class DateRange < Data.define(:id, :date_poll_id, :start_date, :end_date, :created_at, :updated_at)
   class << self
+    include ManyFindable
+
     def find(id)
       dataset.where(id: id).first
     end

@@ -36,7 +36,7 @@ module Websocket
       @topic_connections = {}
     end
 
-    def register(websocket, user_id, session_id = nil)
+    def register(websocket, user_id, session_id = nil, protocol_version: 0)
       connection_id = SecureRandom.uuid
       uid = user_id.to_s
       total = 0
@@ -45,7 +45,8 @@ module Websocket
           id: connection_id,
           websocket: websocket,
           user_id: uid,
-          session_id: session_id
+          session_id: session_id,
+          protocol_version: protocol_version
         )
         total = @connections.size
       end
@@ -196,6 +197,68 @@ module Websocket
       stale.size
     end
 
+    # The cursor last sent to a pulling connection for a scope, or nil.
+    def cursor_for(connection_id, scope)
+      @mutex.synchronize { @connections[connection_id]&.cursors&.[](scope) }
+    end
+
+    def set_cursor(connection_id, scope, cursor)
+      @mutex.synchronize { @connections[connection_id]&.cursors&.[]=(scope, cursor) }
+    end
+
+    # Follows a scope before its first answer exists, so a poke during that
+    # pull waits for it (on the pull lock) instead of skipping it.
+    def follow(connection_id, scope)
+      @mutex.synchronize do
+        cursors = @connections[connection_id]&.cursors
+        cursors[scope] = nil if cursors && !cursors.key?(scope)
+      end
+    end
+
+    def follows?(connection_id, scope)
+      @mutex.synchronize { @connections[connection_id]&.cursors&.key?(scope) || false }
+    end
+
+    def unfollow(connection_id, scope)
+      @mutex.synchronize { @connections[connection_id]&.cursors&.delete(scope) }
+    end
+
+    # Connections following a scope by cursor, for SyncPoker.
+    def pullers_for(scope)
+      @mutex.synchronize do
+        @connections.values.select { |c| c.cursors.key?(scope) }.map(&:id)
+      end
+    end
+
+    # The sync client a connection pulls for, to tell it which of that
+    # client's mutations each message includes
+    def set_client_id(connection_id, client_id)
+      @mutex.synchronize do
+        connection = @connections[connection_id]
+        connection.client_id = client_id if connection
+      end
+    end
+
+    def client_id_for(connection_id)
+      @mutex.synchronize { @connections[connection_id]&.client_id }
+    end
+
+    def user_id_for(connection_id)
+      @mutex.synchronize { @connections[connection_id]&.user_id }
+    end
+
+    # Pulls on one connection run one at a time, so the cursor it holds is
+    # always the one last sent.
+    def with_pull_lock(connection_id, &)
+      connection = @mutex.synchronize { @connections[connection_id] }
+      connection&.pull_lock&.synchronize(&)
+    end
+
+    def write_to(connection_id, message)
+      connection = @mutex.synchronize { @connections[connection_id] }
+      send_to_connection(connection, connection_id, message.to_json, "<pull>") if connection
+    end
+
     # Broadcast a message to every connection subscribed to the topic.
     #
     # When `policy_context` is supplied AND `topic.workspace?`, permissions
@@ -213,7 +276,8 @@ module Websocket
 
       fan_out(connection_ids) do |connection_id|
         connection = @mutex.synchronize { @connections[connection_id] }
-        next unless connection
+        # Protocol 3 connections follow the change log instead
+        next if connection.nil? || connection.pulls?
 
         if use_policy
           membership = connection.memberships[topic.id]
@@ -236,7 +300,7 @@ module Websocket
 
       fan_out(connection_ids) do |connection_id|
         connection = @mutex.synchronize { @connections[connection_id] }
-        next unless connection
+        next if connection.nil? || connection.pulls?
 
         send_to_connection(connection, connection_id, json_message, "<direct>")
       end
@@ -342,23 +406,35 @@ module Websocket
 
     # Internal connection struct.
     class Connection
-      attr_reader :id, :websocket, :user_id, :session_id, :topics, :memberships
-      attr_accessor :last_pong_at
+      # Protocol 3 is where clients start following the change log
+      PULL_PROTOCOL_VERSION = 3
+
+      attr_reader :id, :websocket, :user_id, :session_id, :topics, :memberships,
+                  :protocol_version, :cursors, :pull_lock
+      attr_accessor :last_pong_at, :client_id
 
       def initialize(
         id:,
         websocket:,
         user_id:,
         session_id:,
+        protocol_version: 0,
         last_pong_at: Time.now
       )
         @id = id
         @websocket = websocket
         @user_id = user_id
         @session_id = session_id
+        @protocol_version = protocol_version
         @topics = Set.new
         @memberships = {}
+        @cursors = {}
+        @pull_lock = Mutex.new
         @last_pong_at = last_pong_at
+      end
+
+      def pulls?
+        @protocol_version >= PULL_PROTOCOL_VERSION
       end
     end
   end

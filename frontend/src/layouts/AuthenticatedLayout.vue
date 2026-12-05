@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import SyncStatusPanel from '@/components/sync/SyncStatusPanel.vue'
+import { useSignOut } from '@/composables/useSignOut'
 import {
   computed,
   onBeforeUnmount,
@@ -33,6 +35,7 @@ import {
 } from '@/stores'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useInboxStore } from '@/stores/inbox'
+import { useSyncStatusStore } from '@/stores/syncStatus'
 import { useMinuteTicker } from '@/composables/useMinuteTicker'
 import {
   getStaleness,
@@ -66,8 +69,7 @@ const {
   hasCachedData,
   connectionFailed,
 } = storeToRefs(wsStore)
-const { pendingCount, isProcessing, retryScheduled } =
-  storeToRefs(commandQueueStore)
+const { pendingCount, isProcessing } = storeToRefs(commandQueueStore)
 
 const showConnectionBadge = computed(() => wsState.value !== 'authenticated')
 
@@ -87,17 +89,12 @@ onBeforeUnmount(() => {
   if (loaderTimer !== null) clearTimeout(loaderTimer)
 })
 
-// Surface queued offline work whenever it exists: socket down, replay in
-// progress, or a backoff retry armed (fetch failed while the socket stayed
-// up). Direct in-flight mutations also bump pendingCount but match none of
-// these, so normal online clicks don't flash the pill.
-const showPendingPill = computed(
-  () =>
-    pendingCount.value > 0 &&
-    (wsState.value !== 'authenticated' ||
-      isProcessing.value ||
-      retryScheduled.value)
+const failedCount = computed(() => commandQueueStore.rejections.length)
+const stuckCount = computed(
+  () => commandQueueStore.pendingList.filter((c) => c.stuck).length
 )
+const { showPendingPill } = storeToRefs(useSyncStatusStore())
+const syncPanelOpen = ref(false)
 const { currentWorkspace, otherWorkspaces } = storeToRefs(workspaceStore)
 const inboxStore = useInboxStore()
 const { unreadCountByOtherWorkspace } = storeToRefs(inboxStore)
@@ -267,10 +264,7 @@ function isActive(routeName: string): boolean {
   return currentName === routeName
 }
 
-async function handleSignOut() {
-  await authStore.logout()
-  router.push('/login')
-}
+const { signOut: handleSignOut } = useSignOut()
 </script>
 
 <template>
@@ -700,16 +694,27 @@ async function handleSignOut() {
       data-testid="pending-changes-pill"
       class="fixed bottom-20 left-1/2 z-50 -translate-x-1/2"
     >
-      <div
+      <button
+        type="button"
         class="bg-primary text-primary-ink flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium shadow-lg"
+        @click="syncPanelOpen = true"
       >
-        <template v-if="isProcessing">
+        <template v-if="failedCount > 0">
+          {{ failedCount }} change{{ failedCount === 1 ? '' : 's' }}
+          couldn't be saved
+        </template>
+        <template v-else-if="stuckCount > 0">
+          {{ stuckCount }} change{{ stuckCount === 1 ? ' is' : 's are' }}
+          not getting through
+        </template>
+        <template v-else-if="isProcessing">
           Syncing {{ pendingCount }} change{{ pendingCount === 1 ? '' : 's' }}…
         </template>
         <template v-else>
           {{ pendingCount }} pending change{{ pendingCount === 1 ? '' : 's' }}
         </template>
-      </div>
+      </button>
     </div>
   </Transition>
+  <SyncStatusPanel :open="syncPanelOpen" @close="syncPanelOpen = false" />
 </template>

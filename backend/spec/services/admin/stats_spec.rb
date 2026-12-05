@@ -186,3 +186,23 @@ RSpec.describe Admin::Stats do
     end
   end
 end
+
+RSpec.describe "Admin::Stats.sync" do
+  it "[SYNC-G-1103] shows sync clients and what they reported lately, worst first" do
+    user = TestFactories.user
+    stuck_client = SecureRandom.uuid
+    DB[:sync_clients].insert(client_id: stuck_client, user_id: user[:id], last_mutation_id: 9)
+    3.times do
+      DB[:sync_client_reports].insert(user_id: user[:id], client_id: stuck_client, kind: "stuck",
+                                      details: Sequel.pg_jsonb({})
+      )
+    end
+    DB[:sync_client_reports].insert(user_id: user[:id], kind: "divergence", details: Sequel.pg_jsonb({}))
+
+    stats = Admin::Stats.sync
+
+    expect(stats[:clients]).to eq(1)
+    expect(stats[:reports_24h]).to include("stuck" => 3, "divergence" => 1)
+    expect(stats[:troubled].first).to include(client_id: stuck_client, reports: 3)
+  end
+end

@@ -122,7 +122,7 @@ describe('useMutation', () => {
       expect(pool.get('event', 'temp-1')?.name).toBe('New Event')
     })
 
-    it('marks temp object with isTemp flag so it survives replaceObjects during sync', async () => {
+    it('[SYNC-G-402] marks temp object with isTemp flag so it survives replaceObjects during sync', async () => {
       const pool = useObjectPoolStore()
       const { create } = useMutation()
       const temp = makeEvent({ id: 'temp-1', name: 'Queued Event' })
@@ -335,12 +335,12 @@ describe('useMutation', () => {
         'PUT',
         '/api/events/evt-1',
         { name: 'Pending' },
-        {
+        expect.objectContaining({
           kind: 'update',
           objectType: 'event',
           objectId: 'evt-1',
           pendingId: expect.any(String),
-        }
+        })
       )
       // The linked pendingId is the live overlay: removing it rolls back
       const { pendingId } = enqueueMock.mock.calls[0]![3] as {
@@ -348,6 +348,25 @@ describe('useMutation', () => {
       }
       pool.removePending(pendingId)
       expect(pool.get('event', 'evt-1')?.name).toBe('Original')
+    })
+
+    it('[SYNC-G-408] records the change as a named intent with the values the user saw', async () => {
+      enqueueMock.mockRejectedValueOnce(new CommandQueuedError())
+      const pool = useObjectPoolStore()
+      pool.importObjects([makeEvent({ name: 'Original' })], {
+        scope: Scope.workspace('test'),
+      })
+      const { update } = useMutation()
+
+      await update('fail', 'event', 'evt-1', { name: 'Renamed' }, (q) =>
+        q.enqueue('PUT', '/api/events/evt-1', { name: 'Renamed' })
+      )
+
+      expect(enqueueMock.mock.calls[0]![3]).toMatchObject({
+        intent: { name: 'event.update', args: { name: 'Renamed' } },
+        base: { name: 'Original' },
+      })
+      expect(() => structuredClone(enqueueMock.mock.calls[0]![3])).not.toThrow()
     })
 
     it('threads destroy rollback linkage that survives structured clone', async () => {
@@ -468,7 +487,7 @@ describe('useMutation', () => {
         }
       }
 
-      it('removes child objects from the pool before the API call', async () => {
+      it('[SYNC-G-202] removes child objects from the pool before the API call', async () => {
         const pool = useObjectPoolStore()
         pool.importObjects(
           [

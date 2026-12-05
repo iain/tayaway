@@ -40,10 +40,17 @@ const { rawApi, api } = await import('./client')
 function mockFetchResponse(
   status: number,
   body: unknown,
-  ok: boolean = status >= 200 && status < 300
+  ok: boolean = status >= 200 && status < 300,
+  headers: Record<string, string> = {}
 ) {
   const jsonFn = vi.fn().mockResolvedValue(body)
-  const response = { ok, status, statusText: String(status), json: jsonFn }
+  const response = {
+    ok,
+    status,
+    statusText: String(status),
+    json: jsonFn,
+    headers: new Headers(headers),
+  }
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response))
   return { jsonFn }
 }
@@ -81,6 +88,115 @@ describe('DELETE 404 toast suppression', () => {
     })
 
     expect(mockShowError).toHaveBeenCalledWith('Task item not found')
+  })
+})
+
+describe('Retry-After', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    mockShowError.mockClear()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it("[SYNC-G-104] passes the server's retry hint on to the caller", async () => {
+    mockFetchResponse(429, { error: 'Rate limit exceeded' }, false, {
+      'Retry-After': '45',
+    })
+
+    await expect(rawApi.post('/invites', {})).rejects.toMatchObject({
+      status: 429,
+      retryAfterMs: 45_000,
+    })
+  })
+
+  it('[SYNC-G-604] passes on who changed it first', async () => {
+    mockFetchResponse(422, { error: 'Nope' }, false, {
+      'Sync-Conflict-By': encodeURIComponent('Zoë'),
+    })
+
+    await expect(rawApi.post('/x', {})).rejects.toMatchObject({
+      conflictBy: 'Zoë',
+    })
+  })
+
+  it('leaves the hint out when the server gives none', async () => {
+    mockFetchResponse(409, { error: 'Conflict' }, false)
+
+    const error: unknown = await rawApi.post('/invites', {}).catch((e) => e)
+
+    expect(error).not.toHaveProperty('retryAfterMs')
+  })
+
+  // The queue keeps the command and retries it; a toast saying it failed
+  // would contradict that.
+  it('[SYNC-G-104] does not toast a queued command the server asked to retry', async () => {
+    mockFetchResponse(429, { error: 'Rate limit exceeded' }, false, {
+      'Retry-After': '45',
+    })
+
+    await rawApi
+      .post('/invites', {}, { idempotencyKey: 'cmd-1' })
+      .catch(() => {})
+
+    expect(mockShowError).not.toHaveBeenCalled()
+  })
+})
+
+describe('sync mutation headers', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('[SYNC-G-504] sends the values the user saw', async () => {
+    mockFetchResponse(200, {})
+
+    await rawApi.put(
+      '/events/1',
+      {},
+      {
+        syncBase: {
+          objectType: 'event',
+          objectId: '1',
+          values: { name: 'Café' },
+        },
+      }
+    )
+
+    const init = vi.mocked(fetch).mock.calls[0]![1]!
+    const header = (init.headers as Record<string, string>)['Sync-Base']!
+    expect(JSON.parse(decodeURIComponent(header))).toEqual({
+      objectType: 'event',
+      objectId: '1',
+      values: { name: 'Café' },
+    })
+  })
+
+  it('[SYNC-G-107] sends the client and mutation numbers of a queued command', async () => {
+    mockFetchResponse(200, {})
+
+    await rawApi.put(
+      '/events/1',
+      {},
+      {
+        syncMutation: { clientId: 'c-1', mutationId: 7, ackedMutationId: 6 },
+      }
+    )
+
+    const init = vi.mocked(fetch).mock.calls[0]![1]!
+    expect(init.headers).toMatchObject({
+      'Sync-Client-ID': 'c-1',
+      'Sync-Mutation-ID': '7',
+      'Sync-Acked-Mutation-ID': '6',
+    })
   })
 })
 
@@ -227,7 +343,7 @@ describe('ApiClient 426 interceptor', () => {
     vi.unstubAllGlobals()
   })
 
-  it('switches into the update-required flow on 426', async () => {
+  it('[SYNC-G-802] switches into the update-required flow on 426', async () => {
     mockFetchResponse(426, { error: 'Client update required' }, false)
 
     await expect(rawApi.get('/events')).rejects.toMatchObject({ status: 426 })

@@ -11,13 +11,31 @@ vi.mock('@/api/poolPersistence', () => ({
   },
 }))
 
+const queueMocks = vi.hoisted(() => ({
+  clientId: vi.fn(async (): Promise<string | undefined> => undefined),
+  initialize: vi.fn(),
+  sendEverythingNow: vi.fn(async () => {}),
+  storedCount: vi.fn(async () => 0),
+}))
+
+const notificationMocks = vi.hoisted(() => ({
+  showError: vi.fn(),
+}))
+
+vi.mock('./notifications', () => ({
+  useNotificationsStore: () => notificationMocks,
+}))
+
 // Stub out stores that auth.ts imports but are irrelevant to initialize()
 vi.mock('./commandQueue', () => ({
   useCommandQueueStore: vi.fn(() => ({
     enqueue: vi.fn(),
     reset: vi.fn(),
     pendingCount: 0,
-    processQueue: vi.fn(),
+    sendEverythingNow: queueMocks.sendEverythingNow,
+    initialize: queueMocks.initialize,
+    storedCount: queueMocks.storedCount,
+    clientId: queueMocks.clientId,
   })),
 }))
 
@@ -346,6 +364,7 @@ describe('auth store – logout()', () => {
     vi.stubGlobal('fetch', vi.fn())
     localStorage.clear()
     mockStopPersisting.mockClear()
+    queueMocks.sendEverythingNow.mockClear()
   })
 
   afterEach(() => {
@@ -364,6 +383,60 @@ describe('auth store – logout()', () => {
     await store.logout()
 
     expect(mockStopPersisting).toHaveBeenCalledOnce()
+  })
+
+  it('[SYNC-G-106] sends queued changes before signing out', async () => {
+    vi.mocked(fetch).mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({}),
+    } as Response)
+
+    const { useAuthStore } = await import('./auth')
+    await useAuthStore().logout()
+
+    expect(queueMocks.sendEverythingNow).toHaveBeenCalledOnce()
+  })
+
+  it('tells the server which client signs out, so it can forget its mutation numbers', async () => {
+    queueMocks.clientId.mockResolvedValueOnce('client-9')
+    vi.mocked(fetch).mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({}),
+    } as Response)
+
+    const { useAuthStore } = await import('./auth')
+    await useAuthStore().logout()
+
+    const init = vi.mocked(fetch).mock.calls[0]![1]!
+    expect(init.headers).toMatchObject({ 'Sync-Client-ID': 'client-9' })
+  })
+
+  it('[SYNC-G-106] refuses to sign out while changes are still unsent', async () => {
+    queueMocks.storedCount.mockResolvedValueOnce(2)
+
+    const { useAuthStore, UnsentChangesError } = await import('./auth')
+    const store = useAuthStore()
+
+    await expect(store.logout()).rejects.toEqual(new UnsentChangesError(2))
+    expect(fetch).not.toHaveBeenCalled()
+    expect(mockStopPersisting).not.toHaveBeenCalled()
+  })
+
+  it('[SYNC-G-106] signs out and discards unsent changes once the user confirmed', async () => {
+    queueMocks.storedCount.mockResolvedValue(2)
+    vi.mocked(fetch).mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({}),
+    } as Response)
+
+    const { useAuthStore } = await import('./auth')
+    await useAuthStore().logout({ discardUnsent: true })
+
+    expect(mockStopPersisting).toHaveBeenCalledOnce()
+    queueMocks.storedCount.mockResolvedValue(0)
   })
 
   it('calls stopPersisting() even when the logout API call fails', async () => {
@@ -530,6 +603,8 @@ describe('auth store – completeLogin() user switch', () => {
     localStorage.clear()
     mockStopPersisting.mockClear()
     mockStartPersisting.mockClear()
+    queueMocks.initialize.mockClear()
+    notificationMocks.showError.mockClear()
   })
 
   afterEach(() => {
@@ -561,6 +636,37 @@ describe('auth store – completeLogin() user switch', () => {
 
     expect(mockStopPersisting).toHaveBeenCalledOnce()
     expect(store.user).toMatchObject({ id: 'user-2' })
+  })
+
+  it('[SYNC-G-108] resumes the queue kept from an expired session', async () => {
+    // After a reload the queue store starts empty; the rows are only in
+    // IndexedDB, so signing in must read them back.
+    localStorage.setItem(LAST_USER_ID_KEY, 'user-1')
+    stubLoginFetch({
+      user_id: 'user-1',
+      email: 'user@example.com',
+      name: 'Test User',
+    })
+    const { useAuthStore } = await import('./auth')
+    const store = useAuthStore()
+
+    await store.verifyToken('tok')
+
+    expect(queueMocks.initialize).toHaveBeenCalledOnce()
+  })
+
+  it('[SYNC-G-103] reports the changes it discards when a different user signs in', async () => {
+    localStorage.setItem(LAST_USER_ID_KEY, 'user-1')
+    queueMocks.storedCount.mockResolvedValueOnce(3)
+    stubLoginFetch(ME_USER_2)
+    const { useAuthStore } = await import('./auth')
+    const store = useAuthStore()
+
+    await store.verifyToken('tok')
+
+    expect(notificationMocks.showError).toHaveBeenCalledWith(
+      '3 unsent changes from the account previously signed in on this device were discarded.'
+    )
   })
 
   it('keeps client state when the same user re-authenticates', async () => {

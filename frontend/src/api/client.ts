@@ -9,6 +9,9 @@ import { PROTOCOL_VERSION } from '@/api/protocolVersion'
 export interface ApiResponse<T> {
   data: T
   status: number
+  // The scopes a queued mutation changed (Sync-Mutation-Scopes): its
+  // confirmation is a sync message for each that includes it
+  syncScopes?: string[]
 }
 
 const DEFAULT_TIMEOUT_MS = 15_000
@@ -16,6 +19,25 @@ const DEFAULT_TIMEOUT_MS = 15_000
 export interface ApiError {
   message: string
   status: number
+  // From the Retry-After header: the server asks to try again later, so
+  // the failure is temporary (SYNC-G-104).
+  retryAfterMs?: number
+  // On a rejection: who changed what the request touched first (SYNC-G-604)
+  conflictBy?: string
+}
+
+// Retry-After is either a number of seconds or an HTTP date.
+function parseRetryAfter(value: string | null): number | undefined {
+  if (value === null) return undefined
+  const seconds = Number(value)
+  if (Number.isFinite(seconds)) {
+    return Math.max(0, seconds * 1000)
+  }
+  const date = Date.parse(value)
+  if (Number.isNaN(date)) {
+    return undefined
+  }
+  return Math.max(0, date - Date.now())
 }
 
 export interface MutationOptions {
@@ -25,6 +47,21 @@ export interface MutationOptions {
   // sets this today; the server uses it to dedupe retries of the same
   // logical mutation.
   idempotencyKey?: string
+  // Queued commands (doc/sync/protocol-redesign.md, section 3): the same
+  // numbers on every resend, so the server recognises it (SYNC-G-107).
+  syncMutation?: SyncMutationHeaders
+  // Sign-out names its client, so the server can forget its numbers
+  syncClientId?: string
+  // The fields an update changes, as its user saw them (SYNC-G-504)
+  syncBase?: { objectType: string; objectId: string; values: object }
+}
+
+export interface SyncMutationHeaders {
+  clientId: string
+  mutationId: number
+  // The latest mutation whose outcome this client has, so the server can
+  // forget the outcomes up to it
+  ackedMutationId?: number
 }
 
 function getErrorMessage(status: number): string {
@@ -124,6 +161,23 @@ class RawApiClient {
     if (options?.idempotencyKey) {
       headers['Idempotency-Key'] = options.idempotencyKey
     }
+    if (options?.syncBase) {
+      // URI-encoded: header values must be ASCII
+      headers['Sync-Base'] = encodeURIComponent(
+        JSON.stringify(options.syncBase)
+      )
+    }
+    if (options?.syncClientId) {
+      headers['Sync-Client-ID'] = options.syncClientId
+    }
+    const sync = options?.syncMutation
+    if (sync) {
+      headers['Sync-Client-ID'] = sync.clientId
+      headers['Sync-Mutation-ID'] = String(sync.mutationId)
+      if (sync.ackedMutationId !== undefined) {
+        headers['Sync-Acked-Mutation-ID'] = String(sync.ackedMutationId)
+      }
+    }
 
     const timeoutSignal = AbortSignal.timeout(DEFAULT_TIMEOUT_MS)
     const signal = options?.signal
@@ -173,6 +227,14 @@ class RawApiClient {
         message: serverMessage ?? response.statusText,
         status: response.status,
       }
+      const retryAfterMs = parseRetryAfter(response.headers.get('Retry-After'))
+      if (retryAfterMs !== undefined) {
+        error.retryAfterMs = retryAfterMs
+      }
+      const conflictBy = response.headers?.get('Sync-Conflict-By')
+      if (conflictBy) {
+        error.conflictBy = decodeURIComponent(conflictBy)
+      }
 
       console.error(
         `API ${method} ${url} failed: ${response.status} ${error.message}`
@@ -182,8 +244,19 @@ class RawApiClient {
       // command queue treats that as success, so a "not found" toast here
       // would contradict the outcome the user sees. A 426 stays quiet too:
       // the update-required overlay is the messaging.
+      // A queued command the server asked to retry stays queued, so a
+      // failure toast would be wrong too.
       const alreadyDeleted = method === 'DELETE' && response.status === 404
-      if (!options?.silent && !alreadyDeleted && response.status !== 426) {
+      const queued =
+        options?.idempotencyKey !== undefined ||
+        options?.syncMutation !== undefined
+      const queuedForRetry = queued && retryAfterMs !== undefined
+      if (
+        !options?.silent &&
+        !alreadyDeleted &&
+        !queuedForRetry &&
+        response.status !== 426
+      ) {
         const notificationsStore = useNotificationsStore()
         notificationsStore.showError(
           serverMessage || getErrorMessage(response.status)
@@ -198,6 +271,10 @@ class RawApiClient {
     } catch (parseError) {
       console.error(`API ${method} ${url} response parse failed:`, parseError)
       throw parseError
+    }
+    const scopes = response.headers?.get('Sync-Mutation-Scopes')
+    if (scopes) {
+      return { data, status: response.status, syncScopes: scopes.split(',') }
     }
     return { data, status: response.status }
   }

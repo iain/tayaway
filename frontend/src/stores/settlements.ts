@@ -4,6 +4,21 @@ import { useMutation } from '@/composables/useMutation'
 import { useObjectPoolStore } from './objectPool'
 import { useAuthStore } from './auth'
 import type { PoolApiResponse } from '@/types/pool'
+import type { OptimisticRef } from '@/api/commandDb'
+
+// Links each transfer's overlay to the command, so the queue clears them
+// when it is confirmed and rolls them back if it is rejected.
+function transferRefs(
+  transferIds: string[],
+  pendingIds: string[]
+): OptimisticRef[] {
+  return transferIds.map((objectId, i) => ({
+    kind: 'update',
+    objectType: 'settlementTransfer',
+    objectId,
+    pendingId: pendingIds[i]!,
+  }))
+}
 
 export const useSettlementsStore = defineStore('settlements', () => {
   const { loading, error, mutate, update, destroy } = useMutation()
@@ -75,7 +90,8 @@ export const useSettlementsStore = defineStore('settlements', () => {
           {
             counterparty: args.counterpartyUserId,
             expected_amount: args.expectedAmount,
-          }
+          },
+          transferRefs(args.underlyingTransferIds, pendingIds)
         )
       )
     } catch (e) {
@@ -91,8 +107,8 @@ export const useSettlementsStore = defineStore('settlements', () => {
    * Reverses a workspace-level mark-paid for a counterparty pair, clearing
    * paid_at on every transfer the caller passes (server filters strictly to
    * matching workspace + pair so over-broad lists are safe). Optimistic
-   * pending updates flip paid_at to null on each row; the import on success
-   * cleans them up via the same updated_at-ordering rule importObjects uses.
+   * pending updates flip paid_at to null on each row; the command queue
+   * clears them once the command is confirmed.
    */
   async function markNetUnpaid(args: {
     workspaceId: string
@@ -115,7 +131,8 @@ export const useSettlementsStore = defineStore('settlements', () => {
           {
             counterparty: args.counterpartyUserId,
             transfer_ids: args.underlyingTransferIds,
-          }
+          },
+          transferRefs(args.underlyingTransferIds, pendingIds)
         )
       )
     } catch (e) {

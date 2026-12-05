@@ -37,6 +37,7 @@ function okResponse<T>(data: T): ApiResponse<T> {
 
 let enqueueImpl: () => Promise<ApiResponse<unknown>> = async () =>
   okResponse({ objects: [] })
+const enqueueCalls: unknown[][] = []
 
 vi.mock('@/stores/commandQueue', async () => {
   const actual = await vi.importActual<typeof import('@/stores/commandQueue')>(
@@ -45,7 +46,10 @@ vi.mock('@/stores/commandQueue', async () => {
   return {
     ...actual,
     useCommandQueueStore: () => ({
-      enqueue: vi.fn().mockImplementation(() => enqueueImpl()),
+      enqueue: vi.fn().mockImplementation((...args: unknown[]) => {
+        enqueueCalls.push(args)
+        return enqueueImpl()
+      }),
     }),
   }
 })
@@ -146,6 +150,87 @@ describe('events store', () => {
   })
 
   describe('updateEvent', () => {
+    // A form sends every field; only the ones the user changed may reach
+    // the server, or a concurrent edit to another field is undone
+    it('[SYNC-G-502] sends only the fields the user changed', async () => {
+      const pool = useObjectPoolStore()
+      pool.importObjects(
+        [makeEvent({ name: 'Old Name', description: 'Same' })],
+        { scope: Scope.workspace('test') }
+      )
+      enqueueCalls.length = 0
+      enqueueImpl = async () => okResponse({ objects: [] })
+
+      await useEventsStore().updateEvent('evt-1', {
+        name: 'New Name',
+        description: 'Same',
+      })
+
+      expect(enqueueCalls[0]![2]).toEqual({ name: 'New Name' })
+    })
+
+    // The server takes the dates as a pair and the location as one place
+    it('sends both dates when only one of them changed', async () => {
+      useObjectPoolStore().importObjects(
+        [makeEvent({ startDate: '2026-12-01', endDate: '2026-12-05' })],
+        { scope: Scope.workspace('test') }
+      )
+      enqueueCalls.length = 0
+
+      await useEventsStore().updateEvent('evt-1', {
+        name: 'Test Event',
+        startDate: '2026-12-01',
+        endDate: '2026-12-07',
+      })
+
+      expect(enqueueCalls[0]![2]).toEqual({
+        start_date: '2026-12-01',
+        end_date: '2026-12-07',
+      })
+    })
+
+    it('sends the coordinates with a renamed location', async () => {
+      useObjectPoolStore().importObjects(
+        [makeEvent({ locationName: 'Cafe', latitude: 52.1, longitude: 4.3 })],
+        { scope: Scope.workspace('test') }
+      )
+      enqueueCalls.length = 0
+
+      await useEventsStore().updateEvent('evt-1', {
+        name: 'Test Event',
+        locationName: 'Cafe Rouge',
+        latitude: 52.1,
+        longitude: 4.3,
+      })
+
+      expect(enqueueCalls[0]![2]).toEqual({
+        location_name: 'Cafe Rouge',
+        latitude: 52.1,
+        longitude: 4.3,
+      })
+    })
+
+    it('sends the location name with moved coordinates', async () => {
+      useObjectPoolStore().importObjects(
+        [makeEvent({ locationName: 'Cafe', latitude: 52.1, longitude: 4.3 })],
+        { scope: Scope.workspace('test') }
+      )
+      enqueueCalls.length = 0
+
+      await useEventsStore().updateEvent('evt-1', {
+        name: 'Test Event',
+        locationName: 'Cafe',
+        latitude: 52.2,
+        longitude: 4.3,
+      })
+
+      expect(enqueueCalls[0]![2]).toEqual({
+        location_name: 'Cafe',
+        latitude: 52.2,
+        longitude: 4.3,
+      })
+    })
+
     it('optimistically applies changes to the pool during the API call', async () => {
       const pool = useObjectPoolStore()
       pool.importObjects([makeEvent({ name: 'Old Name' })], {

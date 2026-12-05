@@ -67,6 +67,13 @@ module RateLimiter
     end
   end
 
+  # Rack::Attack counts in fixed windows of `period` seconds, aligned to the
+  # epoch, so the window resets at the next multiple of the period.
+  def self.seconds_until_window_resets(match_data)
+    period = match_data.fetch(:period)
+    period - (match_data.fetch(:epoch_time) % period)
+  end
+
   def self.configure!
     Rack::Attack.cache.store = PgStore.new
 
@@ -119,6 +126,12 @@ module RateLimiter
         req.ip if req.post? && req.path.start_with?("/api/auth/passkeys/register")
       end
 
+      # Sync health reports are batched by the client (one call a minute at
+      # most), so anything beyond this is a loop or a script
+      Rack::Attack.throttle("sync/reports", limit: 20, period: 60) do |req|
+        req.ip if req.post? && req.path == "/api/sync/reports"
+      end
+
       # CSP violation reports are unauthenticated by design (browsers send
       # them without cookies). A real browser posts a handful per page load
       # at worst — anything beyond that is a script pointed at the endpoint.
@@ -137,6 +150,7 @@ module RateLimiter
       # rather than letting the throttled path drift into being the one
       # unhardened thing the internet can reach unauthenticated.
       headers = { "Content-Type" => "application/json" }.merge(SecurityHeaders::HEADERS)
+      headers["Retry-After"] = RateLimiter.seconds_until_window_resets(req.env["rack.attack.match_data"]).to_s
       [429, headers, [{ error: "Rate limit exceeded. Try again later." }.to_json]]
     end
   end

@@ -1,0 +1,293 @@
+# frozen_string_literal: true
+
+require "spec_helper"
+
+# Queued commands carry Sync-Client-ID and Sync-Mutation-ID (doc/sync/
+# protocol-redesign.md, section 3): the server records the last mutation it
+# processed per client and recognises every resend, however late.
+RSpec.describe "Sync mutation numbers" do
+  let(:user) { TestFactories.user }
+  let(:session) { TestFactories.session(user: user) }
+  let(:headers) do
+    { "HTTP_COOKIE" => "session_token=#{session[:token]}", "HTTP_X_CSRF_PROTECTION" => "1",
+      "CONTENT_TYPE" => "application/json" }
+  end
+  let(:workspace) { TestFactories.workspace }
+  let(:event) { TestFactories.event(workspace: workspace, user: user, name: "Original") }
+  let(:client_id) { SecureRandom.uuid }
+
+  before do
+    TestFactories.workspace_membership(workspace: workspace, user: user, role: "admin")
+    event
+    # Fire the setup's deferred change-log triggers now. In production a
+    # request's transaction holds only its own writes; here the spec's setup
+    # shares it, and would otherwise be logged under the first mutation.
+    DB.run("SET CONSTRAINTS ALL IMMEDIATE")
+  end
+
+  def rename(name, mutation_id:, client: client_id, extra: {})
+    put "/api/events/#{event[:id]}", { name: name }.to_json,
+        headers.merge("HTTP_SYNC_CLIENT_ID" => client, "HTTP_SYNC_MUTATION_ID" => mutation_id.to_s).merge(extra)
+  end
+
+  def event_name
+    DB[:events].where(id: event[:id]).get(:name)
+  end
+
+  it "applies a new mutation and says so" do
+    rename("Renamed", mutation_id: 1)
+
+    expect(last_response.status).to eq(200)
+    expect(last_response.headers["Sync-Mutation-Outcome"]).to eq("applied")
+    expect(event_name).to eq("Renamed")
+  end
+
+  it "[SYNC-G-102] answers a resend with the stored outcome instead of applying it again" do
+    rename("Mine", mutation_id: 1)
+    first_body = last_response.body
+    DB[:events].where(id: event[:id]).update(name: "Theirs")
+
+    rename("Mine", mutation_id: 1)
+
+    expect(event_name).to eq("Theirs")
+    expect(last_response.status).to eq(200)
+    expect(last_response.body).to eq(first_body)
+    expect(last_response.headers["Sync-Mutation-Outcome"]).to eq("applied")
+  end
+
+  it "[SYNC-G-102] recognises a resend however late it comes" do
+    rename("Mine", mutation_id: 1)
+    DB[:events].where(id: event[:id]).update(name: "Theirs")
+    Maintenance::PruneExpired.call(now: Time.now + (365 * 86_400))
+
+    rename("Mine", mutation_id: 1)
+
+    expect(event_name).to eq("Theirs")
+  end
+
+  it "[SYNC-G-109] runs a mutation's side effects once, however often it is resent" do
+    TestFactories.attendance(event: event, user: user)
+    allow(Expenses::OnAdded).to receive(:call)
+    expense = { event_id: event[:id], description: "Groceries", amount: 10,
+                start_date: Date.today.iso8601, end_date: Date.today.iso8601 }.to_json
+    sync = { "HTTP_SYNC_CLIENT_ID" => client_id, "HTTP_SYNC_MUTATION_ID" => "1" }
+
+    2.times { post "/api/expenses", expense, headers.merge(sync) }
+
+    expect(Expenses::OnAdded).to have_received(:call).once
+  end
+
+  it "treats any number at or below the last one processed as done" do
+    rename("Second", mutation_id: 2)
+
+    rename("First", mutation_id: 1)
+
+    expect(event_name).to eq("Second")
+  end
+
+  it "records a rejection and answers resends with it" do
+    put "/api/events/#{event[:id]}", { name: "" }.to_json,
+        headers.merge("HTTP_SYNC_CLIENT_ID" => client_id, "HTTP_SYNC_MUTATION_ID" => "1")
+    expect(last_response.status).to eq(400)
+    expect(last_response.headers["Sync-Mutation-Outcome"]).to eq("rejected")
+
+    rename("Renamed", mutation_id: 1)
+
+    expect(last_response.status).to eq(400)
+    expect(event_name).to eq("Original")
+  end
+
+  # Auditable writes a row for every denied or failed service call; a
+  # rejection must keep it, like any request without sync headers.
+  it "keeps the audit trail of a rejected mutation" do
+    outsider = TestFactories.user
+    TestFactories.workspace_membership(workspace: workspace, user: outsider, role: "member")
+    outsider_session = TestFactories.session(user: outsider)
+
+    expect do
+      put "/api/events/#{event[:id]}", { name: "Nope" }.to_json,
+          headers.merge("HTTP_COOKIE" => "session_token=#{outsider_session[:token]}",
+                        "HTTP_SYNC_CLIENT_ID" => SecureRandom.uuid, "HTTP_SYNC_MUTATION_ID" => "1"
+          )
+    end.to(change { DB[:audit_log_entries].count })
+    expect(last_response.headers["Sync-Mutation-Outcome"]).to eq("rejected")
+  end
+
+  it "[SYNC-G-106] refuses a client that belongs to another user" do
+    rename("Mine", mutation_id: 1)
+    other_session = TestFactories.session(user: TestFactories.user)
+
+    put "/api/events/#{event[:id]}", { name: "Hijack" }.to_json,
+        headers.merge("HTTP_COOKIE" => "session_token=#{other_session[:token]}",
+                      "HTTP_SYNC_CLIENT_ID" => client_id, "HTTP_SYNC_MUTATION_ID" => "2"
+        )
+
+    expect(last_response.status).to eq(403)
+    expect(event_name).to eq("Mine")
+  end
+
+  it "tags the changes it makes with the mutation" do
+    rename("Renamed", mutation_id: 4)
+
+    entry = DB[:sync_changes].where(object_type: "event", object_id: event[:id]).order(:seq).last
+    expect(entry).to include(client_id: client_id, mutation_id: 4)
+  end
+
+  it "[SYNC-G-403] names the scopes a mutation changed, so the client knows what confirms it" do
+    rename("Renamed", mutation_id: 1)
+
+    expect(last_response.headers["Sync-Mutation-Scopes"]).to eq("workspace:#{workspace[:id]}")
+  end
+
+  it "names the same scopes when answering a resend" do
+    rename("Renamed", mutation_id: 1)
+    rename("Renamed", mutation_id: 1)
+
+    expect(last_response.headers["Sync-Mutation-Scopes"]).to eq("workspace:#{workspace[:id]}")
+  end
+
+  describe "[SYNC-G-504] overwrites" do
+    let(:other) { TestFactories.user }
+    let(:other_session) { TestFactories.session(user: other) }
+
+    before { TestFactories.workspace_membership(workspace: workspace, user: other, role: "admin") }
+
+    def rename_as_other(name, seen:)
+      base = URI.encode_www_form_component({ objectType: "event", objectId: event[:id], values: { name: seen } }.to_json)
+      put "/api/events/#{event[:id]}", { name: name }.to_json,
+          headers.merge("HTTP_COOKIE" => "session_token=#{other_session[:token]}",
+                        "HTTP_SYNC_CLIENT_ID" => SecureRandom.uuid, "HTTP_SYNC_MUTATION_ID" => "1",
+                        "HTTP_SYNC_BASE" => base
+          )
+    end
+
+    def overwrite_notices
+      DB[:notifications].where(user_id: user[:id], kind: "change_overwritten").all
+    end
+
+    it "tells a user whose value a concurrent change replaced, and what it was" do
+      rename("Mine", mutation_id: 1)
+
+      rename_as_other("Theirs", seen: "Original")
+
+      expect(overwrite_notices.size).to eq(1)
+      expect(overwrite_notices.first[:data].to_s).to include("Mine")
+    end
+
+    it "says nothing to an author who has since left the workspace" do
+      rename("Mine", mutation_id: 1)
+      DB[:workspace_memberships].where(workspace_id: workspace[:id], user_id: user[:id]).delete
+
+      rename_as_other("Theirs", seen: "Original")
+
+      expect(overwrite_notices).to be_empty
+    end
+
+    it "ignores a base naming an object outside the user's workspaces" do
+      foreign = TestFactories.event(workspace: TestFactories.workspace, user: TestFactories.user)
+      base = URI.encode_www_form_component({ objectType: "event", objectId: foreign[:id], values: { name: "x" } }.to_json)
+
+      request = Struct.new(:env).new({ SyncOverwrites::HEADER => base })
+
+      expect(SyncOverwrites.before(request, User.find(other[:id]))).to be_nil
+    end
+
+    it "[SYNC-G-604] names who changed it first when a stale change is rejected" do
+      rename("Mine", mutation_id: 1)
+      user_row = DB[:users].where(id: user[:id]).first
+
+      rename_as_other("", seen: "Original")
+
+      expect(last_response.status).to eq(400)
+      expect(URI.decode_www_form_component(last_response.headers["Sync-Conflict-By"].to_s)).to eq(user_row[:name])
+    end
+
+    it "says nothing when the other user had seen the change" do
+      rename("Mine", mutation_id: 1)
+
+      rename_as_other("Theirs", seen: "Mine")
+
+      expect(overwrite_notices).to be_empty
+    end
+
+    # Their serialized form carries no workspaceId, unlike an event's
+    it "tells the author of a replaced task item's content" do
+      list = TestFactories.task_list(workspace: workspace, user: user)
+      item = TestFactories.task_item(task_list: list, user: user, content: "Original")
+      DB.run("SET CONSTRAINTS ALL IMMEDIATE")
+      path = "/api/task-lists/#{list[:id]}/items/#{item[:id]}"
+      put path, { content: "Mine" }.to_json,
+          headers.merge("HTTP_SYNC_CLIENT_ID" => client_id, "HTTP_SYNC_MUTATION_ID" => "1")
+
+      base = URI.encode_www_form_component({ objectType: "taskItem", objectId: item[:id], values: { content: "Original" } }.to_json)
+      put path, { content: "Theirs" }.to_json,
+          headers.merge("HTTP_COOKIE" => "session_token=#{other_session[:token]}",
+                        "HTTP_SYNC_CLIENT_ID" => SecureRandom.uuid, "HTTP_SYNC_MUTATION_ID" => "1",
+                        "HTTP_SYNC_BASE" => base
+          )
+
+      expect(overwrite_notices.size).to eq(1)
+      expect(overwrite_notices.first[:data].to_s).to include("Mine")
+    end
+  end
+
+  it "[SYNC-G-1104] runs the request with its mutation in the log context" do
+    seen = nil
+    allow(Events::Update).to receive(:call).and_wrap_original do |original, **args|
+      seen = RequestContext.sync_mutation
+      original.call(**args)
+    end
+
+    rename("Renamed", mutation_id: 3)
+
+    expect(seen).to eq("#{client_id}:3")
+  end
+
+  it "[SYNC-G-1101] logs how long each mutation took and how it ended" do
+    lines = []
+    allow(APP_LOGGER).to receive(:info) { |&block| lines << block&.call }
+
+    rename("Renamed", mutation_id: 1)
+
+    expect(lines).to include(match(/\[SyncMetrics\] mutation outcome=applied status=200 ms=\d+/))
+  end
+
+  it "forgets outcomes the client acknowledged" do
+    rename("First", mutation_id: 1)
+    rename("Second", mutation_id: 2, extra: { "HTTP_SYNC_ACKED_MUTATION_ID" => "1" })
+
+    expect(DB[:sync_mutation_outcomes].where(client_id: client_id).select_map(:mutation_id)).to eq([2])
+  end
+
+  # The client retries a 5xx but rejects a plain 500 without a body it knows,
+  # so the route's own answer must reach it
+  it "passes on a route's server error and keeps the mutation open for a retry" do
+    allow(Events::Update).to receive(:call)
+      .and_return(Dry::Monads::Failure(ServiceError.new(code: :unavailable, message: "Try again soon")))
+
+    rename("Renamed", mutation_id: 1)
+
+    expect(last_response.status).to eq(500)
+    expect(JSON.parse(last_response.body)).to include("error" => "Try again soon")
+    expect(DB[:sync_mutation_outcomes].where(client_id: client_id).count).to eq(0)
+
+    allow(Events::Update).to receive(:call).and_call_original
+    rename("Renamed", mutation_id: 1)
+
+    expect(event_name).to eq("Renamed")
+  end
+
+  it "answers a path no route serves with 404" do
+    post "/api/no-such-thing", "{}",
+         headers.merge("HTTP_SYNC_CLIENT_ID" => client_id, "HTTP_SYNC_MUTATION_ID" => "1")
+
+    expect(last_response.status).to eq(404)
+  end
+
+  it "leaves requests without the headers to Idempotency" do
+    put "/api/events/#{event[:id]}", { name: "Plain" }.to_json, headers
+
+    expect(last_response.headers).not_to have_key("Sync-Mutation-Outcome")
+    expect(event_name).to eq("Plain")
+  end
+end

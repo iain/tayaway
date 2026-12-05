@@ -85,6 +85,18 @@ function getCachedUser(): AuthUser | null {
   }
 }
 
+// The previous account's queue can't be sent under this session
+// (SYNC-G-106), and its owner isn't here to confirm, so the next best is to
+// say it happened (SYNC-G-103).
+async function reportDiscardedChanges(count: number): Promise<void> {
+  const { useNotificationsStore } = await import('./notifications')
+  const changes = count === 1 ? '1 unsent change' : `${count} unsent changes`
+  const verb = count === 1 ? 'was' : 'were'
+  useNotificationsStore().showError(
+    `${changes} from the account previously signed in on this device ${verb} discarded.`
+  )
+}
+
 function clearCachedUser(): void {
   localStorage.removeItem(AUTH_USER_KEY)
 }
@@ -102,6 +114,20 @@ function mapMeResponseToAuthUser(data: MeResponse): AuthUser {
     iban: data.iban ?? null,
     ibanHolderName: data.ibanHolderName ?? null,
     timezone: data.timezone ?? null,
+  }
+}
+
+export interface LogoutOptions {
+  discardUnsent?: boolean
+}
+
+export class UnsentChangesError extends Error {
+  readonly count: number
+
+  constructor(count: number) {
+    super(`${count} unsent changes`)
+    this.name = 'UnsentChangesError'
+    this.count = count
   }
 }
 
@@ -256,7 +282,11 @@ export const useAuthStore = defineStore('auth', () => {
     const previousUserId =
       user.value?.id ?? localStorage.getItem(LAST_USER_ID_KEY)
     if (previousUserId !== null && previousUserId !== verifiedUser.id) {
+      const discarded = await useCommandQueueStore().storedCount()
       await teardownSession()
+      if (discarded > 0) {
+        await reportDiscardedChanges(discarded)
+      }
     }
 
     user.value = verifiedUser
@@ -270,10 +300,9 @@ export const useAuthStore = defineStore('auth', () => {
     const ws = useWebSocketStore()
     ws.connect()
 
-    const commandQueue = useCommandQueueStore()
-    if (commandQueue.pendingCount > 0) {
-      commandQueue.processQueue()
-    }
+    // Reads the queue back from IndexedDB: an expired session keeps it for
+    // this user's next sign-in, possibly across a reload.
+    await useCommandQueueStore().initialize()
 
     return verifiedUser
   }
@@ -283,9 +312,23 @@ export const useAuthStore = defineStore('auth', () => {
     return completeLogin()
   }
 
-  async function logout(): Promise<void> {
+  // Signing out deletes the queue, so it first tries to send it; whatever
+  // is left needs the user's say-so (SYNC-G-106).
+  async function logout(options: LogoutOptions = {}): Promise<void> {
+    if (!options.discardUnsent) {
+      const commandQueue = useCommandQueueStore()
+      await commandQueue.sendEverythingNow()
+      const unsent = await commandQueue.storedCount()
+      if (unsent > 0) {
+        throw new UnsentChangesError(unsent)
+      }
+    }
+
     try {
-      await rawApi.post<LogoutResponse>('/auth/logout')
+      const syncClientId = await useCommandQueueStore().clientId()
+      await rawApi.post<LogoutResponse>('/auth/logout', undefined, {
+        syncClientId,
+      })
     } finally {
       user.value = null
       await teardownSession()

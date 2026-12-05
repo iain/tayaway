@@ -38,6 +38,21 @@ module Websocket
             # the client reconnects and gets a fresh sync.
             close_connection(connection)
           end
+        when "pull"
+          manager = Websocket::ConnectionManager.instance
+          manager.set_client_id(connection_id, data[:clientId].to_s) if data[:clientId]
+          Websocket::PullDelivery.call(
+            manager, connection_id, data[:scope].to_s,
+            cursor: data[:cursor],
+            verify: data[:verify] == true,
+            first_load: data[:firstLoad] == true,
+            focus_event_id: data[:focusEventId]
+          )
+        when "unfollow"
+          manager = Websocket::ConnectionManager.instance
+          # Under the pull lock, so a poke's pull running now can't store
+          # its cursor afterwards and follow the scope again
+          manager.with_pull_lock(connection_id) { manager.unfollow(connection_id, data[:scope].to_s) }
         when "switch_workspace"
           switch_workspace(connection, user_id, data[:workspaceId], data[:since])
         else

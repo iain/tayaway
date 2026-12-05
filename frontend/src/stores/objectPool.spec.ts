@@ -1,5 +1,5 @@
 import { Scope } from '@/api/scope'
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { watchEffect } from 'vue'
 import { useObjectPoolStore } from './objectPool'
@@ -145,26 +145,25 @@ describe('objectPool store', () => {
       expect(pool.get('taskItem', 'item-1')).toEqual(item)
     })
 
-    it('clears pending updates when server object is newer', () => {
+    // Newer server state may be someone else's edit that doesn't include
+    // this change yet; only the change's own confirmation ends it.
+    it('[SYNC-G-403] keeps a pending update when newer server state arrives', () => {
       const pool = useObjectPoolStore()
       const event = makeEvent({ updatedAt: '2026-01-01T00:00:00.000Z' })
       pool.importObjects([event], { scope: Scope.workspace('test') })
 
       pool.addPending('event', 'evt-1', { name: 'Optimistic' })
-      expect(pool.hasPending('event', 'evt-1')).toBe(true)
-
-      // Import a server object newer than the pending update
       const serverUpdate = makeEvent({
         updatedAt: '2099-01-01T00:00:00.000Z',
         name: 'Server',
       })
       pool.importObjects([serverUpdate], { scope: Scope.workspace('test') })
 
-      expect(pool.hasPending('event', 'evt-1')).toBe(false)
-      expect(pool.get('event', 'evt-1')?.name).toBe('Server')
+      expect(pool.hasPending('event', 'evt-1')).toBe(true)
+      expect(pool.get('event', 'evt-1')?.name).toBe('Optimistic')
     })
 
-    it('preserves pending updates when they are newer than server object', () => {
+    it('[SYNC-G-402] preserves pending updates when they are newer than server object', () => {
       const pool = useObjectPoolStore()
       const event = makeEvent({ updatedAt: '2026-01-01T00:00:00.000Z' })
       pool.importObjects([event], { scope: Scope.workspace('test') })
@@ -527,7 +526,7 @@ describe('objectPool store', () => {
       expect(pool.hasPending('event', 'evt-1')).toBe(true)
     })
 
-    it('preserves temp objects absent from server payload (queued create)', () => {
+    it('[SYNC-G-402] preserves temp objects absent from server payload (queued create)', () => {
       const pool = useObjectPoolStore()
       // Simulate an optimistic create: object inserted directly via set(),
       // no server confirmation yet (create command still in queue)
@@ -656,7 +655,7 @@ describe('objectPool store', () => {
       vi.useRealTimers()
     })
 
-    it('does not resurrect an object deleted during a chunked replace', async () => {
+    it('[SYNC-G-303] does not resurrect an object deleted during a chunked replace', async () => {
       vi.useFakeTimers()
       const pool = useObjectPoolStore()
 
@@ -1549,5 +1548,202 @@ describe('objectPool store', () => {
       expect(all).toHaveLength(2)
       expect(all.map((e) => e.name).sort()).toEqual(['Alpha', 'Beta'])
     })
+  })
+})
+
+// Sync Engine v2: doc/sync/spec.md. The pool decides confirmation by comparing
+// the server's updatedAt with the phone's clock, which SYNC-P-7 rules out.
+describe('[SYNC-G-403] pending state ends only on confirmation', () => {
+  const scope = Scope.workspace('test')
+  const HOUR = 60 * 60 * 1000
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.useFakeTimers()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  // The command queue confirms a change when its request succeeds; server
+  // state arriving on its own never does, whatever the clocks say.
+  it('clears a pending change once its mutation is confirmed, even when the phone clock runs an hour ahead', () => {
+    const serverNow = new Date('2026-06-01T12:00:00.000Z').getTime()
+    vi.setSystemTime(serverNow + HOUR)
+    const pool = useObjectPoolStore()
+    pool.importObjects(
+      [makeEvent({ updatedAt: '2026-06-01T11:00:00.000Z', name: 'Original' })],
+      { scope }
+    )
+
+    const pendingId = pool.addPending('event', 'evt-1', { name: 'Renamed' })
+    pool.importObjects(
+      [makeEvent({ updatedAt: '2026-06-01T12:00:01.000Z', name: 'Renamed' })],
+      { scope }
+    )
+    expect(pool.hasPending('event', 'evt-1')).toBe(true)
+
+    pool.removePending(pendingId)
+    expect(pool.hasPending('event', 'evt-1')).toBe(false)
+    expect(pool.get('event', 'evt-1')?.name).toBe('Renamed')
+  })
+
+  it('[SYNC-G-402] keeps a change pending when older server state arrives, even when the phone clock runs an hour behind', () => {
+    const serverNow = new Date('2026-06-01T12:00:00.000Z').getTime()
+    vi.setSystemTime(serverNow - HOUR)
+    const pool = useObjectPoolStore()
+    pool.importObjects(
+      [
+        makeEvent({
+          updatedAt: '2026-06-01T11:00:00.000Z',
+          name: 'Original',
+        }),
+      ],
+      { scope }
+    )
+
+    pool.addPending('event', 'evt-1', { name: 'Renamed' })
+    // Someone else's edit, applied before the server has seen the rename.
+    pool.importObjects(
+      [
+        makeEvent({
+          updatedAt: '2026-06-01T11:59:59.000Z',
+          name: 'Original',
+          description: 'Edited by someone else',
+        }),
+      ],
+      { scope }
+    )
+
+    expect(pool.hasPending('event', 'evt-1')).toBe(true)
+  })
+})
+
+// Local state is server state with pending intents replayed on top
+// (doc/sync/protocol-redesign.md, section 5): an intent is recomputed
+// against the latest server state, not kept as a stale snapshot.
+describe('[SYNC-G-404] pending intents are recomputed', () => {
+  const scope = Scope.workspace('test')
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  it('adds a date range on top of ranges others added meanwhile', () => {
+    const pool = useObjectPoolStore()
+    pool.importObjects([makeDatePoll({ id: 'poll-1', dateRangeIds: ['a'] })], {
+      scope,
+    })
+    pool.addPending(
+      'datePoll',
+      'poll-1',
+      { dateRangeIds: ['a', 'mine'] },
+      { name: 'datePoll.addDateRange', args: { dateRangeId: 'mine' } }
+    )
+
+    pool.importObjects(
+      [
+        makeDatePoll({
+          id: 'poll-1',
+          dateRangeIds: ['a', 'theirs'],
+          updatedAt: '2099-01-01T00:00:00.000Z',
+        }),
+      ],
+      { scope }
+    )
+
+    expect(pool.get('datePoll', 'poll-1')?.dateRangeIds).toEqual([
+      'a',
+      'theirs',
+      'mine',
+    ])
+  })
+
+  it('removes a date range from whatever the server holds now', () => {
+    const pool = useObjectPoolStore()
+    pool.importObjects(
+      [makeDatePoll({ id: 'poll-1', dateRangeIds: ['a', 'b'] })],
+      { scope }
+    )
+    pool.addPending(
+      'datePoll',
+      'poll-1',
+      { dateRangeIds: ['b'] },
+      { name: 'datePoll.removeDateRange', args: { dateRangeId: 'a' } }
+    )
+
+    pool.importObjects(
+      [
+        makeDatePoll({
+          id: 'poll-1',
+          dateRangeIds: ['a', 'b', 'c'],
+          updatedAt: '2099-01-01T00:00:00.000Z',
+        }),
+      ],
+      { scope }
+    )
+
+    expect(pool.get('datePoll', 'poll-1')?.dateRangeIds).toEqual(['b', 'c'])
+  })
+
+  it('[SYNC-G-405] gives the same result every time, without touching server state', () => {
+    const pool = useObjectPoolStore()
+    pool.importObjects([makeDatePoll({ id: 'poll-1', dateRangeIds: ['a'] })], {
+      scope,
+    })
+    pool.addPending(
+      'datePoll',
+      'poll-1',
+      { dateRangeIds: ['a', 'mine'] },
+      { name: 'datePoll.addDateRange', args: { dateRangeId: 'mine' } }
+    )
+
+    const first = pool.get('datePoll', 'poll-1')?.dateRangeIds
+    const second = pool.get('datePoll', 'poll-1')?.dateRangeIds
+
+    expect(second).toEqual(first)
+    expect(pool.getServer('datePoll', 'poll-1')?.dateRangeIds).toEqual(['a'])
+  })
+
+  it('falls back to the recorded changes for an intent this build does not know', () => {
+    const pool = useObjectPoolStore()
+    pool.importObjects([makeDatePoll({ id: 'poll-1', dateRangeIds: ['a'] })], {
+      scope,
+    })
+    pool.addPending(
+      'datePoll',
+      'poll-1',
+      { dateRangeIds: ['a', 'x'] },
+      { name: 'datePoll.fromTheFuture', args: {} }
+    )
+
+    expect(pool.get('datePoll', 'poll-1')?.dateRangeIds).toEqual(['a', 'x'])
+  })
+})
+
+describe('[SYNC-G-801] a reset keeps unsynced work', () => {
+  const scope = Scope.workspace('test')
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  it('keeps pending changes and unconfirmed creates when the scope is replaced', () => {
+    const pool = useObjectPoolStore()
+    pool.importObjects([makeEvent({ id: 'evt-1', name: 'Server' })], { scope })
+    pool.addPending('event', 'evt-1', { name: 'Mine' })
+    pool.set(makeEvent({ id: 'evt-new', name: 'Not sent yet' }), {
+      scope,
+      isTemp: true,
+    })
+
+    pool.applyUpdate(scope, {
+      kind: 'replace',
+      objects: [makeEvent({ id: 'evt-1', name: 'Server, reset' })],
+    })
+
+    expect(pool.get('event', 'evt-1')?.name).toBe('Mine')
+    expect(pool.get('event', 'evt-new')?.name).toBe('Not sent yet')
   })
 })

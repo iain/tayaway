@@ -63,6 +63,24 @@ RSpec.describe Websocket::MessageHandler do
       end
     end
 
+    # A client that switched workspace stops caring about the one it left;
+    # followed, every poke there would still run a pull for it
+    context "when message type is unfollow" do
+      it "stops following the scope" do
+        manager = Websocket::ConnectionManager.instance
+        registered = manager.register(connection, user_id, nil, protocol_version: 3)
+        scope = "workspace:#{SecureRandom.uuid}"
+        manager.follow(registered, scope)
+
+        described_class.handle(connection, registered, user_id, { type: "unfollow", scope: scope }.to_json)
+
+        expect(manager.pullers_for(scope)).to be_empty
+        expect(connection.written).to be_empty
+      ensure
+        manager.unregister(registered)
+      end
+    end
+
     context "when message type is unknown" do
       it "writes an error response" do
         described_class.handle(connection, connection_id, user_id, { type: "unknown" }.to_json)

@@ -19,6 +19,8 @@ class Notification < Data.define(:id, :user_id, :workspace_id, :kind, :data, :re
   end
 
   class << self
+    include ManyFindable
+
     def find(id)
       dataset.where(id: id).first
     end

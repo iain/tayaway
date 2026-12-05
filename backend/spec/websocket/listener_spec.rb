@@ -103,7 +103,7 @@ RSpec.describe Websocket::Listener do
         )
       end
 
-      it "bootstraps a freshly-added member: subscribes their connections + ships a WorkspaceSync before the workspace broadcast" do
+      it "[SYNC-G-704] bootstraps a freshly-added member: subscribes their connections + ships a WorkspaceSync before the workspace broadcast" do
         # This is the new-workspace bootstrap path: the user is freshly
         # added to a workspace, their existing connections are not yet
         # subscribed to its topic. The Listener subscribes them, loads
@@ -236,6 +236,16 @@ RSpec.describe Websocket::Listener do
 
       expect { described_class.handle_notification("not-json", manager) }.not_to raise_error
       expect(APP_LOGGER).to have_received(:error)
+    end
+  end
+
+  describe ".route" do
+    it "hands change-log pokes to the SyncPoker" do
+      allow(Websocket::SyncPoker).to receive(:poke)
+
+      described_class.route(Websocket::SyncPoker::CHANNEL, "workspace:abc", Websocket::ConnectionManager.instance)
+
+      expect(Websocket::SyncPoker).to have_received(:poke).with("workspace:abc", Websocket::ConnectionManager.instance)
     end
   end
 end

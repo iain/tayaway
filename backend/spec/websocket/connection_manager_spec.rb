@@ -233,7 +233,7 @@ RSpec.describe Websocket::ConnectionManager do
       expect(ws2.written).to include({ type: "ping" }.to_json)
     end
 
-    it "prunes connections that have not ponged within the idle timeout" do
+    it "[SYNC-G-1006] prunes connections that have not ponged within the idle timeout" do
       id = manager.register(FakeWebsocket.new, "user-1")
 
       # Backdate last_pong_at beyond the idle timeout

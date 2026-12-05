@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useSyncStatusStore } from '@/stores/syncStatus'
 import { onMounted } from 'vue'
 import { storeToRefs } from 'pinia'
 import { RouterView } from 'vue-router'
@@ -45,6 +46,8 @@ onMounted(async () => {
     // connects — a reconciliation full sync arriving first would otherwise
     // drop those optimistic objects.
     await commandQueueStore.initialize()
+    // Ask for durable storage and notice if it was deleted (SYNC-G-105)
+    void useSyncStatusStore().checkStorage()
     // Connect last: loadFromCache restored the sync cursors, so the
     // partial-vs-full decision on the connect URL describes a cached
     // baseline that is actually in the pool.

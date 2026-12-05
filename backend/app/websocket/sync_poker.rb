@@ -1,0 +1,37 @@
+# frozen_string_literal: true
+
+require "async"
+
+module Websocket
+  # Turns the change log's content-free pokes (pg_notify 'sync_changes'
+  # with the scope as payload) into pulls for the connections following
+  # that scope. Pokes for one scope within DEBOUNCE are delivered once.
+  module SyncPoker
+    CHANNEL = "sync_changes"
+    DEBOUNCE = 0.05
+
+    class << self
+      def poke(scope, connections = ConnectionManager.instance)
+        if pending.add?(scope)
+          Async do |task|
+            task.sleep(DEBOUNCE)
+            pending.delete(scope)
+            deliver(scope, connections)
+          end
+        end
+      end
+
+      def deliver(scope, connections = ConnectionManager.instance)
+        connections.pullers_for(scope).each do |connection_id|
+          PullDelivery.call(connections, connection_id, scope)
+        end
+      end
+
+      private
+
+      def pending
+        @_pending ||= Set.new
+      end
+    end
+  end
+end

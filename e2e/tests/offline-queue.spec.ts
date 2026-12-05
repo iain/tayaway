@@ -55,7 +55,7 @@ test.describe('Offline command queue', () => {
     await apiContext.dispose()
   })
 
-  test('replays a queued change on its own once the network recovers', async ({
+  test('[SYNC-G-104] replays a queued change on its own once the network recovers', async ({
     page,
     playwright,
   }) => {
@@ -83,14 +83,11 @@ test.describe('Offline command queue', () => {
     const response = await apiContext.get(
       `${API_BASE}/api/task-lists?workspace_id=${workspaceId}`
     )
-    const lists = getObjectsByType(
-      (await response.json()).objects,
-      'taskList'
-    )
+    const lists = getObjectsByType((await response.json()).objects, 'taskList')
     expect(lists.map((l) => l.name)).toContain('Offline Retry List')
   })
 
-  test('rolls back the optimistic change when the replay is permanently rejected', async ({
+  test('[SYNC-G-601] rolls back the optimistic change when the replay is permanently rejected, and keeps the report until dismissed', async ({
     page,
     playwright,
   }) => {
@@ -124,7 +121,15 @@ test.describe('Offline command queue', () => {
       page.getByText(/offline task list change couldn't be saved/)
     ).toBeVisible({ timeout: 20_000 })
     await expect(page.getByText('Doomed List')).toBeHidden()
-    await expect(page.getByTestId('pending-changes-pill')).toBeHidden()
+
+    // The failure stays listed, with its reason, until it is dismissed
+    const pill = page.getByTestId('pending-changes-pill')
+    await expect(pill).toHaveText(/1 change couldn't be saved/)
+    await pill.click()
+    const panel = page.getByTestId('sync-status-panel')
+    await expect(panel).toContainText('Validation failed')
+    await panel.getByTestId('dismiss-rejection').click()
+    await expect(pill).toBeHidden()
 
     await page.unroute('**/api/task-lists')
   })

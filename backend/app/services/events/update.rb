@@ -16,7 +16,8 @@ module Events
     class << self
       include Events::Validators
 
-      def call(event_id:, membership:, name:, description:, start_date: nil, end_date: nil,
+      # nil means "leave as it is" for every field
+      def call(event_id:, membership:, name: nil, description: nil, start_date: nil, end_date: nil,
                location_name: nil, latitude: nil, longitude: nil, timezone: nil)
         Auditable.around(
           service: "Events::Update",
@@ -46,7 +47,11 @@ module Events
       private
 
       def validate_name_with_event(name, event)
-        validate_length(name, max: ValidationLimits::SHORT_STRING, field: "Name", required: true).fmap { event }
+        if name.nil?
+          Success(event)
+        else
+          validate_length(name, max: ValidationLimits::SHORT_STRING, field: "Name", required: true).fmap { event }
+        end
       end
 
       def validate_dates(start_date, end_date)
@@ -105,11 +110,9 @@ module Events
         recipient_ids = reset ? going_member_ids(event_id) : nil
 
         DB.transaction do
-          update_data = {
-            name: name,
-            description: description && description.empty? ? nil : description,
-            updated_at: Time.now
-          }
+          update_data = { updated_at: Time.now }
+          update_data[:name] = name unless name.nil?
+          update_data[:description] = description.empty? ? nil : description unless description.nil?
 
           # Blank means "no change"; a new zone is honoured as sent (the client
           # re-derives it from a changed location, or the user overrode it).

@@ -88,9 +88,14 @@ export const useDatePollsStore = defineStore('datePolls', () => {
     // dateRange has no workspaceId field; the pool falls back to the active
     // workspace's scope.
     pool.set(tempDateRange, { isTemp: true })
-    const pendingId = pool.addPending('datePoll', poll.id, {
-      dateRangeIds: [...poll.dateRangeIds, dateRangeId],
-    })
+    // Recomputed against the latest poll, so ranges others add meanwhile
+    // stay visible (SYNC-G-404)
+    const pendingId = pool.addPending(
+      'datePoll',
+      poll.id,
+      { dateRangeIds: [...poll.dateRangeIds, dateRangeId] },
+      { name: 'datePoll.addDateRange', args: { dateRangeId } }
+    )
 
     loading.value = true
     error.value = null
@@ -135,9 +140,12 @@ export const useDatePollsStore = defineStore('datePolls', () => {
     // Snapshot for rollback. cascadeRemove returns the entries with their
     // prior scope sets attached, which pool.restore replays on failure.
     const removed = pool.cascadeRemove('dateRange', dateRangeId)
-    const pendingId = pool.addPending('datePoll', poll.id, {
-      dateRangeIds: poll.dateRangeIds.filter((id) => id !== dateRangeId),
-    })
+    const pendingId = pool.addPending(
+      'datePoll',
+      poll.id,
+      { dateRangeIds: poll.dateRangeIds.filter((id) => id !== dateRangeId) },
+      { name: 'datePoll.removeDateRange', args: { dateRangeId } }
+    )
 
     loading.value = true
     error.value = null

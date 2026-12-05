@@ -1,5 +1,6 @@
 import { ref, computed, triggerRef, toRaw } from 'vue'
 import { defineStore } from 'pinia'
+import { applyIntent, type IntentRef } from '@/api/intents'
 import {
   OBJECT_TYPES,
   type ObjectType,
@@ -137,6 +138,19 @@ function notifyChange(change: PoolChange): void {
 }
 
 // Create empty storage maps from OBJECT_TYPES
+// A pending update's effect on `current`: recomputed from its intent when
+// it has one this build knows (SYNC-G-404), else the recorded changes
+function changesOf(
+  update: PendingUpdate,
+  current: PoolObject
+): Partial<PoolObject> {
+  if (update.intent) {
+    const recomputed = applyIntent(update.intent, current)
+    if (recomputed) return recomputed
+  }
+  return update.changes as Partial<PoolObject>
+}
+
 function createEmptyStorage(): Map<ObjectType, Map<string, PoolObject>> {
   return new Map(OBJECT_TYPES.map((type) => [type, new Map()]))
 }
@@ -498,26 +512,10 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
 
       const scope = explicitScope ?? deriveScope(obj)
       const existing = typeMap.get(obj.id)
-      const pendingKey = `${obj.objectType}:${obj.id}`
-      const hadPending = pendingUpdates.value.has(pendingKey)
-
-      // Clear pending updates only when the server response postdates them.
-      // If any pending update was created AFTER the server object's updatedAt,
-      // the update represents a newer user action and must be preserved.
-      // This prevents a concurrent addItem response (with an older updatedAt)
-      // from clearing a completedAt update made after the item was created.
-      if (hadPending) {
-        const pending = pendingUpdates.value.get(pendingKey)!
-        const serverMs = new Date(obj.updatedAt).getTime()
-        const hasPendingNewerThanServer = pending.some(
-          (u) => u.timestamp > serverMs
-        )
-        if (!hasPendingNewerThanServer) {
-          for (const u of pending) pendingIdToKey.delete(u.id)
-          pendingUpdates.value.delete(pendingKey)
-          changed = true
-        }
-      }
+      // Pending updates are never cleared here: server state arriving says
+      // nothing about whether it includes them, and comparing the phone's
+      // clock with the server's was wrong both ways (SYNC-G-403). The
+      // command queue clears them when their command is confirmed.
 
       // Server has confirmed this object — it's no longer an unconfirmed
       // temp object. Cache hydration re-imports (startup, workspace
@@ -591,9 +589,9 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     const pending = pendingUpdates.value.get(pendingKey)
     if (!pending?.length) return applyTransform(type, server)
 
-    // Merge all pending changes onto the server data
+    // Replay the pending changes on the server data, in order
     const merged = pending.reduce(
-      (acc, update) => ({ ...acc, ...update.changes }),
+      (acc, update) => ({ ...acc, ...changesOf(update, acc) }),
       { ...server }
     )
     return applyTransform(type, merged)
@@ -634,8 +632,8 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
       const pending = pendingUpdates.value.get(pendingKey)
       if (!pending?.length) return applyTransform(type, obj as ObjectTypeMap[T])
 
-      const merged = pending.reduce<Record<string, unknown>>(
-        (acc, update) => ({ ...acc, ...update.changes }),
+      const merged = pending.reduce<PoolObject>(
+        (acc, update) => ({ ...acc, ...changesOf(update, acc) }) as PoolObject,
         { ...obj }
       ) as unknown as ObjectTypeMap[T]
       return applyTransform(type, merged)
@@ -675,7 +673,8 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
   function addPending<T extends ObjectType>(
     objectType: T,
     objectId: string,
-    changes: Partial<ObjectTypeMap[T]>
+    changes: Partial<ObjectTypeMap[T]>,
+    intent?: IntentRef
   ): string {
     const pendingId = generatePendingId()
     const pendingKey = `${objectType}:${objectId}`
@@ -686,6 +685,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
       objectId,
       changes,
       timestamp: Date.now(),
+      ...(intent ? { intent } : {}),
     }
 
     const existing = pendingUpdates.value.get(pendingKey) || []
@@ -716,6 +716,48 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
 
     bumpVersion(key.split(':')[0] as ObjectType)
     triggerRef(pendingUpdates)
+  }
+
+  // The server's copies of a scope's objects, without local changes or
+  // unconfirmed creates: what a checksum of the scope should match
+  function serverObjectsIn(scope: Scope): PoolObject[] {
+    const ids = scopeToIds.get(scope)
+    const found: PoolObject[] = []
+    if (!ids) return found
+    for (const typeMap of objects.value.values()) {
+      for (const [id, object] of typeMap) {
+        if (ids.has(id) && !tempObjectIds.has(id)) found.push(object)
+      }
+    }
+    return found
+  }
+
+  // Local changes the server hasn't confirmed yet, which make local
+  // server state differ from the server's on purpose
+  function hasUnconfirmedWork(): boolean {
+    return (
+      pendingUpdates.value.size > 0 ||
+      tempObjectIds.size > 0 ||
+      pendingDestroyIds.size > 0
+    )
+  }
+
+  // An optimistic create the server hasn't confirmed yet
+  function isTemp(objectId: string): boolean {
+    return tempObjectIds.has(objectId)
+  }
+
+  function isKnownType(objectType: string): boolean {
+    return objects.value.has(objectType as ObjectType)
+  }
+
+  // Drops every pending update not in `keep` (see commandQueue.initialize)
+  function retainPending(keep: Set<string>): void {
+    for (const pendingId of [...pendingIdToKey.keys()]) {
+      if (!keep.has(pendingId)) {
+        removePending(pendingId)
+      }
+    }
   }
 
   // Check if an object has pending updates
@@ -1255,6 +1297,11 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     getMany,
     addPending,
     removePending,
+    retainPending,
+    isKnownType,
+    isTemp,
+    serverObjectsIn,
+    hasUnconfirmedWork,
     hasPending,
     set,
     markTemp,

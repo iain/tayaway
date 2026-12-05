@@ -35,7 +35,7 @@ RSpec.describe "Idempotency-Key handling" do
     expect(last_response.status).to eq(201)
   end
 
-  it "replays the cached response on a duplicate request without re-running the service" do
+  it "[SYNC-G-102] replays the cached response on a duplicate request without re-running the service" do
     allow(Expenses::Create).to receive(:call).and_call_original
 
     post_expense(key: idempotency_key)
@@ -107,6 +107,14 @@ RSpec.describe "Idempotency-Key handling" do
     expect(last_response.status).to eq(409)
     body = JSON.parse(last_response.body)
     expect(body["error"]).to match(/in flight/i)
+  end
+
+  it "[SYNC-G-102] marks the in-flight conflict as retryable, unlike other conflicts" do
+    allow(Idempotency).to receive(:wrap).and_raise(Idempotency::ConflictError, "in flight")
+
+    post_expense(key: idempotency_key)
+
+    expect(last_response.headers["Retry-After"]).to eq("1")
   end
 
   it "skips idempotency handling when no header is sent" do

@@ -74,7 +74,7 @@ async function waitForCachedTaskList(page: Page, taskListId: string) {
 }
 
 test.describe('Offline cold-launch', () => {
-  test('dashboard still renders after reload while offline', async ({
+  test('[SYNC-G-201] dashboard still renders after reload while offline', async ({
     page,
     context,
     request,

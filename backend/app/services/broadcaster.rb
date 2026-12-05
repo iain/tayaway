@@ -23,6 +23,7 @@ module Broadcaster
 
   class << self
     def object_changed(object_type, object_id)
+      reannounce(object_type, object_id)
       notify(
         objectType: object_type,
         objectId: object_id.to_s,
@@ -44,6 +45,21 @@ module Broadcaster
     end
 
     private
+
+    # Protocol 3 clients only hear about rows in the change log, and some
+    # calls announce a row whose data didn't change (to refresh permissions
+    # computed from other rows). A no-op update fires its deferred change-
+    # log trigger at commit, and its updated_at trigger, so clients take the
+    # new copy (SYNC-G-702).
+    def reannounce(object_type, object_id)
+      entry = ObjectRegistry::BY_KEY[object_type.to_s]
+      return unless entry
+
+      table = Object.const_get(entry.model).table_name
+      # updated_at, not the key: an update that sets the key takes a lock
+      # that conflicts with concurrent inserts of child rows
+      DB[table].where(id: object_id.to_s).update(updated_at: Sequel::CURRENT_TIMESTAMP)
+    end
 
     def notify(**payload)
       DB.notify(CHANNEL, payload: payload.to_json)
