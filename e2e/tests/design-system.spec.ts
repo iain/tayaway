@@ -11,13 +11,15 @@ import { test, expect } from '@playwright/test'
 // snapshots that fail, so it keeps a baseline that drifted by less than the
 // tolerance.
 test.describe('Design system gallery', () => {
+  // The gallery renders dates and relative times from the current clock. Pin
+  // both clock and timezone to the day the baselines were taken, so the
+  // snapshot doesn't drift (or reflow, when a date string wraps) from one day
+  // or machine to the next.
+  test.use({ timezoneId: 'UTC' })
+
   test('renders every primitive in both modes without visual drift', async ({
     page,
   }) => {
-    // The gallery renders dates and relative times from the current clock.
-    // Pin it to the day the baselines were taken, so the snapshot doesn't
-    // drift (or reflow, when a date string wraps) from one day to the next.
-    // Midday keeps the date the same in any timezone.
     await page.clock.setFixedTime(new Date('2026-07-29T12:00:00Z'))
     await page.goto('/design')
 
