@@ -6,9 +6,9 @@ run = "aube run dev"
 
 [tasks."dev:e2e"]
 description = "Start frontend dev server on port 5174 against the e2e backend — spawned by playwright.config.ts"
-env = { FRONTEND_PORT = "5174", API_PORT = "9293" }
-# Vite refuses a second dev server per project; this one must run beside `dev`.
-run = "aube run dev --bypass-lock"
+env = { FRONTEND_PORT = "5174", API_PORT = "9293", FRONTEND_CACHE_DIR = "node_modules/.vite-e2e" }
+# strictPort: otherwise a busy 5174 silently falls through to 5175, preview:e2e's port.
+run = "aube run dev --strictPort"
 
 [tasks."preview:e2e"]
 description = "Build then serve the production bundle on 5175 against the e2e backend — spawned by playwright.config.ts for the offline cold-launch test, which needs a real service worker (vite dev produces a stub)"
