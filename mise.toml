@@ -130,7 +130,7 @@ ready_port = 9292
 # LANG: without a UTF-8 locale Ruby's default external encoding is US-ASCII,
 # and Rack::Builder.load_file crashes on any non-ASCII byte in a rackup file.
 # Daemons don't inherit the interactive shell's locale (e.g. MCP-started).
-env = { FRONTEND_URL = "https://tayaway.localhost", LANG = "en_US.UTF-8" }
+env = { LANG = "en_US.UTF-8" }
 
 [daemons.web]
 run = "exec mise run //frontend:dev"

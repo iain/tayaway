@@ -87,8 +87,8 @@ const modalText = ref('Lisbon weekend')
 
 // Live timestamps for the TimeAnchor showcase — sit mid-tier (e.g. 23m, 5h)
 // rather than at boundaries so a snapshot taken a few seconds later still
-// formats the same. Subsequent baseline refreshes will pick up the latest
-// tier the wall clock has crossed into.
+// formats the same. The visual snapshot in e2e/tests/design-system.spec.ts
+// pins the clock, so baselines don't depend on when they're taken.
 const renderedAt = Date.now()
 const SECOND = 1_000
 const MINUTE = 60 * SECOND
