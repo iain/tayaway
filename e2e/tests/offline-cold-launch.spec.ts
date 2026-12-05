@@ -42,12 +42,17 @@ async function waitForPrecachedServiceWorker(page: Page): Promise<void> {
 async function waitForCachedTaskList(page: Page, taskListId: string) {
   await page.waitForFunction(
     async (id) => {
+      // Opening a database that doesn't exist yet would create it empty at
+      // v1, and the app's own upgrade would then skip creating its stores.
+      const databases = await indexedDB.databases()
+      if (!databases.some((d) => d.name === 'tayaway-pool-cache')) return false
       const db = await new Promise<IDBDatabase>((resolve, reject) => {
         const open = indexedDB.open('tayaway-pool-cache')
         open.onsuccess = () => resolve(open.result)
         open.onerror = () => reject(open.error)
       })
       try {
+        if (!db.objectStoreNames.contains('objects')) return false
         const objects = await new Promise<{ id: string }[]>(
           (resolve, reject) => {
             const request = db

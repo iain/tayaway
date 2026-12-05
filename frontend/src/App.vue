@@ -27,16 +27,19 @@ onMounted(async () => {
     // replay rejection rolls back pending overlays by id, which only works
     // once loadFromCache has restored them, and the rollback only reaches
     // the IDB cache once startPersisting is registered.
+    //
+    // Offline, the socket never authenticates, so the workspace selection
+    // comes from the cache. Chained on the load itself rather than the
+    // race, so a slow hydration that loses to the timeout still selects.
+    const cacheLoaded = poolPersistence
+      .loadFromCache()
+      .then(() => useWorkspaceStore().restoreFromCache())
     await Promise.race([
-      poolPersistence.loadFromCache(),
+      cacheLoaded,
       new Promise<void>((resolve) =>
         setTimeout(resolve, CACHE_HYDRATION_TIMEOUT_MS)
       ),
     ])
-    // Offline, the socket's authenticated message never arrives, so select
-    // from the cached workspaces; the socket re-runs this with the server's.
-    const workspaceStore = useWorkspaceStore()
-    workspaceStore.initialize(workspaceStore.allWorkspaces.map((w) => w.id))
     poolPersistence.startPersisting()
     // The queue re-marks still-queued creates as temp before the socket
     // connects — a reconciliation full sync arriving first would otherwise
