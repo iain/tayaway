@@ -6,12 +6,19 @@ import { test, expect } from '@playwright/test'
 // test and shows up as a diff in the Playwright report.
 //
 // Baselines live in design-system.spec.ts-snapshots/ next to this file. Run
-// `aube exec playwright test design-system --update-snapshots` to refresh
-// after intentional design changes.
+// `aube exec playwright test design-system --update-snapshots=all` to refresh
+// after intentional design changes; plain `--update-snapshots` only rewrites
+// snapshots that fail, so it keeps a baseline that drifted by less than the
+// tolerance.
 test.describe('Design system gallery', () => {
   test('renders every primitive in both modes without visual drift', async ({
     page,
   }) => {
+    // The gallery renders dates and relative times from the current clock.
+    // Pin it to the day the baselines were taken, so the snapshot doesn't
+    // drift (or reflow, when a date string wraps) from one day to the next.
+    // Midday keeps the date the same in any timezone.
+    await page.clock.setFixedTime(new Date('2026-07-29T12:00:00Z'))
     await page.goto('/design')
 
     // Block until fonts have loaded so the snapshot is text-stable.
