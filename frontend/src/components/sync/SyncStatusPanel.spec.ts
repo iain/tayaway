@@ -139,6 +139,17 @@ describe('SyncStatusPanel', () => {
     expect(status.repair).toHaveBeenCalled()
   })
 
+  // Offline it would empty the cache with nothing to rebuild it from
+  it('holds the repair while offline', async () => {
+    status.connection = 'offline'
+    status.repair.mockClear()
+    const wrapper = render()
+
+    await wrapper.get('[data-testid="repair"]').trigger('click')
+
+    expect(status.repair).not.toHaveBeenCalled()
+  })
+
   it('[SYNC-G-1105] copies diagnostics for a bug report', async () => {
     const writeText = vi.fn(async () => {})
     vi.stubGlobal('navigator', { clipboard: { writeText } })

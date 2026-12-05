@@ -149,6 +149,7 @@ const progressText = computed(() => {
         <AppButton
           class="mt-2"
           data-testid="repair"
+          :disabled="status.connection === 'offline'"
           size="sm"
           variant="secondary"
           @click="status.repair()"

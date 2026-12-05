@@ -365,12 +365,17 @@ export async function saveCursor(
 }
 
 // Server data and cursors only; pending overlays stay with the queue they
-// belong to (repair, SYNC-G-804)
+// belong to (repair, SYNC-G-804). The cache version stays: without it the
+// next start would wipe the overlays too.
 export async function clearServerData(): Promise<void> {
   const db = await getDb()
   const tx = db.transaction(['objects', 'meta'], 'readwrite')
   tx.objectStore('objects').clear()
   tx.objectStore('meta').clear()
+  tx.objectStore('meta').put({
+    key: CACHE_VERSION_META_KEY,
+    cacheVersion: CACHE_VERSION,
+  })
   await tx.done
 }
 
