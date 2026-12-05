@@ -120,6 +120,15 @@ RSpec.describe Websocket::PullDelivery do
     expect(manager.pullers_for(other)).to be_empty
   end
 
+  # A poke can pick the connection just before the client unfollows
+  it "drops a poke for a scope the connection no longer follows" do
+    described_class.call(manager, connection_id, scope, cursor: nil)
+    manager.unfollow(connection_id, scope)
+
+    expect { described_class.call(manager, connection_id, scope) }.not_to(change { socket.written.size })
+    expect(manager.pullers_for(scope)).to be_empty
+  end
+
   it "sends nothing for a poke that brings nothing new" do
     described_class.call(manager, connection_id, scope, cursor: nil)
 

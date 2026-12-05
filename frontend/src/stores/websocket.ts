@@ -123,7 +123,12 @@ export const useWebSocketStore = defineStore('websocket', () => {
   const VERIFY_INTERVAL_MS = 6 * 60 * 60 * 1000
   let lastVerifyAt = 0
 
+  // Workspace scopes pulled on this connection, which the server follows
+  // until told otherwise
+  const pulledWorkspaceScopes = new Set<string>()
+
   function pull(scope: string, verify = false): void {
+    if (scope.startsWith('workspace:')) pulledWorkspaceScopes.add(scope)
     const message: Record<string, unknown> = {
       type: 'pull',
       scope,
@@ -377,6 +382,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     try {
       const url = await getWebSocketUrl()
       socket = new WebSocket(url)
+      pulledWorkspaceScopes.clear()
 
       socket.onopen = () => {
         // Strip the ticket from the URL before logging to avoid leaking the JWT
@@ -815,6 +821,13 @@ export const useWebSocketStore = defineStore('websocket', () => {
     // notifications) is still in the pool, so the layout should keep
     // rendering during the switch; route-level skeletons handle the empty
     // new-workspace view until the sync arrives.
+    const next = `workspace:${workspaceId}`
+    for (const scope of pulledWorkspaceScopes) {
+      if (scope !== next) {
+        send({ type: 'unfollow', scope })
+        pulledWorkspaceScopes.delete(scope)
+      }
+    }
     sendWorkspaceSyncRequest(workspaceId)
   }
 

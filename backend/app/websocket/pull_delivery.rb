@@ -15,7 +15,10 @@ module Websocket
                focus_event_id: nil)
         connections.follow(connection_id, scope) unless cursor.equal?(STORED)
         connections.with_pull_lock(connection_id) do
-          deliver(connections, connection_id, scope, cursor, verify, first_load && { focus: focus_event_id })
+          # A poke that picked the connection before it unfollowed
+          if connections.follows?(connection_id, scope)
+            deliver(connections, connection_id, scope, cursor, verify, first_load && { focus: focus_event_id })
+          end
         end
       end
 

@@ -876,6 +876,18 @@ describe('useWebSocketStore — pulling scopes', () => {
     ])
   })
 
+  // Followed, every change there would still cost the server a pull
+  it('stops following the workspace it leaves', async () => {
+    await store.connect()
+    authenticate()
+
+    store.sendSwitchWorkspace('ws-2')
+
+    expect(sent('unfollow')).toEqual([
+      { type: 'unfollow', scope: 'workspace:ws-1' },
+    ])
+  })
+
   it('[SYNC-G-312] pulls again after a quiet minute, in case a poke was lost', async () => {
     vi.useFakeTimers()
     await store.connect()

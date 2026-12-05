@@ -215,6 +215,10 @@ module Websocket
       end
     end
 
+    def follows?(connection_id, scope)
+      @mutex.synchronize { @connections[connection_id]&.cursors&.key?(scope) || false }
+    end
+
     def unfollow(connection_id, scope)
       @mutex.synchronize { @connections[connection_id]&.cursors&.delete(scope) }
     end
