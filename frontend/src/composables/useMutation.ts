@@ -137,7 +137,7 @@ export function useMutation() {
 
   /**
    * Optimistic update: adds pending changes to the pool, then fires the API call.
-   * On success: server response auto-imports, clearing pending.
+   * On success: the response's server copy is imported, and the pending change dropped.
    * On queued: keeps pending state.
    * On error: removes pending changes and rethrows.
    */
@@ -170,11 +170,10 @@ export function useMutation() {
           base,
         })
       )
-      // The response import (inside the command queue) only clears overlays
-      // the server timestamp postdates — a client clock running ahead of the
-      // server defeats that, leaving a stale overlay that masks other users'
-      // edits. A direct success IS the confirmation of this change, so drop
-      // the overlay explicitly. No-op when the import already cleared it.
+      // The command queue imported the response's server copy, which
+      // already includes this change, so the overlay can go now. This ends
+      // the overlay early but doesn't count as confirmation: the queue
+      // tracks the mutation until a sync message includes it (SYNC-G-407).
       pool.removePending(pendingId)
       return { queued: false, data: response.data }
     } catch (e) {
