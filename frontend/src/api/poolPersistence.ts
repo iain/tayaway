@@ -67,6 +67,13 @@ async function flushWrites(): Promise<void> {
       bucket.push(s.object)
       savesByScope.set(s.scope, bucket)
     }
+    // As of these objects: a message applied while they are written moves
+    // the cursor, but its objects wait for the next flush
+    const syncState = [...savesByScope.keys()].map((scope) => ({
+      scope,
+      syncedAt: syncedAtFor(scope),
+      cursor: storedCursorFor(scope),
+    }))
     for (const [scope, objs] of savesByScope) {
       writes.push(poolDb.saveObjects(scope, objs))
     }
@@ -90,9 +97,9 @@ async function flushWrites(): Promise<void> {
     // written: cold starts trust it for partial syncs, and a cursor that
     // ran ahead of the object flush (crash in the debounce window) would
     // leave a cache claiming sync N while missing sync N's objects.
-    for (const scope of savesByScope.keys()) {
-      persistSyncedAtForScope(scope)
-      persistCursorForScope(scope)
+    for (const { scope, syncedAt, cursor } of syncState) {
+      persistSyncedAt(scope, syncedAt)
+      persistCursor(scope, cursor)
     }
   } catch (e) {
     console.warn('Failed to persist pool objects to IndexedDB', e)
@@ -135,11 +142,16 @@ function scheduleFlush(): void {
   }, 500)
 }
 
-function persistSyncedAtForScope(scope: Scope): void {
+function syncedAtFor(scope: Scope): string | null {
   const wsId = Scope.workspaceId(scope)
-  if (!wsId) return
-  const wsStore = useWebSocketStore()
-  const syncedAt = wsStore.getSyncedAt(wsId)
+  if (wsId) {
+    return useWebSocketStore().getSyncedAt(wsId) ?? null
+  } else {
+    return null
+  }
+}
+
+function persistSyncedAt(scope: Scope, syncedAt: string | null): void {
   if (!syncedAt) return
   poolDb.saveSyncedAt(scope, syncedAt).catch((e) => {
     console.warn('Failed to persist syncedAt to IndexedDB', e)
@@ -147,8 +159,10 @@ function persistSyncedAtForScope(scope: Scope): void {
 }
 
 // The pull cursor, like syncedAt, only after the objects it describes
-function persistCursorForScope(scope: Scope): void {
-  const cursor = storedCursorFor(scope)
+function persistCursor(
+  scope: Scope,
+  cursor: poolDb.StoredCursor | undefined
+): void {
   if (!cursor) return
   poolDb.saveCursor(scope, cursor.serverScope, cursor.cursor).catch((e) => {
     console.warn('Failed to persist the sync cursor to IndexedDB', e)

@@ -481,6 +481,45 @@ describe('poolPersistence — multi-workspace scope routing', () => {
     )
   })
 
+  // A message applied while the writes run moves the cursor, but its
+  // objects wait for the next flush
+  it('[SYNC-G-316] persists the cursor the flushed objects came with', async () => {
+    let cursor = 'cursor-7'
+    vi.mocked(useWebSocketStore).mockReturnValue({
+      hasSynced: false,
+      hasCachedData: false,
+      getSyncedAt: vi.fn(() => null),
+      getFullSyncedAt: vi.fn(() => null),
+      serverScopeOf: vi.fn(() => 'user:u1'),
+      getCursor: vi.fn(() => cursor),
+    } as unknown as ReturnType<typeof useWebSocketStore>)
+    vi.mocked(poolDb.saveObjects).mockImplementationOnce(async () => {
+      cursor = 'cursor-8'
+    })
+
+    capturedHandler!({
+      type: 'import',
+      scope: Scope.personal(),
+      objects: [
+        {
+          id: 'n-1',
+          objectType: 'notification',
+          updatedAt: '2026-01-01T00:00:00.000Z',
+        } as PoolObject,
+      ],
+    })
+    await vi.advanceTimersByTimeAsync(500)
+    flushIdleCallbacks()
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(poolDb.saveCursor).toHaveBeenLastCalledWith(
+      Scope.personal(),
+      'user:u1',
+      'cursor-7'
+    )
+  })
+
   // A broadcast merged during a chunked replace is dropped from the write
   // buffer (it would race the authoritative replace), but the pool keeps
   // the newer copy — the cache must converge to the pool afterwards.
