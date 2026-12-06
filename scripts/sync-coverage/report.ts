@@ -76,6 +76,9 @@ export type TestResult = {
   file?: string
   // The Playwright project it ran in: IMPAIRED_PROJECT for the impairment profile
   project?: string
+  // The test itself, as a mutation tool that names killing tests credits
+  // it: `<file>::<describe titles and title, joined by " > ">`
+  testId?: string
 }
 
 // Leaves `file` out when the runner didn't say
@@ -109,8 +112,17 @@ export function propertyIdsIn(name: string): string[] {
 type VitestJson = {
   testResults: {
     name?: string
-    assertionResults: { fullName: string; status: string; tags?: string[] }[]
+    assertionResults: { fullName: string; ancestorTitles?: string[]; title?: string; status: string; tags?: string[] }[]
   }[]
+}
+
+// The name Stryker gives a Vitest test, after its file
+function testIdOf(file: string | undefined, ancestorTitles: string[] | undefined, title: string | undefined): { testId?: string } {
+  if (file && title !== undefined) {
+    return { testId: `${file}::${[...(ancestorTitles ?? []), title].join(' > ')}` }
+  } else {
+    return {}
+  }
 }
 
 // A test tagged `known-gap` runs with `fails: true` (see frontend/vitest.config.ts),
@@ -138,6 +150,7 @@ export function readVitest(json: VitestJson, root = ''): TestResult[] {
         propertyIds: propertyIdsIn(test.fullName),
         outcome: vitestOutcome(test.status, test.tags ?? []),
         ...fileOf(file.name && relativeTo(root, file.name)),
+        ...testIdOf(file.name && relativeTo(root, file.name), test.ancestorTitles, test.title),
       })),
     )
     .filter((result) => result.ids.length > 0)
@@ -275,18 +288,19 @@ export function readEvilution(json: EvilutionJson, root = ''): MutatedUnit[] {
 
 type StrykerJson = {
   files: Record<string, { mutants: { status: string; killedBy?: string[]; unit?: string }[] }>
-  testFiles: Record<string, { tests: { id: string }[] }>
+  testFiles: Record<string, { tests: { id: string; name: string }[] }>
 }
 
 const STRYKER_SURVIVORS = ['Survived', 'NoCoverage']
 const STRYKER_IGNORED = ['Ignored']
 
-// Stryker's paths are relative to the frontend; it names killing tests by ID
+// Stryker's paths are relative to the frontend; it names every killing
+// test, by an ID its test files list with the test's name
 export function readStryker(json: StrykerJson): MutatedUnit[] {
-  const fileOfTest = new Map<string, string>()
+  const testOfId = new Map<string, string>()
   for (const [testFile, { tests }] of Object.entries(json.testFiles)) {
     for (const test of tests) {
-      fileOfTest.set(test.id, `frontend/${testFile}`)
+      testOfId.set(test.id, `frontend/${testFile}::${test.name}`)
     }
   }
   const mutants = Object.entries(json.files).flatMap(([file, { mutants }]) =>
@@ -295,7 +309,7 @@ export function readStryker(json: StrykerJson): MutatedUnit[] {
       .map((mutant) => ({
         file: `frontend/${file}`,
         unit: mutant.unit ?? '',
-        killedBy: (mutant.killedBy ?? []).flatMap((id) => fileOfTest.get(id) ?? []),
+        killedBy: (mutant.killedBy ?? []).flatMap((id) => testOfId.get(id) ?? []),
         survived: STRYKER_SURVIVORS.includes(mutant.status),
       })),
   )
@@ -357,11 +371,15 @@ function hasPassingProperty(entry: SpecEntry, tests: TestResult[]): boolean {
 }
 
 // The code a guarantee's passing tests exercise, as mutation testing saw it:
-// every mutated method one of their test files killed a mutant in. Point 4
-// holds when there is such code and none of it has a surviving mutant.
+// every mutated method one of them killed a mutant in. A tool that names
+// only a test file (evilution) credits the whole file; one that names each
+// killing test (Stryker) credits that test. Point 4 holds when there is
+// such code and none of it has a surviving mutant.
 function passesMutationTesting(tests: TestResult[], mutations: MutatedUnit[]): boolean {
-  const testFiles = tests.filter((test) => test.outcome === 'passed').flatMap((test) => test.file ?? [])
-  const exercised = mutations.filter((mutated) => mutated.killedBy.some((file) => testFiles.includes(file)))
+  const credited = tests
+    .filter((test) => test.outcome === 'passed')
+    .flatMap((test) => [test.file ?? [], test.testId ?? []].flat())
+  const exercised = mutations.filter((mutated) => mutated.killedBy.some((killer) => credited.includes(killer)))
   return exercised.length > 0 && exercised.every((mutated) => mutated.survivors === 0)
 }
 
