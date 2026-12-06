@@ -153,7 +153,7 @@ describe('test IDs', () => {
 })
 
 describe('readEvilution', () => {
-  it('lists each mutated method with the spec files that killed its mutants and its unexplained survivors', () => {
+  it('lists each mutated method with the examples that killed its mutants and its unexplained survivors', () => {
     const json = {
       subjects: [
         { file: 'lib/sync_mutation.rb' },
@@ -175,11 +175,11 @@ describe('readEvilution', () => {
       {
         file: 'backend/lib/sync_mutation.rb',
         unit: 'SyncMutation.call',
-        killedBy: ['backend/spec/routes/sync_mutation_spec.rb', 'backend/spec/services/sync/pull_spec.rb'],
+        killedBy: ['backend/spec/routes/sync_mutation_spec.rb[1:2]', 'backend/spec/services/sync/pull_spec.rb[1:1:3]'],
         survivors: 1,
       },
-      { file: 'backend/lib/sync_mutation.rb', unit: 'SyncMutation.record', killedBy: ['backend/spec/services/sync/pull_spec.rb'], survivors: 1 },
-      { file: 'backend/lib/sync_overwrites.rb', unit: 'SyncOverwrites.call', killedBy: ['backend/spec/lib/sync_overwrites_spec.rb'], survivors: 0 },
+      { file: 'backend/lib/sync_mutation.rb', unit: 'SyncMutation.record', killedBy: ['backend/spec/services/sync/pull_spec.rb[1:1:4]'], survivors: 1 },
+      { file: 'backend/lib/sync_overwrites.rb', unit: 'SyncOverwrites.call', killedBy: ['backend/spec/lib/sync_overwrites_spec.rb[2:1]'], survivors: 0 },
     ])
   })
 })
@@ -243,6 +243,27 @@ describe('readRspec', () => {
       { runner: 'rspec', name: '[SYNC-G-310] temporarily skipped', ids: ['SYNC-G-310'], propertyIds: [], outcome: 'skipped' },
       { runner: 'rspec', name: '[SYNC-G-311] broken', ids: ['SYNC-G-311'], propertyIds: [], outcome: 'failed' },
     ])
+  })
+})
+
+describe('readRspec example ids', () => {
+  it('names each example as evilution names the one that killed a mutant', () => {
+    const json = {
+      examples: [
+        {
+          id: './spec/services/sync/pull_spec.rb[1:1:3]',
+          full_description: 'Sync::Pull [SYNC-G-302] returns rows committed late',
+          status: 'passed',
+          pending_message: null,
+          file_path: './spec/services/sync/pull_spec.rb',
+        },
+      ],
+    }
+
+    assert.deepEqual(
+      readRspec(json).map((result) => result.testId),
+      ['backend/spec/services/sync/pull_spec.rb[1:1:3]'],
+    )
   })
 })
 

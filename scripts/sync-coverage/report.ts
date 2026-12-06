@@ -157,7 +157,7 @@ export function readVitest(json: VitestJson, root = ''): TestResult[] {
 }
 
 type RspecJson = {
-  examples: { full_description: string; file_path?: string; status: string; pending_message: string | null }[]
+  examples: { id?: string; full_description: string; file_path?: string; status: string; pending_message: string | null }[]
 }
 
 // `known_gap: true` metadata becomes `pending: "Known gap"` (see backend/spec/support/sync_coverage.rb):
@@ -176,6 +176,15 @@ function rspecOutcome(status: string, pendingMessage: string | null): Outcome {
   }
 }
 
+// As evilution names the example that killed a mutant
+function exampleIdOf(id: string | undefined): { testId?: string } {
+  if (id) {
+    return { testId: id.replace(/^\.\//, 'backend/') }
+  } else {
+    return {}
+  }
+}
+
 export function readRspec(json: RspecJson): TestResult[] {
   return json.examples
     .map((example) => ({
@@ -185,6 +194,7 @@ export function readRspec(json: RspecJson): TestResult[] {
       propertyIds: propertyIdsIn(example.full_description),
       outcome: rspecOutcome(example.status, example.pending_message),
       ...fileOf(example.file_path?.replace(/^\.\//, 'backend/')),
+      ...exampleIdOf(example.id),
     }))
     .filter((result) => result.ids.length > 0)
 }
@@ -278,7 +288,7 @@ export function readEvilution(json: EvilutionJson, root = ''): MutatedUnit[] {
   })
   return mutatedUnits([
     ...json.killed.map((entry) => {
-      const killedBy = entry.killing_test ? [relativeTo(root, entry.killing_test.replace(/\[[\d:]+\]$/, ''))] : []
+      const killedBy = entry.killing_test ? [relativeTo(root, entry.killing_test)] : []
       return mutant(entry, killedBy, false)
     }),
     ...(json.timed_out ?? []).map((entry) => mutant(entry, [], false)),
@@ -371,10 +381,9 @@ function hasPassingProperty(entry: SpecEntry, tests: TestResult[]): boolean {
 }
 
 // The code a guarantee's passing tests exercise, as mutation testing saw it:
-// every mutated method one of them killed a mutant in. A tool that names
-// only a test file (evilution) credits the whole file; one that names each
-// killing test (Stryker) credits that test. Point 4 holds when there is
-// such code and none of it has a surviving mutant.
+// every mutated method one of them killed a mutant in, credited to the test
+// that killed it (a Vitest test or an RSpec example). Point 4 holds when
+// there is such code and none of it has a surviving mutant.
 function passesMutationTesting(tests: TestResult[], mutations: MutatedUnit[]): boolean {
   const credited = tests
     .filter((test) => test.outcome === 'passed')
