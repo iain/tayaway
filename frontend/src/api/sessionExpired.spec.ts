@@ -3,7 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 
 const mockReset = vi.fn()
 const mockRouterPush = vi.fn()
-const mockDisconnect = vi.fn()
+const mockWebSocketReset = vi.fn()
 const mockCommandQueueReset = vi.fn()
 const mockPoolDbClearAll = vi.fn()
 const mockPoolReset = vi.fn()
@@ -29,7 +29,7 @@ vi.mock('@/api/poolPersistence', () => ({
 
 vi.mock('@/stores/websocket', () => ({
   useWebSocketStore: () => ({
-    disconnect: mockDisconnect,
+    $reset: mockWebSocketReset,
   }),
 }))
 
@@ -100,9 +100,9 @@ describe('handleSessionExpired', () => {
     expect(mockStopPersisting).toHaveBeenCalledOnce()
   })
 
-  it('disconnects WebSocket', async () => {
+  it('resets the WebSocket store', async () => {
     await callHandler()
-    expect(mockDisconnect).toHaveBeenCalledOnce()
+    expect(mockWebSocketReset).toHaveBeenCalledOnce()
   })
 
   // The queue keeps a command the server refused with 401; the same user
@@ -156,7 +156,7 @@ describe('handleSessionExpired', () => {
   it('does nothing when already logged out', async () => {
     mockIsAuthenticated = false
     await callHandler()
-    expect(mockDisconnect).not.toHaveBeenCalled()
+    expect(mockWebSocketReset).not.toHaveBeenCalled()
     expect(mockRouterPush).not.toHaveBeenCalled()
   })
 

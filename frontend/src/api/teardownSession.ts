@@ -9,7 +9,7 @@ export interface TeardownOptions {
 
 /**
  * Shared session teardown used by both the logout flow and the session-
- * expired flow. Stops pool persistence, disconnects the WebSocket, clears
+ * expired flow. Stops pool persistence, resets the WebSocket store, clears
  * the command queue (unless keepQueue), wipes the IndexedDB pool cache, resets
  * Pinia stores that are safe to reset from outside, clears localStorage,
  * and clears user-scoped HTTP caches (preserving the workbox precache).
@@ -30,7 +30,7 @@ export async function teardownSession(
   poolPersistence.stopPersisting()
 
   const { useWebSocketStore } = await import('@/stores/websocket')
-  useWebSocketStore().disconnect()
+  useWebSocketStore().$reset()
 
   if (!options.keepQueue) {
     const { useCommandQueueStore } = await import('@/stores/commandQueue')

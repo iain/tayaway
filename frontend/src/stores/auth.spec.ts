@@ -53,6 +53,7 @@ vi.mock('./websocket', () => ({
   useWebSocketStore: vi.fn(() => ({
     connect: vi.fn(),
     disconnect: vi.fn(),
+    $reset: vi.fn(),
   })),
 }))
 
