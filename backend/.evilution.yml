@@ -1,0 +1,16 @@
+# Mutation testing for sync code: doc/sync/test-framework.md.
+# Run with `mise run '//backend:mutation' <files>`.
+schema_version: 1
+example_targeting_strategy: coverage
+incremental: true
+
+# Each sync file's specs. Listing the whole suite instead makes a central
+# file like sync_mutation.rb take over 25 minutes rather than two.
+spec_mappings:
+  lib/sync_mutation.rb:
+    - spec/routes/sync_mutation_spec.rb
+    - spec/routes/sync_reports_spec.rb
+    - spec/routes/auth_logout_spec.rb
+    - spec/services/sync/pull_spec.rb
+    - spec/services/sync/change_log_spec.rb
+    - spec/websocket/pull_delivery_spec.rb

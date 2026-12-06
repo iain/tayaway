@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+#MISE description="Mutation-test sync code with evilution (doc/sync/test-framework.md) — extra args pass through"
+
+set -euo pipefail
+
+export MISE_ENV=test
+
+# The spec suite truncates on start; once per mutant that costs a second
+# each, so a mutation run truncates once here and tells RSpec to skip it.
+mise exec -- bundle exec ruby -e '
+  require "./config/environment"
+  require "./spec/support/test_database_guard"
+  require "database_cleaner/sequel"
+  TestDatabaseGuard.enforce!(DB.opts[:database])
+  DatabaseCleaner[:sequel, db: DB].clean_with(:truncation)
+'
+
+mkdir -p ../tmp/sync-coverage
+MUTATION_RUN=1 mise exec -- bundle exec evilution run \
+  --format json --output ../tmp/sync-coverage/evilution.json \
+  "$@"

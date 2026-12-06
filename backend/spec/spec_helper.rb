@@ -56,9 +56,13 @@ RSpec.configure do |config|
   # the admin store's lazily-connected SQLite DB appearing mid-suite
   # desyncs its per-database transaction bookkeeping. The admin store is
   # wiped separately (spec/support/admin_state.rb).
+  # A mutation run starts one RSpec run per mutant, and a truncation each
+  # costs a second; it truncates once beforehand instead (backend:mutation)
   config.before(:suite) do
     DatabaseCleaner[:sequel, db: DB].strategy = :transaction
-    DatabaseCleaner[:sequel, db: DB].clean_with(:truncation)
+    if ENV["MUTATION_RUN"].nil?
+      DatabaseCleaner[:sequel, db: DB].clean_with(:truncation)
+    end
   end
 
   config.before do
