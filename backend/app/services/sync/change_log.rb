@@ -31,7 +31,7 @@ module Sync
       def catch_up(scope:, after:, membership: nil)
         to = head(scope: scope)
         changes = changes_since(scope: scope, after: after, to: to)
-        pool = membership ? PoolSerializer.new(membership: membership) : PoolSerializer.new
+        pool = PoolSerializer.new(membership: membership)
         deleted = changes.select { |c| c[:op] == "delete" }.map { |c| deletion(c[:object_type], c[:object_id]) }
 
         changes.reject { |c| c[:op] == "delete" }.group_by { |c| c[:object_type] }.each do |object_type, upserts|
@@ -72,9 +72,8 @@ module Sync
       # client and stay unattributed.
       def changed_by(changes)
         client_ids = changes.filter_map { |c| c[:client_id] }.uniq
-        return {} if client_ids.empty?
-
-        users = DB[:sync_clients].where(client_id: client_ids).select_hash(:client_id, :user_id)
+        users = {}
+        users = DB[:sync_clients].where(client_id: client_ids).select_hash(:client_id, :user_id) if client_ids.any?
         changes.each_with_object({}) do |change, attribution|
           user_id = users[change[:client_id]]
           attribution[change[:object_id].to_s] = user_id.to_s if user_id

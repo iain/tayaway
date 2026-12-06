@@ -28,15 +28,24 @@ module Websocket
       def log_metrics(scope, message, poke, started)
         ms = ((Process.clock_gettime(Process::CLOCK_MONOTONIC) - started) * 1000).round
         APP_LOGGER.info do
-          "[SyncMetrics] pull scope=#{scope.split(':').first} trigger=#{poke ? 'poke' : 'client'} " \
+          "[SyncMetrics] pull scope=#{scope.split(':').first} trigger=#{trigger_of(poke)} " \
             "reset=#{message[:reset]} objects=#{message[:objects].size} deleted=#{message[:deleted].size} ms=#{ms}"
+        end
+      end
+
+      def trigger_of(poke)
+        if poke
+          "poke"
+        else
+          "client"
         end
       end
 
       def deliver(connections, connection_id, scope, cursor, verify, first_load)
         poke = cursor.equal?(STORED)
         started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-        from = poke ? connections.cursor_for(connection_id, scope) : cursor
+        from = cursor
+        from = connections.cursor_for(connection_id, scope) if poke
         result = Sync::Pull.call(scope: scope, cursor: from, user_id: connections.user_id_for(connection_id),
                                  client_id: connections.client_id_for(connection_id), verify: verify
         )

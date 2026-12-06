@@ -177,7 +177,9 @@ module SyncMutation
     end
 
     def outcome_headers(status, scopes)
-      headers = JSON_HEADERS.merge(OUTCOME_HEADER => applied?(status) ? "applied" : "rejected")
+      outcome = "rejected"
+      outcome = "applied" if applied?(status)
+      headers = JSON_HEADERS.merge(OUTCOME_HEADER => outcome)
       headers[SCOPES_HEADER] = scopes unless scopes.empty?
       headers
     end

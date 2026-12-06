@@ -33,7 +33,7 @@ module Sync
       end
 
       def uuid_or_nil(value)
-        UUID::REGEX.match?(value.to_s) ? value.to_s : nil
+        value.to_s if UUID::REGEX.match?(value.to_s)
       end
     end
   end
