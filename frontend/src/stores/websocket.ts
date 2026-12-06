@@ -138,6 +138,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
 
   // Scopes that have arrived whole at least once, from the server or the
   // cache
+  // Stryker disable next-line ArrayDeclaration: no scope has that name
   const loadedScopes = ref<string[]>([])
 
   function markLoaded(serverScope: string): void {
@@ -149,7 +150,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
 
   function isComplete(serverScope: string, objectType?: string): boolean {
     const arrived = incomplete.value[serverScope]
-    if (arrived) return objectType !== undefined && arrived.includes(objectType)
+    if (arrived) return arrived.some((type) => type === objectType)
     return loadedScopes.value.includes(serverScope)
   }
 
@@ -165,6 +166,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     if (pool.hasUnconfirmedWork()) return
     const local = await checksumOf(pool.serverObjectsIn(scope))
     if (local !== checksum) {
+      // Stryker disable next-line CallExpression: logging only
       console.warn(
         // Stryker disable next-line StringLiteral: log text
         `[WebSocket] ${serverScope} differs from the server; resetting it`
@@ -411,8 +413,9 @@ export const useWebSocketStore = defineStore('websocket', () => {
   // The server refuses a scope the user may not follow; for a workspace
   // that means access was lost
   function handleSyncError(message: { scope?: string }): void {
-    // Stryker disable next-line StringLiteral: log text
+    // Stryker disable next-line CallExpression,StringLiteral: logging only
     console.warn('[WebSocket] Sync refused:', message.scope)
+    // Stryker disable next-line StringLiteral: an unknown scope names no workspace
     const scope = Scope.fromServer(message.scope ?? '')
     const id = scope && Scope.workspaceId(scope)
     if (id) {
@@ -443,14 +446,14 @@ export const useWebSocketStore = defineStore('websocket', () => {
   }
 
   async function handleUpdateRequiredMessage(): Promise<void> {
-    // Stryker disable next-line StringLiteral: log text
+    // Stryker disable next-line CallExpression,StringLiteral: logging only
     console.warn('[WebSocket] Server requires a newer client — updating')
     const { handleUpdateRequired } = await import('@/api/updateRequired')
     await handleUpdateRequired()
   }
 
   async function handleSessionRevoked(): Promise<void> {
-    // Stryker disable next-line StringLiteral: log text
+    // Stryker disable next-line CallExpression,StringLiteral: logging only
     console.warn('[WebSocket] Session revoked by another device')
     const { handleSessionExpired } = await import('@/api/sessionExpired')
     await handleSessionExpired()
@@ -560,6 +563,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     const known = message.objects.filter((o) => {
       if (pool.isKnownType(o.objectType)) return true
       recordProblem(message.scope, o, 'unknown object type')
+      // Stryker disable next-line BooleanLiteral: the pool skips types it doesn't know
       return false
     })
     if (message.reset) {
@@ -661,6 +665,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
       pool.applyUpdate(scope, update)
     } catch {
       if (update.kind === 'replace') {
+        // Stryker disable next-line ArrayDeclaration: the pool skips what isn't an object
         pool.applyUpdate(scope, { kind: 'replace', objects: [] })
       } else {
         // Stryker disable next-line StringLiteral: anything but a replace merges
@@ -681,6 +686,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     object: { objectType: string; id: string },
     error: string
   ): void {
+    // Stryker disable next-line CallExpression: logging only
     console.warn(
       // Stryker disable next-line StringLiteral: log text
       `[WebSocket] Could not apply ${object.objectType} ${object.id}: ${error}`
@@ -724,6 +730,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     send({ type: 'ping' })
     clearTimeout(pongTimeout)
     pongTimeout = setTimeout(() => {
+      // Stryker disable next-line CallExpression: logging only
       console.warn(
         // Stryker disable next-line StringLiteral: log text
         '[WebSocket] Pong timeout — connection looks half-open, reconnecting'
@@ -772,14 +779,8 @@ export const useWebSocketStore = defineStore('websocket', () => {
       `[WebSocket] Reconnect attempt ${reconnectAttempts} scheduled in ${Math.round(delay)}ms`
     )
 
-    reconnectTimeout = setTimeout(async () => {
-      // Don't reconnect if logged out — dynamic import avoids circular deps
-      const { useAuthStore } = await import('./auth')
-      const authStore = useAuthStore()
-      if (!authStore.isAuthenticated) return
-
-      connect()
-    }, delay)
+    // connect() does nothing once signed out
+    reconnectTimeout = setTimeout(() => void connect(), delay)
   }
 
   function reconnect(): void {
@@ -890,6 +891,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     syncProblems.value = []
     changedBy.value = {}
     incomplete.value = {}
+    // Stryker disable next-line ArrayDeclaration: no scope has that name
     loadedScopes.value = []
     lostWorkspaceIds.clear()
     userId = null

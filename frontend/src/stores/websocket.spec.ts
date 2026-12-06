@@ -2526,6 +2526,7 @@ describe('useWebSocketStore — while connected', () => {
   it('[SYNC-G-1002] reconnects when the network comes back, unless it is already connected', async () => {
     const socket = await connected()
     listeners.get('online')!()
+    await vi.advanceTimersByTimeAsync(0)
     expect(lastSocket).toBe(socket)
 
     socket.onerror!(new Event('error'))
@@ -2543,9 +2544,19 @@ describe('useWebSocketStore — while connected', () => {
     expect(socket.close).toHaveBeenCalled()
     expect(socket.onclose).toBeNull()
     expect(store.state).toBe('disconnected')
-    expect(() => listeners.get('offline')!()).not.toThrow()
 
     await vi.advanceTimersByTimeAsync(500)
+    expect(lastSocket).not.toBe(socket)
+  })
+
+  it('[SYNC-G-1108] does not push the reconnect back when the network goes twice', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.999)
+    const socket = await connected()
+
+    listeners.get('offline')!()
+    listeners.get('offline')!()
+    await vi.advanceTimersByTimeAsync(1_000)
+
     expect(lastSocket).not.toBe(socket)
   })
 
@@ -2585,6 +2596,7 @@ describe('useWebSocketStore — while connected', () => {
     vi.mocked(rawApi.post).mockClear()
 
     visibility('visible')
+    await vi.advanceTimersByTimeAsync(0)
 
     expect(rawApi.post).not.toHaveBeenCalled()
   })
@@ -2864,6 +2876,29 @@ describe('useWebSocketStore — while connected', () => {
     expect(store.syncProblems).toEqual([
       expect.objectContaining({ scope: 'user:u1' }),
     ])
+  })
+
+  it('[SYNC-G-317] keeps problems through later messages that are not resets', async () => {
+    await connected()
+    receive(pull({}))
+    receive(
+      pull({
+        from: 'c1',
+        to: 'c2',
+        reset: false,
+        objects: [
+          {
+            id: 'x-1',
+            objectType: 'hologram',
+            updatedAt: '2026-01-01T00:00:00Z',
+          },
+        ],
+      })
+    )
+
+    receive(pull({ from: 'c2', to: 'c3', reset: false }))
+
+    expect(store.possiblyStale).toBe(true)
   })
 
   it('[SYNC-G-317] keeps an object of an unknown type out of the pool', async () => {
