@@ -643,6 +643,18 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     return (command.notBefore ?? 0) > Date.now()
   }
 
+  // When each held command's window closes. A drain skips them until then,
+  // so they don't keep a new change from going straight out either.
+  const heldUntil = new Map<string, number>()
+
+  function heldCount(): number {
+    const now = Date.now()
+    for (const [commandId, notBefore] of heldUntil) {
+      if (notBefore <= now) heldUntil.delete(commandId)
+    }
+    return heldUntil.size
+  }
+
   // Store a command now and send it after `delayMs`, unless cancelHeld
   // takes it back first.
   async function hold(
@@ -662,6 +674,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       issuerUserId: queueOwner(),
       notBefore: Date.now() + delayMs,
     })
+    heldUntil.set(commandId, Date.now() + delayMs)
     pendingCount.value++
     setState(commandId, 'queued')
     const destroyedIds = destroyedIdsOf(optimisticRefs(optimistic))
@@ -681,6 +694,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       return false
     }
     await removeCommand(commandId)
+    heldUntil.delete(commandId)
     pendingCount.value--
     clearPendingDestroysFor(command.optimistic)
     return true
@@ -692,6 +706,9 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     if (knownClientId) useWebSocketStore().setClientId(knownClientId)
     const commands = await getPendingCommands()
     pendingCount.value = commands.length
+    for (const command of commands) {
+      if (isHeld(command)) heldUntil.set(command.id, command.notBefore ?? 0)
+    }
 
     // Re-mark queued creates as temp: tempObjectIds is in-memory, so after
     // a restart the optimistic objects hydrated from the cache would be
@@ -786,7 +803,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     // one would make the earlier one look like a duplicate. Anything
     // queued, draining or in flight goes first (SYNC-G-401).
     if (
-      pendingCount.value > 1 ||
+      pendingCount.value - heldCount() > 1 ||
       isProcessing.value ||
       inFlightCommandIds.size > 0
     ) {
@@ -1017,6 +1034,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
                 commandsById.get(id)?.optimistic
               )
               await removeCommand(id)
+              heldUntil.delete(id)
               await new Promise<void>((r) => setTimeout(r, 0))
             }
             pendingCount.value -= command.originalIds.length
@@ -1071,6 +1089,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
             try {
               for (const id of command.originalIds) {
                 await removeCommand(id)
+                heldUntil.delete(id)
                 await new Promise<void>((r) => setTimeout(r, 0))
               }
               pendingCount.value -= command.originalIds.length
@@ -1127,7 +1146,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     pendingCount.value = 0
     isProcessing.value = false
     clearRetry()
-    forgetOutcomes()
+    forgetClient()
   }
 
   function $reset(): void {
@@ -1135,11 +1154,13 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     pendingCount.value = 0
     isProcessing.value = false
     clearRetry()
-    forgetOutcomes()
+    forgetClient()
   }
 
-  // A reset starts a new client, whose mutation numbers start again at 1
-  function forgetOutcomes(): void {
+  // A reset starts a new client: its mutation numbers start again at 1,
+  // and nothing of the old one's is held or awaited
+  function forgetClient(): void {
+    heldUntil.clear()
     lastOutcomeMutationId = undefined
     confirmedUpTo.clear()
     for (const awaiting of awaitingConfirmation.values()) {

@@ -1672,6 +1672,21 @@ describe('commandQueue store — held commands', () => {
     vi.mocked(dbCount).mockResolvedValue(0)
   })
 
+  // A held command isn't numbered until its window closes, so a change
+  // made meanwhile can go ahead of it
+  it('sends a new change directly while a held command waits', async () => {
+    vi.mocked(getPendingCommands).mockResolvedValue([heldDelete(1_005_000)])
+    mockedApi.put.mockResolvedValue(okResponse({ saved: true }))
+    const store = useCommandQueueStore()
+    await store.hold('DELETE', '/api/expenses/exp-1', 5_000)
+
+    const response = await store.enqueue('PUT', '/api/events/evt-1', {
+      name: 'Renamed',
+    })
+
+    expect(response.data).toEqual({ saved: true })
+  })
+
   it('cancels a held command whose window is still open', async () => {
     vi.mocked(getCommand).mockResolvedValue(heldDelete(1_005_000))
     const store = useCommandQueueStore()
