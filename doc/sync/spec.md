@@ -804,6 +804,28 @@ Decisions the spec needs before the guarantees above can be final. Each lists th
 
 Run `mise run sync:coverage` for the report. It is built by `scripts/sync-coverage` (no AI) from this document and the JSON results the test runners write to `tmp/sync-coverage/` on every run, so it reflects the latest run of each suite.
 
+### What counts as covered
+
+A guarantee is a claim about every history, not one. A test that checks one example shows the guarantee can hold, not that it does: a review on 2026-12-06 found 15 bugs, all under guarantees with passing example tests. A guarantee counts as covered only when its tests meet all five of these:
+
+1. **Every part is tested.** Each clause of the guarantee has its own test, or a known-gap test. An untested clause leaves the guarantee open, however many other tests pass.
+2. **The property is checked, not an example.** The test states the guarantee as an invariant and checks it across generated histories: a model-based test, the deterministic simulation or a property test (see [Testing methods](#testing-methods)). Where the inputs are a finite set, testing all of them counts too, as long as the set comes from the code rather than a hand-written list: every type in `ObjectRegistry`, every route the queue can send, every protocol version still supported. A new type then joins the test without anyone having to remember it.
+3. **The failures it is about are injected.** The histories include each of these that applies to the guarantee:
+   - a second request of the same kind while one is in flight;
+   - a crash or reload at every `await`, and between any two writes;
+   - messages lost, repeated, reordered or delayed, including the response to a mutation;
+   - sign-out, another user signing in, a reset and session expiry, without a reload;
+   - an older client, and commands or caches written by an older version;
+   - values at the size limits, and text that grows when encoded.
+4. **The test can fail.** It has been seen failing for the right reason: against the code before the fix, or against a deliberate break of the code that provides the guarantee (mutation testing). A test that still passes with that code broken doesn't count.
+5. **It crosses the boundary.** A guarantee that involves both client and server has at least one test that runs both: an end-to-end test, or a contract test that runs the real server code against what the real client sends. Encoding, header and protocol-version bugs live between the two halves, where tests of either half alone can't see them.
+
+A scenario counts as covered when its end-to-end test passes both normally and under the standing impairment profile.
+
+Reviewing a test that claims an ID means checking it against these five points, and a change that adds a guarantee or fixes a sync bug brings its tests up to them. A guarantee that meets only some is open, with the missing points recorded in [inventory.md](inventory.md).
+
+**Not yet enforced:** the report still counts any passing tagged test as Covered, so a Covered ID today may meet only the first point. Until the report can tell the levels apart, treat Covered as "has a passing example".
+
 ### Tagging tests
 
 A test covers an ID by naming it, in brackets, in its name or the name of an enclosing group. This works the same in every runner and shows up in test output:
