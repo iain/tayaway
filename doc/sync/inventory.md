@@ -44,12 +44,12 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-G-307 | Believed met | Cursor and confirmation | none | Each message is read in one REPEATABLE READ snapshot; a large catch-up is not paged |
 | SYNC-G-308 | Believed met | Cursor and confirmation | none | Messages chain by from/to and the client drops one that does not follow on |
 | SYNC-G-309 | Believed met | Cursor and confirmation | 1, 5 | Unknown, foreign, other-epoch, ahead and behind-horizon cursors get a reset |
-| SYNC-G-310 | Believed met | Cursor and confirmation | none | Triggers log every writer, including cascades; no end-to-end test yet |
+| SYNC-G-310 | Believed met | Cursor and confirmation | none | Triggers log every writer, including cascades, and touch objects whose derived fields a changed row feeds (migration 062); `users` has no trigger, so its writers (`Users::UpdateProfile`, `Users::VerifyEmailChange`) touch the memberships by hand and a new writer would go unlogged; no end-to-end test yet |
 | SYNC-G-311 | Believed met | Cursor and confirmation | none | Rows, log and head are read in one snapshot |
 | SYNC-G-312 | Believed met | Cursor and confirmation | 1 | A message that does not follow on triggers a pull; quiet and visibility pulls cover lost pokes |
 | SYNC-G-313 | Believed met | Cursor and confirmation | 1, 5 | Every six hours the client asks for a checksum of its workspace and resets it on a mismatch; the server decides the periodic full sync. The personal scope is not checked |
 | SYNC-G-314 | Believed met | Cursor and confirmation | none | Broadcasts don't wait on the client's queue; the `OQ-6` bound is unmeasured |
-| SYNC-G-315 | Believed met | Cursor and confirmation | none | A differential test shows full state plus a catch-up equals a fresh full sync |
+| SYNC-G-315 | Believed met | Cursor and confirmation | none | Properties over every type show a reset and a catch-up from any earlier cursor agree, also when transactions commit out of order (derived fields and id order fixed 2026-12-06). The client's pending mutations and older clients are unchecked |
 | SYNC-G-316 | Believed met | Cursor and confirmation | 5 | Cursor persisted with the object flush and not advanced on apply failure |
 | SYNC-G-317 | Believed met | Cursor and confirmation | 5 | Unknown types and failing objects are skipped and recorded; the rest applies and the scope counts as possibly out of date until a clean reset. Not yet shown to the user or reported to the server (`SYNC-G-1005`, `SYNC-G-1102`) |
 | SYNC-G-318 | Believed met | Cursor and confirmation | 3, 5 | The client stores and returns the cursor unchanged |
