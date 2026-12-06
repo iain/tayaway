@@ -10,7 +10,7 @@ import { Scope } from '@/api/scope'
 import { emitSyncApplied } from '@/api/syncEvents'
 import { checksumOf } from '@/api/checksum'
 import { reportSyncEvent, flushSyncReports } from '@/api/syncReporter'
-import type { PoolObject } from '@/types/pool'
+import type { PoolMember, PoolObject } from '@/types/pool'
 import type { DeletedObject } from '@/types/poolUpdate'
 
 type ConnectionState =
@@ -607,6 +607,9 @@ export const useWebSocketStore = defineStore('websocket', () => {
       }
     }
 
+    // Read before the message applies, to compare with
+    const roleChanged = wsId !== null && ownRoleChanged(message.objects)
+
     // A change this client can't apply doesn't stop the rest (SYNC-G-317):
     // it is recorded, and the scope counts as possibly out of date until a
     // reset of it applies cleanly.
@@ -629,7 +632,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     for (const [lostId, name] of lostNames) {
       loseAccess(lostId, name, message.changedBy?.[lostId] === userId)
     }
-    if (wsId && !message.reset && ownMembershipChanged(message.objects)) {
+    if (wsId && !message.reset && roleChanged) {
       // Permissions ride on every object and depend on the user's role
       // here, so a change to it means reloading the workspace (SYNC-G-702)
       cursors.delete(message.scope)
@@ -656,12 +659,18 @@ export const useWebSocketStore = defineStore('websocket', () => {
     }
   }
 
-  function ownMembershipChanged(objects: PoolObject[]): boolean {
-    return objects.some(
-      (o) =>
-        o.objectType === 'member' &&
-        (o as { userId?: string | null }).userId === userId
-    )
+  // A profile edit touches the user's membership rows too, and only the
+  // role matters here. A membership this client doesn't hold counts.
+  function ownRoleChanged(objects: PoolObject[]): boolean {
+    const pool = useObjectPoolStore()
+    return objects.some((o) => {
+      if (o.objectType !== 'member') return false
+      const member = o as PoolMember
+      return (
+        member.userId === userId &&
+        pool.get('member', member.id)?.role !== member.role
+      )
+    })
   }
 
   // The user can no longer see a workspace (SYNC-G-701): its data leaves

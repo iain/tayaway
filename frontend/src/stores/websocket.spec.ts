@@ -1032,10 +1032,16 @@ describe('useWebSocketStore — pulling scopes', () => {
     })
   })
 
-  it("[SYNC-G-702] reloads a workspace when the user's own membership in it changes", async () => {
+  it("[SYNC-G-702] reloads a workspace when the user's own role in it changes", async () => {
     await store.connect()
     authenticate()
-    receive(syncMessage({}))
+    receive(
+      syncMessage({
+        objects: [
+          makeMember({ userId: 'u1', workspaceId: 'ws-1', role: 'member' }),
+        ],
+      })
+    )
     lastSocket.send.mockClear()
 
     receive(
@@ -1052,6 +1058,36 @@ describe('useWebSocketStore — pulling scopes', () => {
     expect(sent('pull')).toEqual([
       { type: 'pull', scope: 'workspace:ws-1', cursor: null },
     ])
+  })
+
+  // A profile edit touches the membership row too
+  it('keeps the workspace when only the rest of their membership changes', async () => {
+    await store.connect()
+    authenticate()
+    receive(
+      syncMessage({
+        objects: [makeMember({ userId: 'u1', workspaceId: 'ws-1' })],
+      })
+    )
+    lastSocket.send.mockClear()
+
+    receive(
+      syncMessage({
+        from: 'c1',
+        to: 'c2',
+        reset: false,
+        objects: [
+          makeMember({
+            userId: 'u1',
+            workspaceId: 'ws-1',
+            name: 'Renamed',
+            updatedAt: '2026-02-01T00:00:00.000Z',
+          }),
+        ],
+      })
+    )
+
+    expect(sent('pull')).toEqual([])
   })
 
   describe('initial sync', () => {
