@@ -95,6 +95,19 @@ RSpec.describe Maintenance::PruneExpired do
       expect(result[:sync_changes]).to eq(superseded: 1, expired_deletions: 0)
     end
 
+    it "deletes field authors older than the retention window" do
+      user = TestFactories.user
+      author = { object_type: "event", field: "name", user_id: user[:id], value_digest: "d" }
+      DB[:sync_field_authors].insert(author.merge(object_id: SecureRandom.uuid))
+      DB[:sync_field_authors].insert(
+        author.merge(object_id: SecureRandom.uuid, set_at: Time.now - described_class::SYNC_FIELD_AUTHOR_TTL - 3600)
+      )
+
+      described_class.call
+
+      expect(DB[:sync_field_authors].count).to eq(1)
+    end
+
     it "returns the number of rows deleted per table" do
       TestFactories.session(expires_at: Time.now - 1)
       TestFactories.session(expires_at: Time.now - 1)

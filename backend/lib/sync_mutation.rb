@@ -136,9 +136,9 @@ module SyncMutation
       raise Unsettled, captured unless captured && settled?(captured[0])
 
       if applied?(captured[0])
-        SyncOverwrites.report(seen, user, client_id)
+        SyncOverwrites.report(seen, user)
       else
-        conflict_by = SyncOverwrites.conflict_author_name(seen, user, client_id)
+        conflict_by = SyncOverwrites.conflict_author_name(seen, user)
         captured[1][CONFLICT_HEADER] = URI.encode_www_form_component(conflict_by) if conflict_by
       end
 

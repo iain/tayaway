@@ -16,28 +16,34 @@ RSpec.describe SyncOverwrites do
     DB.run("SET CONSTRAINTS ALL IMMEDIATE")
   end
 
-  def client_of(user)
-    SecureRandom.uuid.tap { |id| DB[:sync_clients].insert(client_id: id, user_id: user[:id]) }
+  def seen_request(values)
+    base = { objectType: "member", objectId: membership[:id], values: values }
+    Struct.new(:env).new({ SyncOverwrites::HEADER => URI.encode_www_form_component(base.to_json) })
   end
 
-  def log_change(scope, seq, client_id)
-    DB[:sync_changes].insert(scope: scope, seq: seq, object_type: "member", object_id: membership[:id],
-                             op: "upsert", client_id: client_id
-    )
+  def change_role(by, role, seen:)
+    seen_state = described_class.before(seen_request({ role: seen }), User.find(by[:id]))
+    DB[:workspace_memberships].where(id: membership[:id]).update(role: role)
+    described_class.report(seen_state, User.find(by[:id]))
   end
 
-  # Numbers count per scope: a member row is logged in its workspace's scope
-  # and its user's, so a high number in one says nothing about the other
-  it "finds the last author within the object's workspace scope" do
-    log_change("workspace:#{workspace[:id]}", 1_000, client_of(workspace_author))
-    log_change("user:#{me[:id]}", 1_001, client_of(user_scope_author))
-    log_change("workspace:#{workspace[:id]}", 1_002, client_of(user_scope_author))
-    log_change("user:#{me[:id]}", 5_000, client_of(workspace_author))
-    base = { objectType: "member", objectId: membership[:id], values: { role: "member" } }
-    request = Struct.new(:env).new({ SyncOverwrites::HEADER => URI.encode_www_form_component(base.to_json) })
-    seen = described_class.before(request, User.find(me[:id]))
+  # SYNC-G-604: the likely cause of a rejection is whoever set the value
+  # the rejected change didn't see
+  it "names the user who set the value a rejected change didn't see" do
+    change_role(workspace_author, "member", seen: "admin")
+    change_role(user_scope_author, "admin", seen: "member")
 
-    expect(described_class.conflict_author_name(seen, User.find(me[:id]), SecureRandom.uuid))
-      .to eq("User scope author")
+    seen = described_class.before(seen_request({ role: "member" }), User.find(me[:id]))
+
+    expect(described_class.conflict_author_name(seen, User.find(me[:id]))).to eq("User scope author")
+  end
+
+  it "names nobody when the value was set outside a tracked update" do
+    change_role(workspace_author, "member", seen: "admin")
+    DB[:workspace_memberships].where(id: membership[:id]).update(role: "admin")
+
+    seen = described_class.before(seen_request({ role: "member" }), User.find(me[:id]))
+
+    expect(described_class.conflict_author_name(seen, User.find(me[:id]))).to be_nil
   end
 end

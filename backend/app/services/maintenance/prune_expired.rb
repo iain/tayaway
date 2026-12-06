@@ -37,6 +37,10 @@ module Maintenance
     # Sync health reports matter while a problem is current
     SYNC_REPORT_TTL = 30 * 24 * 60 * 60
 
+    # Who set a field matters while a queued change could still replace it:
+    # a client offline for longer than this gets no overwrite notices
+    SYNC_FIELD_AUTHOR_TTL = 30 * 24 * 60 * 60
+
     class << self
       # Deletes dead rows across the target tables and returns a
       # `{ table => rows_deleted }` hash for the caller to log. Each predicate
@@ -69,7 +73,8 @@ module Maintenance
           # that has kept firing keeps its whole history.
           csp_reports: DB[:csp_reports].where { last_seen_at < now - CSP_REPORT_TTL }.delete,
           sync_changes: Sync::CompactChangeLog.call(now: now),
-          sync_client_reports: DB[:sync_client_reports].where { created_at < now - SYNC_REPORT_TTL }.delete
+          sync_client_reports: DB[:sync_client_reports].where { created_at < now - SYNC_REPORT_TTL }.delete,
+          sync_field_authors: DB[:sync_field_authors].where { set_at < now - SYNC_FIELD_AUTHOR_TTL }.delete
         }
       end
 

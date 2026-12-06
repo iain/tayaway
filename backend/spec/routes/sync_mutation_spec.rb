@@ -161,12 +161,37 @@ RSpec.describe "Sync mutation numbers" do
           )
     end
 
-    def overwrite_notices
-      DB[:notifications].where(user_id: user[:id], kind: "change_overwritten").all
+    def overwrite_notices(of = user)
+      DB[:notifications].where(user_id: of[:id], kind: "change_overwritten").all
+    end
+
+    def base_header(object_type, id, values)
+      { "HTTP_SYNC_BASE" => URI.encode_www_form_component({ objectType: object_type, objectId: id, values: values }.to_json) }
+    end
+
+    def rename_as_me(name)
+      rename(name, mutation_id: 1, extra: base_header("event", event[:id], { name: "Original" }))
+    end
+
+    it "tells the author of the replaced field, not whoever changed the object last" do
+      third = TestFactories.user
+      TestFactories.workspace_membership(workspace: workspace, user: third, role: "admin")
+      third_session = TestFactories.session(user: third)
+      rename_as_me("Mine")
+      put "/api/events/#{event[:id]}", { description: "Words" }.to_json,
+          headers.merge("HTTP_COOKIE" => "session_token=#{third_session[:token]}",
+                        "HTTP_SYNC_CLIENT_ID" => SecureRandom.uuid, "HTTP_SYNC_MUTATION_ID" => "1"
+          )
+                 .merge(base_header("event", event[:id], { description: nil }))
+
+      rename_as_other("Theirs", seen: "Original")
+
+      expect(overwrite_notices.size).to eq(1)
+      expect(overwrite_notices(third)).to be_empty
     end
 
     it "tells a user whose value a concurrent change replaced, and what it was" do
-      rename("Mine", mutation_id: 1)
+      rename_as_me("Mine")
 
       rename_as_other("Theirs", seen: "Original")
 
@@ -175,7 +200,7 @@ RSpec.describe "Sync mutation numbers" do
     end
 
     it "says nothing to an author who has since left the workspace" do
-      rename("Mine", mutation_id: 1)
+      rename_as_me("Mine")
       DB[:workspace_memberships].where(workspace_id: workspace[:id], user_id: user[:id]).delete
 
       rename_as_other("Theirs", seen: "Original")
@@ -193,7 +218,7 @@ RSpec.describe "Sync mutation numbers" do
     end
 
     it "[SYNC-G-604] names who changed it first when a stale change is rejected" do
-      rename("Mine", mutation_id: 1)
+      rename_as_me("Mine")
       user_row = DB[:users].where(id: user[:id]).first
 
       rename_as_other("", seen: "Original")
@@ -216,6 +241,7 @@ RSpec.describe "Sync mutation numbers" do
     def describe_as_me(description)
       put "/api/events/#{event[:id]}", { description: description }.to_json,
           headers.merge("HTTP_SYNC_CLIENT_ID" => client_id, "HTTP_SYNC_MUTATION_ID" => "1")
+                 .merge(base_header("event", event[:id], { description: nil }))
     end
 
     # A long value goes as its digest, to keep the header line short
@@ -237,8 +263,37 @@ RSpec.describe "Sync mutation numbers" do
       expect(overwrite_notices).to be_empty
     end
 
-    it "says nothing when the other user had seen the change" do
+    # A job, an admin or an older client: nobody provably set the value
+    it "says nothing when the replaced value was set without a base" do
       rename("Mine", mutation_id: 1)
+
+      rename_as_other("Theirs", seen: "Original")
+
+      expect(overwrite_notices).to be_empty
+    end
+
+    # Its serializer adds the list's items before the list itself
+    it "tells the author of a replaced task list name" do
+      list = TestFactories.task_list(workspace: workspace, user: user, name: "Original")
+      TestFactories.task_item(task_list: list, user: user, content: "Milk")
+      DB.run("SET CONSTRAINTS ALL IMMEDIATE")
+      path = "/api/task-lists/#{list[:id]}"
+      put path, { name: "Mine" }.to_json,
+          headers.merge("HTTP_SYNC_CLIENT_ID" => client_id, "HTTP_SYNC_MUTATION_ID" => "1")
+                 .merge(base_header("taskList", list[:id], { name: "Original" }))
+
+      put path, { name: "Theirs" }.to_json,
+          headers.merge("HTTP_COOKIE" => "session_token=#{other_session[:token]}",
+                        "HTTP_SYNC_CLIENT_ID" => SecureRandom.uuid, "HTTP_SYNC_MUTATION_ID" => "1"
+          )
+                 .merge(base_header("taskList", list[:id], { name: "Original" }))
+
+      expect(overwrite_notices.size).to eq(1)
+      expect(overwrite_notices.first[:data].to_s).to include("Mine")
+    end
+
+    it "says nothing when the other user had seen the change" do
+      rename_as_me("Mine")
 
       rename_as_other("Theirs", seen: "Mine")
 
@@ -253,6 +308,7 @@ RSpec.describe "Sync mutation numbers" do
       path = "/api/task-lists/#{list[:id]}/items/#{item[:id]}"
       put path, { content: "Mine" }.to_json,
           headers.merge("HTTP_SYNC_CLIENT_ID" => client_id, "HTTP_SYNC_MUTATION_ID" => "1")
+                 .merge(base_header("taskItem", item[:id], { content: "Original" }))
 
       base = URI.encode_www_form_component({ objectType: "taskItem", objectId: item[:id], values: { content: "Original" } }.to_json)
       put path, { content: "Theirs" }.to_json,

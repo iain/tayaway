@@ -60,7 +60,7 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-G-501 | Believed met | Concurrency | Every registry entry declares its merge rules by name (`MergeRules`): last writer wins per field, deletion wins, and field groups; a spec checks them all |
 | SYNC-G-502 | Believed met | Concurrency | Event edits send only changed fields and the server leaves the rest; other forms send what their callers set |
 | SYNC-G-503 | Believed met | Concurrency | Collection members are separate objects with client IDs |
-| SYNC-G-504 | Believed met | Concurrency | Updates send base values; the server notices a replaced value changed since its user saw it and notifies its author with their value. Restoring is a manual edit |
+| SYNC-G-504 | Believed met | Concurrency | Updates send base values, long ones as digests; the server notices a replaced value changed since its user saw it and notifies whoever set that value in an update with a base (`sync_field_authors`) with their value. Values set any other way notify nobody. Restoring is a manual edit |
 | SYNC-G-505 | Believed met | Concurrency | Services validate against the database inside the request |
 | SYNC-G-506 | Believed met | Concurrency | Cross-object rules are unique indexes (one attendance per person per event, one vote per range, one poll per event, one settlement chain), except the host and guest checks, which now run under the event's row lock. Clearing dates against a concurrent poll resolution is not checked |
 | SYNC-G-507 | Believed met | Concurrency | Moving a task item is one PUT that sets position and list together |
