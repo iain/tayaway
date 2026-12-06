@@ -594,6 +594,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
       }
     }
     if (wsId) {
+      lostWorkspaceIds.delete(wsId)
       syncTimestamps.set(wsId, message.syncedAt)
       if (message.reset) fullSyncTimestamps.set(wsId, message.syncedAt)
     }
@@ -673,6 +674,9 @@ export const useWebSocketStore = defineStore('websocket', () => {
     })
   }
 
+  // Workspaces the user was told they lost, until one arrives again
+  const lostWorkspaceIds = new Set<string>()
+
   // The user can no longer see a workspace (SYNC-G-701): its data leaves
   // memory and storage, and the user is told why, including when it was
   // their own change (SYNC-S-028)
@@ -681,9 +685,13 @@ export const useWebSocketStore = defineStore('websocket', () => {
     cursors.delete(`workspace:${workspaceId}`)
     syncTimestamps.delete(workspaceId)
     fullSyncTimestamps.delete(workspaceId)
-    useNotificationsStore().showInfo(
-      byMe ? `You left ${name}.` : `You no longer have access to ${name}.`
-    )
+    // Leaving the workspace in view also gets its next pull refused
+    if (!lostWorkspaceIds.has(workspaceId)) {
+      lostWorkspaceIds.add(workspaceId)
+      useNotificationsStore().showInfo(
+        byMe ? `You left ${name}.` : `You no longer have access to ${name}.`
+      )
+    }
     const workspaces = useWorkspaceStore()
     if (workspaces.currentWorkspaceId === workspaceId) {
       const next = useObjectPoolStore()
@@ -1047,6 +1055,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     changedBy.value = {}
     incomplete.value = {}
     loadedScopes.value = []
+    lostWorkspaceIds.clear()
     userId = null
     currentUserId.value = null
     clientId = null

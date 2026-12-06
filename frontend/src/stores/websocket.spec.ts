@@ -1023,6 +1023,25 @@ describe('useWebSocketStore — pulling scopes', () => {
       expect(await toasts()).toContain('You left Beta.')
     })
 
+    // Leaving the workspace in view also gets its next pull refused
+    it('says once that the user left a workspace', async () => {
+      await inWorkspaceBeta()
+      receive(
+        syncMessage({
+          scope: 'user:u1',
+          from: 'u1-c1',
+          to: 'u1-c2',
+          reset: false,
+          deleted: [{ objectType: 'workspace', id: 'ws-2' }],
+          changedBy: { 'ws-2': 'u1' },
+        })
+      )
+
+      receive({ type: 'sync_error', scope: 'workspace:ws-2', message: 'nope' })
+
+      expect(await toasts()).toEqual(['You left Beta.'])
+    })
+
     it('[SYNC-G-701] treats a refused workspace pull as lost access', async () => {
       const pool = await inWorkspaceBeta()
 
