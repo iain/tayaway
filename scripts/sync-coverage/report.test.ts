@@ -124,7 +124,7 @@ describe('test files', () => {
 })
 
 describe('readEvilution', () => {
-  it('lists each mutated file with the spec files that killed its mutants and its unexplained survivors', () => {
+  it('lists each mutated method with the spec files that killed its mutants and its unexplained survivors', () => {
     const json = {
       subjects: [
         { file: 'lib/sync_mutation.rb' },
@@ -132,38 +132,41 @@ describe('readEvilution', () => {
         { file: 'lib/sync_overwrites.rb' },
       ],
       killed: [
-        { file: 'lib/sync_mutation.rb', killing_test: '/repo/backend/spec/routes/sync_mutation_spec.rb[1:2]' },
-        { file: 'lib/sync_mutation.rb', killing_test: '/repo/backend/spec/services/sync/pull_spec.rb[1:1:3]' },
-        { file: 'lib/sync_overwrites.rb', killing_test: '/repo/backend/spec/lib/sync_overwrites_spec.rb[2:1]' },
+        { file: 'lib/sync_mutation.rb', unit: 'SyncMutation.call', killing_test: '/repo/backend/spec/routes/sync_mutation_spec.rb[1:2]' },
+        { file: 'lib/sync_mutation.rb', unit: 'SyncMutation.call', killing_test: '/repo/backend/spec/services/sync/pull_spec.rb[1:1:3]' },
+        { file: 'lib/sync_mutation.rb', unit: 'SyncMutation.record', killing_test: '/repo/backend/spec/services/sync/pull_spec.rb[1:1:4]' },
+        { file: 'lib/sync_overwrites.rb', unit: 'SyncOverwrites.call', killing_test: '/repo/backend/spec/lib/sync_overwrites_spec.rb[2:1]' },
       ],
-      timed_out: [{ file: 'lib/sync_overwrites.rb' }],
-      survived: [{ file: 'lib/sync_mutation.rb' }],
-      uncovered: [{ file: 'lib/sync_mutation.rb' }],
+      timed_out: [{ file: 'lib/sync_overwrites.rb', unit: 'SyncOverwrites.call' }],
+      survived: [{ file: 'lib/sync_mutation.rb', unit: 'SyncMutation.call' }],
+      uncovered: [{ file: 'lib/sync_mutation.rb', unit: 'SyncMutation.record' }],
     }
 
     assert.deepEqual(readEvilution(json, '/repo/'), [
       {
         file: 'backend/lib/sync_mutation.rb',
+        unit: 'SyncMutation.call',
         killedBy: ['backend/spec/routes/sync_mutation_spec.rb', 'backend/spec/services/sync/pull_spec.rb'],
-        survivors: 2,
+        survivors: 1,
       },
-      { file: 'backend/lib/sync_overwrites.rb', killedBy: ['backend/spec/lib/sync_overwrites_spec.rb'], survivors: 0 },
+      { file: 'backend/lib/sync_mutation.rb', unit: 'SyncMutation.record', killedBy: ['backend/spec/services/sync/pull_spec.rb'], survivors: 1 },
+      { file: 'backend/lib/sync_overwrites.rb', unit: 'SyncOverwrites.call', killedBy: ['backend/spec/lib/sync_overwrites_spec.rb'], survivors: 0 },
     ])
   })
 })
 
 describe('readStryker', () => {
-  it('lists each mutated file with the test files that killed its mutants and its unexplained survivors', () => {
+  it('lists each mutated function with the test files that killed its mutants and its unexplained survivors', () => {
     const json = {
       files: {
         'src/api/poolDb.ts': {
           mutants: [
-            { status: 'Killed', killedBy: ['0'] },
-            { status: 'Killed', killedBy: ['2'] },
-            { status: 'Timeout', killedBy: ['1'] },
-            { status: 'Survived' },
-            { status: 'NoCoverage' },
-            { status: 'Ignored' },
+            { status: 'Killed', killedBy: ['0'], unit: 'save' },
+            { status: 'Killed', killedBy: ['2'], unit: 'save' },
+            { status: 'Timeout', killedBy: ['1'], unit: 'remove' },
+            { status: 'Survived', unit: 'save' },
+            { status: 'NoCoverage', unit: 'remove' },
+            { status: 'Ignored', unit: 'remove' },
           ],
         },
         'src/stores/websocket.ts': { mutants: [{ status: 'Killed', killedBy: ['1'] }] },
@@ -175,8 +178,10 @@ describe('readStryker', () => {
     }
 
     assert.deepEqual(readStryker(json), [
-      { file: 'frontend/src/api/poolDb.ts', killedBy: ['frontend/src/api/poolDb.spec.ts', 'frontend/src/stores/websocket.spec.ts'], survivors: 2 },
-      { file: 'frontend/src/stores/websocket.ts', killedBy: ['frontend/src/stores/websocket.spec.ts'], survivors: 0 },
+      { file: 'frontend/src/api/poolDb.ts', unit: 'save', killedBy: ['frontend/src/api/poolDb.spec.ts'], survivors: 1 },
+      { file: 'frontend/src/api/poolDb.ts', unit: 'remove', killedBy: ['frontend/src/stores/websocket.spec.ts'], survivors: 1 },
+      // Mutants without a unit, from a report the post-processor hasn't seen, count for the whole file
+      { file: 'frontend/src/stores/websocket.ts', unit: '', killedBy: ['frontend/src/stores/websocket.spec.ts'], survivors: 0 },
     ])
   })
 })
@@ -253,14 +258,14 @@ function propertyResult(ids: string[], outcome: TestResult['outcome'] = 'passed'
 
 // Every test in TEST_FILE killed mutants in a file with no survivors: point 4
 const TEST_FILE = 'frontend/src/a.spec.ts'
-const CLEAN_MUTATIONS = [{ file: 'frontend/src/a.ts', killedBy: [TEST_FILE], survivors: 0 }]
+const CLEAN_MUTATIONS = [{ file: 'frontend/src/a.ts', unit: 'a', killedBy: [TEST_FILE], survivors: 0 }]
 
 function inTestFile(test: TestResult): TestResult {
   return { ...test, file: TEST_FILE }
 }
 
 describe('buildReport: point 4 from mutation testing', () => {
-  it('grants a guarantee point 4 when its tests killed mutants and every file they killed in has no survivors', () => {
+  it('grants a guarantee point 4 when its tests killed mutants and every method they killed in has no survivors', () => {
     const spec = ['SYNC-G-1101', 'SYNC-G-1102', 'SYNC-G-1103', 'SYNC-G-1104'].map(guarantee)
     const results = [
       { ...result(['SYNC-G-1101'], 'passed'), file: 'backend/spec/a_spec.rb' },
@@ -275,8 +280,8 @@ describe('buildReport: point 4 from mutation testing', () => {
       annotation('SYNC-G-1104', 'Believed met', 'Queue', [1, 4, 5]),
     ]
     const mutations = [
-      { file: 'backend/lib/x.rb', killedBy: ['backend/spec/a_spec.rb', 'backend/spec/b_spec.rb'], survivors: 0 },
-      { file: 'backend/lib/y.rb', killedBy: ['backend/spec/b_spec.rb'], survivors: 2 },
+      { file: 'backend/lib/x.rb', unit: 'X.call', killedBy: ['backend/spec/a_spec.rb', 'backend/spec/b_spec.rb'], survivors: 0 },
+      { file: 'backend/lib/y.rb', unit: 'Y.call', killedBy: ['backend/spec/b_spec.rb'], survivors: 2 },
     ]
 
     const report = buildReport(spec, results, annotations, mutations)
@@ -292,14 +297,34 @@ describe('buildReport: point 4 from mutation testing', () => {
     )
     assert.deepEqual(report.errors, ['inventory: SYNC-G-1104 claims point 4, which a guarantee gets from mutation testing; leave it out of Meets'])
   })
+  it('ignores survivors in methods its tests killed no mutant in, even in a file they did', () => {
+    const spec = ['SYNC-G-1101', 'SYNC-G-1102'].map(guarantee)
+    const results = [
+      { ...result(['SYNC-G-1101'], 'passed'), file: 'backend/spec/a_spec.rb' },
+      { ...result(['SYNC-G-1102'], 'passed'), file: 'backend/spec/b_spec.rb' },
+    ]
+    const annotations = [annotation('SYNC-G-1101', 'Believed met', 'Queue', [1, 5]), annotation('SYNC-G-1102', 'Believed met', 'Queue', [1, 5])]
+    const mutations = [
+      { file: 'backend/lib/x.rb', unit: 'X.full', killedBy: ['backend/spec/a_spec.rb'], survivors: 0 },
+      { file: 'backend/lib/x.rb', unit: 'X.checksum', killedBy: ['backend/spec/b_spec.rb'], survivors: 3 },
+    ]
+
+    const entries = buildReport(spec, results, annotations, mutations).entries.map((entry) => [entry.id, entry.status, entry.missing])
+
+    assert.deepEqual(entries, [
+      ['SYNC-G-1101', 'covered', []],
+      ['SYNC-G-1102', 'probed', [4]],
+    ])
+  })
 })
 
 describe('formatReport: mutation testing', () => {
   it('lists every mutated file with its survivors, most first', () => {
     const mutations = [
-      { file: 'backend/lib/x.rb', killedBy: [], survivors: 0 },
-      { file: 'frontend/src/a.ts', killedBy: [], survivors: 3 },
-      { file: 'backend/lib/y.rb', killedBy: [], survivors: 12 },
+      { file: 'backend/lib/x.rb', unit: 'X.call', killedBy: [], survivors: 0 },
+      { file: 'frontend/src/a.ts', unit: 'a', killedBy: [], survivors: 3 },
+      { file: 'backend/lib/y.rb', unit: 'Y.call', killedBy: [], survivors: 5 },
+      { file: 'backend/lib/y.rb', unit: 'Y.other', killedBy: [], survivors: 7 },
     ]
 
     const text = formatReport(buildReport([], [], [], mutations))

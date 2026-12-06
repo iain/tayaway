@@ -38,7 +38,8 @@ run = 'aube exec vitest run --reporter=dot --reporter=json --outputFile.json=../
 
 [tasks.mutation]
 description = "Mutation-test sync code with Stryker (doc/sync/test-framework.md) — extra args pass through"
-run = 'aube exec stryker run "$@"'
+# units.ts names each mutant's function, so the coverage report credits per function
+run = 'aube exec stryker run "$@" && node ../scripts/sync-coverage/units.ts ../tmp/sync-coverage/stryker.json'
 
 [tasks.audit]
 description = "aube audit"

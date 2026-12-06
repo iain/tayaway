@@ -214,60 +214,89 @@ export function readPlaywright(json: PlaywrightJson): TestResult[] {
     .filter((result) => result.ids.length > 0)
 }
 
-// A source file under mutation testing (doc/sync/test-framework.md): the
-// test files that killed at least one of its mutants, and how many of its
-// mutants no test noticed. Equivalent mutants are disabled in the source
-// and never reach the report.
-export type MutatedFile = {
+// A method or function under mutation testing (doc/sync/test-framework.md):
+// the test files that killed at least one of its mutants, and how many of
+// its mutants no test noticed. Equivalent mutants are disabled in the source
+// and never reach the report. `unit` names the method; the mutation tasks
+// add it to each mutant (scripts/sync-coverage/units.*), and a mutant
+// without one counts for its whole file.
+export type MutatedUnit = {
   file: string
+  unit: string
   killedBy: string[]
   survivors: number
 }
 
-function mutatedFile(file: string, killedBy: string[], survivors: number): MutatedFile {
-  return { file, killedBy: [...new Set(killedBy)].sort(), survivors }
+type Mutant = { file: string; unit: string; killedBy: string[]; survived: boolean }
+
+function mutatedUnits(mutants: Mutant[]): MutatedUnit[] {
+  const units = new Map<string, MutatedUnit>()
+  for (const mutant of mutants) {
+    const key = `${mutant.file}\0${mutant.unit}`
+    const unit = units.get(key) ?? { file: mutant.file, unit: mutant.unit, killedBy: [], survivors: 0 }
+    unit.killedBy = [...new Set([...unit.killedBy, ...mutant.killedBy])].sort()
+    if (mutant.survived) {
+      unit.survivors += 1
+    }
+    units.set(key, unit)
+  }
+  return [...units.values()]
 }
 
-type EvilutionMutant = { file: string; killing_test?: string }
+type EvilutionMutant = { file: string; unit?: string; killing_test?: string }
 type EvilutionJson = {
-  subjects: { file: string }[]
   killed: EvilutionMutant[]
+  timed_out?: EvilutionMutant[]
   survived: EvilutionMutant[]
   uncovered: EvilutionMutant[]
 }
 
-// evilution names a killing test by absolute path and example ID
-export function readEvilution(json: EvilutionJson, root = ''): MutatedFile[] {
-  const files = [...new Set(json.subjects.map((subject) => subject.file))]
-  return files.map((file) => {
-    const killedBy = json.killed
-      .filter((mutant) => mutant.file === file && mutant.killing_test)
-      .map((mutant) => relativeTo(root, mutant.killing_test!.replace(/\[[\d:]+\]$/, '')))
-    const survivors = [...json.survived, ...json.uncovered].filter((mutant) => mutant.file === file).length
-    return mutatedFile(`backend/${file}`, killedBy, survivors)
+// evilution names a killing test by absolute path and example ID; a timeout
+// counts as killed
+export function readEvilution(json: EvilutionJson, root = ''): MutatedUnit[] {
+  const mutant = (entry: EvilutionMutant, killedBy: string[], survived: boolean): Mutant => ({
+    file: `backend/${entry.file}`,
+    unit: entry.unit ?? '',
+    killedBy,
+    survived,
   })
+  return mutatedUnits([
+    ...json.killed.map((entry) => {
+      const killedBy = entry.killing_test ? [relativeTo(root, entry.killing_test.replace(/\[[\d:]+\]$/, ''))] : []
+      return mutant(entry, killedBy, false)
+    }),
+    ...(json.timed_out ?? []).map((entry) => mutant(entry, [], false)),
+    ...[...json.survived, ...json.uncovered].map((entry) => mutant(entry, [], true)),
+  ])
 }
 
 type StrykerJson = {
-  files: Record<string, { mutants: { status: string; killedBy?: string[] }[] }>
+  files: Record<string, { mutants: { status: string; killedBy?: string[]; unit?: string }[] }>
   testFiles: Record<string, { tests: { id: string }[] }>
 }
 
 const STRYKER_SURVIVORS = ['Survived', 'NoCoverage']
+const STRYKER_IGNORED = ['Ignored']
 
 // Stryker's paths are relative to the frontend; it names killing tests by ID
-export function readStryker(json: StrykerJson): MutatedFile[] {
+export function readStryker(json: StrykerJson): MutatedUnit[] {
   const fileOfTest = new Map<string, string>()
   for (const [testFile, { tests }] of Object.entries(json.testFiles)) {
     for (const test of tests) {
       fileOfTest.set(test.id, `frontend/${testFile}`)
     }
   }
-  return Object.entries(json.files).map(([file, { mutants }]) => {
-    const killedBy = mutants.flatMap((mutant) => mutant.killedBy ?? []).flatMap((id) => fileOfTest.get(id) ?? [])
-    const survivors = mutants.filter((mutant) => STRYKER_SURVIVORS.includes(mutant.status)).length
-    return mutatedFile(`frontend/${file}`, killedBy, survivors)
-  })
+  const mutants = Object.entries(json.files).flatMap(([file, { mutants }]) =>
+    mutants
+      .filter((mutant) => !STRYKER_IGNORED.includes(mutant.status))
+      .map((mutant) => ({
+        file: `frontend/${file}`,
+        unit: mutant.unit ?? '',
+        killedBy: (mutant.killedBy ?? []).flatMap((id) => fileOfTest.get(id) ?? []),
+        survived: STRYKER_SURVIVORS.includes(mutant.status),
+      })),
+  )
+  return mutatedUnits(mutants)
 }
 
 export type Status = 'failing' | 'known-gap' | 'not-met' | 'unknown' | 'believed-met' | 'probed' | 'covered'
@@ -281,7 +310,7 @@ export type ReportEntry = SpecEntry & {
   evidence: string | null
 }
 
-export type Report = { entries: ReportEntry[]; errors: string[]; mutations: MutatedFile[] }
+export type Report = { entries: ReportEntry[]; errors: string[]; mutations: MutatedUnit[] }
 
 const ANNOTATED_STATUSES: Record<string, Status> = {
   'Believed met': 'believed-met',
@@ -325,9 +354,9 @@ function hasPassingProperty(entry: SpecEntry, tests: TestResult[]): boolean {
 }
 
 // The code a guarantee's passing tests exercise, as mutation testing saw it:
-// every mutated file one of their test files killed a mutant in. Point 4
+// every mutated method one of their test files killed a mutant in. Point 4
 // holds when there is such code and none of it has a surviving mutant.
-function passesMutationTesting(tests: TestResult[], mutations: MutatedFile[]): boolean {
+function passesMutationTesting(tests: TestResult[], mutations: MutatedUnit[]): boolean {
   const testFiles = tests.filter((test) => test.outcome === 'passed').flatMap((test) => test.file ?? [])
   const exercised = mutations.filter((mutated) => mutated.killedBy.some((file) => testFiles.includes(file)))
   return exercised.length > 0 && exercised.every((mutated) => mutated.survivors === 0)
@@ -343,7 +372,7 @@ function reviewerPoints(entry: SpecEntry): number[] {
   }
 }
 
-function missingPoints(entry: SpecEntry, tests: TestResult[], annotation: Annotation | undefined, mutations: MutatedFile[]): number[] {
+function missingPoints(entry: SpecEntry, tests: TestResult[], annotation: Annotation | undefined, mutations: MutatedUnit[]): number[] {
   const met = new Set((annotation?.meets ?? []).filter((point) => reviewerPoints(entry).includes(point)))
   if (hasPassingProperty(entry, tests)) met.add(2)
   if (entry.kind === 'guarantee' && passesMutationTesting(tests, mutations)) met.add(4)
@@ -435,7 +464,7 @@ export function buildReport(
   spec: SpecEntry[],
   results: TestResult[],
   annotations: Annotation[] = [],
-  mutations: MutatedFile[] = [],
+  mutations: MutatedUnit[] = [],
 ): Report {
   const entries = spec
     .filter((entry) => entry.kind !== 'principle' && !entry.retired)
@@ -521,10 +550,14 @@ function formatEntry(entry: ReportEntry): string[] {
   }
 }
 
-function mutationTable(mutations: MutatedFile[]): string[] {
-  const rows = [...mutations]
-    .sort((a, b) => b.survivors - a.survivors)
-    .map((mutated) => `| ${mutated.file} | ${mutated.survivors} |`)
+function mutationTable(mutations: MutatedUnit[]): string[] {
+  const survivorsByFile = new Map<string, number>()
+  for (const unit of mutations) {
+    survivorsByFile.set(unit.file, (survivorsByFile.get(unit.file) ?? 0) + unit.survivors)
+  }
+  const rows = [...survivorsByFile]
+    .sort((a, b) => b[1] - a[1])
+    .map(([file, survivors]) => `| ${file} | ${survivors} |`)
   return ['| File | Survivors |', '|---|---|', ...rows]
 }
 

@@ -24,3 +24,6 @@ mkdir -p ../tmp/sync-coverage
 MUTATION_RUN=1 mise exec -- bundle exec evilution run $files \
   --format json --output ../tmp/sync-coverage/evilution.json \
   "$@"
+
+# Names each mutant's method, so the coverage report credits per method
+mise exec -- bundle exec ruby ../scripts/sync-coverage/units.rb ../tmp/sync-coverage/evilution.json

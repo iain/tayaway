@@ -16,7 +16,7 @@ import {
   readStryker,
   readVitest,
 } from './report.ts'
-import type { MutatedFile, TestResult } from './report.ts'
+import type { MutatedUnit, TestResult } from './report.ts'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 
@@ -45,7 +45,7 @@ for (const source of SOURCES) {
   }
 }
 
-const mutations: MutatedFile[] = []
+const mutations: MutatedUnit[] = []
 for (const source of MUTATION_SOURCES) {
   const path = `${root}tmp/sync-coverage/${source.file}`
   if (existsSync(path)) {

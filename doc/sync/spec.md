@@ -830,7 +830,7 @@ Not every ID needs all five. The bar depends on what a miss costs:
 
 The report works out each ID's bar from its area, so a new guarantee joins the right one without being listed anywhere.
 
-Point 2 comes from the tests: a passing test tagged as a property test (see [Tagging tests](#tagging-tests)). A guarantee's point 4 comes from mutation testing: its passing tests killed mutants, and every mutated file their test files killed mutants in has no surviving one ([test-framework.md](test-framework.md)). A scenario's point 4, and the other points, are a reviewer's judgement, recorded per ID in the Meets column of [inventory.md](inventory.md). Reviewing a test that claims an ID means checking it against these points, and a change that adds a guarantee or fixes a sync bug brings its tests up to them and updates Meets.
+Point 2 comes from the tests: a passing test tagged as a property test (see [Tagging tests](#tagging-tests)). A guarantee's point 4 comes from mutation testing: its passing tests killed mutants, and every mutated method their test files killed mutants in has no surviving one ([test-framework.md](test-framework.md)). A scenario's point 4, and the other points, are a reviewer's judgement, recorded per ID in the Meets column of [inventory.md](inventory.md). Reviewing a test that claims an ID means checking it against these points, and a change that adds a guarantee or fixes a sync bug brings its tests up to them and updates Meets.
 
 ### Tagging tests
 
