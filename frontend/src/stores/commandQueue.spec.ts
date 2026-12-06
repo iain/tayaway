@@ -2408,6 +2408,8 @@ describe('commandQueue store — confirmation by tag', () => {
     const { pool } = await renameConfirmedBy(['workspace:ws-other'])
 
     expect(pool.hasPending('event', 'evt-1')).toBe(false)
+    const commandId = await vi.mocked(addCommand).mock.results[0]!.value
+    expect(useCommandQueueStore().mutationState(commandId)).toBe('confirmed')
   })
 
   it('[SYNC-G-407] pulls the scope again when the confirming state is late', async () => {

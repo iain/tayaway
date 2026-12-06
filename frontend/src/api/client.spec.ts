@@ -570,6 +570,14 @@ describe('rawApi requests and failures', () => {
     expect(error).toEqual({ message: '500', status: 500 })
   })
 
+  it('toasts a DELETE that failed for another reason than being gone', async () => {
+    mockFetchResponse(500, { error: 'Boom' }, false)
+
+    await failure(rawApi.delete('/things/1'))
+
+    expect(mockShowError).toHaveBeenCalledWith('Boom')
+  })
+
   it('stays quiet when asked to', async () => {
     mockFetchResponse(500, { error: 'Boom' }, false)
 

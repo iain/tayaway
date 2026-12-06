@@ -16,6 +16,7 @@ import { OBJECT_TYPES } from '@/types/pool'
 // Object types to load first — these are needed to render the app shell.
 // Members and workspace context are required by the nav/header; events are
 // the primary content type visible on the home screen.
+// Stryker disable next-line StringLiteral: event comes first among the rest of OBJECT_TYPES anyway
 const PRIORITY_TYPES: ObjectType[] = ['member', 'workspace', 'event']
 
 // Remaining types, in a sensible dependency order so parent objects always
@@ -39,11 +40,8 @@ async function flushWrites(): Promise<void> {
   try {
     // As of these objects: a message applied while they are written moves
     // the cursor, but its objects wait for the next flush
-    const savedScopes = new Set<Scope>()
-    for (const write of writes) {
-      if (write.kind === 'put') savedScopes.add(write.scope)
-    }
-    const syncState = [...savedScopes].map((scope) => ({
+    const writtenScopes = new Set(writes.map((write) => write.scope))
+    const syncState = [...writtenScopes].map((scope) => ({
       scope,
       syncedAt: syncedAtFor(scope),
       cursor: storedCursorFor(scope),
@@ -78,8 +76,9 @@ function schedulePendingFlush(): void {
   if (pendingFlushTimer) return
   pendingFlushTimer = setTimeout(() => {
     pendingFlushTimer = undefined
-    // Stryker disable next-line BlockStatement,StringLiteral: logging only
+    // Stryker disable next-line BlockStatement: logging only
     poolDb.savePendingUpdates(plainPendingUpdates()).catch((e) => {
+      // Stryker disable next-line StringLiteral: logging only
       console.warn('Failed to persist pending updates to IndexedDB', e)
     })
   }, 500)
@@ -115,8 +114,9 @@ function syncedAtFor(scope: Scope): string | undefined {
 
 function persistSyncedAt(scope: Scope, syncedAt: string | undefined): void {
   if (!syncedAt) return
-  // Stryker disable next-line BlockStatement,StringLiteral: logging only
+  // Stryker disable next-line BlockStatement: logging only
   poolDb.saveSyncedAt(scope, syncedAt).catch((e) => {
+    // Stryker disable next-line StringLiteral: logging only
     console.warn('Failed to persist syncedAt to IndexedDB', e)
   })
 }
@@ -127,8 +127,9 @@ function persistCursor(
   cursor: poolDb.StoredCursor | undefined
 ): void {
   if (!cursor) return
-  // Stryker disable next-line BlockStatement,StringLiteral: logging only
+  // Stryker disable next-line BlockStatement: logging only
   poolDb.saveCursor(scope, cursor.serverScope, cursor.cursor).catch((e) => {
+    // Stryker disable next-line StringLiteral: logging only
     console.warn('Failed to persist the sync cursor to IndexedDB', e)
   })
 }
@@ -279,8 +280,10 @@ function persistReplaceScope(scope: Scope, objects: PoolObject[]): void {
       }
       scheduleFlush()
     })
-    // Stryker disable next-line ArrowFunction,StringLiteral: logging only
-    .catch((e) => console.warn('Failed to replace scope in IndexedDB', e))
+    .catch((e) => {
+      // Stryker disable next-line StringLiteral: logging only
+      console.warn('Failed to replace scope in IndexedDB', e)
+    })
 }
 
 function startPersisting(): void {
@@ -306,6 +309,7 @@ function startPersisting(): void {
     } else if (change.type === 'remove') {
       for (const scope of change.scopes) {
         pendingWrites.push({
+          // Stryker disable next-line StringLiteral: writeObjects deletes whatever isn't a put
           kind: 'delete',
           scope,
           objectType: change.objectType,
@@ -335,7 +339,7 @@ function startPersisting(): void {
   stopListening = () => {
     offPoolChange(onChange)
     document.removeEventListener('visibilitychange', onHide)
-    // Stryker disable next-line StringLiteral: a leftover listener flushes a buffer stop emptied
+    // Stryker disable next-line StringLiteral,CallExpression: a leftover listener flushes a buffer stop emptied
     window.removeEventListener('pagehide', onHide)
   }
 }

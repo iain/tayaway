@@ -170,6 +170,19 @@ describe('poolDb', () => {
     })
   })
 
+  describe('replaceScope', () => {
+    it('keeps the stored sync times when a replace brings none', async () => {
+      const ws = Scope.workspace('ws-1')
+      await poolDb.replaceScope(ws, [], 't1', 't2')
+
+      await poolDb.replaceScope(ws, [])
+
+      const meta = await poolDb.loadMeta()
+      expect(meta.syncedAt).toEqual(new Map([[ws, 't1']]))
+      expect(meta.fullSyncedAt).toEqual(new Map([[ws, 't2']]))
+    })
+  })
+
   describe('loadMeta', () => {
     // The keys are a stored format: a new build reads what an older one wrote
     it('reads meta rows as earlier builds wrote them', async () => {

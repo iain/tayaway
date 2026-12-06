@@ -404,6 +404,23 @@ describe('poolPersistence against IndexedDB', () => {
       })
     })
 
+    it("persists each scope's cursor even when another scope written with it has none", async () => {
+      ws.cursors.set('workspace:ws-1', 'ws-cursor')
+      poolPersistence.startPersisting()
+
+      pool().importObjects([makeMember({ id: 'm-1' })], {
+        scope: Scope.personal(),
+      })
+      pool().importObjects([makeEvent()], { scope: WORKSPACE })
+      await settle()
+
+      expect((await poolDb.loadMeta()).cursors).toEqual(
+        new Map([
+          [WORKSPACE, { serverScope: 'workspace:ws-1', cursor: 'ws-cursor' }],
+        ])
+      )
+    })
+
     it('waits for the debounce before writing', async () => {
       poolPersistence.startPersisting()
 
@@ -557,6 +574,45 @@ describe('poolPersistence against IndexedDB', () => {
       ).toEqual([])
     })
 
+    it("re-buffers only the replaced scope's own saves", async () => {
+      poolPersistence.startPersisting()
+      pool().importObjects([makeMember({ id: 'm-1' })], {
+        scope: Scope.personal(),
+      })
+
+      await pool().replaceScope(WORKSPACE, [makeEvent()])
+      await settle()
+      await settle()
+
+      expect(await poolDb.loadObjectsByType(WORKSPACE, 'member')).toEqual([])
+      expect(
+        await poolDb.loadObjectsByType(Scope.personal(), 'member')
+      ).toHaveLength(1)
+    })
+
+    it('logs a replace it cannot store and keeps writing', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      poolPersistence.startPersisting()
+      const unclonable = { ...makeEvent({ id: 'e-bad' }), oops: () => {} }
+
+      await pool().replaceScope(WORKSPACE, [
+        unclonable as unknown as PoolObject,
+      ])
+      await settle()
+      pool().importObjects([makeMember({ id: 'm-1' })], {
+        scope: Scope.personal(),
+      })
+      await settle()
+
+      expect(warn).toHaveBeenCalledWith(
+        'Failed to replace scope in IndexedDB',
+        expect.anything()
+      )
+      expect(
+        await poolDb.loadObjectsByType(Scope.personal(), 'member')
+      ).toHaveLength(1)
+    })
+
     it('replaces the personal scope without workspace sync times', async () => {
       ws.syncedAt.set('ws-1', OLD)
       poolPersistence.startPersisting()
@@ -572,10 +628,15 @@ describe('poolPersistence against IndexedDB', () => {
     })
 
     it("writes the pool's newer copy of an object buffered before a replace", async () => {
+      pool().importObjects([makeEvent({ id: 'e-removed' })], {
+        scope: WORKSPACE,
+      })
       poolPersistence.startPersisting()
       const older = makeEvent({ id: 'e-1', name: 'older', updatedAt: OLD })
       const newer = makeEvent({ id: 'e-1', name: 'newer', updatedAt: NEW })
-      // Buffered first, and gone from the pool after the replace
+      // A removal and a save buffered first; the saved one is gone from the
+      // pool after the replace
+      pool().remove('event', 'e-removed')
       pool().importObjects([makeEvent({ id: 'e-gone' })], { scope: WORKSPACE })
       // In two scopes, so it survives the replace's clear of one of them
       pool().importObjects([newer], { scope: WORKSPACE })

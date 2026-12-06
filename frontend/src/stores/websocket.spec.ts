@@ -2549,6 +2549,21 @@ describe('useWebSocketStore — while connected', () => {
     expect(lastSocket).not.toBe(socket)
   })
 
+  it('keeps one reconnect going when the network goes twice', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.999)
+    const socket = await connected()
+    listeners.get('offline')!()
+    listeners.get('offline')!()
+    await vi.advanceTimersByTimeAsync(1_000)
+    const attempt = lastSocket
+    expect(attempt).not.toBe(socket)
+
+    attempt.onclose!({ code: 1006 } as CloseEvent)
+    await vi.advanceTimersByTimeAsync(1_500)
+
+    expect(lastSocket).toBe(attempt)
+  })
+
   it('[SYNC-G-1108] does not push the reconnect back when the network goes twice', async () => {
     vi.spyOn(Math, 'random').mockReturnValue(0.999)
     const socket = await connected()
