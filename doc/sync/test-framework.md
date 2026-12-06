@@ -15,10 +15,10 @@ The sync engine merges only once every spec ID meets its bar in [What counts as 
 
 ### Mutation testing (point 4)
 
-- **Backend:** [evilution](https://github.com/marinazzio/evilution), run by `mise run '//backend:mutation' <files>` and configured in `backend/.evilution.yml`, which maps each sync file to its specs (`spec_mappings`). It targets the sync code: `lib/sync_*.rb`, `app/services/sync/`, `app/websocket/`, the change-log triggers' Ruby callers and the queued routes.
-- **Frontend:** Stryker with the Vitest runner (`frontend/stryker.config.json`), targeting `src/stores/{websocket,commandQueue,objectPool}.ts` and `src/api/{poolDb,poolPersistence,client}.ts`.
-- **What it enforces:** sync code has no unexplained surviving mutant. A survivor is killed by a new test or marked equivalent in place (`# evilution:disable` or `// Stryker disable`) with the reason next to it.
-- **How the report uses it:** a mutation run writes JSON; `sync:coverage` reads it and grants point 4 to every ID whose tagged tests ran in it, while the gate holds, and lists the survivors per file so progress is visible. evilution doesn't say which test killed a mutant, so point 4 is a property of the sync code as a whole, not of one ID's tests. Stryker does (`killedBy`), which leaves room for per-ID attribution on the frontend later.
+- **Backend:** [evilution](https://github.com/marinazzio/evilution), run by `mise run '//backend:mutation'`, which mutates every file mapped to its specs in `backend/.evilution.yml` (`spec_mappings`), so the result always covers all of them. A file holds only sync code; sync code inside a larger file moves to its own (as `Admin::SyncStats` did). It targets the sync code: `lib/sync_*.rb`, `app/services/sync/`, `app/websocket/`, the change-log triggers' Ruby callers and the queued routes.
+- **Frontend:** Stryker with the Vitest runner, run by `mise run '//frontend:mutation'` (`frontend/stryker.config.json`), targeting `src/stores/{websocket,commandQueue,objectPool}.ts` and `src/api/{poolDb,poolPersistence,client}.ts`.
+- **What it enforces:** sync code has no unexplained surviving mutant. A survivor is killed by a new test, or marked equivalent in place with the reason next to it: `# evilution:equivalent: <reason>` or `// Stryker disable next-line <mutator>: <reason>`. evilution's marker covers every mutant on its line and the next, and a mutant in a method chain belongs to the line the chain starts on, so an equivalent call gets a statement of its own. Prefer code that has no equivalent mutants: `as_hash` and named columns instead of mapping rows by hand removed most of them in `Admin::SyncStats`.
+- **How the report uses it:** both tools write JSON with the test that killed each mutant. `sync:coverage` credits a mutated file to every test file that killed one of its mutants, and grants a guarantee point 4 when one of its passing tagged tests is in such a test file and every mutated file that test file is credited with has no survivor. It lists the survivors per file so progress is visible.
 - **Own database, one worker:** a backend mutation run needs the test database to itself, and runs on one worker (see [Evaluation](#evaluation)).
 - **Cost:** full runs nightly and before merge; on pull requests, evilution's verdict cache (`incremental`) reruns only changed methods, and Stryker's incremental mode does the same.
 
@@ -66,7 +66,7 @@ One list, matching point 3 of the bar, implemented in each layer that can expres
 
 Each step ends with its pilot ID meeting its bar.
 
-1. **Mutation testing**, both halves, wired into the report. Pilot: `SYNC-G-1103` (reporting bar, missing only point 4).
+1. **Mutation testing**, both halves, wired into the report. Pilot: `SYNC-G-1103` (reporting bar, missing only point 4). *Done: Covered, with 0 survivors in `Admin::SyncStats`.*
 2. **Server-side properties.** Pilot: `SYNC-G-315`.
 3. **Simulation harness**, against the real server. Pilots: `SYNC-G-101`, and `SYNC-G-114`, whose bugs were encoding and protocol-version bugs.
 4. **Old-version fixtures.** Pilot: `SYNC-G-807`.
@@ -77,7 +77,7 @@ Then the workstreams bring the remaining IDs up with the framework, data safety 
 ## Decisions
 
 - **The simulation runs against the real server**, with a fresh user and workspace per history. Revised from a model server after measuring it (below).
-- **Point 4 is a codebase-wide gate**, not mapped per ID: mapping every ID to the code that provides it costs more than the per-ID precision is worth.
+- **Point 4 is decided per ID**, from the code its tests' files killed mutants in. Planned as a codebase-wide gate because the tools were thought not to name killing tests; both do, and a global gate would have kept every ID from point 4 until all sync code was clean.
 - **`pbt`** is the Ruby property-testing gem, replacing `prop_check` after the pilot.
 
 ## Evaluation

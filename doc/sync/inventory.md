@@ -10,18 +10,18 @@ Read 2026-11-28 against the code at the time. Statuses:
 
 Scenarios are *Not met* while any guarantee they rely on is open.
 
-**Meets** lists the points of [What counts as covered](spec.md#what-counts-as-covered) a reviewer judged met, or `none`; point 2 also needs a passing property test, which the report checks. Rated 2026-12-06 from each ID's spec text, the names of its tagged tests and the test history: point 4 was granted only where a test began as an expected failure or was seen failing against a deliberate break, and point 5 where the guarantee lives on one side or a tagged end-to-end test exists. IDs without tests are `none`.
+**Meets** lists the points of [What counts as covered](spec.md#what-counts-as-covered) a reviewer judged met, or `none`; point 2 also needs a passing property test, which the report checks. A guarantee's point 4 comes from mutation testing, so its Meets never lists 4; a scenario's still does, granted where its test began as an expected failure or was seen failing against a deliberate break. Rated 2026-12-06 from each ID's spec text, the names of its tagged tests and the test history; point 5 where the guarantee lives on one side or a tagged end-to-end test exists. IDs without tests are `none`.
 
 | ID | Status | Workstream | Meets | Evidence |
 |---|---|---|---|---|
-| SYNC-G-101 | Believed met | Mutation model | 4, 5 | Commands are stored before they are shown as applied, undoable deletes included; intents are named and never change meaning, and rows from older builds replay with their old idempotency key |
-| SYNC-G-102 | Believed met | Mutation model | 1, 4, 5 | Mutation numbers recognise every resend; commands are never merged (bugs #1–#4, #6 fixed) |
-| SYNC-G-103 | Believed met | Queue and durability | 4, 5 | Session expiry keeps the queue; a different user signing in reports what it discards; sign-out asks first (bug #11 fixed) |
-| SYNC-G-104 | Believed met | Queue and durability | 1, 4, 5 | 429 and hinted 409 are retryable and `Retry-After` is honoured (bug #5 fixed); a flush resumes at the first unsent command |
+| SYNC-G-101 | Believed met | Mutation model | 5 | Commands are stored before they are shown as applied, undoable deletes included; intents are named and never change meaning, and rows from older builds replay with their old idempotency key |
+| SYNC-G-102 | Believed met | Mutation model | 1, 5 | Mutation numbers recognise every resend; commands are never merged (bugs #1–#4, #6 fixed) |
+| SYNC-G-103 | Believed met | Queue and durability | 5 | Session expiry keeps the queue; a different user signing in reports what it discards; sign-out asks first (bug #11 fixed) |
+| SYNC-G-104 | Believed met | Queue and durability | 1, 5 | 429 and hinted 409 are retryable and `Retry-After` is honoured (bug #5 fixed); a flush resumes at the first unsent command |
 | SYNC-G-105 | Believed met | Local storage and users | 1, 5 | Persistent storage is requested at start; a failed write or a private-browsing quota marks offline changes at risk in the panel; a marker kept in both localStorage and IndexedDB detects deleted storage and tells the user |
 | SYNC-G-106 | Believed met | Cursor and confirmation | none | Sign-out sends the queue first and asks before discarding the rest; the server refuses a client that belongs to another user and forgets a client at sign-out |
-| SYNC-G-107 | Believed met | Mutation model | 4, 5 | Same numbers on every resend, no merging or cancelling |
-| SYNC-G-108 | Believed met | Queue and durability | 1, 4 | Session expiry keeps the queue and the owner marker; the login page says the changes are kept; signing in again resumes them (bug #11 fixed) |
+| SYNC-G-107 | Believed met | Mutation model | 5 | Same numbers on every resend, no merging or cancelling |
+| SYNC-G-108 | Believed met | Queue and durability | 1 | Session expiry keeps the queue and the owner marker; the login page says the changes are kept; signing in again resumes them (bug #11 fixed) |
 | SYNC-G-109 | Believed met | Cursor and confirmation | 5 | Notifications and emails are queued as jobs in the mutation's transaction, and a resend gets the stored outcome |
 | SYNC-G-110 | Believed met | Transparency API | 1, 5 | A command is marked stuck after 5 temporary failures or 2 minutes, stays queued, and the pill and panel say so |
 | SYNC-G-111 | Believed met | Cursor and confirmation | none | The server recognises every resend by mutation number; confirmed commands leave IndexedDB |
@@ -36,8 +36,8 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-G-205 | Believed met | Initial sync | 1, 5 | `useCollectionReady`; the Events and Tasks screens show "loading" until their collection arrives. Other screens still show empty states early |
 | SYNC-G-206 | Believed met | Initial sync | 5 | Completeness per scope and per collection (`isComplete`), from the first load's `completeTypes`, the cursor or the cache |
 | SYNC-G-301 | Believed met | Cursor and confirmation | none | Every message is a consistent snapshot chained by cursor, catch-up equals reset (differential test), and a checksum check repairs drift |
-| SYNC-G-302 | Believed met | Cursor and confirmation | 4 | Protocol 3 reads a log numbered at commit; the timestamp path older clients use keeps bug #9 until phase E |
-| SYNC-G-303 | Believed met | Mutation model | 4, 5 | Bug #2 fixed; deletion entries are kept 30 days, older cursors reset |
+| SYNC-G-302 | Believed met | Cursor and confirmation | none | Protocol 3 reads a log numbered at commit; the timestamp path older clients use keeps bug #9 until phase E |
+| SYNC-G-303 | Believed met | Mutation model | 5 | Bug #2 fixed; deletion entries are kept 30 days, older cursors reset |
 | SYNC-G-304 | Believed met | Cursor and confirmation | none | Protocol 3 serves live updates and catch-up with the same pull |
 | SYNC-G-305 | Believed met | Local storage and users | none | Pool, cursors and pending overlays persist to IndexedDB, flushed when the page is hidden |
 | SYNC-G-306 | Believed met | Initial sync | none | Each message is one consistent snapshot, so a child never arrives without its parent; a first load sends events before their children |
@@ -47,26 +47,26 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-G-310 | Believed met | Cursor and confirmation | none | Triggers log every writer, including cascades; no end-to-end test yet |
 | SYNC-G-311 | Believed met | Cursor and confirmation | none | Rows, log and head are read in one snapshot |
 | SYNC-G-312 | Believed met | Cursor and confirmation | 1 | A message that does not follow on triggers a pull; quiet and visibility pulls cover lost pokes |
-| SYNC-G-313 | Believed met | Cursor and confirmation | 1, 4, 5 | Every six hours the client asks for a checksum of its workspace and resets it on a mismatch; the server decides the periodic full sync. The personal scope is not checked |
+| SYNC-G-313 | Believed met | Cursor and confirmation | 1, 5 | Every six hours the client asks for a checksum of its workspace and resets it on a mismatch; the server decides the periodic full sync. The personal scope is not checked |
 | SYNC-G-314 | Believed met | Cursor and confirmation | none | Broadcasts don't wait on the client's queue; the `OQ-6` bound is unmeasured |
 | SYNC-G-315 | Believed met | Cursor and confirmation | none | A differential test shows full state plus a catch-up equals a fresh full sync |
-| SYNC-G-316 | Believed met | Cursor and confirmation | 4, 5 | Cursor persisted with the object flush and not advanced on apply failure |
+| SYNC-G-316 | Believed met | Cursor and confirmation | 5 | Cursor persisted with the object flush and not advanced on apply failure |
 | SYNC-G-317 | Believed met | Cursor and confirmation | 5 | Unknown types and failing objects are skipped and recorded; the rest applies and the scope counts as possibly out of date until a clean reset. Not yet shown to the user or reported to the server (`SYNC-G-1005`, `SYNC-G-1102`) |
 | SYNC-G-318 | Believed met | Cursor and confirmation | 3, 5 | The client stores and returns the cursor unchanged |
 | SYNC-G-319 | Unknown | Cursor and confirmation | none | Added 2026-12-06 after a review found a profile edit reloading the workspace and an accepted invite forcing a reset (both fixed). Resets are counted (`SYNC-G-1101`) but not required to be rare |
 | SYNC-G-320 | Unknown | Cursor and confirmation | none | Added 2026-12-06 after a review found two overlapping first loads wiping a scope and a flush persisting a cursor that moved during its writes (both fixed). Nothing tests overlap in general; deterministic simulation would |
 | SYNC-G-401 | Believed met | Cursor and confirmation | 1 | One command in flight, in order, numbered on first send |
-| SYNC-G-402 | Believed met | Cursor and confirmation | 1, 4, 5 | Imports never clear pending changes; only confirmation does |
-| SYNC-G-403 | Believed met | Cursor and confirmation | 4 | Pending ends when a sync message for each followed scope includes the mutation, or on rejection |
+| SYNC-G-402 | Believed met | Cursor and confirmation | 1, 5 | Imports never clear pending changes; only confirmation does |
+| SYNC-G-403 | Believed met | Cursor and confirmation | none | Pending ends when a sync message for each followed scope includes the mutation, or on rejection |
 | SYNC-G-404 | Believed met | Mutation model | 5 | Pending changes with an intent are recomputed against the latest server state on every read; plain field updates carry absolute values, which recompute to themselves |
 | SYNC-G-405 | Believed met | Mutation model | 5 | Intent `apply` functions are pure; IDs come from their arguments |
 | SYNC-G-406 | Believed met | Mutation model | 5 | The only server-assigned values screens show for objects the user can create are task items' added and completed times, which say "not saved yet" until confirmed; other optimistic creates show only values the user chose |
 | SYNC-G-407 | Believed met | Cursor and confirmation | 1, 5 | A late confirmation pulls the scope again; a second wait ends the pending state with a warning |
 | SYNC-G-408 | Believed met | Mutation model | 1, 5 | Updates record an intent name, arguments and the touched fields as the user saw them, stored with the command |
-| SYNC-G-501 | Believed met | Concurrency | 3, 4, 5 | Every registry entry declares its merge rules by name (`MergeRules`): last writer wins per field, deletion wins, and field groups; a spec checks them all |
+| SYNC-G-501 | Believed met | Concurrency | 3, 5 | Every registry entry declares its merge rules by name (`MergeRules`): last writer wins per field, deletion wins, and field groups; a spec checks them all |
 | SYNC-G-502 | Believed met | Concurrency | 1 | Event edits send only changed fields and the server leaves the rest; other forms send what their callers set |
 | SYNC-G-503 | Believed met | Concurrency | none | Collection members are separate objects with client IDs |
-| SYNC-G-504 | Believed met | Concurrency | 4 | Updates send base values, long ones as digests; the server notices a replaced value changed since its user saw it and notifies whoever set that value in an update with a base (`sync_field_authors`) with their value. Values set any other way notify nobody. Restoring is a manual edit |
+| SYNC-G-504 | Believed met | Concurrency | none | Updates send base values, long ones as digests; the server notices a replaced value changed since its user saw it and notifies whoever set that value in an update with a base (`sync_field_authors`) with their value. Values set any other way notify nobody. Restoring is a manual edit |
 | SYNC-G-505 | Believed met | Concurrency | none | Services validate against the database inside the request |
 | SYNC-G-506 | Believed met | Concurrency | 5 | Cross-object rules are unique indexes (one attendance per person per event, one vote per range, one poll per event, one settlement chain), except the host and guest checks, which now run under the event's row lock. Clearing dates against a concurrent poll resolution is not checked |
 | SYNC-G-507 | Believed met | Concurrency | none | Moving a task item is one PUT that sets position and list together |
@@ -113,7 +113,7 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-G-1105 | Believed met | Operations | 5 | "Copy diagnostics" in the sync status panel |
 | SYNC-G-1106 | Believed met | Operations | none | Admin sees clients and their recent reports; sessions record versions. No per-user drill-down yet |
 | SYNC-G-1107 | Believed met | Operations | 3 | Reports keep only allow-listed codes and numbers; request logs hold method, path, status and duration with query values redacted |
-| SYNC-G-1108 | Believed met | Queue and durability | 4, 5 | Full jitter on command retries and reconnects (bug #7 fixed); periodic full syncs were already jittered |
+| SYNC-G-1108 | Believed met | Queue and durability | 5 | Full jitter on command retries and reconnects (bug #7 fixed); periodic full syncs were already jittered |
 | SYNC-S-001 | Believed met | Transparency API | none | Relies on `SYNC-G-1001` and `SYNC-G-101` |
 | SYNC-S-002 | Believed met | Concurrency | none | Relies on `SYNC-G-501`, `SYNC-G-502`, `SYNC-G-504`, `SYNC-G-1004` |
 | SYNC-S-003 | Believed met | Mutation model | none | Relies on `SYNC-G-102`, `SYNC-G-303`, `SYNC-G-401` |

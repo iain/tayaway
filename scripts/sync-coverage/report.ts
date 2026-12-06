@@ -72,6 +72,25 @@ export type TestResult = {
   // (`[SYNC-G-301 property]`), rather than with one example
   propertyIds: string[]
   outcome: Outcome
+  // Relative to the repository, e.g. backend/spec/services/sync/pull_spec.rb
+  file?: string
+}
+
+// Leaves `file` out when the runner didn't say
+function fileOf(file: string | undefined): { file?: string } {
+  if (file) {
+    return { file }
+  } else {
+    return {}
+  }
+}
+
+function relativeTo(root: string, path: string): string {
+  if (root !== '' && path.startsWith(root)) {
+    return path.slice(root.length)
+  } else {
+    return path
+  }
 }
 
 const TAGGED_ID = /SYNC-[PGS]-\d+/g
@@ -87,6 +106,7 @@ export function propertyIdsIn(name: string): string[] {
 
 type VitestJson = {
   testResults: {
+    name?: string
     assertionResults: { fullName: string; status: string; tags?: string[] }[]
   }[]
 }
@@ -105,21 +125,24 @@ function vitestOutcome(status: string, tags: string[]): Outcome {
   }
 }
 
-export function readVitest(json: VitestJson): TestResult[] {
+// Vitest names each file by its absolute path; `root` is the repository's
+export function readVitest(json: VitestJson, root = ''): TestResult[] {
   return json.testResults
-    .flatMap((file) => file.assertionResults)
-    .map((test) => ({
-      runner: 'vitest' as const,
-      name: test.fullName,
-      ids: idsIn(test.fullName),
-      propertyIds: propertyIdsIn(test.fullName),
-      outcome: vitestOutcome(test.status, test.tags ?? []),
-    }))
+    .flatMap((file) =>
+      file.assertionResults.map((test) => ({
+        runner: 'vitest' as const,
+        name: test.fullName,
+        ids: idsIn(test.fullName),
+        propertyIds: propertyIdsIn(test.fullName),
+        outcome: vitestOutcome(test.status, test.tags ?? []),
+        ...fileOf(file.name && relativeTo(root, file.name)),
+      })),
+    )
     .filter((result) => result.ids.length > 0)
 }
 
 type RspecJson = {
-  examples: { full_description: string; status: string; pending_message: string | null }[]
+  examples: { full_description: string; file_path?: string; status: string; pending_message: string | null }[]
 }
 
 // `known_gap: true` metadata becomes `pending: "Known gap"` (see backend/spec/support/sync_coverage.rb):
@@ -146,6 +169,7 @@ export function readRspec(json: RspecJson): TestResult[] {
       ids: idsIn(example.full_description),
       propertyIds: propertyIdsIn(example.full_description),
       outcome: rspecOutcome(example.status, example.pending_message),
+      ...fileOf(example.file_path?.replace(/^\.\//, 'backend/')),
     }))
     .filter((result) => result.ids.length > 0)
 }
@@ -190,6 +214,62 @@ export function readPlaywright(json: PlaywrightJson): TestResult[] {
     .filter((result) => result.ids.length > 0)
 }
 
+// A source file under mutation testing (doc/sync/test-framework.md): the
+// test files that killed at least one of its mutants, and how many of its
+// mutants no test noticed. Equivalent mutants are disabled in the source
+// and never reach the report.
+export type MutatedFile = {
+  file: string
+  killedBy: string[]
+  survivors: number
+}
+
+function mutatedFile(file: string, killedBy: string[], survivors: number): MutatedFile {
+  return { file, killedBy: [...new Set(killedBy)].sort(), survivors }
+}
+
+type EvilutionMutant = { file: string; killing_test?: string }
+type EvilutionJson = {
+  subjects: { file: string }[]
+  killed: EvilutionMutant[]
+  survived: EvilutionMutant[]
+  uncovered: EvilutionMutant[]
+}
+
+// evilution names a killing test by absolute path and example ID
+export function readEvilution(json: EvilutionJson, root = ''): MutatedFile[] {
+  const files = [...new Set(json.subjects.map((subject) => subject.file))]
+  return files.map((file) => {
+    const killedBy = json.killed
+      .filter((mutant) => mutant.file === file && mutant.killing_test)
+      .map((mutant) => relativeTo(root, mutant.killing_test!.replace(/\[[\d:]+\]$/, '')))
+    const survivors = [...json.survived, ...json.uncovered].filter((mutant) => mutant.file === file).length
+    return mutatedFile(`backend/${file}`, killedBy, survivors)
+  })
+}
+
+type StrykerJson = {
+  files: Record<string, { mutants: { status: string; killedBy?: string[] }[] }>
+  testFiles: Record<string, { tests: { id: string }[] }>
+}
+
+const STRYKER_SURVIVORS = ['Survived', 'NoCoverage']
+
+// Stryker's paths are relative to the frontend; it names killing tests by ID
+export function readStryker(json: StrykerJson): MutatedFile[] {
+  const fileOfTest = new Map<string, string>()
+  for (const [testFile, { tests }] of Object.entries(json.testFiles)) {
+    for (const test of tests) {
+      fileOfTest.set(test.id, `frontend/${testFile}`)
+    }
+  }
+  return Object.entries(json.files).map(([file, { mutants }]) => {
+    const killedBy = mutants.flatMap((mutant) => mutant.killedBy ?? []).flatMap((id) => fileOfTest.get(id) ?? [])
+    const survivors = mutants.filter((mutant) => STRYKER_SURVIVORS.includes(mutant.status)).length
+    return mutatedFile(`frontend/${file}`, killedBy, survivors)
+  })
+}
+
 export type Status = 'failing' | 'known-gap' | 'not-met' | 'unknown' | 'believed-met' | 'probed' | 'covered'
 
 export type ReportEntry = SpecEntry & {
@@ -201,7 +281,7 @@ export type ReportEntry = SpecEntry & {
   evidence: string | null
 }
 
-export type Report = { entries: ReportEntry[]; errors: string[] }
+export type Report = { entries: ReportEntry[]; errors: string[]; mutations: MutatedFile[] }
 
 const ANNOTATED_STATUSES: Record<string, Status> = {
   'Believed met': 'believed-met',
@@ -244,10 +324,29 @@ function hasPassingProperty(entry: SpecEntry, tests: TestResult[]): boolean {
   return tests.some((test) => test.outcome === 'passed' && test.propertyIds.includes(entry.id))
 }
 
-// Point 2 comes from the tests, the others from the reviewer's judgement
-function missingPoints(entry: SpecEntry, tests: TestResult[], annotation: Annotation | undefined): number[] {
-  const met = new Set((annotation?.meets ?? []).filter((point) => point !== 2))
+// The code a guarantee's passing tests exercise, as mutation testing saw it:
+// every mutated file one of their test files killed a mutant in. Point 4
+// holds when there is such code and none of it has a surviving mutant.
+function passesMutationTesting(tests: TestResult[], mutations: MutatedFile[]): boolean {
+  const testFiles = tests.filter((test) => test.outcome === 'passed').flatMap((test) => test.file ?? [])
+  const exercised = mutations.filter((mutated) => mutated.killedBy.some((file) => testFiles.includes(file)))
+  return exercised.length > 0 && exercised.every((mutated) => mutated.survivors === 0)
+}
+
+// A guarantee's points 2 and 4 come from the tests; the others, and every
+// point of a scenario but 2, from the reviewer's judgement
+function reviewerPoints(entry: SpecEntry): number[] {
+  if (entry.kind === 'scenario') {
+    return [1, 3, 4, 5]
+  } else {
+    return [1, 3, 5]
+  }
+}
+
+function missingPoints(entry: SpecEntry, tests: TestResult[], annotation: Annotation | undefined, mutations: MutatedFile[]): number[] {
+  const met = new Set((annotation?.meets ?? []).filter((point) => reviewerPoints(entry).includes(point)))
   if (hasPassingProperty(entry, tests)) met.add(2)
+  if (entry.kind === 'guarantee' && passesMutationTesting(tests, mutations)) met.add(4)
   return BAR_POINTS[barOf(entry)].filter((point) => !met.has(point))
 }
 
@@ -323,19 +422,27 @@ function pointErrors(entry: ReportEntry, annotations: Annotation[]): string[] {
   if (meets.includes(2) && !hasPassingProperty(entry, entry.tests)) {
     errors.push(`inventory: ${entry.id} claims point 2 without a passing property test`)
   }
+  if (meets.includes(4) && entry.kind === 'guarantee') {
+    errors.push(`inventory: ${entry.id} claims point 4, which a guarantee gets from mutation testing; leave it out of Meets`)
+  }
   if (meets.some((point) => !ALL_POINTS.includes(point))) {
     errors.push(`inventory: ${entry.id} lists points other than 1 to 5 in Meets; use a list like "1, 3" or none`)
   }
   return errors
 }
 
-export function buildReport(spec: SpecEntry[], results: TestResult[], annotations: Annotation[] = []): Report {
+export function buildReport(
+  spec: SpecEntry[],
+  results: TestResult[],
+  annotations: Annotation[] = [],
+  mutations: MutatedFile[] = [],
+): Report {
   const entries = spec
     .filter((entry) => entry.kind !== 'principle' && !entry.retired)
     .map((entry) => {
       const tests = results.filter((result) => result.ids.includes(entry.id) && counts(entry, result))
       const annotation = annotations.find((candidate) => candidate.id === entry.id)
-      const missing = missingPoints(entry, tests, annotation)
+      const missing = missingPoints(entry, tests, annotation, mutations)
       return {
         ...entry,
         status: statusOf(tests, annotation, missing),
@@ -350,7 +457,7 @@ export function buildReport(spec: SpecEntry[], results: TestResult[], annotation
     ...annotationErrors(spec, annotations),
     ...entries.flatMap((entry) => pointErrors(entry, annotations)),
   ]
-  return { entries, errors }
+  return { entries, errors, mutations }
 }
 
 const STATUS_LABELS: [Status, string][] = [
@@ -414,6 +521,13 @@ function formatEntry(entry: ReportEntry): string[] {
   }
 }
 
+function mutationTable(mutations: MutatedFile[]): string[] {
+  const rows = [...mutations]
+    .sort((a, b) => b.survivors - a.survivors)
+    .map((mutated) => `| ${mutated.file} | ${mutated.survivors} |`)
+  return ['| File | Survivors |', '|---|---|', ...rows]
+}
+
 export function formatReport(report: Report): string {
   const lines = ['# Sync Engine v2 coverage', '', '| Status | Count |', '|---|---|']
   for (const [status, label] of STATUS_LABELS) {
@@ -427,6 +541,10 @@ export function formatReport(report: Report): string {
     if (entries.length > 0) {
       lines.push(`## ${label}`, '', ...entries.flatMap(formatEntry), '')
     }
+  }
+
+  if (report.mutations.length > 0) {
+    lines.push('## Mutation testing', '', ...mutationTable(report.mutations), '')
   }
 
   if (report.errors.length > 0) {

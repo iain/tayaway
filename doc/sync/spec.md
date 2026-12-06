@@ -830,7 +830,7 @@ Not every ID needs all five. The bar depends on what a miss costs:
 
 The report works out each ID's bar from its area, so a new guarantee joins the right one without being listed anywhere.
 
-Point 2 comes from the tests: a passing test tagged as a property test (see [Tagging tests](#tagging-tests)). The other points are a reviewer's judgement, recorded per ID in the Meets column of [inventory.md](inventory.md). Reviewing a test that claims an ID means checking it against these points, and a change that adds a guarantee or fixes a sync bug brings its tests up to them and updates Meets.
+Point 2 comes from the tests: a passing test tagged as a property test (see [Tagging tests](#tagging-tests)). A guarantee's point 4 comes from mutation testing: its passing tests killed mutants, and every mutated file their test files killed mutants in has no surviving one ([test-framework.md](test-framework.md)). A scenario's point 4, and the other points, are a reviewer's judgement, recorded per ID in the Meets column of [inventory.md](inventory.md). Reviewing a test that claims an ID means checking it against these points, and a change that adds a guarantee or fixes a sync bug brings its tests up to them and updates Meets.
 
 ### Tagging tests
 
@@ -860,7 +860,7 @@ Each guarantee and scenario gets one status, the first that applies:
 
 The report also counts open gaps per workstream, taken from inventory.md.
 
-The run fails when a test or an inventory entry points at an ID it may not use: one not defined here, a retired one, or a principle (principles are realised through guarantees and aren't coverage targets). It also fails on an inventory entry with an unrecognised status or a duplicate ID, on a Meets entry with points other than 1 to 5, and on point 2 claimed without a passing property test.
+The run fails when a test or an inventory entry points at an ID it may not use: one not defined here, a retired one, or a principle (principles are realised through guarantees and aren't coverage targets). It also fails on an inventory entry with an unrecognised status or a duplicate ID, on a Meets entry with points other than 1 to 5, on point 2 claimed without a passing property test, and on point 4 claimed for a guarantee.
 
 A scenario counts as covered only by an end-to-end test; tagging a scenario in another runner is an error. A guarantee needs its own tagged test; being listed under a covered scenario is not enough.
 

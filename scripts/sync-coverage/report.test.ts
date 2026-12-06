@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { buildReport, formatReport, parseInventory, parseSpec, readPlaywright, readRspec, readVitest } from './report.ts'
+import { buildReport, formatReport, parseInventory, parseSpec, readEvilution, readPlaywright, readRspec, readStryker, readVitest } from './report.ts'
 import type { Annotation, SpecEntry, TestResult } from './report.ts'
 
 describe('parseSpec', () => {
@@ -106,6 +106,81 @@ describe('property tags', () => {
   })
 })
 
+describe('test files', () => {
+  it('records each test result’s file relative to the repository', () => {
+    const rspec = readRspec({
+      examples: [{ full_description: '[SYNC-G-302] late rows', file_path: './spec/services/sync/pull_spec.rb', status: 'passed', pending_message: null }],
+    })
+    const vitest = readVitest(
+      { testResults: [{ name: '/repo/frontend/src/stores/websocket.spec.ts', assertionResults: [{ fullName: '[SYNC-G-312] redelivery', status: 'passed', tags: [] }] }] },
+      '/repo/',
+    )
+
+    assert.deepEqual(
+      [...rspec, ...vitest].map((r) => r.file),
+      ['backend/spec/services/sync/pull_spec.rb', 'frontend/src/stores/websocket.spec.ts'],
+    )
+  })
+})
+
+describe('readEvilution', () => {
+  it('lists each mutated file with the spec files that killed its mutants and its unexplained survivors', () => {
+    const json = {
+      subjects: [
+        { file: 'lib/sync_mutation.rb' },
+        { file: 'lib/sync_mutation.rb' },
+        { file: 'lib/sync_overwrites.rb' },
+      ],
+      killed: [
+        { file: 'lib/sync_mutation.rb', killing_test: '/repo/backend/spec/routes/sync_mutation_spec.rb[1:2]' },
+        { file: 'lib/sync_mutation.rb', killing_test: '/repo/backend/spec/services/sync/pull_spec.rb[1:1:3]' },
+        { file: 'lib/sync_overwrites.rb', killing_test: '/repo/backend/spec/lib/sync_overwrites_spec.rb[2:1]' },
+      ],
+      timed_out: [{ file: 'lib/sync_overwrites.rb' }],
+      survived: [{ file: 'lib/sync_mutation.rb' }],
+      uncovered: [{ file: 'lib/sync_mutation.rb' }],
+    }
+
+    assert.deepEqual(readEvilution(json, '/repo/'), [
+      {
+        file: 'backend/lib/sync_mutation.rb',
+        killedBy: ['backend/spec/routes/sync_mutation_spec.rb', 'backend/spec/services/sync/pull_spec.rb'],
+        survivors: 2,
+      },
+      { file: 'backend/lib/sync_overwrites.rb', killedBy: ['backend/spec/lib/sync_overwrites_spec.rb'], survivors: 0 },
+    ])
+  })
+})
+
+describe('readStryker', () => {
+  it('lists each mutated file with the test files that killed its mutants and its unexplained survivors', () => {
+    const json = {
+      files: {
+        'src/api/poolDb.ts': {
+          mutants: [
+            { status: 'Killed', killedBy: ['0'] },
+            { status: 'Killed', killedBy: ['2'] },
+            { status: 'Timeout', killedBy: ['1'] },
+            { status: 'Survived' },
+            { status: 'NoCoverage' },
+            { status: 'Ignored' },
+          ],
+        },
+        'src/stores/websocket.ts': { mutants: [{ status: 'Killed', killedBy: ['1'] }] },
+      },
+      testFiles: {
+        'src/api/poolDb.spec.ts': { tests: [{ id: '0' }, { id: '2' }] },
+        'src/stores/websocket.spec.ts': { tests: [{ id: '1' }] },
+      },
+    }
+
+    assert.deepEqual(readStryker(json), [
+      { file: 'frontend/src/api/poolDb.ts', killedBy: ['frontend/src/api/poolDb.spec.ts', 'frontend/src/stores/websocket.spec.ts'], survivors: 2 },
+      { file: 'frontend/src/stores/websocket.ts', killedBy: ['frontend/src/stores/websocket.spec.ts'], survivors: 0 },
+    ])
+  })
+})
+
 describe('readRspec', () => {
   it('reads tagged IDs and outcomes, treating a "Known gap" pending as an expected failure', () => {
     const json = {
@@ -176,6 +251,63 @@ function propertyResult(ids: string[], outcome: TestResult['outcome'] = 'passed'
   return { runner: 'vitest', name: `property test of ${ids.join(' ')}`, ids, propertyIds: ids, outcome }
 }
 
+// Every test in TEST_FILE killed mutants in a file with no survivors: point 4
+const TEST_FILE = 'frontend/src/a.spec.ts'
+const CLEAN_MUTATIONS = [{ file: 'frontend/src/a.ts', killedBy: [TEST_FILE], survivors: 0 }]
+
+function inTestFile(test: TestResult): TestResult {
+  return { ...test, file: TEST_FILE }
+}
+
+describe('buildReport: point 4 from mutation testing', () => {
+  it('grants a guarantee point 4 when its tests killed mutants and every file they killed in has no survivors', () => {
+    const spec = ['SYNC-G-1101', 'SYNC-G-1102', 'SYNC-G-1103', 'SYNC-G-1104'].map(guarantee)
+    const results = [
+      { ...result(['SYNC-G-1101'], 'passed'), file: 'backend/spec/a_spec.rb' },
+      { ...result(['SYNC-G-1102'], 'passed'), file: 'backend/spec/b_spec.rb' },
+      { ...result(['SYNC-G-1103'], 'passed'), file: 'backend/spec/c_spec.rb' },
+      { ...result(['SYNC-G-1104'], 'passed'), file: 'backend/spec/c_spec.rb' },
+    ]
+    const annotations = [
+      annotation('SYNC-G-1101', 'Believed met', 'Queue', [1, 5]),
+      annotation('SYNC-G-1102', 'Believed met', 'Queue', [1, 5]),
+      annotation('SYNC-G-1103', 'Believed met', 'Queue', [1, 5]),
+      annotation('SYNC-G-1104', 'Believed met', 'Queue', [1, 4, 5]),
+    ]
+    const mutations = [
+      { file: 'backend/lib/x.rb', killedBy: ['backend/spec/a_spec.rb', 'backend/spec/b_spec.rb'], survivors: 0 },
+      { file: 'backend/lib/y.rb', killedBy: ['backend/spec/b_spec.rb'], survivors: 2 },
+    ]
+
+    const report = buildReport(spec, results, annotations, mutations)
+
+    assert.deepEqual(
+      report.entries.map((entry) => [entry.id, entry.status, entry.missing]),
+      [
+        ['SYNC-G-1101', 'covered', []],
+        ['SYNC-G-1102', 'probed', [4]],
+        ['SYNC-G-1103', 'probed', [4]],
+        ['SYNC-G-1104', 'probed', [4]],
+      ],
+    )
+    assert.deepEqual(report.errors, ['inventory: SYNC-G-1104 claims point 4, which a guarantee gets from mutation testing; leave it out of Meets'])
+  })
+})
+
+describe('formatReport: mutation testing', () => {
+  it('lists every mutated file with its survivors, most first', () => {
+    const mutations = [
+      { file: 'backend/lib/x.rb', killedBy: [], survivors: 0 },
+      { file: 'frontend/src/a.ts', killedBy: [], survivors: 3 },
+      { file: 'backend/lib/y.rb', killedBy: [], survivors: 12 },
+    ]
+
+    const text = formatReport(buildReport([], [], [], mutations))
+
+    assert.match(text, /## Mutation testing\n\n\| File \| Survivors \|\n\|---\|---\|\n\| backend\/lib\/y\.rb \| 12 \|\n\| frontend\/src\/a\.ts \| 3 \|\n\| backend\/lib\/x\.rb \| 0 \|\n/)
+  })
+})
+
 describe('buildReport: the coverage bar', () => {
   it('counts a guarantee covered only with all five points, point 2 from a passing property test', () => {
     const spec = ['SYNC-G-101', 'SYNC-G-102', 'SYNC-G-103', 'SYNC-G-104'].map(guarantee)
@@ -185,20 +317,20 @@ describe('buildReport: the coverage bar', () => {
       propertyResult(['SYNC-G-103']),
       propertyResult(['SYNC-G-104'], 'skipped'),
       result(['SYNC-G-104'], 'passed'),
-    ]
+    ].map(inTestFile)
     const annotations = [
-      annotation('SYNC-G-101', 'Believed met', 'Queue', [1, 3, 4, 5]),
-      annotation('SYNC-G-102', 'Believed met', 'Queue', [1, 3, 4, 5]),
+      annotation('SYNC-G-101', 'Believed met', 'Queue', [1, 3, 5]),
+      annotation('SYNC-G-102', 'Believed met', 'Queue', [1, 3, 5]),
       annotation('SYNC-G-103', 'Believed met', 'Queue', [1, 3]),
-      annotation('SYNC-G-104', 'Believed met', 'Queue', [1, 3, 4, 5]),
+      annotation('SYNC-G-104', 'Believed met', 'Queue', [1, 3, 5]),
     ]
 
-    const entries = buildReport(spec, results, annotations).entries.map((entry) => [entry.id, entry.status, entry.missing])
+    const entries = buildReport(spec, results, annotations, CLEAN_MUTATIONS).entries.map((entry) => [entry.id, entry.status, entry.missing])
 
     assert.deepEqual(entries, [
       ['SYNC-G-101', 'probed', [2]],
       ['SYNC-G-102', 'covered', []],
-      ['SYNC-G-103', 'probed', [4, 5]],
+      ['SYNC-G-103', 'probed', [5]],
       ['SYNC-G-104', 'probed', [2]],
     ])
   })
@@ -221,10 +353,10 @@ describe('buildReport: the coverage bar', () => {
 
   it('holds transparency and operations guarantees to points 1, 4 and 5', () => {
     const spec = ['SYNC-G-1010', 'SYNC-G-1103', 'SYNC-G-910'].map(guarantee)
-    const results = [result(['SYNC-G-1010'], 'passed'), result(['SYNC-G-1103'], 'passed'), result(['SYNC-G-910'], 'passed')]
-    const annotations = ['SYNC-G-1010', 'SYNC-G-1103', 'SYNC-G-910'].map((id) => annotation(id, 'Believed met', 'Queue', [1, 4, 5]))
+    const results = [result(['SYNC-G-1010'], 'passed'), result(['SYNC-G-1103'], 'passed'), result(['SYNC-G-910'], 'passed')].map(inTestFile)
+    const annotations = ['SYNC-G-1010', 'SYNC-G-1103', 'SYNC-G-910'].map((id) => annotation(id, 'Believed met', 'Queue', [1, 5]))
 
-    const entries = buildReport(spec, results, annotations).entries.map((entry) => [entry.id, entry.status, entry.missing])
+    const entries = buildReport(spec, results, annotations, CLEAN_MUTATIONS).entries.map((entry) => [entry.id, entry.status, entry.missing])
 
     assert.deepEqual(entries, [
       ['SYNC-G-1010', 'covered', []],
