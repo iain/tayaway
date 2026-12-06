@@ -404,6 +404,7 @@ describe('commandQueue store', () => {
           path: '/api/events/1',
           body: { name: 'B' },
           createdAt: 2,
+          protocolVersion: 3,
         },
       ]
       vi.mocked(getPendingCommands).mockResolvedValueOnce(commands)
@@ -1937,6 +1938,23 @@ describe('commandQueue store — mutation numbers', () => {
 
     expect(mockedApi.put.mock.calls[0]![2]).toMatchObject({
       idempotencyKey: 'legacy',
+    })
+  })
+
+  // Older versions sent every event field and left out an emptied
+  // description; the server now reads a missing field as "keep it"
+  it('clears the description of an event update queued by an older version', async () => {
+    const store = useCommandQueueStore()
+    vi.mocked(getPendingCommands).mockResolvedValueOnce([
+      queued('legacy', { protocolVersion: 2 }),
+    ])
+    mockedApi.put.mockResolvedValueOnce(okResponse(null))
+
+    await store.processQueue()
+
+    expect(mockedApi.put.mock.calls[0]![1]).toEqual({
+      name: 'legacy',
+      description: null,
     })
   })
 })

@@ -112,7 +112,13 @@ module Events
         DB.transaction do
           update_data = { updated_at: Time.now }
           update_data[:name] = name unless name.nil?
-          update_data[:description] = description.empty? ? nil : description unless description.nil?
+          if description.nil?
+            # left as it is
+          elsif description.empty?
+            update_data[:description] = nil
+          else
+            update_data[:description] = description
+          end
 
           # Blank means "no change"; a new zone is honoured as sent (the client
           # re-derives it from a changed location, or the user overrode it).

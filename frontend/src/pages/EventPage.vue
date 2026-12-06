@@ -289,7 +289,7 @@ async function commitEdit(): Promise<void> {
       data.name = editName.value.trim()
       break
     case 'description':
-      data.description = editDescription.value.trim() || undefined
+      data.description = editDescription.value.trim() || null
       break
     case 'dates':
       data.startDate = editStartDate.value || undefined

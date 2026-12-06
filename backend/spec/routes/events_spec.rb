@@ -146,10 +146,23 @@ RSpec.describe "Events endpoints" do
 
       put "/api/events/#{event[:id]}",
           { name: "Renamed" }.to_json,
-          auth_headers.merge("CONTENT_TYPE" => "application/json")
+          auth_headers.merge("CONTENT_TYPE" => "application/json", "HTTP_X_CLIENT_VERSION" => "3")
 
       expect(last_response.status).to eq(200)
       expect(DB[:events].where(id: event[:id]).get(:description)).to eq("Keep me")
+    end
+
+    # Protocol-2 bundles send every field and leave out an empty description
+    it "clears the description a protocol-2 client leaves out" do
+      event = TestFactories.event(workspace: workspace, user: user, name: "Old Name")
+      DB[:events].where(id: event[:id]).update(description: "Old")
+
+      put "/api/events/#{event[:id]}",
+          { name: "Old Name" }.to_json,
+          auth_headers.merge("CONTENT_TYPE" => "application/json", "HTTP_X_CLIENT_VERSION" => "2")
+
+      expect(last_response.status).to eq(200)
+      expect(DB[:events].where(id: event[:id]).get(:description)).to be_nil
     end
 
     it "changes only the description when only the description is sent" do
@@ -157,7 +170,7 @@ RSpec.describe "Events endpoints" do
 
       put "/api/events/#{event[:id]}",
           { description: "New words" }.to_json,
-          auth_headers.merge("CONTENT_TYPE" => "application/json")
+          auth_headers.merge("CONTENT_TYPE" => "application/json", "HTTP_X_CLIENT_VERSION" => "3")
 
       expect(last_response.status).to eq(200)
       expect(DB[:events].where(id: event[:id]).get(%i[name description])).to eq(["Old Name", "New words"])

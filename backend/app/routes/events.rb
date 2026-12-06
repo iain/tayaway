@@ -5,6 +5,8 @@
 # exception to the project-wide `# typed: true` convention. See CLAUDE.md.
 
 class App
+  PARTIAL_EVENT_UPDATE_VERSION = 3
+
   hash_branch("api", "events") do |r|
     user = require_auth
 
@@ -91,13 +93,25 @@ class App
 
         # PUT /api/events/:id - Update event (owner only)
         r.put do
+          # A field the request leaves out stays as it is; one sent as null
+          # or blank is cleared (SYNC-G-502)
+          name = nil
+          name = r.params["name"].to_s.strip if r.params.key?("name")
+
+          # Protocol-2 bundles send every field, leaving out a description
+          # the user emptied
+          description = nil
+          if r.params.key?("description")
+            description = r.params["description"].to_s.strip
+          elsif ClientProtocol.parse(r.env["HTTP_X_CLIENT_VERSION"]) < PARTIAL_EVENT_UPDATE_VERSION
+            description = ""
+          end
+
           result = Events::Update.call(
             event_id: event.id,
             membership: current_membership,
-            # A field the request leaves out stays as it is; one sent as
-            # null or blank is cleared (SYNC-G-502)
-            name: r.params.key?("name") ? r.params["name"].to_s.strip : nil,
-            description: r.params.key?("description") ? r.params["description"].to_s.strip : nil,
+            name: name,
+            description: description,
             start_date: r.params["start_date"]&.strip,
             end_date: r.params["end_date"]&.strip,
             location_name: r.params["location_name"]&.strip,

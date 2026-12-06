@@ -976,7 +976,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
         const coalesced = commands.map((c) => ({
           method: c.method,
           path: c.path,
-          body: c.body,
+          body: currentBody(c),
           workspaceId: c.workspaceId,
           protocolVersion: c.protocolVersion,
           clientId: c.clientId,
@@ -1171,6 +1171,23 @@ function queueOwner(): string | null {
 
 // The protocol version from which queued commands carry mutation numbers
 const MUTATION_NUMBERS_PROTOCOL_VERSION = 3
+
+// The protocol version from which event updates send only changed fields
+const PARTIAL_EVENT_UPDATE_PROTOCOL_VERSION = 3
+
+// Older versions sent every event field and left out an emptied
+// description, which the server now reads as "keep it"
+function currentBody(command: StoredCommand): unknown {
+  const legacy =
+    (command.protocolVersion ?? 0) < PARTIAL_EVENT_UPDATE_PROTOCOL_VERSION
+  const eventUpdate =
+    command.method === 'PUT' && /^\/(api\/)?events\/[^/]+$/.test(command.path)
+  const body = command.body as Record<string, unknown> | undefined
+  if (legacy && eventUpdate && body && !('description' in body)) {
+    return { ...body, description: null }
+  }
+  return command.body
+}
 
 async function executeRequest<T>(
   method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',

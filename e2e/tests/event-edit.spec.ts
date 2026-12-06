@@ -210,6 +210,15 @@ test.describe('Event Edit', () => {
     await expect(page.getByTestId('edit-description-input')).toHaveValue(
       'Test event'
     )
+
+    // Emptying the description clears it on the server
+    await page.getByTestId('edit-description-input').fill('')
+    await page.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByText('No description')).toBeVisible()
+    await page.reload()
+    await expect(page.getByText('No description')).toBeVisible({
+      timeout: PAGE_LOAD_TIMEOUT,
+    })
   })
 
   test('date editing from scratch: set, single-day, and clear', async ({
