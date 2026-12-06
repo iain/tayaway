@@ -554,13 +554,15 @@ export const useWebSocketStore = defineStore('websocket', () => {
     // it is recorded, and the scope counts as possibly out of date until a
     // reset of it applies cleanly.
     const pool = useObjectPoolStore()
+    if (message.reset) {
+      clearProblems(message.scope)
+    }
     const known = message.objects.filter((o) => {
       if (pool.isKnownType(o.objectType)) return true
       recordProblem(message.scope, o, 'unknown object type')
       return false
     })
     if (message.reset) {
-      clearProblems(message.scope)
       applyTolerantly(message.scope, scope, { kind: 'replace', objects: known })
     } else {
       applyTolerantly(message.scope, scope, {

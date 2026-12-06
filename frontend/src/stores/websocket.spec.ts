@@ -2831,6 +2831,41 @@ describe('useWebSocketStore — while connected', () => {
     expect(sentBy(socket, 'pull')).toEqual([])
   })
 
+  it('[SYNC-G-317] records a change of an unknown type that arrives in a reset', async () => {
+    await connected()
+
+    receive(
+      pull({
+        objects: [
+          {
+            id: 'x-1',
+            objectType: 'hologram',
+            updatedAt: '2026-01-01T00:00:00Z',
+          },
+        ],
+      })
+    )
+
+    expect(store.possiblyStale).toBe(true)
+  })
+
+  it('[SYNC-G-317] clears the problems of only the scope that was reset', async () => {
+    await connected()
+    const hologram = {
+      id: 'x-1',
+      objectType: 'hologram',
+      updatedAt: '2026-01-01T00:00:00Z',
+    }
+    receive(pull({ objects: [hologram] }))
+    receive(pull({ scope: 'user:u1', to: 'u-c1', objects: [hologram] }))
+
+    receive(pull({ to: 'c2' }))
+
+    expect(store.syncProblems).toEqual([
+      expect.objectContaining({ scope: 'user:u1' }),
+    ])
+  })
+
   it('[SYNC-G-317] keeps an object of an unknown type out of the pool', async () => {
     await connected()
 
