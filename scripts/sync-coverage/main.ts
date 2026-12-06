@@ -23,6 +23,7 @@ const root = fileURLToPath(new URL('../../', import.meta.url))
 const SOURCES = [
   { file: 'rspec.json', read: readRspec, command: "mise run '//backend:test'" },
   { file: 'vitest.json', read: (json: never) => readVitest(json, root), command: "mise run '//frontend:test'" },
+  { file: 'vitest-sim.json', read: (json: never) => readVitest(json, root), command: "mise run '//frontend:sim'" },
   { file: 'playwright.json', read: readPlaywright, command: 'mise run e2e' },
 ]
 

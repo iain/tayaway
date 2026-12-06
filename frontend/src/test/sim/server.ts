@@ -1,0 +1,102 @@
+// The real backend as the simulation's harness sees it: signing up users and
+// asking for a scope's state, past the transport that the client sees it
+// through.
+import { PROTOCOL_VERSION } from '@/api/protocolVersion'
+import type { PoolObject } from '@/types/pool'
+import { realFetch, RealWebSocket } from './setup'
+
+export const SIM_SERVER = 'http://localhost:9294'
+
+export type SimUser = { id: string; email: string; cookie: string }
+
+export const API_HEADERS = {
+  'Content-Type': 'application/json',
+  'X-CSRF-Protection': '1',
+  'X-Client-Version': String(PROTOCOL_VERSION),
+}
+
+// Cookie header value from a response's Set-Cookie headers
+export function cookiesOf(response: Response): string {
+  return response.headers
+    .getSetCookie()
+    .map((header) => header.split(';')[0])
+    .join('; ')
+}
+
+export async function api<T>(
+  user: SimUser,
+  method: string,
+  path: string,
+  body?: unknown
+): Promise<T> {
+  const response = await realFetch(`${SIM_SERVER}/api${path}`, {
+    method,
+    headers: { ...API_HEADERS, Cookie: user.cookie },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  if (!response.ok) {
+    throw new Error(
+      `${method} ${path}: ${response.status} ${await response.text()}`
+    )
+  }
+  return (await response.json()) as T
+}
+
+// A new user, signed in, and the workspace they start with
+export async function signUp(): Promise<{
+  user: SimUser
+  workspaceId: string
+}> {
+  const email = `sim-${crypto.randomUUID()}@example.com`
+  const response = await realFetch(`${SIM_SERVER}/api/test/session`, {
+    method: 'POST',
+    headers: API_HEADERS,
+    body: JSON.stringify({ email, name: 'Sim User' }),
+  })
+  if (!response.ok) {
+    throw new Error(`sign-up: ${response.status} ${await response.text()}`)
+  }
+  const signedIn = { email, cookie: cookiesOf(response), id: '' }
+  const me = await api<{ user_id: string }>(signedIn, 'GET', '/auth/me')
+  const user = { ...signedIn, id: me.user_id }
+  // Signing up through the test route makes the user a workspace of their own
+  const { objects } = await api<{ objects: { id: string }[] }>(
+    user,
+    'GET',
+    '/workspaces'
+  )
+  return { user, workspaceId: objects[0].id }
+}
+
+// What a client loading the scope from scratch receives
+export async function scopeState(
+  user: SimUser,
+  scope: string
+): Promise<PoolObject[]> {
+  const { ticket } = await api<{ ticket: string }>(
+    user,
+    'POST',
+    '/auth/ws-ticket'
+  )
+  const url = `${SIM_SERVER.replace('http', 'ws')}/ws?ticket=${encodeURIComponent(ticket)}&v=${PROTOCOL_VERSION}`
+  const socket = new RealWebSocket(url)
+  try {
+    return await new Promise<PoolObject[]>((resolve, reject) => {
+      socket.onerror = () => reject(new Error(`no state for ${scope}`))
+      socket.onmessage = (event: MessageEvent) => {
+        const message = JSON.parse(String(event.data))
+        if (message.type === 'authenticated') {
+          socket.send(JSON.stringify({ type: 'pull', scope }))
+        } else if (
+          message.type === 'sync' &&
+          message.scope === scope &&
+          message.reset
+        ) {
+          resolve(message.objects)
+        }
+      }
+    })
+  } finally {
+    socket.close()
+  }
+}

@@ -36,6 +36,10 @@ description = "Vitest (one-shot) — extra args pass through to vitest"
 # The JSON results feed the Sync Engine v2 coverage report (scripts/sync-coverage).
 run = 'aube exec vitest run --reporter=dot --reporter=json --outputFile.json=../tmp/sync-coverage/vitest.json --silent=true "$@"'
 
+[tasks.sim]
+description = "Sync simulation against a real backend on :9294 (doc/sync/test-framework.md) — extra args pass through"
+run = 'aube exec vitest run -c vitest.sim.config.ts --reporter=default --reporter=json --outputFile.json=../tmp/sync-coverage/vitest-sim.json "$@"'
+
 [tasks.mutation]
 description = "Mutation-test sync code with Stryker (doc/sync/test-framework.md) — extra args pass through"
 # units.ts names each mutant's function, so the coverage report credits per function

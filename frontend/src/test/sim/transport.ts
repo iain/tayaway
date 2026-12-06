@@ -1,0 +1,340 @@
+// Stands between one simulated client and the real server. Requests and
+// socket messages from the client reach the server at once; what comes back
+// (a response, a socket opening, a server message, a socket closing) is held
+// until the history delivers or drops it. The client only sees what is
+// delivered, so the history decides what it observes, whatever the
+// server's timing.
+//
+// HTTP responses may be delivered in any order, as separate requests can
+// be. A socket's events arrive in order, and a socket loses messages only
+// by breaking: dropping its next event closes it.
+import { cookiesOf, SIM_SERVER } from './server'
+import { realFetch, RealWebSocket } from './setup'
+
+export type Delivery = {
+  label: string
+  deliver: () => void
+  drop: () => void
+}
+
+// Real time with nothing new from the server before the transport counts as
+// quiet: the push a write causes follows its response by a few milliseconds
+const QUIET_MS = 40
+// Longest the transport waits for the answer to a pull before calling it
+// quiet anyway
+const PULL_ANSWER_MS = 3_000
+
+const NEVER = new Promise<never>(() => {})
+
+// SIM_DEBUG=1 logs every arrival and delivery
+function debug(line: string): void {
+  if (process.env.SIM_DEBUG) {
+    process.stderr.write(`[sim] ${line}\n`)
+  }
+}
+
+export class Transport {
+  private cookie: string
+  private responses: Delivery[] = []
+  private sockets: SimSocket[] = []
+  private inFlight = 0
+  private pullsUnanswered = 0
+  private lastPull = 0
+  private lastArrival = Date.now()
+  private dead = false
+
+  constructor(cookie: string) {
+    this.cookie = cookie
+  }
+
+  // Everything the history can deliver or drop now: every held response and
+  // the next event of every socket
+  get pending(): Delivery[] {
+    const socketHeads = this.sockets.flatMap((socket) => socket.head ?? [])
+    return [...this.responses, ...socketHeads]
+  }
+
+  // Stops all traffic for good, as a crash or reload does: nothing more is
+  // delivered and nothing sent arrives
+  kill(): void {
+    this.dead = true
+    for (const socket of this.sockets) {
+      socket.abandon()
+    }
+  }
+
+  // Breaks every open socket, as losing the network does
+  breakSockets(): void {
+    for (const socket of this.sockets) {
+      socket.breakConnection()
+    }
+  }
+
+  // Waits until no request is in flight and nothing has arrived for a while
+  // Always yields at least once, so the client's own IndexedDB and timer
+  // work gets to run between deliveries
+  async quiet(): Promise<void> {
+    do {
+      await new Promise((resolve) => setTimeout(resolve, 5))
+    } while (
+      this.inFlight > 0 ||
+      this.awaitingPull() ||
+      Date.now() - this.lastArrival < QUIET_MS
+    )
+  }
+
+  // A request or a socket connecting: the server's answer is on its way
+  begin(): void {
+    this.inFlight += 1
+  }
+
+  end(): void {
+    this.inFlight -= 1
+  }
+
+  pulled(): void {
+    this.pullsUnanswered += 1
+    this.lastPull = Date.now()
+  }
+
+  answered(): void {
+    this.pullsUnanswered = Math.max(0, this.pullsUnanswered - 1)
+  }
+
+  private awaitingPull(): boolean {
+    return (
+      this.pullsUnanswered > 0 && Date.now() - this.lastPull < PULL_ANSWER_MS
+    )
+  }
+
+  // Delivers everything, including what deliveries cause, until quiet
+  async deliverAll(): Promise<void> {
+    await this.quiet()
+    while (this.pending.length > 0) {
+      this.pending[0].deliver()
+      await this.quiet()
+    }
+  }
+
+  arrived(label = ''): void {
+    debug(`arrived ${label}`)
+    this.lastArrival = Date.now()
+  }
+
+  fetch = async (
+    input: RequestInfo | URL,
+    init: RequestInit = {}
+  ): Promise<Response> => {
+    if (this.dead) {
+      return NEVER
+    }
+    const path = String(input instanceof Request ? input.url : input)
+    const url = new URL(path, SIM_SERVER)
+    const headers = new Headers(init.headers)
+    headers.set('Cookie', this.cookie)
+    this.inFlight += 1
+    let answer: { status: number; headers: Headers; body: string } | Error
+    try {
+      const response = await realFetch(
+        `${SIM_SERVER}${url.pathname}${url.search}`,
+        { ...init, headers }
+      )
+      const cookie = cookiesOf(response)
+      if (cookie) {
+        this.cookie = cookie
+      }
+      answer = {
+        status: response.status,
+        headers: response.headers,
+        body: await response.text(),
+      }
+    } catch (error) {
+      answer = error as Error
+    } finally {
+      this.inFlight -= 1
+      this.arrived(`${init.method ?? 'GET'} ${url.pathname}`)
+    }
+    if (this.dead) {
+      return NEVER
+    }
+    return new Promise<Response>((resolve, reject) => {
+      const delivery: Delivery = {
+        label: `${init.method ?? 'GET'} ${url.pathname}`,
+        deliver: () => {
+          debug(`deliver ${delivery.label}`)
+          this.responses = this.responses.filter((held) => held !== delivery)
+          if (answer instanceof Error) {
+            reject(answer)
+          } else {
+            resolve(
+              new Response(answer.body || null, {
+                status: answer.status,
+                headers: answer.headers,
+              })
+            )
+          }
+        },
+        drop: () => {
+          this.responses = this.responses.filter((held) => held !== delivery)
+          reject(new TypeError('Failed to fetch'))
+        },
+      }
+      this.responses.push(delivery)
+    })
+  }
+
+  // The class the client constructs as WebSocket
+  get WebSocket(): typeof WebSocket {
+    return socketClass(this)
+  }
+
+  opened(socket: SimSocket): void {
+    this.sockets.push(socket)
+  }
+
+  isDead(): boolean {
+    return this.dead
+  }
+}
+
+function socketClass(transport: Transport): typeof WebSocket {
+  const Socket = class extends SimSocket {
+    constructor(url: string | URL) {
+      super(transport, String(url))
+      transport.opened(this)
+    }
+  }
+  return Socket as unknown as typeof WebSocket
+}
+
+export class SimSocket {
+  static readonly CONNECTING = 0
+  static readonly OPEN = 1
+  static readonly CLOSING = 2
+  static readonly CLOSED = 3
+  readonly CONNECTING = 0
+  readonly OPEN = 1
+  readonly CLOSING = 2
+  readonly CLOSED = 3
+
+  readyState = SimSocket.CONNECTING
+  onopen: ((event: Event) => void) | null = null
+  onmessage: ((event: MessageEvent) => void) | null = null
+  onclose: ((event: CloseEvent) => void) | null = null
+  onerror: ((event: Event) => void) | null = null
+
+  private transport: Transport
+  private real: WebSocket
+  private events: Delivery[] = []
+  private closed = false
+
+  constructor(transport: Transport, url: string) {
+    this.transport = transport
+    const target = new URL(url)
+    this.real = new RealWebSocket(
+      `${SIM_SERVER.replace('http', 'ws')}${target.pathname}${target.search}`
+    )
+    let connecting = true
+    transport.begin()
+    const connected = () => {
+      if (connecting) {
+        connecting = false
+        transport.end()
+      }
+    }
+    this.real.addEventListener('open', connected)
+    this.real.addEventListener('close', connected)
+    this.real.onopen = () => {
+      this.hold('open', () => {
+        this.readyState = SimSocket.OPEN
+        this.onopen?.(new Event('open'))
+      })
+    }
+    // Errors are followed by a close, which is what the client sees
+    this.real.onerror = () => {}
+    this.real.onmessage = (event: MessageEvent) => {
+      const data = String(event.data)
+      if (data.startsWith('{"type":"sync"')) {
+        this.transport.answered()
+      }
+      this.hold(`message ${data.slice(0, 60)}`, () => {
+        this.onmessage?.(new MessageEvent('message', { data }))
+      })
+    }
+    this.real.onclose = (event: CloseEvent) => {
+      this.hold('close', () => this.deliverClose(event.code, event.reason))
+    }
+  }
+
+  get head(): Delivery | undefined {
+    return this.events[0]
+  }
+
+  send(data: string): void {
+    if (this.readyState !== SimSocket.OPEN) {
+      throw new DOMException('WebSocket is not open', 'InvalidStateError')
+    }
+    if (!this.transport.isDead()) {
+      if (data.includes('"type":"pull"')) {
+        this.transport.pulled()
+      }
+      this.real.send(data)
+    }
+  }
+
+  close(code = 1000, reason = ''): void {
+    if (this.readyState === SimSocket.CLOSED) {
+      return
+    }
+    this.readyState = SimSocket.CLOSING
+    this.real.close(code, reason)
+  }
+
+  breakConnection(): void {
+    if (this.closed) {
+      return
+    }
+    this.events = []
+    this.real.onmessage = null
+    this.real.onclose = null
+    this.real.close()
+    this.hold('close (network lost)', () => this.deliverClose(1006, ''))
+  }
+
+  abandon(): void {
+    this.events = []
+    this.closed = true
+    this.real.onopen = null
+    this.real.onmessage = null
+    this.real.onclose = null
+    this.real.close()
+  }
+
+  addEventListener(): void {}
+  removeEventListener(): void {}
+
+  private deliverClose(code: number, reason: string): void {
+    this.closed = true
+    this.readyState = SimSocket.CLOSED
+    this.onclose?.(
+      new CloseEvent('close', { code, reason, wasClean: code === 1000 })
+    )
+  }
+
+  private hold(label: string, deliver: () => void): void {
+    if (this.closed || this.transport.isDead()) {
+      return
+    }
+    const delivery: Delivery = {
+      label: `socket ${label}`,
+      deliver: () => {
+        debug(`deliver socket ${label}`)
+        this.events.shift()
+        deliver()
+      },
+      drop: () => this.breakConnection(),
+    }
+    this.events.push(delivery)
+    this.transport.arrived(`socket ${label}`)
+  }
+}

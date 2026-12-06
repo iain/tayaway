@@ -43,6 +43,19 @@ shell = "bash -c"
 env = { FALCON_URL = "http://localhost:9293" }
 run = 'MISE_ENV=e2e mise exec -- bundle exec falcon-host falcon.rb'
 
+[tasks."dev:sim"]
+description = "Start backend on port 9294 against the simulation database — spawned by the frontend's simulation tests (doc/sync/test-framework.md)"
+# e2e mode for its test routes, with its own database so a Playwright run's
+# reset doesn't wipe a simulation's users mid-history
+shell = "bash -c"
+env = { FALCON_URL = "http://localhost:9294" }
+run = 'MISE_ENV=e2e mise exec -- env DATABASE_URL=postgres://localhost/tayaway_sim bundle exec falcon-host falcon.rb'
+
+[tasks."db:setup-sim"]
+description = "Create and migrate the simulation database"
+shell = "bash -c"
+run = 'MISE_ENV=e2e mise exec -- env DATABASE_URL=postgres://localhost/tayaway_sim bundle exec rake db:create db:migrate'
+
 # dev:reset lives in backend/.mise/tasks/dev/reset.
 
 [tasks."admin:dev"]
