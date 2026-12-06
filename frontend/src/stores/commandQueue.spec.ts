@@ -1050,6 +1050,34 @@ describe('commandQueue store', () => {
       pool.importObjects([makeEvent()], { scope: Scope.workspace('ws-1') })
       expect(pool.get('event', 'evt-1')).toBeUndefined()
     })
+
+    // The cache is written behind the pool, so a crash soon after a delete
+    // restores the object the delete removed
+    it('[SYNC-G-101] removes what a queued destroy removed when the cache restored it', async () => {
+      const pool = useObjectPoolStore()
+      pool.importObjects([makeEvent()], { scope: Scope.workspace('ws-1') })
+      vi.mocked(getPendingCommands).mockResolvedValueOnce([
+        {
+          id: 'cmd-a',
+          method: 'DELETE' as const,
+          path: '/api/events/evt-1',
+          createdAt: 1,
+          optimistic: {
+            kind: 'destroy' as const,
+            removed: [
+              { object: makeEvent(), scopes: [Scope.workspace('ws-1')] },
+            ],
+          },
+        },
+      ])
+      mockedApi.delete.mockRejectedValue(new TypeError('Failed to fetch'))
+
+      const store = useCommandQueueStore()
+      await store.initialize()
+      await vi.waitFor(() => expect(store.isProcessing).toBe(false))
+
+      expect(pool.get('event', 'evt-1')).toBeUndefined()
+    })
   })
 
   // A live mutation must not overtake an older queued write to the same

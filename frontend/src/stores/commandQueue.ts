@@ -724,8 +724,12 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
           pool.markTemp(ref.objectId)
         } else if (ref.kind === 'destroy') {
           // Suppress until the replay resolves, so a reconciliation full
-          // sync can't resurrect objects whose delete is still queued
+          // sync can't resurrect objects whose delete is still queued. The
+          // cache is written behind the pool, so it can still hold them.
           pool.markPendingDestroy(ref.removed.map((entry) => entry.object.id))
+          for (const entry of ref.removed) {
+            pool.remove(entry.object.objectType, entry.object.id)
+          }
         }
       }
     }
