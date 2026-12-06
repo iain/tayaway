@@ -37,11 +37,13 @@ module Sync
         changes.reject { |c| c[:op] == "delete" }.group_by { |c| c[:object_type] }.each do |object_type, upserts|
           entry = ObjectRegistry::BY_KEY.fetch(object_type)
           ids = upserts.map { |c| c[:object_id] }
-          rows = Object.const_get(entry.model).find_many(ids)
+          model = Object.const_get(entry.model)
           # In one snapshot a deleted row's deletion entry is visible with
           # it, so rows are only missing outside REPEATABLE READ, for a
           # deletion numbered after `to` that the next catch-up sends.
+          rows, left_out = model.find_many(ids).partition { |row| synced?(model, row) }
           pool.add(object_type, rows) if rows.any?
+          deleted.concat(left_out.map { |row| deletion(object_type, row.id) })
         end
 
         { from: after, to: to, objects: pool.to_a, deleted: deleted, mutations: mutations_of(changes),
@@ -49,6 +51,17 @@ module Sync
       end
 
       private
+
+      # A model whose scope snapshot leaves some rows out (Sync::Checksum
+      # reads that snapshot) says which with `synced?`; the log sends the
+      # rest as deletions, so both agree
+      def synced?(model, row)
+        if model.respond_to?(:synced?)
+          model.synced?(row)
+        else
+          true
+        end
+      end
 
       def deletion(object_type, object_id)
         { objectType: ObjectRegistry::BY_KEY.fetch(object_type).client_type, id: object_id.to_s }

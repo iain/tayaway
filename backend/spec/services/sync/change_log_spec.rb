@@ -142,6 +142,19 @@ RSpec.describe Sync::ChangeLog do
       expect(result[:to]).to eq(head)
     end
 
+    # A workspace snapshot holds only pending invites, so the checksum
+    # leaves an accepted one out too
+    it "sends an accepted invite as a deletion" do
+      invite = TestFactories.workspace_invite(workspace: workspace, invited_by: user)
+      after = head
+      DB[:workspace_invites].where(id: invite[:id]).update(accepted_at: Time.now)
+
+      result = described_class.catch_up(scope: scope, after: after, membership: membership)
+
+      expect(result[:objects]).to be_empty
+      expect(result[:deleted]).to eq([{ objectType: "workspaceInvite", id: invite[:id].to_s }])
+    end
+
     it "reports which mutations the changes carry" do
       after = head
       client_id = SecureRandom.uuid
