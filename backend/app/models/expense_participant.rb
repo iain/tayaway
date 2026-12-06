@@ -17,7 +17,7 @@ class ExpenseParticipant < Data.define(:id, :expense_id, :user_id, :factor, :cre
     def for_expenses(expense_ids)
       return {} if expense_ids.empty?
 
-      dataset.where(expense_id: expense_ids).all.group_by { |p| p.expense_id.to_s }
+      dataset.where(expense_id: expense_ids).order(:created_at, :id).all.group_by { |p| p.expense_id.to_s }
     end
 
     def user_ids_for_expense(expense_id)

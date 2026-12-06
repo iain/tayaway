@@ -20,11 +20,11 @@ class ChoreAssignment < Data.define(:id, :chore_id, :user_id, :attendance_id, :d
     def for_chores(chore_ids)
       return [] if chore_ids.empty?
 
-      dataset.where(chore_id: chore_ids).all
+      dataset.where(chore_id: chore_ids).order(:date, :created_at, :id).all
     end
 
     def ids_for_chore(chore_id)
-      DB[:chore_assignments].where(chore_id: chore_id).select_map(:id)
+      DB[:chore_assignments].where(chore_id: chore_id).order(:date, :created_at, :id).select_map(:id)
     end
 
     def for_roster(chore_roster_id)

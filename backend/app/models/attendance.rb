@@ -44,7 +44,7 @@ class Attendance < Data.define(:id, :event_id, :user_id, :guest_id, :host_user_i
     end
 
     def ids_for_event(event_id)
-      DB[:attendances].where(event_id: event_id).select_map(:id)
+      DB[:attendances].where(event_id: event_id).order(:created_at, :id).select_map(:id)
     end
 
     def ids_for_event_ids(event_ids)
@@ -52,6 +52,7 @@ class Attendance < Data.define(:id, :event_id, :user_id, :guest_id, :host_user_i
 
       DB[:attendances]
         .where(event_id: event_ids)
+        .order(:created_at, :id)
         .select_map([:event_id, :id])
         .each_with_object(Hash.new { |h, k| h[k] = [] }) { |(event_id, id), h| h[event_id.to_s] << id.to_s }
     end
