@@ -9,7 +9,8 @@
 // be. A socket's events arrive in order, and a socket loses messages only
 // by breaking: dropping its next event closes it.
 import { cookiesOf, SIM_SERVER } from './server'
-import { realFetch, RealWebSocket } from './setup'
+import { realFetch, RealWebSocket, within } from './setup'
+import type { Device } from './setup'
 
 export type Delivery = {
   label: string
@@ -27,7 +28,7 @@ const PULL_ANSWER_MS = 3_000
 const NEVER = new Promise<never>(() => {})
 
 // SIM_DEBUG=1 logs every arrival and delivery
-function debug(line: string): void {
+export function debug(line: string): void {
   if (process.env.SIM_DEBUG) {
     process.stderr.write(`[sim] ${line}\n`)
   }
@@ -42,9 +43,15 @@ export class Transport {
   private lastPull = 0
   private lastArrival = Date.now()
   private dead = false
+  private writesBlocked: boolean
+  // The start of the app this transport serves; deliveries run as it
+  device?: Device
 
-  constructor(cookie: string) {
+  // With writes blocked, every request that isn't a GET fails before it
+  // reaches the server, so the server's state can't change
+  constructor(cookie: string, { blockWrites = false } = {}) {
     this.cookie = cookie
+    this.writesBlocked = blockWrites
   }
 
   // Everything the history can deliver or drop now: every held response and
@@ -107,6 +114,14 @@ export class Transport {
     )
   }
 
+  // Waits for requests already sent to reach the server and be answered,
+  // without delivering anything
+  async drained(): Promise<void> {
+    while (this.inFlight > 0) {
+      await new Promise((resolve) => setTimeout(resolve, 5))
+    }
+  }
+
   // Delivers everything, including what deliveries cause, until quiet
   async deliverAll(): Promise<void> {
     await this.quiet()
@@ -130,6 +145,9 @@ export class Transport {
     }
     const path = String(input instanceof Request ? input.url : input)
     const url = new URL(path, SIM_SERVER)
+    if (this.writesBlocked && isWrite(init.method, url.pathname)) {
+      throw new TypeError('Failed to fetch')
+    }
     const headers = new Headers(init.headers)
     headers.set('Cookie', this.cookie)
     this.inFlight += 1
@@ -176,7 +194,7 @@ export class Transport {
         },
         drop: () => {
           this.responses = this.responses.filter((held) => held !== delivery)
-          reject(new TypeError('Failed to fetch'))
+          this.within(() => reject(new TypeError('Failed to fetch')))
         },
       }
       this.responses.push(delivery)
@@ -192,9 +210,22 @@ export class Transport {
     this.sockets.push(socket)
   }
 
+  within(fn: () => void): void {
+    if (this.device) {
+      within(this.device, fn)
+    } else {
+      fn()
+    }
+  }
+
   isDead(): boolean {
     return this.dead
   }
+}
+
+// A request that changes server state; signing in and socket tickets don't
+function isWrite(method = 'GET', path: string): boolean {
+  return method !== 'GET' && !path.startsWith('/api/auth/')
 }
 
 function socketClass(transport: Transport): typeof WebSocket {
@@ -330,9 +361,9 @@ export class SimSocket {
       deliver: () => {
         debug(`deliver socket ${label}`)
         this.events.shift()
-        deliver()
+        this.transport.within(deliver)
       },
-      drop: () => this.breakConnection(),
+      drop: () => this.transport.within(() => this.breakConnection()),
     }
     this.events.push(delivery)
     this.transport.arrived(`socket ${label}`)

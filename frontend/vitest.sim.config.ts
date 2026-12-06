@@ -15,6 +15,11 @@ const config = mergeConfig(
       // One backend for every file; histories make their own users, but
       // files running at once would contend for its few workers
       fileParallelism: false,
+      // The app logs every connect and retry; show it only for failures
+      silent: 'passed-only',
+      // Each start of a simulated client loads its own pinia, so a crashed
+      // start's code can't reach the active pinia of the one replacing it
+      server: { deps: { inline: ['pinia'] } },
     },
   })
 )

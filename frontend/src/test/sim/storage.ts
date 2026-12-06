@@ -121,11 +121,15 @@ async function copyDatabase(
 
 // A copy of every database the factory holds, as it stands once the
 // transactions already running finish (a crash may or may not have let
-// them commit; either is a possible outcome)
-export async function copyIndexedDb(from: IDBFactory): Promise<IDBFactory> {
+// them commit; either is a possible outcome). Databases named in `except`
+// are left out, as the browser evicting them would.
+export async function copyIndexedDb(
+  from: IDBFactory,
+  except: string[] = []
+): Promise<IDBFactory> {
   const to = new IDBFactory()
   for (const { name } of await from.databases()) {
-    if (name) {
+    if (name && !except.includes(name)) {
       await copyDatabase(from, to, name)
     }
   }

@@ -6,7 +6,10 @@ import { vi } from 'vitest'
 import { IDBFactory } from 'fake-indexeddb'
 import { Transport } from './transport'
 import { copyIndexedDb, memoryStorage, storageEntries } from './storage'
+import { startDevice, within } from './setup'
+import type { Device } from './setup'
 import type { SimUser } from './server'
+import type { PoolObject } from '@/types/pool'
 
 async function loadApp() {
   const [
@@ -46,6 +49,7 @@ export class SimClient {
   readonly user: SimUser
   transport!: Transport
   app!: App
+  private device!: Device
   private indexedDb: IDBFactory = new IDBFactory()
   private storage: Storage = memoryStorage()
 
@@ -60,26 +64,25 @@ export class SimClient {
   }
 
   // Starts the app as a page load does, delivering everything until started
-  async boot(): Promise<void> {
+  async boot({ blockWrites = false } = {}): Promise<void> {
     vi.resetModules()
-    this.transport = new Transport(this.user.cookie)
-    Object.assign(globalThis, {
-      indexedDB: this.indexedDb,
+    this.transport = new Transport(this.user.cookie, { blockWrites })
+    this.device = {
       fetch: this.transport.fetch,
       WebSocket: this.transport.WebSocket,
-    })
-    Object.defineProperty(window, 'localStorage', {
-      writable: true,
-      value: this.storage,
-    })
-    this.app = await loadApp()
+      indexedDB: this.indexedDb,
+      localStorage: this.storage,
+    }
+    this.transport.device = this.device
+    startDevice(this.device)
+    this.app = await this.run(loadApp)
     let started = false
-    const starting = (async () => {
+    const starting = this.run(async () => {
       await this.app.auth.initialize()
       if (this.app.auth.isAuthenticated) {
         await this.app.startSync()
       }
-    })().finally(() => {
+    }).finally(() => {
       started = true
     })
     while (!started) {
@@ -93,11 +96,28 @@ export class SimClient {
     await this.transport.deliverAll()
   }
 
-  // Kills the app wherever it is, and starts it again from what it stored
-  async crash(): Promise<void> {
+  // Runs code as this start of the app, as a user's tap does
+  run<T>(fn: () => T): T {
+    return within(this.device, fn)
+  }
+
+  // Kills the app wherever it is, and starts it again from what it stored,
+  // less the databases it is told to forget
+  async crash({
+    forget = [] as string[],
+    blockWrites = false,
+  } = {}): Promise<void> {
     this.transport.kill()
-    this.indexedDb = await copyIndexedDb(this.indexedDb)
+    this.indexedDb = await copyIndexedDb(this.indexedDb, forget)
     this.storage = memoryStorage(storageEntries(this.storage))
-    await this.boot()
+    // The server finishes what it was sent, whether the client lives or not
+    await this.transport.drained()
+    await this.boot({ blockWrites })
+  }
+
+  // What the user sees: every object with its pending changes applied
+  localState(): PoolObject[] {
+    const pool = this.app.pool
+    return [...pool.objects.keys()].flatMap((type) => pool.getAll(type))
   }
 }
