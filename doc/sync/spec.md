@@ -820,7 +820,15 @@ A guarantee is a claim about every history, not one. A test that checks one exam
 4. **The test can fail.** It has been seen failing for the right reason: against the code before the fix, or against a deliberate break of the code that provides the guarantee (mutation testing). A test that still passes with that code broken doesn't count.
 5. **It crosses the boundary.** A guarantee that involves both client and server has at least one test that runs both: an end-to-end test, or a contract test that runs the real server code against what the real client sends. Encoding, header and protocol-version bugs live between the two halves, where tests of either half alone can't see them.
 
-A scenario needs points 1, 3 and 4. Its point 3 is passing under the standing impairment profile as well as normally; generated histories (2) don't fit a user flow, and an end-to-end test crosses the boundary by definition (5).
+Not every ID needs all five. The bar depends on what a miss costs:
+
+| Bar | IDs | Points | Why |
+|---|---|---|---|
+| Data safety | Guarantees in areas 1xx–9xx | 1–5 | A miss loses or corrupts data, or shows the wrong state without saying so |
+| Reporting | Transparency (10xx) and operations (11xx) | 1, 4, 5 | A miss makes the engine harder to see into, not wrong; these mostly report what the data-safety guarantees already ensure, so generated histories and injected failures add little |
+| Scenario | `SYNC-S-nnn` | 1, 3, 4 | Point 3 is passing under the standing impairment profile as well as normally; generated histories (2) don't fit a user flow, and an end-to-end test crosses the boundary by definition (5) |
+
+The report works out each ID's bar from its area, so a new guarantee joins the right one without being listed anywhere.
 
 Point 2 comes from the tests: a passing test tagged as a property test (see [Tagging tests](#tagging-tests)). The other points are a reviewer's judgement, recorded per ID in the Meets column of [inventory.md](inventory.md). Reviewing a test that claims an ID means checking it against these points, and a change that adds a guarantee or fixes a sync bug brings its tests up to them and updates Meets.
 
@@ -846,8 +854,8 @@ Each guarantee and scenario gets one status, the first that applies:
 
 - **Failing:** a tagged test failed unexpectedly.
 - **Known gap:** a tagged test is marked as expected to fail and still does.
-- **Covered:** a tagged test passed and the ID meets every point of [What counts as covered](#what-counts-as-covered).
-- **Probed:** a tagged test passed, but points are missing; the report lists them. Probed counts as open.
+- **Covered:** a tagged test passed and the ID meets every point its bar requires (see [What counts as covered](#what-counts-as-covered)).
+- **Probed:** a tagged test passed, but points its bar requires are missing; the report lists them with the bar. Probed counts as open.
 - Otherwise the code-read status from [inventory.md](inventory.md): **Not met**, **Unknown** or **Believed met**. An ID missing from it is Unknown.
 
 The report also counts open gaps per workstream, taken from inventory.md.

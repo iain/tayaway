@@ -219,6 +219,20 @@ describe('buildReport: the coverage bar', () => {
     ])
   })
 
+  it('holds transparency and operations guarantees to points 1, 4 and 5', () => {
+    const spec = ['SYNC-G-1010', 'SYNC-G-1103', 'SYNC-G-910'].map(guarantee)
+    const results = [result(['SYNC-G-1010'], 'passed'), result(['SYNC-G-1103'], 'passed'), result(['SYNC-G-910'], 'passed')]
+    const annotations = ['SYNC-G-1010', 'SYNC-G-1103', 'SYNC-G-910'].map((id) => annotation(id, 'Believed met', 'Queue', [1, 4, 5]))
+
+    const entries = buildReport(spec, results, annotations).entries.map((entry) => [entry.id, entry.status, entry.missing])
+
+    assert.deepEqual(entries, [
+      ['SYNC-G-1010', 'covered', []],
+      ['SYNC-G-1103', 'covered', []],
+      ['SYNC-G-910', 'probed', [2, 3]],
+    ])
+  })
+
   it('reports point 2 claimed without a property test, and points outside 1 to 5', () => {
     const spec = ['SYNC-G-101', 'SYNC-G-102'].map(guarantee)
     const annotations = [annotation('SYNC-G-101', 'Believed met', 'Queue', [1, 2]), annotation('SYNC-G-102', 'Believed met', 'Queue', [1, 7, Number.NaN])]
@@ -370,7 +384,7 @@ describe('formatReport', () => {
         '',
         '## Probed',
         '',
-        '- **SYNC-G-101** Title of SYNC-G-101; missing points 1, 2, 3, 4, 5',
+        '- **SYNC-G-101** Title of SYNC-G-101; missing points 1, 2, 3, 4, 5 of the data-safety bar',
         '  - test of SYNC-G-101 (vitest)',
         '',
         '## Errors',

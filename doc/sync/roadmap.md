@@ -23,8 +23,8 @@ Every spec ID has one status:
 | Not met | Code reading shows it doesn't hold; no test yet | `Not met` in inventory.md |
 | Unknown | Can't tell from reading, or not read yet | `Unknown` in inventory.md, or no entry |
 | Believed met | Code reading says it holds, but no test proves it | `Believed met` in inventory.md |
-| Probed | A tagged test passes, but the ID misses points of [What counts as covered](spec.md#what-counts-as-covered) | Tagged passing test, with the missing points listed |
-| Covered | A tagged test passes and the ID meets every point | Tagged passing test, a passing property test, and every point in the Meets column of inventory.md |
+| Probed | A tagged test passes, but the ID misses points its bar requires (see [What counts as covered](spec.md#what-counts-as-covered)) | Tagged passing test, with the missing points listed |
+| Covered | A tagged test passes and the ID meets every point its bar requires | Tagged passing test, plus a passing property test where the bar includes point 2, and the remaining points in the Meets column of inventory.md |
 
 Test results always win over inventory.md. Expected-failure tests count as gaps, not coverage, and so does Probed. When a fix makes one pass, the expected-failure marker makes the run fail until the marker is removed, so the inventory updates itself.
 

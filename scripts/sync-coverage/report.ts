@@ -209,11 +209,36 @@ const ANNOTATED_STATUSES: Record<string, Status> = {
   Unknown: 'unknown',
 }
 
-const GUARANTEE_POINTS = [1, 2, 3, 4, 5]
+// The bars of "What counts as covered" (spec.md). Data safety: areas 1xx
+// to 9xx, where a gap loses or corrupts data. Transparency (10xx) and
+// operations (11xx) report on the engine, so they skip generated histories
+// and injected failures.
+const ALL_POINTS = [1, 2, 3, 4, 5]
+const DATA_SAFETY_POINTS = ALL_POINTS
+const REPORTING_POINTS = [1, 4, 5]
+const FIRST_REPORTING_AREA = 10
 // A scenario's end-to-end test crosses the boundary by definition (5), and
 // generated histories (2) don't fit a user flow; its point 3 is the
 // impairment profile
 const SCENARIO_POINTS = [1, 3, 4]
+
+export type Bar = 'data-safety' | 'reporting' | 'scenario'
+
+export function barOf(entry: SpecEntry): Bar {
+  if (entry.kind === 'scenario') {
+    return 'scenario'
+  } else if (Math.floor(Number(entry.id.split('-')[2]) / 100) >= FIRST_REPORTING_AREA) {
+    return 'reporting'
+  } else {
+    return 'data-safety'
+  }
+}
+
+const BAR_POINTS: Record<Bar, number[]> = {
+  'data-safety': DATA_SAFETY_POINTS,
+  reporting: REPORTING_POINTS,
+  scenario: SCENARIO_POINTS,
+}
 
 function hasPassingProperty(entry: SpecEntry, tests: TestResult[]): boolean {
   return tests.some((test) => test.outcome === 'passed' && test.propertyIds.includes(entry.id))
@@ -223,11 +248,7 @@ function hasPassingProperty(entry: SpecEntry, tests: TestResult[]): boolean {
 function missingPoints(entry: SpecEntry, tests: TestResult[], annotation: Annotation | undefined): number[] {
   const met = new Set((annotation?.meets ?? []).filter((point) => point !== 2))
   if (hasPassingProperty(entry, tests)) met.add(2)
-  if (entry.kind === 'scenario') {
-    return SCENARIO_POINTS.filter((point) => !met.has(point))
-  } else {
-    return GUARANTEE_POINTS.filter((point) => !met.has(point))
-  }
+  return BAR_POINTS[barOf(entry)].filter((point) => !met.has(point))
 }
 
 // Test results decide; the inventory only speaks for IDs that no test has settled.
@@ -302,7 +323,7 @@ function pointErrors(entry: ReportEntry, annotations: Annotation[]): string[] {
   if (meets.includes(2) && !hasPassingProperty(entry, entry.tests)) {
     errors.push(`inventory: ${entry.id} claims point 2 without a passing property test`)
   }
-  if (meets.some((point) => !GUARANTEE_POINTS.includes(point))) {
+  if (meets.some((point) => !ALL_POINTS.includes(point))) {
     errors.push(`inventory: ${entry.id} lists points other than 1 to 5 in Meets; use a list like "1, 3" or none`)
   }
   return errors
@@ -375,7 +396,7 @@ function workstreamTable(entries: ReportEntry[]): string[] {
 
 function missingNote(entry: ReportEntry): string {
   if (entry.status === 'probed') {
-    return `; missing points ${entry.missing.join(', ')}`
+    return `; missing points ${entry.missing.join(', ')} of the ${barOf(entry)} bar`
   } else {
     return ''
   }
