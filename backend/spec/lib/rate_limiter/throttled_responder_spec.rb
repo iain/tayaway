@@ -19,14 +19,14 @@ RSpec.describe "Rack::Attack throttled responder" do
     status, headers, body = response
 
     expect(status).to eq(429)
-    expect(headers["Content-Type"]).to eq("application/json")
+    expect(headers["content-type"]).to eq("application/json")
     expect(JSON.parse(body.first)).to include("error")
   end
 
   it "[SYNC-G-104] says when the window resets, so queued commands wait instead of failing" do
     _status, headers, _body = response
 
-    expect(headers["Retry-After"]).to eq("45")
+    expect(headers["retry-after"]).to eq("45")
   end
 
   it "carries the same headers as every other API response" do

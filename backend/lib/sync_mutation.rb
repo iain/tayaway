@@ -21,13 +21,13 @@ module SyncMutation
   CLIENT_HEADER = "HTTP_SYNC_CLIENT_ID"
   MUTATION_HEADER = "HTTP_SYNC_MUTATION_ID"
   ACKED_HEADER = "HTTP_SYNC_ACKED_MUTATION_ID"
-  OUTCOME_HEADER = "Sync-Mutation-Outcome"
-  SCOPES_HEADER = "Sync-Mutation-Scopes"
+  OUTCOME_HEADER = "sync-mutation-outcome"
+  SCOPES_HEADER = "sync-mutation-scopes"
   # On a rejection: who changed what the mutation touched since its user
   # saw it (SYNC-G-604)
-  CONFLICT_HEADER = "Sync-Conflict-By"
+  CONFLICT_HEADER = "sync-conflict-by"
   MUTATING_METHODS = %w[POST PUT PATCH DELETE].freeze
-  JSON_HEADERS = { "Content-Type" => "application/json" }.freeze
+  JSON_HEADERS = { "content-type" => "application/json" }.freeze
 
   # Rolls back the whole transaction, carrying the route's own response
   # (nil when no route matched) out to the caller

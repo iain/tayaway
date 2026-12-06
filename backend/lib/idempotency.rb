@@ -25,7 +25,7 @@
 module Idempotency
   HEADER = "HTTP_IDEMPOTENCY_KEY"
   MUTATING_METHODS = %w[POST PUT PATCH DELETE].freeze
-  JSON_HEADERS = { "Content-Type" => "application/json" }.freeze
+  JSON_HEADERS = { "content-type" => "application/json" }.freeze
 
   # Raised when a concurrent retry won the cache-insert race but its row is
   # not (yet) visible to us. Caller should map to 409.

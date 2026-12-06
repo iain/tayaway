@@ -149,8 +149,8 @@ module RateLimiter
       # never sees this response — take the headers from the same constant
       # rather than letting the throttled path drift into being the one
       # unhardened thing the internet can reach unauthenticated.
-      headers = { "Content-Type" => "application/json" }.merge(SecurityHeaders::HEADERS)
-      headers["Retry-After"] = RateLimiter.seconds_until_window_resets(req.env["rack.attack.match_data"]).to_s
+      headers = { "content-type" => "application/json" }.merge(SecurityHeaders::HEADERS)
+      headers["retry-after"] = RateLimiter.seconds_until_window_resets(req.env["rack.attack.match_data"]).to_s
       [429, headers, [{ error: "Rate limit exceeded. Try again later." }.to_json]]
     end
   end
