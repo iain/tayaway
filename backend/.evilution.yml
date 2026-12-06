@@ -1,5 +1,5 @@
 # Mutation testing for sync code: doc/sync/test-framework.md.
-# Run with `mise run '//backend:mutation' <files>`.
+# `mise run '//backend:mutation'` mutates every file mapped below.
 schema_version: 1
 example_targeting_strategy: coverage
 incremental: true
@@ -14,3 +14,5 @@ spec_mappings:
     - spec/services/sync/pull_spec.rb
     - spec/services/sync/change_log_spec.rb
     - spec/websocket/pull_delivery_spec.rb
+  app/services/admin/sync_stats.rb:
+    - spec/services/admin/sync_stats_spec.rb

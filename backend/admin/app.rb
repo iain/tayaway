@@ -268,7 +268,7 @@ class AdminApp < Roda
         @jobs = Admin::Stats.jobs
         @users = Admin::Stats.users
         @versions = Admin::Stats.client_versions
-        @sync = Admin::Stats.sync
+        @sync = Admin::SyncStats.call
         @csp_summary = Admin::Stats.csp_summary
         view "dashboard"
       elsif Admin::State.db[:admin_credentials].empty?

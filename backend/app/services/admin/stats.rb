@@ -58,22 +58,6 @@ module Admin
         end
       end
 
-      # Sync Engine v2 health (SYNC-G-1103): clients, what they reported in
-      # the last day, and the clients reporting most, which are the stuck
-      # or diverged ones worth a look
-      def sync
-        since = Time.now - 86_400
-        reports = db[:sync_client_reports].where(Sequel[:created_at] > since)
-        {
-          clients: db[:sync_clients].count,
-          reports_24h: reports.group_and_count(:kind).to_h { |row| [row[:kind], row[:count]] },
-          troubled: reports.exclude(client_id: nil)
-                           .group_and_count(:client_id, :user_id)
-                           .reverse(:count).limit(20)
-                           .map { |row| { client_id: row[:client_id], user_id: row[:user_id], reports: row[:count] } }
-        }
-      end
-
       def users
         now = Time.now
         active_sessions = db[:sessions].where(Sequel[:expires_at] > now)

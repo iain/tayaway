@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="Mutation-test sync code with evilution (doc/sync/test-framework.md) — extra args pass through"
+#MISE description="Mutation-test the sync files in .evilution.yml with evilution (doc/sync/test-framework.md) — extra args pass through"
 
 set -euo pipefail
 
@@ -15,7 +15,12 @@ mise exec -- bundle exec ruby -e '
   DatabaseCleaner[:sequel, db: DB].clean_with(:truncation)
 '
 
+# Every mapped file, every time: the report reads one result for all sync
+# code, and the verdict cache keeps unchanged methods from rerunning
+files=$(mise exec -- ruby -ryaml -e 'puts YAML.load_file(".evilution.yml").fetch("spec_mappings").keys')
+
 mkdir -p ../tmp/sync-coverage
-MUTATION_RUN=1 mise exec -- bundle exec evilution run \
+# shellcheck disable=SC2086 # one argument per file
+MUTATION_RUN=1 mise exec -- bundle exec evilution run $files \
   --format json --output ../tmp/sync-coverage/evilution.json \
   "$@"
