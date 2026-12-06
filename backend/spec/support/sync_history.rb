@@ -43,13 +43,16 @@ class SyncHistory
     end
 
     def step
+      Pbt.one_of(write, Pbt.tuple(Pbt.constant(:client_syncs)))
+    end
+
+    def write
       keys = ObjectRegistry::TYPES.map(&:key)
       Pbt.one_of(
         Pbt.tuple(Pbt.constant(:create), Pbt.constant_from(*keys), Pbt.nat(max: 3), Pbt.nat(max: 20), Pbt.nat(max: 20)),
         Pbt.tuple(Pbt.constant(:update), Pbt.constant_from(*keys), Pbt.nat(max: 20)),
         Pbt.tuple(Pbt.constant(:delete), Pbt.constant_from(*keys), Pbt.nat(max: 20)),
-        Pbt.tuple(Pbt.constant(:rename_person), Pbt.nat(max: 20)),
-        Pbt.tuple(Pbt.constant(:client_syncs))
+        Pbt.tuple(Pbt.constant(:rename_person), Pbt.nat(max: 20))
       )
     end
 
@@ -258,15 +261,21 @@ class SyncHistory
 end
 
 # Pbt.assert, rolling each run back to its own savepoint (pbt has no per-run
-# hook). PBT_SEED=<seed> replays the seed a failure printed.
+# hook) unless the example commits (`committed: true`, for
+# SyncInterleaving), where each run makes its own workspace instead.
+# PBT_SEED=<seed> replays the seed a failure printed.
 module SyncProperty
   class << self
-    def assert(arbitrary, num_runs: 100)
+    def assert(arbitrary, num_runs: 100, committed: false)
       options = { num_runs: num_runs }
       options[:seed] = Integer(ENV.fetch("PBT_SEED")) if ENV.key?("PBT_SEED")
       Pbt.assert(**options) do
         Pbt.property(arbitrary) do |value|
-          DB.transaction(savepoint: true, rollback: :always) { yield value }
+          if committed
+            yield value
+          else
+            DB.transaction(savepoint: true, rollback: :always) { yield value }
+          end
         end
       end
     end
