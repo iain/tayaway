@@ -6,7 +6,7 @@ require "spec_helper"
 # merge, by name from a small fixed set; the engine never guesses.
 RSpec.describe "[SYNC-G-501] merge rules" do
   ObjectRegistry::TYPES.each do |entry|
-    it "#{entry.key} declares its merge rules by name" do
+    it "[SYNC-G-501 property] #{entry.key} declares its merge rules by name" do
       rules = entry.merge_rules
 
       expect(MergeRules::NAMES).to include(rules.fetch(:fields))
