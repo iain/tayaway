@@ -13,8 +13,7 @@ import { reportSyncEvent, flushSyncReports } from '@/api/syncReporter'
 import type { PoolMember, PoolObject } from '@/types/pool'
 import type { DeletedObject } from '@/types/poolUpdate'
 
-type ConnectionState =
-  'disconnected' | 'connecting' | 'connected' | 'authenticated'
+type ConnectionState = 'disconnected' | 'connecting' | 'authenticated'
 
 // Protocol 3: the answer to a pull or a poke, for one scope
 // (doc/sync/protocol-redesign.md, section 2). Cursors are opaque.
@@ -243,8 +242,8 @@ export const useWebSocketStore = defineStore('websocket', () => {
   }
 
   let socket: WebSocket | null = null
-  let reconnectTimeout: ReturnType<typeof setTimeout> | null = null
-  let pingInterval: ReturnType<typeof setInterval> | null = null
+  let reconnectTimeout: ReturnType<typeof setTimeout> | undefined
+  let pingInterval: ReturnType<typeof setInterval> | undefined
   // Armed after each ping; cleared on the corresponding pong. If it fires,
   // the connection is half-open (server dead, TCP RST lost, mobile tower
   // handoff, etc.) and we force a reconnect.
@@ -256,7 +255,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
   // throttled on mobile) and must stay well under the server's 90s idle
   // prune — 10s leaves one dropped ping of slack. Worst-case detection of a
   // silently dead socket is interval + watchdog = 15s.
-  let pongTimeout: ReturnType<typeof setTimeout> | null = null
+  let pongTimeout: ReturnType<typeof setTimeout> | undefined
   const PING_INTERVAL_MS = 10_000
   const PONG_TIMEOUT_MS = 5_000
   let reconnectAttempts = 0
@@ -303,9 +302,6 @@ export const useWebSocketStore = defineStore('websocket', () => {
         { silent: true, signal: controller.signal }
       )
       data = result.data
-    } catch (e) {
-      state.value = 'disconnected'
-      throw e
     } finally {
       clearTimeout(timeout)
     }
@@ -329,7 +325,6 @@ export const useWebSocketStore = defineStore('websocket', () => {
     // If already connecting or connected, skip
     if (state.value !== 'disconnected') return
 
-    connectionFailed.value = false
     state.value = 'connecting'
     connectionFailed.value = false
 
@@ -369,20 +364,13 @@ export const useWebSocketStore = defineStore('websocket', () => {
         console.warn('[WebSocket] Error', event)
         // Reset state so the close handler (or reconnect logic) can proceed.
         // Without this, a socket error without a close event leaves state stuck.
-        if (state.value === 'authenticated' || state.value === 'connecting') {
-          state.value = 'disconnected'
-        }
+        state.value = 'disconnected'
       }
     } catch (e) {
       state.value = 'disconnected'
       // 401 from ws-ticket means session expired — the API client
       // triggers handleSessionExpired, so just bail out here
-      if (
-        typeof e === 'object' &&
-        e !== null &&
-        'status' in e &&
-        (e as { status: number }).status === 401
-      ) {
+      if ((e as { status?: unknown } | null | undefined)?.status === 401) {
         return
       }
       // Surface the failure: exit the loading screen so the connection badge
@@ -443,10 +431,8 @@ export const useWebSocketStore = defineStore('websocket', () => {
   function handlePong(message: { type: 'pong'; gitSha?: string }): void {
     // Server is alive — clear any armed pong timeout before doing anything
     // else, so a slow gitSha handler can't accidentally let the timeout fire.
-    if (pongTimeout !== null) {
-      clearTimeout(pongTimeout)
-      pongTimeout = null
-    }
+    clearTimeout(pongTimeout)
+    pongTimeout = undefined
     if (pingSentAt !== null) {
       roundTripMs.value = Date.now() - pingSentAt
       pingSentAt = null
@@ -526,10 +512,8 @@ export const useWebSocketStore = defineStore('websocket', () => {
       return
     }
 
-    const wsId = message.scope.startsWith('workspace:')
-      ? message.scope.slice('workspace:'.length)
-      : null
-    const scope = wsId ? Scope.workspace(wsId) : Scope.personal()
+    const scope = Scope.fromServer(message.scope) ?? Scope.personal()
+    const wsId = Scope.workspaceId(scope)
 
     // Advance before applying, since persistence reads the cursor when the
     // replace fires. The first part of a first load has no cursor yet, and
@@ -547,12 +531,11 @@ export const useWebSocketStore = defineStore('websocket', () => {
       }
     } else {
       markLoaded(message.scope)
-      if (incomplete.value[message.scope]) {
-        const rest = { ...incomplete.value }
-        delete rest[message.scope]
-        incomplete.value = rest
-      }
+      const rest = { ...incomplete.value }
+      delete rest[message.scope]
+      incomplete.value = rest
     }
+    // Stryker disable next-line ConditionalExpression: timestamps are only read by workspace id
     if (wsId) {
       lostWorkspaceIds.delete(wsId)
       syncTimestamps.set(wsId, message.syncedAt)
@@ -569,7 +552,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     }
 
     // Read before the message applies, to compare with
-    const roleChanged = wsId !== null && ownRoleChanged(message.objects)
+    const roleChanged = ownRoleChanged(message.objects)
 
     // A change this client can't apply doesn't stop the rest (SYNC-G-317):
     // it is recorded, and the scope counts as possibly out of date until a
@@ -582,9 +565,13 @@ export const useWebSocketStore = defineStore('websocket', () => {
     })
     if (message.reset) {
       clearProblems(message.scope)
-      applyTolerantly(message.scope, scope, 'replace', known, [])
+      applyTolerantly(message.scope, scope, { kind: 'replace', objects: known })
     } else {
-      applyTolerantly(message.scope, scope, 'merge', known, message.deleted)
+      applyTolerantly(message.scope, scope, {
+        kind: 'merge',
+        objects: known,
+        deleted: message.deleted,
+      })
     }
 
     if (wsId) {
@@ -602,7 +589,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     if (message.checksum) {
       void verifyChecksum(message.scope, scope, message.checksum)
     }
-    if (message.changedBy && Object.keys(message.changedBy).length > 0) {
+    if (message.changedBy) {
       const at = Date.now()
       const learned = { ...changedBy.value }
       for (const [id, user] of Object.entries(message.changedBy)) {
@@ -666,24 +653,20 @@ export const useWebSocketStore = defineStore('websocket', () => {
   function applyTolerantly(
     serverScope: string,
     scope: Scope,
-    kind: 'replace' | 'merge',
-    objects: PoolObject[],
-    deleted: DeletedObject[]
+    update:
+      | { kind: 'replace'; objects: PoolObject[] }
+      | { kind: 'merge'; objects: PoolObject[]; deleted: DeletedObject[] }
   ): void {
     const pool = useObjectPoolStore()
     try {
-      if (kind === 'replace') {
-        pool.applyUpdate(scope, { kind: 'replace', objects })
-      } else {
-        pool.applyUpdate(scope, { kind: 'merge', objects, deleted })
-      }
+      pool.applyUpdate(scope, update)
     } catch {
-      if (kind === 'replace') {
+      if (update.kind === 'replace') {
         pool.applyUpdate(scope, { kind: 'replace', objects: [] })
-      } else if (deleted.length > 0) {
-        pool.applyUpdate(scope, { kind: 'merge', deleted })
+      } else {
+        pool.applyUpdate(scope, { kind: 'merge', deleted: update.deleted })
       }
-      for (const object of objects) {
+      for (const object of update.objects) {
         try {
           pool.applyUpdate(scope, { kind: 'merge', objects: [object] })
         } catch (e) {
@@ -738,26 +721,39 @@ export const useWebSocketStore = defineStore('websocket', () => {
   function sendPingWithWatchdog(): void {
     pingSentAt = Date.now()
     send({ type: 'ping' })
-    if (pongTimeout !== null) clearTimeout(pongTimeout)
+    clearTimeout(pongTimeout)
     pongTimeout = setTimeout(() => {
       console.warn(
         '[WebSocket] Pong timeout — connection looks half-open, reconnecting'
       )
-      pongTimeout = null
+      pongTimeout = undefined
       reconnect()
     }, PONG_TIMEOUT_MS)
   }
 
-  function cleanup(): void {
-    if (pingInterval) {
-      clearInterval(pingInterval)
-      pingInterval = null
-    }
-    if (pongTimeout !== null) {
-      clearTimeout(pongTimeout)
-      pongTimeout = null
-    }
+  function stopHeartbeat(): void {
+    clearInterval(pingInterval)
+    pingInterval = undefined
+    clearTimeout(pongTimeout)
+    pongTimeout = undefined
+  }
 
+  function stopReconnecting(): void {
+    clearTimeout(reconnectTimeout)
+    reconnectTimeout = undefined
+  }
+
+  // Without its close handler, which would schedule a reconnect
+  function closeQuietly(): void {
+    if (socket) {
+      socket.onclose = null
+      socket.close()
+      socket = null
+    }
+  }
+
+  function cleanup(): void {
+    stopHeartbeat()
     socket = null
     state.value = 'disconnected'
   }
@@ -785,29 +781,9 @@ export const useWebSocketStore = defineStore('websocket', () => {
   }
 
   function reconnect(): void {
-    // Cancel any pending reconnect
-    if (reconnectTimeout) {
-      clearTimeout(reconnectTimeout)
-      reconnectTimeout = null
-    }
-
-    // Clean up ping interval and pong watchdog
-    if (pingInterval) {
-      clearInterval(pingInterval)
-      pingInterval = null
-    }
-    if (pongTimeout !== null) {
-      clearTimeout(pongTimeout)
-      pongTimeout = null
-    }
-
-    // Close existing socket without triggering scheduleReconnect
-    if (socket) {
-      socket.onclose = null
-      socket.close()
-      socket = null
-    }
-
+    stopReconnecting()
+    stopHeartbeat()
+    closeQuietly()
     state.value = 'disconnected'
     reconnectAttempts = 0
 
@@ -894,25 +870,9 @@ export const useWebSocketStore = defineStore('websocket', () => {
     window.removeEventListener('offline', onOffline)
     document.removeEventListener('visibilitychange', onVisibilityChange)
 
-    if (reconnectTimeout) {
-      clearTimeout(reconnectTimeout)
-      reconnectTimeout = null
-    }
-
-    if (pingInterval) {
-      clearInterval(pingInterval)
-      pingInterval = null
-    }
-    if (pongTimeout !== null) {
-      clearTimeout(pongTimeout)
-      pongTimeout = null
-    }
-
-    if (socket) {
-      socket.onclose = null // Prevent reconnect
-      socket.close()
-      socket = null
-    }
+    stopReconnecting()
+    stopHeartbeat()
+    closeQuietly()
 
     workspaceIds.value = []
     state.value = 'disconnected'
