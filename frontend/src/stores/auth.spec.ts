@@ -305,25 +305,37 @@ describe('auth store – cached user TTL', () => {
     expect(store.user).toMatchObject({ id: 'user-1' })
   })
 
-  it('treats an expired cached user (beyond TTL) as unauthenticated when the server is unreachable', async () => {
+  it('treats an expired cached user (beyond TTL) as unauthenticated once the server answers, however long it was unreachable', async () => {
     seedCache(Date.now() - AUTH_USER_TTL_MS - 1000) // just over 24h ago
-    vi.mocked(fetch).mockRejectedValue(new TypeError('Failed to fetch'))
+    vi.useFakeTimers()
+    vi.mocked(fetch)
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce({ ok: false, status: 401 } as Response)
 
     const { useAuthStore } = await import('./auth')
     const store = useAuthStore()
-    await store.initialize()
+    const initializing = store.initialize()
+    await vi.runAllTimersAsync()
+    await initializing
+    vi.useRealTimers()
 
     expect(store.user).toBeNull()
     expect(localStorage.getItem(AUTH_USER_KEY)).toBeNull()
   })
 
-  it('clears a legacy cache entry (no cachedAt) and treats user as unauthenticated when the server is unreachable', async () => {
+  it('clears a legacy cache entry (no cachedAt) and treats user as unauthenticated once the server answers, however long it was unreachable', async () => {
     seedLegacyCache()
-    vi.mocked(fetch).mockRejectedValue(new TypeError('Failed to fetch'))
+    vi.useFakeTimers()
+    vi.mocked(fetch)
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce({ ok: false, status: 401 } as Response)
 
     const { useAuthStore } = await import('./auth')
     const store = useAuthStore()
-    await store.initialize()
+    const initializing = store.initialize()
+    await vi.runAllTimersAsync()
+    await initializing
+    vi.useRealTimers()
 
     expect(store.user).toBeNull()
     expect(localStorage.getItem(AUTH_USER_KEY)).toBeNull()
@@ -708,5 +720,60 @@ describe('auth store – completeLogin() user switch', () => {
     expect(mockStartPersisting).toHaveBeenCalled()
     expect(localStorage.getItem(LAST_USER_ID_KEY)).toBe('user-2')
     expect(mockStopPersisting).not.toHaveBeenCalled()
+  })
+})
+
+// A first launch has nothing cached, so the app can't start until the
+// server says who the user is: a lost answer must not decide it
+describe('auth store – initialize() without a usable cached user', () => {
+  const ME = {
+    ok: true,
+    status: 200,
+    json: async () => ({
+      user_id: 'user-1',
+      email: 'user@example.com',
+      name: 'Test User',
+    }),
+  } as Response
+
+  beforeEach(() => {
+    vi.resetModules()
+    setActivePinia(createPinia())
+    vi.stubGlobal('fetch', vi.fn())
+    localStorage.clear()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  it('asks the server once for calls made at the same time', async () => {
+    vi.mocked(fetch).mockResolvedValue(ME)
+
+    const { useAuthStore } = await import('./auth')
+    const store = useAuthStore()
+    await Promise.all([store.initialize(), store.initialize()])
+
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(store.user).toMatchObject({ id: 'user-1' })
+  })
+
+  it('keeps asking until the server answers', async () => {
+    vi.useFakeTimers()
+    vi.mocked(fetch)
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce({ ok: false, status: 503 } as Response)
+      .mockResolvedValueOnce(ME)
+
+    const { useAuthStore } = await import('./auth')
+    const store = useAuthStore()
+    const initializing = store.initialize()
+    await vi.runAllTimersAsync()
+    await initializing
+
+    expect(fetch).toHaveBeenCalledTimes(3)
+    expect(store.user).toMatchObject({ id: 'user-1' })
+    expect(store.initialized).toBe(true)
   })
 })

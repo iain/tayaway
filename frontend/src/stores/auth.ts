@@ -38,6 +38,12 @@ function maskIban(iban: string): string {
 const AUTH_USER_KEY = 'tayaway_auth_user'
 const AUTH_USER_TTL_MS = 24 * 60 * 60 * 1000 // 24 hours
 
+// What /api/auth/me said: unknown is an outdated client or a bug, which
+// asking again won't change
+type MeAnswer = 'signed-in' | 'signed-out' | 'unreachable' | 'unknown'
+const FIRST_RETRY_MS = 1_000
+const LONGEST_RETRY_MS = 30_000
+
 // Who the persisted client state (pool cache, cursors, command queue)
 // belongs to. Unlike AUTH_USER_KEY this has no TTL: IndexedDB survives the
 // auth cache expiring, so the marker must too — it's how completeLogin
@@ -145,7 +151,7 @@ export const useAuthStore = defineStore('auth', () => {
    * Returns true if the session is valid, false if it is definitively invalid
    * (401/403), and null if the server was unreachable (network/timeout/5xx).
    */
-  async function fetchMe(): Promise<boolean | null> {
+  async function fetchMe(): Promise<MeAnswer> {
     try {
       const response = await fetch('/api/auth/me', {
         signal: AbortSignal.timeout(5000),
@@ -158,39 +164,64 @@ export const useAuthStore = defineStore('auth', () => {
         const data = (await response.json()) as MeResponse
         user.value = mapMeResponseToAuthUser(data)
         cacheUser(user.value)
-        return true
+        return 'signed-in'
       } else if (response.status === 401 || response.status === 403) {
-        return false
+        return 'signed-out'
       } else if (response.status === 426) {
         // Outdated client — the update-required flow takes over. The session
         // is stale, not invalid: keep it, the forced update reloads shortly.
         void handleUpdateRequired()
-        return null
+        return 'unknown'
       } else {
-        // Server unavailable (5xx) — treat as unreachable
-        return null
+        // Server unavailable (5xx)
+        return 'unreachable'
       }
     } catch (e) {
       // Genuine network/abort errors are expected when offline or on slow
-      // connections — fall back to cached user silently.
-      // Any other error (programming bug, unexpected exception) should be
-      // logged so it doesn't disappear unnoticed.
+      // connections. Any other error (programming bug, unexpected
+      // exception) is logged so it doesn't disappear unnoticed.
       const isNetworkError =
         e instanceof DOMException && e.name === 'AbortError'
           ? true
           : e instanceof TypeError &&
             /fetch|network|failed to fetch/i.test(e.message)
-      if (!isNetworkError) {
+      if (isNetworkError) {
+        return 'unreachable'
+      } else {
         console.error('[auth] initialize() caught unexpected error:', e)
+        return 'unknown'
       }
-      return null
     }
   }
+
+  // Asks /me again, backing off, for as long as the server can't be reached
+  async function askUntilAnswered(): Promise<MeAnswer> {
+    let delayMs = FIRST_RETRY_MS
+    let answer = await fetchMe()
+    while (answer === 'unreachable') {
+      await new Promise((resolve) => setTimeout(resolve, delayMs))
+      delayMs = Math.min(delayMs * 2, LONGEST_RETRY_MS)
+      answer = await fetchMe()
+    }
+    return answer
+  }
+
+  // Callers at the same time (the app and the router) share one start
+  let starting: Promise<void> | null = null
 
   async function initialize(): Promise<void> {
     // If already initialized with a valid user, skip
     if (initialized.value && user.value) return
 
+    if (!starting) {
+      starting = start().finally(() => {
+        starting = null
+      })
+    }
+    return starting
+  }
+
+  async function start(): Promise<void> {
     const cached = getCachedUser()
 
     if (cached) {
@@ -203,23 +234,22 @@ export const useAuthStore = defineStore('auth', () => {
       return
     }
 
-    // No cache — block until the network responds so we know whether to render
-    // protected content or redirect to login.
+    // No cache — block until the server answers so we know whether to render
+    // protected content or redirect to login. A lost answer decides nothing.
     try {
       loading.value = true
-      const valid = await fetchMe()
+      const answer = await askUntilAnswered()
 
-      if (valid === true) {
+      if (answer === 'signed-in') {
         // fetchMe() already set user.value and cached the user. The
         // WebSocket connect happens in App.vue after cache hydration — the
         // connect URL's partial-vs-full sync decision needs the restored
         // cursors.
-      } else if (valid === false) {
+      } else if (answer === 'signed-out') {
         // Session truly invalid — clear cache and require re-login
         user.value = null
         clearCachedUser()
       } else {
-        // Server unreachable — no cached user, treat as logged out
         user.value = null
       }
     } finally {
@@ -242,15 +272,14 @@ export const useAuthStore = defineStore('auth', () => {
    */
   function validateInBackground(): void {
     fetchMe()
-      .then(async (valid) => {
-        if (valid === true) {
-          // Session confirmed — WebSocket already connected, nothing else to do
-        } else if (valid === false) {
+      .then(async (answer) => {
+        if (answer === 'signed-out') {
           // Session expired — full cleanup and redirect to login
           const { handleSessionExpired } = await import('@/api/sessionExpired')
           await handleSessionExpired()
         }
-        // null (network error / 5xx): keep cached state, stay connected
+        // Signed in: nothing else to do. Unreachable or unknown: keep the
+        // cached state, stay connected
       })
       .catch((e: unknown) => {
         // Unexpected error in the background validator — log but don't crash
