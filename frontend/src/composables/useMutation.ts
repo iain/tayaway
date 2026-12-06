@@ -4,6 +4,7 @@ import { useObjectPoolStore } from '@/stores/objectPool'
 import type { OptimisticRef } from '@/api/commandDb'
 import type { ApiResponse } from '@/api/client'
 import type { ObjectType, ObjectTypeMap } from '@/types/pool'
+import { once } from '@/utils/once'
 
 /**
  * The slice of the command queue handed to mutation callbacks. create/
@@ -18,8 +19,10 @@ export interface CommandEnqueuer {
     path: string,
     body?: unknown,
     // For `mutate` callers that manage their own overlays; update and
-    // destroy supply theirs
-    optimistic?: OptimisticRef | OptimisticRef[]
+    // destroy supply theirs. Such callers show their change in onStored,
+    // as create, update and destroy do (SYNC-G-101)
+    optimistic?: OptimisticRef | OptimisticRef[],
+    queueOptions?: { onStored?: () => void }
   ): Promise<ApiResponse<T>>
 }
 
@@ -33,20 +36,6 @@ function withOptimistic(
   return {
     enqueue: (method, path, body) =>
       queue.enqueue(method, path, body, optimistic, { onStored }),
-  }
-}
-
-// Runs a change once, however many times it is asked for
-function once(change: () => void): { run: () => void; ran: () => boolean } {
-  let done = false
-  return {
-    run: () => {
-      if (!done) {
-        done = true
-        change()
-      }
-    },
-    ran: () => done,
   }
 }
 

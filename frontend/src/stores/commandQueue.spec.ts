@@ -1682,6 +1682,28 @@ describe('commandQueue store — held commands', () => {
     expect(store.pendingCount).toBe(1)
   })
 
+  it('[SYNC-G-101] tells the caller once the held command is stored', async () => {
+    const store = useCommandQueueStore()
+    const order: string[] = []
+    vi.mocked(addCommand).mockImplementationOnce(async () => {
+      order.push('stored')
+      return 'cmd-held'
+    })
+
+    await store.hold(
+      'DELETE',
+      '/api/expenses/exp-1',
+      5_000,
+      undefined,
+      undefined,
+      {
+        onStored: () => order.push('shown'),
+      }
+    )
+
+    expect(order).toEqual(['stored', 'shown'])
+  })
+
   it('leaves a held command alone while its window is open', async () => {
     vi.mocked(getPendingCommands).mockResolvedValue([heldDelete(1_005_000)])
     const store = useCommandQueueStore()

@@ -51,13 +51,13 @@ describe('useUndoDelete', () => {
     vi.useRealTimers()
   })
 
-  it('removes the object from the pool immediately', () => {
+  it('removes the object from the pool', async () => {
     const pool = useObjectPoolStore()
     pool.set(makeTaskItem(), { scope: Scope.workspace('test') })
     expect(pool.get('taskItem', 'item-1')).toBeDefined()
 
     const { undoableDelete } = useUndoDelete()
-    undoableDelete({
+    await undoableDelete({
       objectType: 'taskItem',
       objectId: 'item-1',
       message: 'Item deleted',
@@ -94,8 +94,41 @@ describe('useUndoDelete', () => {
             object: expect.objectContaining({ id: 'item-1' }),
           }),
         ],
-      }
+      },
+      { onStored: expect.any(Function) }
     )
+  })
+
+  // Shown before it was stored, closing the app in between would bring the
+  // object back on the next launch
+  it('[SYNC-G-101] removes the object only once the delete is stored', async () => {
+    let store = () => {}
+    holdMock.mockImplementation(
+      (...args: unknown[]) =>
+        new Promise<string>((resolve) => {
+          const { onStored } = args[5] as { onStored: () => void }
+          store = () => {
+            onStored()
+            resolve('cmd-1')
+          }
+        })
+    )
+    const pool = useObjectPoolStore()
+    pool.set(makeTaskItem(), { scope: Scope.workspace('test') })
+
+    const { undoableDelete } = useUndoDelete()
+    const deleting = undoableDelete({
+      objectType: 'taskItem',
+      objectId: 'item-1',
+      message: 'Item deleted',
+      apiPath: '/task-lists/list-1/items/item-1',
+    })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(pool.get('taskItem', 'item-1')).toBeDefined()
+
+    store()
+    await deleting
+    expect(pool.get('taskItem', 'item-1')).toBeUndefined()
   })
 
   it('shows a toast with Undo action', async () => {

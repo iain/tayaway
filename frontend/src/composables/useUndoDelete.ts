@@ -2,15 +2,17 @@ import { useObjectPoolStore } from '@/stores/objectPool'
 import { useCommandQueueStore } from '@/stores/commandQueue'
 import { useNotificationsStore } from '@/stores/notifications'
 import type { ObjectType } from '@/types/pool'
+import { once } from '@/utils/once'
 
 const UNDO_WINDOW_MS = 5000
 
 /**
- * Provides an undo-based deletion flow: optimistically removes the object from
- * the pool, shows a toast with "Undo", and queues the DELETE at once but held
- * back until the undo window closes. Queuing at once means a reload within
- * the window keeps the delete the user already sees (SYNC-G-101); Undo takes
- * the held command back before it is ever sent.
+ * Provides an undo-based deletion flow: queues the DELETE at once but held
+ * back until the undo window closes, removes the object from the pool as
+ * soon as that command is stored, and shows a toast with "Undo". Storing
+ * first means a reload within the window keeps the delete the user already
+ * sees (SYNC-G-101); Undo takes the held command back before it is ever
+ * sent.
  */
 export function useUndoDelete() {
   async function undoableDelete(options: {
@@ -23,12 +25,12 @@ export function useUndoDelete() {
     const notifications = useNotificationsStore()
     const commandQueue = useCommandQueueStore()
 
-    const removedObjects = pool.cascadeRemove(
-      options.objectType,
-      options.objectId
-    )
+    const removedObjects = pool.cascadeOf(options.objectType, options.objectId)
     if (removedObjects.length === 0) return
 
+    const show = once(() =>
+      pool.cascadeRemove(options.objectType, options.objectId)
+    )
     // The rollback linkage rides along so a rejected delete restores the
     // objects instead of stranding the local deletion.
     let commandId: string
@@ -38,10 +40,14 @@ export function useUndoDelete() {
         options.apiPath,
         UNDO_WINDOW_MS,
         undefined,
-        { kind: 'destroy', removed: removedObjects }
+        { kind: 'destroy', removed: removedObjects },
+        { onStored: show.run }
       )
+      show.run()
     } catch {
-      pool.restore(removedObjects)
+      if (show.ran()) {
+        pool.restore(removedObjects)
+      }
       notifications.showError(
         "Couldn't delete: this device couldn't save the change."
       )

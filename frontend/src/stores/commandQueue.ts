@@ -656,13 +656,14 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   }
 
   // Store a command now and send it after `delayMs`, unless cancelHeld
-  // takes it back first.
+  // takes it back first. onStored works as in enqueue.
   async function hold(
     method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
     path: string,
     delayMs: number,
     body?: unknown,
-    optimistic?: OptimisticRef | OptimisticRef[]
+    optimistic?: OptimisticRef | OptimisticRef[],
+    queueOptions: { onStored?: () => void } = {}
   ): Promise<string> {
     const commandId = await addCommand({
       method,
@@ -677,6 +678,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     heldUntil.set(commandId, Date.now() + delayMs)
     pendingCount.value++
     setState(commandId, 'queued')
+    queueOptions.onStored?.()
     const destroyedIds = destroyedIdsOf(optimisticRefs(optimistic))
     if (destroyedIds.length > 0) {
       useObjectPoolStore().markPendingDestroy(destroyedIds)

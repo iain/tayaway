@@ -5,6 +5,7 @@ import { useObjectPoolStore } from './objectPool'
 import { useAuthStore } from './auth'
 import type { PoolApiResponse } from '@/types/pool'
 import type { OptimisticRef } from '@/api/commandDb'
+import { once } from '@/utils/once'
 
 // Links each transfer's overlay to the command, so the queue clears them
 // when it is confirmed and rolls them back if it is rejected.
@@ -69,38 +70,20 @@ export const useSettlementsStore = defineStore('settlements', () => {
     expectedAmount: number
     underlyingTransferIds: string[]
   }) {
-    const pool = useObjectPoolStore()
     const auth = useAuthStore()
-    const optimisticPaidAt = nowIso()
     // Stamp paidByUserId optimistically so the row jumps straight into
     // "Recently settled" with the right "Marked by you" attribution; the
     // server is still authoritative once the response lands.
-    const pendingIds = args.underlyingTransferIds.map((id) =>
-      pool.addPending('settlementTransfer', id, {
-        paidAt: optimisticPaidAt,
-        paidByUserId: auth.currentUserId,
-      })
+    await markTransfers(
+      'Failed to settle up',
+      args.underlyingTransferIds,
+      { paidAt: nowIso(), paidByUserId: auth.currentUserId },
+      `/settlements/net-transfers/mark-paid?workspace_id=${encodeURIComponent(args.workspaceId)}`,
+      {
+        counterparty: args.counterpartyUserId,
+        expected_amount: args.expectedAmount,
+      }
     )
-
-    try {
-      await mutate('Failed to settle up', (commandQueue) =>
-        commandQueue.enqueue<PoolApiResponse>(
-          'PUT',
-          `/settlements/net-transfers/mark-paid?workspace_id=${encodeURIComponent(args.workspaceId)}`,
-          {
-            counterparty: args.counterpartyUserId,
-            expected_amount: args.expectedAmount,
-          },
-          transferRefs(args.underlyingTransferIds, pendingIds)
-        )
-      )
-    } catch (e) {
-      // mutate() swallows CommandQueuedError into a queued: true return; any
-      // error reaching this catch is a real server rejection (4xx/5xx), so
-      // roll the optimistic state back.
-      for (const id of pendingIds) pool.removePending(id)
-      throw e
-    }
   }
 
   /**
@@ -115,26 +98,53 @@ export const useSettlementsStore = defineStore('settlements', () => {
     counterpartyUserId: string
     underlyingTransferIds: string[]
   }) {
-    const pool = useObjectPoolStore()
-    const pendingIds = args.underlyingTransferIds.map((id) =>
-      pool.addPending('settlementTransfer', id, {
-        paidAt: null,
-        paidByUserId: null,
-      })
+    await markTransfers(
+      'Failed to unmark settlement',
+      args.underlyingTransferIds,
+      { paidAt: null, paidByUserId: null },
+      `/settlements/net-transfers/mark-unpaid?workspace_id=${encodeURIComponent(args.workspaceId)}`,
+      {
+        counterparty: args.counterpartyUserId,
+        transfer_ids: args.underlyingTransferIds,
+      }
     )
+  }
+
+  // Overlays every transfer once the command is stored (SYNC-G-101) and
+  // rolls them all back if the server rejects it
+  async function markTransfers(
+    errorMessage: string,
+    transferIds: string[],
+    changes: { paidAt: string | null; paidByUserId: string | null },
+    path: string,
+    body: unknown
+  ) {
+    const pool = useObjectPoolStore()
+    const pendingIds = transferIds.map(() => pool.newPendingId())
+    const show = once(() => {
+      transferIds.forEach((id, i) => {
+        pool.addPending(
+          'settlementTransfer',
+          id,
+          changes,
+          undefined,
+          pendingIds[i]
+        )
+      })
+    })
 
     try {
-      await mutate('Failed to unmark settlement', (commandQueue) =>
+      // mutate() swallows CommandQueuedError into a queued: true return
+      await mutate(errorMessage, (commandQueue) =>
         commandQueue.enqueue<PoolApiResponse>(
           'PUT',
-          `/settlements/net-transfers/mark-unpaid?workspace_id=${encodeURIComponent(args.workspaceId)}`,
-          {
-            counterparty: args.counterpartyUserId,
-            transfer_ids: args.underlyingTransferIds,
-          },
-          transferRefs(args.underlyingTransferIds, pendingIds)
+          path,
+          body,
+          transferRefs(transferIds, pendingIds),
+          { onStored: show.run }
         )
       )
+      show.run()
     } catch (e) {
       for (const id of pendingIds) pool.removePending(id)
       throw e
