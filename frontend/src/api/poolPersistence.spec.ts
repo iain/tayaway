@@ -40,8 +40,7 @@ function flushIdleCallbacks(): void {
 
 vi.mock('@/api/poolDb', () => ({
   CACHE_VERSION: 11,
-  saveObjects: vi.fn().mockResolvedValue(undefined),
-  removeObjects: vi.fn().mockResolvedValue(undefined),
+  writeObjects: vi.fn().mockResolvedValue(undefined),
   savePendingUpdates: vi.fn().mockResolvedValue(undefined),
   replaceScope: vi.fn().mockResolvedValue(undefined),
   clearScope: vi.fn().mockResolvedValue(undefined),
@@ -94,6 +93,14 @@ vi.mock('@/stores/auth', () => ({
   useAuthStore: vi.fn(() => ({ currentUserId: 'user-1' })),
 }))
 
+// Flushes that wrote something; an empty buffer still makes an empty call
+function objectWrites(): unknown[][] {
+  return vi
+    .mocked(poolDb.writeObjects)
+    .mock.calls.map(([writes]) => writes)
+    .filter((writes) => writes.length > 0)
+}
+
 // Dispatch a real visibilitychange event after setting visibilityState so the
 // handler can read document.visibilityState correctly
 function triggerVisibilityChange(state: 'hidden' | 'visible'): void {
@@ -110,8 +117,7 @@ describe('poolPersistence — visibilitychange flush', () => {
     vi.useFakeTimers()
     // Install the polyfill after useFakeTimers() so it isn't overridden
     installIdlePolyfill()
-    vi.mocked(poolDb.saveObjects).mockReset().mockResolvedValue(undefined)
-    vi.mocked(poolDb.removeObjects).mockReset().mockResolvedValue(undefined)
+    vi.mocked(poolDb.writeObjects).mockReset().mockResolvedValue(undefined)
     vi.mocked(onPoolChange).mockReset()
 
     Object.defineProperty(document, 'visibilityState', {
@@ -178,7 +184,7 @@ describe('poolPersistence — visibilitychange flush', () => {
     })
 
     // The debounce timer is now active — saveObjects has NOT been called yet
-    expect(poolDb.saveObjects).not.toHaveBeenCalled()
+    expect(poolDb.writeObjects).not.toHaveBeenCalled()
 
     // Simulate the page becoming hidden before the 500ms timer fires
     triggerVisibilityChange('hidden')
@@ -187,14 +193,18 @@ describe('poolPersistence — visibilitychange flush', () => {
     await Promise.resolve()
     await Promise.resolve()
 
-    expect(poolDb.saveObjects).toHaveBeenCalledTimes(1)
-    expect(poolDb.saveObjects).toHaveBeenCalledWith(Scope.workspace('ws-1'), [
-      expect.objectContaining({ id: 'evt-1', objectType: 'event' }),
+    expect(poolDb.writeObjects).toHaveBeenCalledTimes(1)
+    expect(poolDb.writeObjects).toHaveBeenCalledWith([
+      {
+        kind: 'put',
+        scope: Scope.workspace('ws-1'),
+        object: expect.objectContaining({ id: 'evt-1', objectType: 'event' }),
+      },
     ])
 
     // Advancing the full timer should not trigger a second write
     await vi.advanceTimersByTimeAsync(500)
-    expect(poolDb.saveObjects).toHaveBeenCalledTimes(1)
+    expect(poolDb.writeObjects).toHaveBeenCalledTimes(1)
   })
 
   it('does not flush when page becomes visible', async () => {
@@ -224,7 +234,7 @@ describe('poolPersistence — visibilitychange flush', () => {
     await Promise.resolve()
 
     // Debounce still pending — no write yet
-    expect(poolDb.saveObjects).not.toHaveBeenCalled()
+    expect(poolDb.writeObjects).not.toHaveBeenCalled()
   })
 
   it('defers writes via requestIdleCallback after the 500ms debounce', async () => {
@@ -250,7 +260,7 @@ describe('poolPersistence — visibilitychange flush', () => {
     // After the 500ms debounce fires, the write is pending as an idle callback —
     // not yet executed.
     await vi.advanceTimersByTimeAsync(500)
-    expect(poolDb.saveObjects).not.toHaveBeenCalled()
+    expect(poolDb.writeObjects).not.toHaveBeenCalled()
     expect(idleCallbacks.size).toBe(1)
 
     // Once the browser becomes idle, the write executes.
@@ -258,9 +268,13 @@ describe('poolPersistence — visibilitychange flush', () => {
     await Promise.resolve()
     await Promise.resolve()
 
-    expect(poolDb.saveObjects).toHaveBeenCalledTimes(1)
-    expect(poolDb.saveObjects).toHaveBeenCalledWith(Scope.workspace('ws-1'), [
-      expect.objectContaining({ id: 'evt-3', objectType: 'event' }),
+    expect(poolDb.writeObjects).toHaveBeenCalledTimes(1)
+    expect(poolDb.writeObjects).toHaveBeenCalledWith([
+      {
+        kind: 'put',
+        scope: Scope.workspace('ws-1'),
+        object: expect.objectContaining({ id: 'evt-3', objectType: 'event' }),
+      },
     ])
   })
 
@@ -287,20 +301,20 @@ describe('poolPersistence — visibilitychange flush', () => {
     // Advance past debounce — idle callback is now registered but not yet run
     await vi.advanceTimersByTimeAsync(500)
     expect(idleCallbacks.size).toBe(1)
-    expect(poolDb.saveObjects).not.toHaveBeenCalled()
+    expect(poolDb.writeObjects).not.toHaveBeenCalled()
 
-    // Page becomes hidden — should flush immediately, cancelling the idle callback
     triggerVisibilityChange('hidden')
-
     await Promise.resolve()
     await Promise.resolve()
+    expect(objectWrites()).toHaveLength(1)
 
-    expect(poolDb.saveObjects).toHaveBeenCalledTimes(1)
-    // The idle callback should have been cancelled — flushing again should be a no-op
-    expect(idleCallbacks.size).toBe(0)
+    // The idle callback still due finds nothing left to write
+    flushIdleCallbacks()
+    await Promise.resolve()
+    expect(objectWrites()).toHaveLength(1)
   })
 
-  it('cancels the idle callback on stopPersisting', async () => {
+  it('writes nothing buffered once stopped, even when the idle callback runs', async () => {
     let capturedPoolChangeHandler: ((change: PoolChange) => void) | null = null
     vi.mocked(onPoolChange).mockImplementation((handler) => {
       capturedPoolChangeHandler = handler
@@ -324,10 +338,10 @@ describe('poolPersistence — visibilitychange flush', () => {
     expect(idleCallbacks.size).toBe(1)
 
     stopPersisting()
+    flushIdleCallbacks()
+    await Promise.resolve()
 
-    expect(idleCallbacks.size).toBe(0)
-    // No writes should have happened
-    expect(poolDb.saveObjects).not.toHaveBeenCalled()
+    expect(objectWrites()).toEqual([])
   })
 })
 
@@ -344,7 +358,7 @@ describe('poolPersistence — multi-workspace scope routing', () => {
       .mockImplementation((h) => {
         capturedHandler = h
       })
-    vi.mocked(poolDb.saveObjects).mockReset().mockResolvedValue(undefined)
+    vi.mocked(poolDb.writeObjects).mockReset().mockResolvedValue(undefined)
     vi.mocked(poolDb.replaceScope).mockReset().mockResolvedValue(undefined)
     vi.mocked(poolDb.clearAll).mockReset().mockResolvedValue(undefined)
     // Pin a stable websocket store instance so per-test overrides in this
@@ -396,11 +410,17 @@ describe('poolPersistence — multi-workspace scope routing', () => {
     await Promise.resolve()
     await Promise.resolve()
 
-    expect(poolDb.saveObjects).toHaveBeenCalledWith(Scope.personal(), [
-      expect.objectContaining({ id: 'note-1' }),
-    ])
-    expect(poolDb.saveObjects).toHaveBeenCalledWith(Scope.workspace('ws-1'), [
-      expect.objectContaining({ id: 'evt-A' }),
+    expect(poolDb.writeObjects).toHaveBeenCalledWith([
+      {
+        kind: 'put',
+        scope: Scope.personal(),
+        object: expect.objectContaining({ id: 'note-1' }),
+      },
+      {
+        kind: 'put',
+        scope: Scope.workspace('ws-1'),
+        object: expect.objectContaining({ id: 'evt-A' }),
+      },
     ])
   })
 
@@ -439,7 +459,7 @@ describe('poolPersistence — multi-workspace scope routing', () => {
     await Promise.resolve()
     await Promise.resolve()
 
-    expect(poolDb.saveObjects).toHaveBeenCalled()
+    expect(poolDb.writeObjects).toHaveBeenCalled()
     expect(poolDb.saveSyncedAt).toHaveBeenCalledWith(
       Scope.workspace('ws-1'),
       '2026-07-12T10:00:00.000Z'
@@ -493,7 +513,7 @@ describe('poolPersistence — multi-workspace scope routing', () => {
       serverScopeOf: vi.fn(() => 'user:u1'),
       getCursor: vi.fn(() => cursor),
     } as unknown as ReturnType<typeof useWebSocketStore>)
-    vi.mocked(poolDb.saveObjects).mockImplementationOnce(async () => {
+    vi.mocked(poolDb.writeObjects).mockImplementationOnce(async () => {
       cursor = 'cursor-8'
     })
 
@@ -560,11 +580,15 @@ describe('poolPersistence — multi-workspace scope routing', () => {
     await Promise.resolve()
     await Promise.resolve()
 
-    expect(poolDb.saveObjects).toHaveBeenCalledWith(Scope.workspace('ws-1'), [
-      expect.objectContaining({
-        id: 'evt-A',
-        updatedAt: '2026-01-02T00:00:00.000Z',
-      }),
+    expect(poolDb.writeObjects).toHaveBeenCalledWith([
+      {
+        kind: 'put',
+        scope: Scope.workspace('ws-1'),
+        object: expect.objectContaining({
+          id: 'evt-A',
+          updatedAt: '2026-01-02T00:00:00.000Z',
+        }),
+      },
     ])
   })
 

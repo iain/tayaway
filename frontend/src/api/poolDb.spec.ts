@@ -171,6 +171,33 @@ describe('poolDb', () => {
   })
 
   describe('loadMeta', () => {
+    // The keys are a stored format: a new build reads what an older one wrote
+    it('reads meta rows as earlier builds wrote them', async () => {
+      await poolDb.loadMeta()
+      const db = await openAt(4)
+      await putRows(db, 'meta', [
+        { key: 'cacheVersion', cacheVersion: poolDb.CACHE_VERSION },
+        { key: 'syncedAt:workspace:ws-1', syncedAt: 't1' },
+        { key: 'fullSyncedAt:workspace:ws-1', syncedAt: 't2' },
+        {
+          key: 'cursor:workspace:ws-1',
+          serverScope: 'workspace:ws-1',
+          cursor: 'c1',
+        },
+      ])
+      db.close()
+
+      const ws1 = Scope.workspace('ws-1')
+      expect(await poolDb.loadMeta()).toEqual({
+        cacheVersion: poolDb.CACHE_VERSION,
+        syncedAt: new Map([[ws1, 't1']]),
+        fullSyncedAt: new Map([[ws1, 't2']]),
+        cursors: new Map([
+          [ws1, { serverScope: 'workspace:ws-1', cursor: 'c1' }],
+        ]),
+      })
+    })
+
     it('skips rows it cannot read', async () => {
       await poolDb.saveSyncedAt(Scope.personal(), 't-personal')
       const db = await openAt(4)

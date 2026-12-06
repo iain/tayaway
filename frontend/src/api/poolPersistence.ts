@@ -20,78 +20,36 @@ const PRIORITY_TYPES: ObjectType[] = ['member', 'workspace', 'event']
 
 // Remaining types, in a sensible dependency order so parent objects always
 // arrive in the pool before their children.
+// Stryker disable next-line MethodExpression: loading a type twice imports nothing new
 const DEFERRED_TYPES: ObjectType[] = OBJECT_TYPES.filter(
   (t) => !PRIORITY_TYPES.includes(t)
 )
 
-interface PendingSave {
-  scope: Scope
-  object: PoolObject
-}
+type PutWrite = Extract<poolDb.ObjectWrite, { kind: 'put' }>
 
-interface PendingRemove {
-  scope: Scope
-  objectType: string
-  id: string
-}
-
-let debounceTimer: ReturnType<typeof setTimeout> | null = null
-let idleCallbackHandle: number | null = null
-let pendingDebounceTimer: ReturnType<typeof setTimeout> | null = null
-let pendingSaves: PendingSave[] = []
-let pendingRemoves: PendingRemove[] = []
-let changeHandler: ((change: PoolChange) => void) | null = null
-let pageHideHandler: (() => void) | null = null
+let flushTimer: ReturnType<typeof setTimeout> | undefined
+let pendingFlushTimer: ReturnType<typeof setTimeout> | undefined
+let pendingWrites: poolDb.ObjectWrite[] = []
+let stopListening: (() => void) | null = null
 
 async function flushWrites(): Promise<void> {
-  if (idleCallbackHandle !== null) {
-    if (typeof cancelIdleCallback === 'function') {
-      cancelIdleCallback(idleCallbackHandle)
-    } else {
-      clearTimeout(idleCallbackHandle)
-    }
-    idleCallbackHandle = null
-  }
-  const saves = pendingSaves
-  const removes = pendingRemoves
-  pendingSaves = []
-  pendingRemoves = []
-  debounceTimer = null
+  const writes = pendingWrites
+  pendingWrites = []
 
   try {
-    const writes: Promise<unknown>[] = []
-
-    const savesByScope = new Map<Scope, PoolObject[]>()
-    for (const s of saves) {
-      const bucket = savesByScope.get(s.scope) ?? []
-      bucket.push(s.object)
-      savesByScope.set(s.scope, bucket)
-    }
     // As of these objects: a message applied while they are written moves
     // the cursor, but its objects wait for the next flush
-    const syncState = [...savesByScope.keys()].map((scope) => ({
+    const savedScopes = new Set<Scope>()
+    for (const write of writes) {
+      if (write.kind === 'put') savedScopes.add(write.scope)
+    }
+    const syncState = [...savedScopes].map((scope) => ({
       scope,
       syncedAt: syncedAtFor(scope),
       cursor: storedCursorFor(scope),
     }))
-    for (const [scope, objs] of savesByScope) {
-      writes.push(poolDb.saveObjects(scope, objs))
-    }
 
-    const removesByScope = new Map<
-      Scope,
-      { objectType: string; id: string }[]
-    >()
-    for (const r of removes) {
-      const bucket = removesByScope.get(r.scope) ?? []
-      bucket.push({ objectType: r.objectType, id: r.id })
-      removesByScope.set(r.scope, bucket)
-    }
-    for (const [scope, entries] of removesByScope) {
-      writes.push(poolDb.removeObjects(scope, entries))
-    }
-
-    if (writes.length > 0) await Promise.all(writes)
+    await poolDb.writeObjects(writes)
 
     // Persist the sync cursor only after the objects it describes are
     // written: cold starts trust it for partial syncs, and a cursor that
@@ -102,6 +60,7 @@ async function flushWrites(): Promise<void> {
       persistCursor(scope, cursor)
     }
   } catch (e) {
+    // Stryker disable next-line StringLiteral: logging only
     console.warn('Failed to persist pool objects to IndexedDB', e)
   }
 }
@@ -116,43 +75,47 @@ function plainPendingUpdates(): Map<string, PendingUpdate[]> {
 }
 
 function schedulePendingFlush(): void {
-  if (pendingDebounceTimer) return
-  pendingDebounceTimer = setTimeout(async () => {
-    pendingDebounceTimer = null
-    try {
-      await poolDb.savePendingUpdates(plainPendingUpdates())
-    } catch (e) {
+  if (pendingFlushTimer) return
+  pendingFlushTimer = setTimeout(() => {
+    pendingFlushTimer = undefined
+    // Stryker disable next-line BlockStatement,StringLiteral: logging only
+    poolDb.savePendingUpdates(plainPendingUpdates()).catch((e) => {
       console.warn('Failed to persist pending updates to IndexedDB', e)
-    }
+    })
   }, 500)
 }
 
-function scheduleFlush(): void {
-  if (debounceTimer) return
-  debounceTimer = setTimeout(() => {
-    debounceTimer = null
-    // Defer the write to an idle period so IndexedDB I/O doesn't compete with
-    // active user interactions. Falls back to an immediate async call for
-    // environments without requestIdleCallback (Safari < 16, test envs, etc.).
-    if (typeof requestIdleCallback === 'function') {
-      idleCallbackHandle = requestIdleCallback(flushWrites, { timeout: 2000 })
-    } else {
-      idleCallbackHandle = setTimeout(flushWrites, 0) as unknown as number
-    }
-  }, 500)
-}
-
-function syncedAtFor(scope: Scope): string | null {
-  const wsId = Scope.workspaceId(scope)
-  if (wsId) {
-    return useWebSocketStore().getSyncedAt(wsId) ?? null
+// Defers a write to an idle period so IndexedDB I/O doesn't compete with
+// user interactions. Safari has no requestIdleCallback.
+function whenIdle(callback: () => void): void {
+  if (typeof requestIdleCallback === 'function') {
+    requestIdleCallback(callback, { timeout: 2000 })
   } else {
-    return null
+    setTimeout(callback, 0)
   }
 }
 
-function persistSyncedAt(scope: Scope, syncedAt: string | null): void {
+function scheduleFlush(): void {
+  // Stryker disable next-line ConditionalExpression: one timer however many changes; another would find the buffer empty
+  if (flushTimer) return
+  flushTimer = setTimeout(() => {
+    flushTimer = undefined
+    whenIdle(() => void flushWrites())
+  }, 500)
+}
+
+function syncedAtFor(scope: Scope): string | undefined {
+  const wsId = Scope.workspaceId(scope)
+  // Stryker disable next-line ConditionalExpression: the socket store keeps no sync time for the personal scope
+  if (wsId) {
+    return useWebSocketStore().getSyncedAt(wsId)
+  }
+  return undefined
+}
+
+function persistSyncedAt(scope: Scope, syncedAt: string | undefined): void {
   if (!syncedAt) return
+  // Stryker disable next-line BlockStatement,StringLiteral: logging only
   poolDb.saveSyncedAt(scope, syncedAt).catch((e) => {
     console.warn('Failed to persist syncedAt to IndexedDB', e)
   })
@@ -164,6 +127,7 @@ function persistCursor(
   cursor: poolDb.StoredCursor | undefined
 ): void {
   if (!cursor) return
+  // Stryker disable next-line BlockStatement,StringLiteral: logging only
   poolDb.saveCursor(scope, cursor.serverScope, cursor.cursor).catch((e) => {
     console.warn('Failed to persist the sync cursor to IndexedDB', e)
   })
@@ -197,17 +161,13 @@ async function loadFromCache(): Promise<void> {
     // represent commands still in the queue — the replay's rollback needs
     // their ids registered, and the user's offline changes must be visible
     // — regardless of how the object cache races the first sync.
-    const pendingUpdates = await poolDb.loadPendingUpdatesFromDb()
-    if (pendingUpdates.size > 0) {
-      pool.restorePendingUpdates(pendingUpdates)
-    }
+    pool.restorePendingUpdates(await poolDb.loadPendingUpdatesFromDb())
 
     // Read from localStorage directly — the workspace store selects only
     // after this load (restoreFromCache) or on the socket's authenticated
     // message
     const expectedWorkspaceId = localStorage.getItem(WORKSPACE_ID_STORAGE_KEY)
     if (!expectedWorkspaceId) return
-    if (wsStore.hasSynced) return // Server already sent authoritative data
 
     const workspaceScopeKey = Scope.workspace(expectedWorkspaceId)
     const workspaceSyncedAt = syncedAt.get(workspaceScopeKey) ?? null
@@ -276,9 +236,10 @@ function persistReplaceScope(scope: Scope, objects: PoolObject[]): void {
   // authoritative and would race with stale buffered saves/removes. The
   // dropped saves are reconciled against the pool after the replace lands
   // (below), so a newer broadcast copy buffered mid-replace isn't lost.
-  const droppedSaves = pendingSaves.filter((s) => s.scope === scope)
-  pendingSaves = pendingSaves.filter((s) => s.scope !== scope)
-  pendingRemoves = pendingRemoves.filter((r) => r.scope !== scope)
+  const droppedSaves = pendingWrites.filter(
+    (write): write is PutWrite => write.scope === scope && write.kind === 'put'
+  )
+  pendingWrites = pendingWrites.filter((write) => write.scope !== scope)
 
   // A replace comes from a full sync, whose timestamps the websocket store
   // recorded before applying — persist them atomically with the objects so
@@ -286,6 +247,7 @@ function persistReplaceScope(scope: Scope, objects: PoolObject[]): void {
   let syncedAt: string | undefined
   let fullSyncedAt: string | undefined
   const wsId = Scope.workspaceId(scope)
+  // Stryker disable next-line ConditionalExpression: the socket store keeps no sync time for the personal scope
   if (wsId) {
     const wsStore = useWebSocketStore()
     syncedAt = wsStore.getSyncedAt(wsId) ?? undefined
@@ -306,56 +268,45 @@ function persistReplaceScope(scope: Scope, objects: PoolObject[]): void {
       // newer-wins), so re-buffer whatever it holds now. Objects the
       // replace dropped entirely are gone from the pool and stay gone.
       const pool = useObjectPoolStore()
-      let reBuffered = false
       for (const dropped of droppedSaves) {
         const current = pool.getServer(
           dropped.object.objectType,
           dropped.object.id
         )
         if (current) {
-          pendingSaves.push({ scope, object: current })
-          reBuffered = true
+          pendingWrites.push({ kind: 'put', scope, object: current })
         }
       }
-      if (reBuffered) {
-        scheduleFlush()
-      }
+      scheduleFlush()
     })
+    // Stryker disable next-line ArrowFunction,StringLiteral: logging only
     .catch((e) => console.warn('Failed to replace scope in IndexedDB', e))
 }
 
 function startPersisting(): void {
-  if (changeHandler) return
+  if (stopListening) return
 
-  changeHandler = (change: PoolChange) => {
+  const onChange = (change: PoolChange) => {
     if (change.type === 'replaceScope') {
       persistReplaceScope(change.scope, change.objects)
-      return
-    }
-
-    if (change.type === 'clearScope') {
-      // Don't touch the IDB cache here — clearScope is used to free the
-      // in-memory pool on a workspace switch, but the cache must survive
-      // so a switch-back can rehydrate the previous workspace's data
-      // without round-tripping through the server for everything that
-      // hasn't changed. Cache clearing for genuine workspace removal goes
-      // through replaceScope or an explicit clearAll instead.
-      return
-    }
-
-    if (change.type === 'import') {
+    } else if (change.type === 'import') {
       for (const object of change.objects) {
-        pendingSaves.push({ scope: change.scope, object })
+        pendingWrites.push({ kind: 'put', scope: change.scope, object })
       }
       scheduleFlush()
       schedulePendingFlush()
     } else if (change.type === 'set') {
-      pendingSaves.push({ scope: change.scope, object: change.object })
+      pendingWrites.push({
+        kind: 'put',
+        scope: change.scope,
+        object: change.object,
+      })
       scheduleFlush()
       schedulePendingFlush()
     } else if (change.type === 'remove') {
       for (const scope of change.scopes) {
-        pendingRemoves.push({
+        pendingWrites.push({
+          kind: 'delete',
           scope,
           objectType: change.objectType,
           id: change.id,
@@ -364,53 +315,41 @@ function startPersisting(): void {
       scheduleFlush()
       schedulePendingFlush()
     }
+    // A clearScope leaves the cache alone: it frees the in-memory pool on a
+    // workspace switch, and the cache must survive so a switch-back can
+    // rehydrate without refetching everything that hasn't changed. Genuine
+    // workspace removal goes through replaceScope or clearAll.
   }
 
-  onPoolChange(changeHandler)
-
-  // Flush any debounced writes when the page becomes hidden so we don't
-  // lose them if the tab is backgrounded, frozen for bfcache, or closed.
-  pageHideHandler = () => {
-    if (document.visibilityState !== 'hidden') return
-    if (debounceTimer === null && idleCallbackHandle === null) return
-    if (debounceTimer !== null) {
-      clearTimeout(debounceTimer)
-      debounceTimer = null
+  // Flush buffered writes when the page becomes hidden so they aren't lost
+  // if the tab is backgrounded, frozen for bfcache, or closed
+  const onHide = () => {
+    if (document.visibilityState === 'hidden') {
+      void flushWrites()
     }
-    void flushWrites()
   }
-  document.addEventListener('visibilitychange', pageHideHandler)
-  window.addEventListener('pagehide', pageHideHandler)
+
+  onPoolChange(onChange)
+  document.addEventListener('visibilitychange', onHide)
+  window.addEventListener('pagehide', onHide)
+  stopListening = () => {
+    offPoolChange(onChange)
+    document.removeEventListener('visibilitychange', onHide)
+    // Stryker disable next-line StringLiteral: a leftover listener flushes a buffer stop emptied
+    window.removeEventListener('pagehide', onHide)
+  }
 }
 
+// A flush already waiting for idle time finds empty buffers
 function stopPersisting(): void {
-  if (changeHandler) {
-    offPoolChange(changeHandler)
-    changeHandler = null
-  }
-  if (pageHideHandler) {
-    document.removeEventListener('visibilitychange', pageHideHandler)
-    window.removeEventListener('pagehide', pageHideHandler)
-    pageHideHandler = null
-  }
-  if (debounceTimer) {
-    clearTimeout(debounceTimer)
-    debounceTimer = null
-  }
-  if (idleCallbackHandle !== null) {
-    if (typeof cancelIdleCallback === 'function') {
-      cancelIdleCallback(idleCallbackHandle)
-    } else {
-      clearTimeout(idleCallbackHandle)
-    }
-    idleCallbackHandle = null
-  }
-  if (pendingDebounceTimer) {
-    clearTimeout(pendingDebounceTimer)
-    pendingDebounceTimer = null
-  }
-  pendingSaves = []
-  pendingRemoves = []
+  stopListening?.()
+  stopListening = null
+  // Stryker disable next-line CallExpression: a flush after stop finds the buffer empty
+  clearTimeout(flushTimer)
+  flushTimer = undefined
+  clearTimeout(pendingFlushTimer)
+  pendingFlushTimer = undefined
+  pendingWrites = []
 }
 
 /**

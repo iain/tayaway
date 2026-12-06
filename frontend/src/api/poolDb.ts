@@ -121,32 +121,31 @@ function toKey(scope: Scope, objectType: string, id: string): string {
   return `${scope}::${objectType}:${id}`
 }
 
-export async function saveObjects(
-  scope: Scope,
-  objects: PoolObject[]
-): Promise<void> {
-  const db = await getDb()
-  const tx = db.transaction('objects', 'readwrite')
-  for (const obj of objects) {
-    tx.store.put({
-      key: toKey(scope, obj.objectType, obj.id),
-      scope,
-      objectType: obj.objectType,
-      id: obj.id,
-      data: obj,
-    })
+export type ObjectWrite =
+  | { kind: 'put'; scope: Scope; object: PoolObject }
+  | { kind: 'delete'; scope: Scope; objectType: string; id: string }
+
+function stored(scope: Scope, object: PoolObject): StoredObject {
+  return {
+    key: toKey(scope, object.objectType, object.id),
+    scope,
+    objectType: object.objectType,
+    id: object.id,
+    data: object,
   }
-  await tx.done
 }
 
-export async function removeObjects(
-  scope: Scope,
-  entries: { objectType: string; id: string }[]
-): Promise<void> {
+// In order, in one transaction: an object removed and brought back before
+// a flush must end up stored
+export async function writeObjects(writes: ObjectWrite[]): Promise<void> {
   const db = await getDb()
   const tx = db.transaction('objects', 'readwrite')
-  for (const entry of entries) {
-    tx.store.delete(toKey(scope, entry.objectType, entry.id))
+  for (const write of writes) {
+    if (write.kind === 'put') {
+      tx.store.put(stored(write.scope, write.object))
+    } else {
+      tx.store.delete(toKey(write.scope, write.objectType, write.id))
+    }
   }
   await tx.done
 }
@@ -187,13 +186,7 @@ export async function replaceScope(
   }
 
   for (const obj of objects) {
-    objectStore.put({
-      key: toKey(scope, obj.objectType, obj.id),
-      scope,
-      objectType: obj.objectType,
-      id: obj.id,
-      data: obj,
-    })
+    objectStore.put(stored(scope, obj))
   }
 
   tx.objectStore('meta').put({
@@ -214,6 +207,7 @@ export async function replaceScope(
   }
   // A replace without a cursor (a first load's first part) leaves none: an
   // older one no longer describes what is stored
+  // Stryker disable next-line ConditionalExpression: a cursor row without a cursor reads as none
   if (pullCursor) {
     tx.objectStore('meta').put({
       key: `${CURSOR_META_PREFIX}${scope}`,

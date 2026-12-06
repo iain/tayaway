@@ -128,7 +128,10 @@ const commands = [
         `save(${scope}, ${JSON.stringify(objects)})`,
         (model) =>
           objects.forEach((o) => model.objects.set(keyOf(scope, o), o)),
-        () => poolDb.saveObjects(scope, objects)
+        () =>
+          poolDb.writeObjects(
+            objects.map((object) => ({ kind: 'put', scope, object }))
+          )
       )
     ),
   fc.tuple(scopeArb, objectArb).map(([scope, o]) =>
@@ -136,7 +139,9 @@ const commands = [
       `remove(${scope}, ${o.objectType}:${o.id})`,
       (model) => model.objects.delete(keyOf(scope, o)),
       () =>
-        poolDb.removeObjects(scope, [{ objectType: o.objectType, id: o.id }])
+        poolDb.writeObjects([
+          { kind: 'delete', scope, objectType: o.objectType, id: o.id },
+        ])
     )
   ),
   fc
