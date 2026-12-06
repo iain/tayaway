@@ -12,8 +12,12 @@ RSpec.describe Sync::Pull do
     TestFactories.workspace_membership(workspace: workspace, user: user, role: "admin")
   end
 
+  def call(scope: self.scope, cursor: nil, user_id: user[:id], client_id: nil, verify: false, now: Time.now)
+    described_class.call(scope: scope, cursor: cursor, user_id: user_id, client_id: client_id, verify: verify, now: now)
+  end
+
   def pull(cursor, scope_name = scope, now: Time.now)
-    described_class.call(scope: scope_name, cursor: cursor, user_id: user[:id], now: now).value!
+    call(scope: scope_name, cursor: cursor, now: now).value!
   end
 
   def object_ids(message, type)
@@ -37,7 +41,7 @@ RSpec.describe Sync::Pull do
 
     message = pull(cursor)
 
-    expect(message).to include(from: cursor, reset: false)
+    expect(message).to include(type: "sync", scope: scope, from: cursor, reset: false)
     expect(object_ids(message, "taskList")).to eq([added[:id].to_s])
   end
 
@@ -62,7 +66,7 @@ RSpec.describe Sync::Pull do
     DB.run("SET LOCAL sync.mutation_id = '6'")
     DB[:task_lists].where(id: list[:id]).update(name: "Renamed by a later mutation")
 
-    message = described_class.call(scope: scope, cursor: cursor, user_id: user[:id], client_id: client_id).value!
+    message = call(cursor: cursor, client_id: client_id).value!
 
     expect(message[:confirmedMutations]).to eq([5, 6])
   end
@@ -71,7 +75,7 @@ RSpec.describe Sync::Pull do
     TestFactories.task_list(workspace: workspace, user: user)
     cursor = pull(nil)[:to]
 
-    message = described_class.call(scope: scope, cursor: cursor, user_id: user[:id], verify: true).value!
+    message = call(cursor: cursor, verify: true).value!
 
     full = pull(nil)
     expect(message[:checksum]).to eq(Sync::Checksum.of(full[:objects]))
@@ -170,6 +174,15 @@ RSpec.describe Sync::Pull do
 
       expect(pull(cursor)[:reset]).to be(true)
     end
+
+    it "naming another scope, even with this scope's epoch and number" do
+      fields = Sync::Cursor.decode(pull(nil)[:to])
+      elsewhere = Sync::Cursor.encode(scope: "workspace:#{SecureRandom.uuid}", epoch: fields.epoch, seq: fields.seq,
+                                      full_due_at: fields.full_due_at
+      )
+
+      expect(pull(elsewhere)[:reset]).to be(true)
+    end
   end
 
   it "keeps the full-sync due time across partial pulls" do
@@ -190,14 +203,155 @@ RSpec.describe Sync::Pull do
   it "[SYNC-G-701] refuses a workspace the user isn't a member of" do
     other = TestFactories.workspace
 
-    result = described_class.call(scope: "workspace:#{other[:id]}", cursor: nil, user_id: user[:id])
+    result = call(scope: "workspace:#{other[:id]}")
 
     expect(result.failure.code).to eq(:forbidden)
   end
 
   it "refuses another user's scope" do
-    result = described_class.call(scope: "user:#{SecureRandom.uuid}", cursor: nil, user_id: user[:id])
+    result = call(scope: "user:#{SecureRandom.uuid}")
 
     expect(result.failure.code).to eq(:forbidden)
+  end
+
+  describe "scope names" do
+    it "refuses a user scope with anything after the user's id" do
+      expect(call(scope: "user:#{user[:id]}:extra").failure.code).to eq(:forbidden)
+    end
+
+    it "refuses a workspace scope named after the user" do
+      expect(call(scope: "workspace:#{user[:id]}").failure.code).to eq(:forbidden)
+    end
+
+    it "says which scope it refused" do
+      expect(call(scope: "workspace:nope").failure.message).to eq("Not allowed to sync workspace:nope")
+    end
+
+    it "refuses a workspace id that isn't one" do
+      expect(call(scope: "workspace:not-a-uuid").failure.code).to eq(:forbidden)
+    end
+
+    it "refuses a user scope named after a workspace the user is in" do
+      expect(call(scope: "user:#{workspace[:id]}").failure.code).to eq(:forbidden)
+    end
+  end
+
+  it "sends a scope nothing was ever logged in" do
+    fresh = TestFactories.user
+    own = "user:#{fresh[:id]}"
+
+    message = call(scope: own, user_id: fresh[:id]).value!
+
+    expect(message).to include(reset: true, objects: [])
+    expect(Sync::Cursor.decode(message[:to]).seq).to eq(0)
+  end
+
+  it "sends a reset with the client's cursor as `from`, confirming nothing by name and naming nobody" do
+    stale = Sync::Cursor.encode(scope: "workspace:#{SecureRandom.uuid}", epoch: SecureRandom.uuid, seq: 1,
+                                full_due_at: Time.now + 3600
+    )
+    now = Time.at(1_800_000_000.123456r).utc
+
+    message = call(cursor: stale, client_id: SecureRandom.uuid, now: now).value!
+
+    expect(message).to include(from: stale, reset: true, deleted: [], confirmedMutations: [], changedBy: {},
+                               syncedAt: "2027-01-15T08:00:00.123Z"
+    )
+  end
+
+  it "stamps a partial pull with the server's time to the millisecond" do
+    cursor = pull(nil)
+    now = Time.at(1_800_000_000.987654r).utc
+
+    expect(pull(cursor[:to], now: now)[:syncedAt]).to eq("2027-01-15T08:00:00.987Z")
+  end
+
+  it "[SYNC-G-313] schedules the next full sync a day ahead, less up to two hours of jitter" do
+    now = Time.at(1_800_000_000)
+    allow(described_class).to receive(:rand).and_return(0, 1)
+
+    soonest = Sync::Cursor.decode(pull(nil, now: now)[:to]).full_due_at
+    latest = Sync::Cursor.decode(pull(nil, now: now)[:to]).full_due_at
+
+    expect(soonest).to eq(now + (24 * 3600))
+    expect(latest).to eq(now + (22 * 3600))
+  end
+
+  it "[SYNC-G-313] resets when the full sync falls due at this very moment" do
+    cursor = pull(nil)[:to]
+    due = Sync::Cursor.decode(cursor).full_due_at
+
+    expect(pull(cursor, now: due)[:reset]).to be(true)
+    expect(pull(cursor, now: due - 1)[:reset]).to be(false)
+  end
+
+  it "[SYNC-G-313] checksums the user's own scope too" do
+    own = "user:#{user[:id]}"
+
+    message = call(scope: own, verify: true).value!
+
+    expect(message[:checksum]).to eq(Sync::Checksum.of(pull(nil, own)[:objects]))
+  end
+
+  describe "[SYNC-G-403] the mutations a partial pull confirms" do
+    let(:client_id) { SecureRandom.uuid }
+
+    def as_client(id, mutation_id)
+      DB.run("SET LOCAL sync.client_id = '#{id}'")
+      DB.run("SET LOCAL sync.mutation_id = '#{mutation_id}'")
+    end
+
+    it "are only this client's, each once, in order" do
+      cursor = pull(nil)[:to]
+      as_client(client_id, 7)
+      TestFactories.task_list(workspace: workspace, user: user)
+      TestFactories.task_list(workspace: workspace, user: user)
+      as_client(client_id, 2)
+      TestFactories.task_list(workspace: workspace, user: user)
+      as_client(SecureRandom.uuid, 3)
+      TestFactories.task_list(workspace: workspace, user: user)
+
+      expect(call(cursor: cursor, client_id: client_id).value![:confirmedMutations]).to eq([2, 7])
+    end
+
+    it "leave out mutations the cursor already covers" do
+      as_client(client_id, 1)
+      TestFactories.task_list(workspace: workspace, user: user)
+      cursor = pull(nil)[:to]
+      as_client(client_id, 2)
+      TestFactories.task_list(workspace: workspace, user: user)
+
+      expect(call(cursor: cursor, client_id: client_id).value![:confirmedMutations]).to eq([2])
+    end
+
+    it "leave out the client's mutations in other scopes" do
+      cursor = pull(nil)[:to]
+      TestFactories.task_list(workspace: workspace, user: user)
+      head = DB[:sync_scopes].where(scope: scope).get(:seq)
+      DB[:sync_changes].insert(scope: "workspace:#{SecureRandom.uuid}", seq: head, object_type: "task_list",
+                               object_id: SecureRandom.uuid, op: "delete", client_id: client_id, mutation_id: 1
+      )
+
+      expect(call(cursor: cursor, client_id: client_id).value![:confirmedMutations]).to eq([])
+    end
+
+    # Outside one snapshot an entry can commit after the head was read
+    it "leave out mutations numbered after the head the pull reports" do
+      cursor = pull(nil)[:to]
+      head = DB[:sync_scopes].where(scope: scope).get(:seq)
+      DB[:sync_changes].insert(scope: scope, seq: head + 1, object_type: "task_list", object_id: SecureRandom.uuid,
+                               op: "delete", client_id: client_id, mutation_id: 9
+      )
+
+      expect(call(cursor: cursor, client_id: client_id).value![:confirmedMutations]).to eq([])
+    end
+
+    it "are none for a request without a valid client id" do
+      cursor = pull(nil)[:to]
+      as_client(client_id, 1)
+      TestFactories.task_list(workspace: workspace, user: user)
+
+      expect(call(cursor: cursor, client_id: "not-a-uuid").value![:confirmedMutations]).to eq([])
+    end
   end
 end

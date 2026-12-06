@@ -9,15 +9,24 @@ module Sync
   # Callers that need rows, log and head to agree run these inside one
   # REPEATABLE READ transaction.
   module ChangeLog
+    # DISTINCT ON and the start of its ORDER BY: one entry per object
+    # evilution:equivalent: object ids are UUIDs, so the type only spells out what an object is; nothing mutates it
+    OBJECT = %i[object_type object_id].freeze
+    # What a change says, with the user whose client made it, if one did.
+    # Only client_id is in both tables.
+    # evilution:equivalent: nothing mutates it
+    COLUMNS = [:object_type, :object_id, :op, Sequel[:sync_changes][:client_id], :mutation_id, :user_id].freeze
+
     class << self
       # The latest entry per object numbered above `after`, up to `to`.
-      def changes_since(scope:, after:, to: nil)
-        dataset = DB[:sync_changes].where(scope: scope).where { seq > after }
-        dataset = dataset.where { seq <= to } if to
-        dataset
-          .distinct(:object_type, :object_id)
-          .order(:object_type, :object_id, Sequel.desc(:seq))
-          .select(:object_type, :object_id, :op, :seq, :client_id, :mutation_id)
+      def changes_since(scope:, after:, to:)
+        DB[:sync_changes]
+          .where(scope: scope)
+          .where { (seq > after) & (seq <= to) }
+          .left_join(:sync_clients, client_id: Sequel[:sync_changes][:client_id])
+          .distinct(*OBJECT)
+          .order(*OBJECT, Sequel.desc(:seq))
+          .select(*COLUMNS)
           .all
       end
 
@@ -28,21 +37,25 @@ module Sync
       # Everything a client at `after` needs to reach the head: the current
       # rows of changed objects, serialised for the viewer, the deleted
       # objects, the mutations the changes carry, and the new cursor.
-      def catch_up(scope:, after:, membership: nil)
+      def catch_up(scope:, after:, membership:)
         to = head(scope: scope)
         changes = changes_since(scope: scope, after: after, to: to)
+        removed, changed = changes.partition { |c| c.fetch(:op) == "delete" }
         pool = PoolSerializer.new(membership: membership)
-        deleted = changes.select { |c| c[:op] == "delete" }.map { |c| deletion(c[:object_type], c[:object_id]) }
+        # evilution:equivalent: map! and flat_map give the same on partition's fresh array of hashes
+        deleted = removed.map { |c| deletion(c.fetch(:object_type), c.fetch(:object_id)) }
 
-        changes.reject { |c| c[:op] == "delete" }.group_by { |c| c[:object_type] }.each do |object_type, upserts|
-          entry = ObjectRegistry::BY_KEY.fetch(object_type)
-          ids = upserts.map { |c| c[:object_id] }
-          model = Object.const_get(entry.model)
+        # evilution:equivalent: the order types are added in, and each's return value, are immaterial
+        changed.group_by { |c| c.fetch(:object_type) }.each do |object_type, upserts|
+          model = Object.const_get(ObjectRegistry::BY_KEY.fetch(object_type).model)
+          # evilution:equivalent: map! and flat_map give the same on group_by's fresh array of ids
+          ids = upserts.map { |c| c.fetch(:object_id) }
           # In one snapshot a deleted row's deletion entry is visible with
           # it, so rows are only missing outside REPEATABLE READ, for a
           # deletion numbered after `to` that the next catch-up sends.
           rows, left_out = model.find_many(ids).partition { |row| synced?(model, row) }
-          pool.add(object_type, rows) if rows.any?
+          pool.add(object_type, rows)
+          # evilution:equivalent: map! and flat_map give the same on partition's fresh array of hashes
           deleted.concat(left_out.map { |row| deletion(object_type, row.id) })
         end
 
@@ -50,6 +63,7 @@ module Sync
           changed_by: changed_by(changes) }
       end
 
+      # evilution:equivalent: nothing outside calls these
       private
 
       # A model whose scope snapshot leaves some rows out (Sync::Checksum
@@ -64,27 +78,24 @@ module Sync
       end
 
       def deletion(object_type, object_id)
-        { objectType: ObjectRegistry::BY_KEY.fetch(object_type).client_type, id: object_id.to_s }
+        { objectType: ObjectRegistry::BY_KEY.fetch(object_type).client_type, id: object_id }
       end
 
       # Object id => the user whose client made its latest change, for
       # changes a client made (SYNC-G-1004). Jobs and admin edits carry no
       # client and stay unattributed.
       def changed_by(changes)
-        client_ids = changes.filter_map { |c| c[:client_id] }.uniq
-        users = {}
-        users = DB[:sync_clients].where(client_id: client_ids).select_hash(:client_id, :user_id) if client_ids.any?
         changes.each_with_object({}) do |change, attribution|
-          user_id = users[change[:client_id]]
-          attribution[change[:object_id].to_s] = user_id.to_s if user_id
+          user_id = change.fetch(:user_id)
+          attribution[change.fetch(:object_id)] = user_id if user_id
         end
       end
 
       def mutations_of(changes)
-        changes
-          .select { |c| c[:client_id] }
-          .map { |c| { clientId: c[:client_id].to_s, mutationId: c[:mutation_id] } }
-          .uniq
+        # evilution:equivalent: filter is select
+        made = changes.select { |c| c.fetch(:client_id) }
+        # evilution:equivalent: map! and flat_map give the same on select's fresh array of hashes
+        made.map { |c| { clientId: c.fetch(:client_id), mutationId: c.fetch(:mutation_id) } }.uniq
       end
     end
   end

@@ -13,7 +13,7 @@ RSpec.describe Sync::Pull do
   end
 
   def pull(scope, cursor, viewer)
-    described_class.call(scope: scope, cursor: cursor, user_id: viewer[:id]).value!
+    described_class.call(scope: scope, cursor: cursor, user_id: viewer[:id], client_id: nil, verify: false).value!
   end
 
   def keyed(objects)

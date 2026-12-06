@@ -12,11 +12,11 @@ RSpec.describe Sync::ForceReset do
   end
 
   def cursor_for(scope)
-    Sync::Pull.call(scope: scope, cursor: nil, user_id: user[:id]).value![:to]
+    Sync::Pull.call(scope: scope, cursor: nil, user_id: user[:id], client_id: nil, verify: false).value![:to]
   end
 
   def reset?(scope, cursor)
-    Sync::Pull.call(scope: scope, cursor: cursor, user_id: user[:id]).value![:reset]
+    Sync::Pull.call(scope: scope, cursor: cursor, user_id: user[:id], client_id: nil, verify: false).value![:reset]
   end
 
   it "[SYNC-G-805] makes a workspace's clients reset on their next sync" do
