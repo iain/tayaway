@@ -16,31 +16,6 @@ import type { DeletedObject } from '@/types/poolUpdate'
 type ConnectionState =
   'disconnected' | 'connecting' | 'connected' | 'authenticated'
 
-interface BroadcastMessage {
-  type: 'broadcast'
-  // Workspace-audience broadcasts carry workspaceId; user-audience ones omit
-  // it (the connection itself is the audience identifier).
-  workspaceId?: string
-  action: 'update' | 'delete'
-  data: {
-    objects?: PoolObject[]
-    deleted?: DeletedObject[]
-  }
-}
-
-interface SyncMessage {
-  type: 'sync'
-  data: {
-    syncType?: 'full' | 'partial' | 'personal'
-    syncedAt?: string
-    // The workspace this sync is for, tagged by the server. Absent on
-    // personal syncs (and on payloads from servers that predate the tag).
-    workspaceId?: string
-    objects: PoolObject[]
-    deleted?: DeletedObject[]
-  }
-}
-
 // Protocol 3: the answer to a pull or a poke, for one scope
 // (doc/sync/protocol-redesign.md, section 2). Cursors are opaque.
 interface PullMessage {
@@ -267,18 +242,6 @@ export const useWebSocketStore = defineStore('websocket', () => {
     cursors.set(scope, cursor)
   }
 
-  function restoreTimestamp(
-    map: Map<string, string>,
-    workspaceId: string,
-    previous: string | undefined
-  ): void {
-    if (previous === undefined) {
-      map.delete(workspaceId)
-    } else {
-      map.set(workspaceId, previous)
-    }
-  }
-
   let socket: WebSocket | null = null
   let reconnectTimeout: ReturnType<typeof setTimeout> | null = null
   let pingInterval: ReturnType<typeof setInterval> | null = null
@@ -445,13 +408,10 @@ export const useWebSocketStore = defineStore('websocket', () => {
         handleAuthenticated(message as unknown as AuthenticatedMessage)
         break
       case 'sync':
-        handleSync(message as unknown as SyncMessage | PullMessage)
+        handlePull(message as unknown as PullMessage)
         break
       case 'sync_error':
         handleSyncError(message as unknown as { scope?: string })
-        break
-      case 'broadcast':
-        handleBroadcast(message as unknown as BroadcastMessage)
         break
       case 'pong':
         handlePong(message as unknown as { type: 'pong'; gitSha?: string })
@@ -750,91 +710,6 @@ export const useWebSocketStore = defineStore('websocket', () => {
 
   function clearProblems(scope: string): void {
     syncProblems.value = syncProblems.value.filter((p) => p.scope !== scope)
-  }
-
-  function handleSync(message: SyncMessage | PullMessage): void {
-    if ('scope' in message) {
-      handlePull(message)
-      return
-    }
-    const pool = useObjectPoolStore()
-    const workspaceStore = useWorkspaceStore()
-
-    // Personal syncs land in Scope.personal(); workspace syncs land in the
-    // scope of the workspace the server tagged on the payload. Routing by
-    // "current workspace at receive time" instead would misroute syncs that
-    // land mid-switch or via the new-member bootstrap — and a misrouted
-    // *full* sync replaces the wrong scope, wiping the workspace the user
-    // is looking at. The current workspace is only a fallback for servers
-    // that don't tag the payload yet.
-    const isPersonal = message.data?.syncType === 'personal'
-    const syncWorkspaceId =
-      message.data?.workspaceId ?? workspaceStore.currentWorkspaceId
-    const scope = isPersonal
-      ? Scope.personal()
-      : syncWorkspaceId
-        ? Scope.workspace(syncWorkspaceId)
-        : null
-    if (!scope) return
-
-    // Stamp cursors before applying — the persistence layer reads them
-    // synchronously when a small full sync's replace event fires inside
-    // applyUpdate. But revert on failure: cursors advanced past a failed
-    // apply would permanently skip that window on every later partial sync.
-    const stampCursors =
-      message.data?.syncedAt && !isPersonal && syncWorkspaceId
-    let previousSince: string | undefined
-    let previousFull: string | undefined
-    if (stampCursors) {
-      previousSince = syncTimestamps.get(syncWorkspaceId!)
-      previousFull = fullSyncTimestamps.get(syncWorkspaceId!)
-      syncTimestamps.set(syncWorkspaceId!, message.data!.syncedAt!)
-      if (message.data!.syncType === 'full') {
-        fullSyncTimestamps.set(syncWorkspaceId!, message.data!.syncedAt!)
-      }
-    }
-
-    try {
-      if (message.data?.syncType === 'full') {
-        pool.applyUpdate(scope, {
-          kind: 'replace',
-          objects: message.data.objects ?? [],
-        })
-      } else {
-        pool.applyUpdate(scope, {
-          kind: 'merge',
-          objects: message.data?.objects,
-          deleted: message.data?.deleted,
-        })
-      }
-    } catch (e) {
-      if (stampCursors) {
-        restoreTimestamp(syncTimestamps, syncWorkspaceId!, previousSince)
-        restoreTimestamp(fullSyncTimestamps, syncWorkspaceId!, previousFull)
-      }
-      throw e
-    }
-
-    // The personal sync is a small always-first payload; flipping hasSynced
-    // on it aborted workspace cache hydration and skipped restoring pending
-    // overlays. Only a workspace sync means "the workspace has synced".
-    if (!isPersonal) {
-      hasSynced.value = true
-    }
-  }
-
-  function handleBroadcast(message: BroadcastMessage): void {
-    const pool = useObjectPoolStore()
-    // Workspace-audience broadcasts carry workspaceId on the envelope; user-
-    // audience ones don't and land in the personal scope.
-    const scope = message.workspaceId
-      ? Scope.workspace(message.workspaceId)
-      : Scope.personal()
-    pool.applyUpdate(scope, {
-      kind: 'merge',
-      objects: message.action === 'update' ? message.data?.objects : undefined,
-      deleted: message.action === 'delete' ? message.data?.deleted : undefined,
-    })
   }
 
   function sendSwitchWorkspace(workspaceId: string): void {

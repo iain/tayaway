@@ -110,14 +110,18 @@ vi.mock('@/router', () => ({
 
 // ---- Helpers ---------------------------------------------------------------
 
-/** Send a broadcast-delete message through the WebSocket mock. */
-function sendDeleteBroadcast(objectType: string, id: string): void {
+/** Deliver a pull message that deletes one object from the test workspace. */
+function sendDelete(objectType: string, id: string): void {
   lastSocket.onmessage!({
     data: JSON.stringify({
-      type: 'broadcast',
-      workspaceId: 'ws-1',
-      action: 'delete',
-      data: { deleted: [{ objectType, id }] },
+      type: 'sync',
+      scope: 'workspace:test',
+      from: null,
+      to: 'cursor-1',
+      reset: false,
+      syncedAt: '2026-07-12T10:00:00.000Z',
+      objects: [],
+      deleted: [{ objectType, id }],
     }),
   } as MessageEvent)
 }
@@ -362,7 +366,7 @@ describe('[SYNC-G-303] websocket store — cascade delete', () => {
       scope: Scope.workspace('test'),
     })
 
-    sendDeleteBroadcast('event', 'evt-1')
+    sendDelete('event', 'evt-1')
 
     expect(pool.get('event', 'evt-1')).toBeUndefined()
     expect(pool.get('attendance', 'att-1')).toBeUndefined()
@@ -374,7 +378,7 @@ describe('[SYNC-G-303] websocket store — cascade delete', () => {
       scope: Scope.workspace('test'),
     })
 
-    sendDeleteBroadcast('event', 'evt-1')
+    sendDelete('event', 'evt-1')
 
     expect(pool.get('event', 'evt-1')).toBeUndefined()
     expect(pool.get('expense', 'exp-1')).toBeUndefined()
@@ -387,7 +391,7 @@ describe('[SYNC-G-303] websocket store — cascade delete', () => {
       { scope: Scope.workspace('test') }
     )
 
-    sendDeleteBroadcast('event', 'evt-1')
+    sendDelete('event', 'evt-1')
 
     expect(pool.get('event', 'evt-1')).toBeUndefined()
     expect(pool.get('settlement', 'settle-1')).toBeUndefined()
@@ -401,7 +405,7 @@ describe('[SYNC-G-303] websocket store — cascade delete', () => {
       { scope: Scope.workspace('test') }
     )
 
-    sendDeleteBroadcast('event', 'evt-1')
+    sendDelete('event', 'evt-1')
 
     expect(pool.get('event', 'evt-1')).toBeUndefined()
     expect(pool.get('choreRoster', 'roster-1')).toBeUndefined()
@@ -415,7 +419,7 @@ describe('[SYNC-G-303] websocket store — cascade delete', () => {
       scope: Scope.workspace('test'),
     })
 
-    sendDeleteBroadcast('settlement', 'settle-1')
+    sendDelete('settlement', 'settle-1')
 
     expect(pool.get('settlement', 'settle-1')).toBeUndefined()
     expect(pool.get('settlementTransfer', 'transfer-1')).toBeUndefined()
@@ -428,7 +432,7 @@ describe('[SYNC-G-303] websocket store — cascade delete', () => {
       { scope: Scope.workspace('test') }
     )
 
-    sendDeleteBroadcast('choreRoster', 'roster-1')
+    sendDelete('choreRoster', 'roster-1')
 
     expect(pool.get('choreRoster', 'roster-1')).toBeUndefined()
     expect(pool.get('chore', 'chore-1')).toBeUndefined()
@@ -441,7 +445,7 @@ describe('[SYNC-G-303] websocket store — cascade delete', () => {
       scope: Scope.workspace('test'),
     })
 
-    sendDeleteBroadcast('chore', 'chore-1')
+    sendDelete('chore', 'chore-1')
 
     expect(pool.get('chore', 'chore-1')).toBeUndefined()
     expect(pool.get('choreAssignment', 'assign-1')).toBeUndefined()
@@ -459,7 +463,7 @@ describe('[SYNC-G-303] websocket store — cascade delete', () => {
       { scope: Scope.workspace('test') }
     )
 
-    sendDeleteBroadcast('event', 'evt-1')
+    sendDelete('event', 'evt-1')
 
     expect(pool.get('event', 'evt-1')).toBeUndefined()
     expect(pool.get('attendance', 'att-1')).toBeUndefined()
@@ -471,7 +475,7 @@ describe('[SYNC-G-303] websocket store — cascade delete', () => {
     const pool = useObjectPoolStore()
     pool.importObjects([makeEvent()], { scope: Scope.workspace('test') })
 
-    expect(() => sendDeleteBroadcast('event', 'evt-1')).not.toThrow()
+    expect(() => sendDelete('event', 'evt-1')).not.toThrow()
     expect(pool.get('event', 'evt-1')).toBeUndefined()
   })
 
@@ -495,7 +499,7 @@ describe('[SYNC-G-303] websocket store — cascade delete', () => {
     // Type not involved should not change
     const taskItemVersionBefore = pool.getVersion('taskItem')
 
-    sendDeleteBroadcast('event', 'evt-1')
+    sendDelete('event', 'evt-1')
 
     // All objects removed
     expect(pool.get('event', 'evt-1')).toBeUndefined()
@@ -512,9 +516,7 @@ describe('[SYNC-G-303] websocket store — cascade delete', () => {
   })
 })
 
-// ---- sync scope routing tests -----------------------------------------------
-
-describe('useWebSocketStore — sync scope routing', () => {
+describe('useWebSocketStore — authentication', () => {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let store: any
 
@@ -529,80 +531,6 @@ describe('useWebSocketStore — sync scope routing', () => {
   afterEach(() => {
     vi.restoreAllMocks()
     vi.resetModules()
-  })
-
-  function sendSync(data: Record<string, unknown>): void {
-    lastSocket.onmessage!({
-      data: JSON.stringify({ type: 'sync', data }),
-    } as MessageEvent)
-  }
-
-  // A full sync that lands mid-switch (or via the new-member bootstrap) is
-  // for a workspace other than the one the user is looking at. Routing it
-  // by "current workspace at receive time" replaces the wrong scope.
-  it('routes a workspace sync by the workspaceId on the payload, not the current workspace', () => {
-    const pool = useObjectPoolStore()
-    // The mocked workspace store reports currentWorkspaceId 'ws-1'
-    pool.importObjects([makeEvent({ id: 'evt-current' })], {
-      scope: Scope.workspace('ws-1'),
-    })
-
-    sendSync({
-      syncType: 'full',
-      syncedAt: '2026-07-12T10:00:00.000Z',
-      workspaceId: 'ws-2',
-      objects: [makeEvent({ id: 'evt-other' })],
-    })
-
-    // ws-1's data survives; the sync landed in ws-2's scope
-    expect(pool.get('event', 'evt-current')).toBeDefined()
-    expect(pool.scopesOf('evt-current')).toEqual([Scope.workspace('ws-1')])
-    expect(pool.scopesOf('evt-other')).toEqual([Scope.workspace('ws-2')])
-  })
-
-  it('stamps the sync cursor for the workspace on the payload', () => {
-    sendSync({
-      syncType: 'full',
-      syncedAt: '2026-07-12T10:00:00.000Z',
-      workspaceId: 'ws-2',
-      objects: [],
-    })
-
-    expect(store.getSyncedAt('ws-2')).toBe('2026-07-12T10:00:00.000Z')
-    expect(store.getSyncedAt('ws-1')).toBeUndefined()
-  })
-
-  it('falls back to the current workspace when the payload has no workspaceId', () => {
-    const pool = useObjectPoolStore()
-
-    sendSync({
-      syncType: 'full',
-      syncedAt: '2026-07-12T10:00:00.000Z',
-      objects: [makeEvent({ id: 'evt-legacy' })],
-    })
-
-    expect(pool.scopesOf('evt-legacy')).toEqual([Scope.workspace('ws-1')])
-    expect(store.getSyncedAt('ws-1')).toBe('2026-07-12T10:00:00.000Z')
-  })
-
-  // hasSynced gates the loading screen, cache-hydration aborts, and the
-  // restore of persisted pending overlays. The tiny personal sync arriving
-  // first must not flip it — that aborted workspace hydration mid-way.
-  it('does not flip hasSynced on a personal sync, only on a workspace sync', () => {
-    sendSync({
-      syncType: 'personal',
-      syncedAt: '2026-07-12T10:00:00.000Z',
-      objects: [],
-    })
-    expect(store.hasSynced).toBe(false)
-
-    sendSync({
-      syncType: 'full',
-      syncedAt: '2026-07-12T10:00:00.000Z',
-      workspaceId: 'ws-1',
-      objects: [],
-    })
-    expect(store.hasSynced).toBe(true)
   })
 
   it('flips hasSynced on authentication when the user has no workspaces', () => {
