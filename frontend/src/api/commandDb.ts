@@ -112,35 +112,27 @@ let dbPromise: Promise<IDBPDatabase<CommandQueueDB>> | null = null
 function getDb(): Promise<IDBPDatabase<CommandQueueDB>> {
   if (!dbPromise) {
     dbPromise = openDB<CommandQueueDB>('tayaway-command-queue', 6, {
-      upgrade(db, oldVersion, _newVersion, transaction) {
-        if (oldVersion < 1) {
+      // Brings whatever an older build left to the current shape
+      upgrade(db, _oldVersion, _newVersion, transaction) {
+        if (!db.objectStoreNames.contains('commands')) {
           db.createObjectStore('commands', { keyPath: 'id' })
         }
-        if (oldVersion >= 1 && oldVersion < 2) {
-          const store = transaction.objectStore('commands')
-          if (store.indexNames.contains('status')) {
-            store.deleteIndex('status')
+        const commands = transaction.objectStore('commands')
+        // createdAt: getPendingCommands sorts in memory via byQueueOrder
+        // (the index couldn't express the seq tiebreak), so nobody may
+        // reach for it and reintroduce random-tie ordering
+        for (const dead of ['status', 'createdAt']) {
+          if (commands.indexNames.contains(dead)) {
+            commands.deleteIndex(dead)
           }
         }
-        if (oldVersion < 3) {
-          const store = transaction.objectStore('commands')
-          if (!store.indexNames.contains('workspaceId')) {
-            store.createIndex('workspaceId', 'workspaceId')
-          }
+        if (!commands.indexNames.contains('workspaceId')) {
+          commands.createIndex('workspaceId', 'workspaceId')
         }
-        if (oldVersion >= 1 && oldVersion < 4) {
-          // getPendingCommands sorts in memory via byQueueOrder now (the
-          // index couldn't express the seq tiebreak); drop the dead index
-          // so nobody reaches for it and reintroduces random-tie ordering.
-          const store = transaction.objectStore('commands')
-          if (store.indexNames.contains('createdAt')) {
-            store.deleteIndex('createdAt')
-          }
-        }
-        if (oldVersion < 5) {
+        if (!db.objectStoreNames.contains('meta')) {
           db.createObjectStore('meta', { keyPath: 'key' })
         }
-        if (oldVersion < 6) {
+        if (!db.objectStoreNames.contains('rejections')) {
           db.createObjectStore('rejections', { keyPath: 'id' })
         }
       },
