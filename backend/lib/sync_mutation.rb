@@ -139,7 +139,7 @@ module SyncMutation
         SyncOverwrites.report(seen, user)
       else
         conflict_by = SyncOverwrites.conflict_author_name(seen, user)
-        captured[1][CONFLICT_HEADER] = URI.encode_www_form_component(conflict_by) if conflict_by
+        captured[1][CONFLICT_HEADER] = URI.encode_uri_component(conflict_by) if conflict_by
       end
 
       record(client_id, mutation_id, captured)

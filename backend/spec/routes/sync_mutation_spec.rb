@@ -227,6 +227,16 @@ RSpec.describe "Sync mutation numbers" do
       expect(URI.decode_www_form_component(last_response.headers["Sync-Conflict-By"].to_s)).to eq(user_row[:name])
     end
 
+    # Clients decode it with decodeURIComponent, which leaves a "+" as is
+    it "encodes a space in the conflicting user's name as %20" do
+      DB[:users].where(id: user[:id]).update(name: "Jane Doe")
+      rename_as_me("Mine")
+
+      rename_as_other("", seen: "Original")
+
+      expect(last_response.headers["Sync-Conflict-By"]).to eq("Jane%20Doe")
+    end
+
     # A long value goes as its digest, to keep the header line short
     def describe_as_other(description, seen_digest:)
       values = { description: { sha256: seen_digest } }
