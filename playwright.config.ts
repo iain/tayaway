@@ -1,4 +1,6 @@
 import { defineConfig, devices } from '@playwright/test'
+import { STANDING_PROFILE } from './e2e/fixtures'
+import type { Impairment } from './e2e/fixtures'
 import { PROTOCOL_VERSION } from './frontend/src/api/protocolVersion'
 
 // When PLAYWRIGHT_BASE_URL is set we're testing a deployed stack (the edge
@@ -15,7 +17,7 @@ import { PROTOCOL_VERSION } from './frontend/src/api/protocolVersion'
 const remoteBaseURL = process.env.PLAYWRIGHT_BASE_URL
 const containerised = !!process.env.E2E_CONTAINERISED
 
-export default defineConfig({
+export default defineConfig<{ impairment: Impairment | null }>({
   globalSetup: remoteBaseURL && !containerised ? undefined : './e2e/global-setup.ts',
   testDir: './e2e/tests',
   // Containerised mode runs only a stack-smoke subset — the specs that exercise
@@ -58,6 +60,16 @@ export default defineConfig({
     {
       name: 'chromium',
       use: { ...devices['Desktop Chrome'] },
+    },
+    // The sync scenarios again, on a slow network that loses requests,
+    // responses and WebSocket time: a scenario's point 3
+    // (doc/sync/test-framework.md, scripts/sync-coverage). Only tests titled
+    // after a scenario: they use e2e/fixtures.ts, which applies the profile,
+    // and a tag alone would run others twice against the same accounts
+    {
+      name: 'impaired',
+      grep: /\[SYNC-S-\d+\]/,
+      use: { ...devices['Desktop Chrome'], impairment: STANDING_PROFILE, screenshot: 'only-on-failure', trace: 'retain-on-failure' },
     },
   ],
   webServer: remoteBaseURL

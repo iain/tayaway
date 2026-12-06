@@ -218,11 +218,18 @@ describe('readPlaywright', () => {
             {
               title: '[SYNC-S-001] Shopping without signal',
               specs: [
-                { title: 'combines both lists', tags: ['SYNC-G-503'], tests: [{ expectedStatus: 'passed', status: 'expected' }] },
-                { title: '[SYNC-G-404] known gap', tags: [], tests: [{ expectedStatus: 'failed', status: 'expected' }] },
-                { title: '[SYNC-G-405] fixed gap', tags: [], tests: [{ expectedStatus: 'failed', status: 'unexpected' }] },
-                { title: '[SYNC-G-406] retried', tags: [], tests: [{ expectedStatus: 'passed', status: 'flaky' }] },
-                { title: '[SYNC-G-407] skipped', tags: [], tests: [{ expectedStatus: 'skipped', status: 'skipped' }] },
+                {
+                  title: 'combines both lists',
+                  tags: ['SYNC-G-503'],
+                  tests: [
+                    { projectName: 'chromium', expectedStatus: 'passed', status: 'expected' },
+                    { projectName: 'impaired', expectedStatus: 'passed', status: 'expected' },
+                  ],
+                },
+                { title: '[SYNC-G-404] known gap', tags: [], tests: [{ projectName: 'chromium', expectedStatus: 'failed', status: 'expected' }] },
+                { title: '[SYNC-G-405] fixed gap', tags: [], tests: [{ projectName: 'chromium', expectedStatus: 'failed', status: 'unexpected' }] },
+                { title: '[SYNC-G-406] retried', tags: [], tests: [{ projectName: 'chromium', expectedStatus: 'passed', status: 'flaky' }] },
+                { title: '[SYNC-G-407] skipped', tags: [], tests: [{ projectName: 'chromium', expectedStatus: 'skipped', status: 'skipped' }] },
               ],
             },
           ],
@@ -231,11 +238,12 @@ describe('readPlaywright', () => {
     }
 
     assert.deepEqual(readPlaywright(json), [
-      { runner: 'playwright', name: '[SYNC-S-001] Shopping without signal combines both lists', ids: ['SYNC-S-001', 'SYNC-G-503'], propertyIds: [], outcome: 'passed' },
-      { runner: 'playwright', name: '[SYNC-S-001] Shopping without signal [SYNC-G-404] known gap', ids: ['SYNC-S-001', 'SYNC-G-404'], propertyIds: [], outcome: 'known-gap' },
-      { runner: 'playwright', name: '[SYNC-S-001] Shopping without signal [SYNC-G-405] fixed gap', ids: ['SYNC-S-001', 'SYNC-G-405'], propertyIds: [], outcome: 'failed' },
-      { runner: 'playwright', name: '[SYNC-S-001] Shopping without signal [SYNC-G-406] retried', ids: ['SYNC-S-001', 'SYNC-G-406'], propertyIds: [], outcome: 'passed' },
-      { runner: 'playwright', name: '[SYNC-S-001] Shopping without signal [SYNC-G-407] skipped', ids: ['SYNC-S-001', 'SYNC-G-407'], propertyIds: [], outcome: 'skipped' },
+      { runner: 'playwright', name: '[SYNC-S-001] Shopping without signal combines both lists', ids: ['SYNC-S-001', 'SYNC-G-503'], propertyIds: [], outcome: 'passed', project: 'chromium' },
+      { runner: 'playwright', name: '[SYNC-S-001] Shopping without signal combines both lists', ids: ['SYNC-S-001', 'SYNC-G-503'], propertyIds: [], outcome: 'passed', project: 'impaired' },
+      { runner: 'playwright', name: '[SYNC-S-001] Shopping without signal [SYNC-G-404] known gap', ids: ['SYNC-S-001', 'SYNC-G-404'], propertyIds: [], outcome: 'known-gap', project: 'chromium' },
+      { runner: 'playwright', name: '[SYNC-S-001] Shopping without signal [SYNC-G-405] fixed gap', ids: ['SYNC-S-001', 'SYNC-G-405'], propertyIds: [], outcome: 'failed', project: 'chromium' },
+      { runner: 'playwright', name: '[SYNC-S-001] Shopping without signal [SYNC-G-406] retried', ids: ['SYNC-S-001', 'SYNC-G-406'], propertyIds: [], outcome: 'passed', project: 'chromium' },
+      { runner: 'playwright', name: '[SYNC-S-001] Shopping without signal [SYNC-G-407] skipped', ids: ['SYNC-S-001', 'SYNC-G-407'], propertyIds: [], outcome: 'skipped', project: 'chromium' },
     ])
   })
 })
@@ -250,6 +258,10 @@ function annotation(id: string, status: string, workstream = 'Queue', meets: num
 
 function result(ids: string[], outcome: TestResult['outcome'], runner: TestResult['runner'] = 'vitest'): TestResult {
   return { runner, name: `test of ${ids.join(' ')}`, ids, propertyIds: [], outcome }
+}
+
+function inProject(test: TestResult, project: string): TestResult {
+  return { ...test, project }
 }
 
 function propertyResult(ids: string[], outcome: TestResult['outcome'] = 'passed'): TestResult {
@@ -360,20 +372,34 @@ describe('buildReport: the coverage bar', () => {
     ])
   })
 
-  it('counts a scenario covered with points 1, 3 and 4 and a passing end-to-end test', () => {
+  it('counts a scenario covered with points 1 and 4 and an end-to-end test passing normally and impaired', () => {
     const spec: SpecEntry[] = [
       { id: 'SYNC-S-001', kind: 'scenario', title: 'Shopping', retired: false },
       { id: 'SYNC-S-002', kind: 'scenario', title: 'Editing', retired: false },
     ]
-    const results = [result(['SYNC-S-001'], 'passed', 'playwright'), result(['SYNC-S-002'], 'passed', 'playwright')]
-    const annotations = [annotation('SYNC-S-001', 'Believed met', 'Queue', [1, 3, 4]), annotation('SYNC-S-002', 'Believed met', 'Queue', [1])]
+    const results = [
+      inProject(result(['SYNC-S-001'], 'passed', 'playwright'), 'chromium'),
+      inProject(result(['SYNC-S-001'], 'passed', 'playwright'), 'impaired'),
+      inProject(result(['SYNC-S-002'], 'passed', 'playwright'), 'chromium'),
+    ]
+    const annotations = [annotation('SYNC-S-001', 'Believed met', 'Queue', [1, 4]), annotation('SYNC-S-002', 'Believed met', 'Queue', [1, 4])]
 
     const entries = buildReport(spec, results, annotations).entries.map((entry) => [entry.id, entry.status, entry.missing])
 
     assert.deepEqual(entries, [
       ['SYNC-S-001', 'covered', []],
-      ['SYNC-S-002', 'probed', [3, 4]],
+      ['SYNC-S-002', 'probed', [3]],
     ])
+  })
+
+  it('takes a scenario\'s point 3 from the impairment profile, not from the inventory', () => {
+    const spec: SpecEntry[] = [{ id: 'SYNC-S-001', kind: 'scenario', title: 'Shopping', retired: false }]
+    const results = [inProject(result(['SYNC-S-001'], 'passed', 'playwright'), 'chromium')]
+    const annotations = [annotation('SYNC-S-001', 'Believed met', 'Queue', [1, 3, 4])]
+
+    const entries = buildReport(spec, results, annotations).entries.map((entry) => [entry.id, entry.missing])
+
+    assert.deepEqual(entries, [['SYNC-S-001', [3]]])
   })
 
   it('holds transparency and operations guarantees to points 1, 4 and 5', () => {

@@ -74,6 +74,8 @@ export type TestResult = {
   outcome: Outcome
   // Relative to the repository, e.g. backend/spec/services/sync/pull_spec.rb
   file?: string
+  // The Playwright project it ran in: IMPAIRED_PROJECT for the impairment profile
+  project?: string
 }
 
 // Leaves `file` out when the runner didn't say
@@ -174,7 +176,7 @@ export function readRspec(json: RspecJson): TestResult[] {
     .filter((result) => result.ids.length > 0)
 }
 
-type PlaywrightTest = { expectedStatus: string; status: string }
+type PlaywrightTest = { projectName?: string; expectedStatus: string; status: string }
 type PlaywrightSpec = { title: string; tags: string[]; tests: PlaywrightTest[] }
 type PlaywrightSuite = { title: string; specs?: PlaywrightSpec[]; suites?: PlaywrightSuite[] }
 type PlaywrightJson = { suites: PlaywrightSuite[] }
@@ -202,6 +204,7 @@ function playwrightSpecs(suite: PlaywrightSuite, titles: string[]): TestResult[]
       ids: [...new Set([...idsIn(name), ...spec.tags.flatMap(idsIn)])],
       propertyIds: propertyIdsIn(name),
       outcome: playwrightOutcome(test),
+      project: test.projectName,
     }))
   })
   const nested = (suite.suites ?? []).flatMap((child) => playwrightSpecs(child, [...titles, child.title]))
@@ -362,11 +365,24 @@ function passesMutationTesting(tests: TestResult[], mutations: MutatedUnit[]): b
   return exercised.length > 0 && exercised.every((mutated) => mutated.survivors === 0)
 }
 
-// A guarantee's points 2 and 4 come from the tests; the others, and every
-// point of a scenario but 2, from the reviewer's judgement
+// The Playwright project that runs the scenarios under the standing
+// impairment profile (playwright.config.ts)
+export const IMPAIRED_PROJECT = 'impaired'
+
+// A scenario's point 3: its end-to-end test passes normally and under the
+// impairment profile
+function passesImpaired(tests: TestResult[]): boolean {
+  const passing = tests.filter((test) => test.runner === 'playwright' && test.outcome === 'passed')
+  const impaired = passing.some((test) => test.project === IMPAIRED_PROJECT)
+  const normally = passing.some((test) => test.project !== IMPAIRED_PROJECT)
+  return impaired && normally
+}
+
+// A guarantee's points 2 and 4 come from the tests, and a scenario's 3; the
+// others from the reviewer's judgement
 function reviewerPoints(entry: SpecEntry): number[] {
   if (entry.kind === 'scenario') {
-    return [1, 3, 4, 5]
+    return [1, 4, 5]
   } else {
     return [1, 3, 5]
   }
@@ -376,6 +392,7 @@ function missingPoints(entry: SpecEntry, tests: TestResult[], annotation: Annota
   const met = new Set((annotation?.meets ?? []).filter((point) => reviewerPoints(entry).includes(point)))
   if (hasPassingProperty(entry, tests)) met.add(2)
   if (entry.kind === 'guarantee' && passesMutationTesting(tests, mutations)) met.add(4)
+  if (entry.kind === 'scenario' && passesImpaired(tests)) met.add(3)
   return BAR_POINTS[barOf(entry)].filter((point) => !met.has(point))
 }
 

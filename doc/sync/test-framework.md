@@ -57,8 +57,9 @@ What an older build leaves on a device, recorded from that build's own code and 
 
 ### End-to-end fixtures and the impairment profile (scenario point 3)
 
-- Playwright fixtures with the fault vocabulary's names: `twoClients`, `goOffline`, `dropNextResponse`, `stallWebSocket` (via `page.routeWebSocket`), `skewClock`, `crashAndReload`.
-- A second Playwright project runs every `@SYNC-S` test under constant latency and packet loss; a scenario earns point 3 by passing in both projects.
+- **Fixtures** (`e2e/fixtures.ts`): a scenario imports `test` from there. `twoClients` signs in two members of one workspace, each on a browser context of their own, as two devices; each member can `open` the app at a path, `leave` it (close the page, keeping what the device stored), `goOffline` and `goOnline`. The rest of the vocabulary (`dropNextResponse`, `stallWebSocket`, `skewClock`, `crashAndReload`) joins as the scenarios that need it are written.
+- **The impairment profile:** the `impaired` Playwright project runs every test whose title or tags name a `SYNC-S` ID again, with the `impairment` option set to `STANDING_PROFILE`: 150–300 ms on every API request and WebSocket message, 10 % of API requests lost (half before the server, half after it answered), and a WebSocket direction stalling for 3 s after 2 % of messages. Losses come from a generator seeded by the test, so a run repeats. Only paths under `/api/` and `/ws` are impaired: the dev server serves the app's own modules from `/src/api/`.
+- **How the report uses it:** a scenario gets point 3 when its end-to-end test passes in `impaired` and in another project; the inventory can no longer grant it.
 
 ## The fault vocabulary
 
@@ -67,8 +68,8 @@ One list, matching point 3 of the bar, implemented in each layer that can expres
 | Fault | Simulation | Server properties | Playwright |
 |---|---|---|---|
 | Concurrent request | yes | | yes |
-| Crash at an `await` / between writes | yes | | `crashAndReload` |
-| Message lost, repeated, reordered, delayed | yes | | `dropNextResponse`, `stallWebSocket` |
+| Crash at an `await` / between writes | yes | | `leave`; `crashAndReload` |
+| Message lost, repeated, reordered, delayed | yes | | the `impaired` project; `dropNextResponse`, `stallWebSocket` |
 | Sign-out, user switch, reset, session expiry | yes | | yes |
 | Older client, old queue or cache | old-version fixtures | old protocol versions | upgrade test |
 | Size limits, growing encodings | generated | generated | |
@@ -81,7 +82,7 @@ Each step ends with its pilot ID meeting its bar.
 2. **Server-side properties.** Pilot: `SYNC-G-315`. *Built: generated histories over every type, the seeded world and interleaving. `SYNC-G-315`'s server half holds across generated and interleaved histories; its "pending mutations included" clause and point 5 need the simulation (step 3), and its older clients the fixtures (step 4).*
 3. **Simulation harness**, against the real server. Pilots: `SYNC-G-101`, and `SYNC-G-114`, whose bugs were encoding and protocol-version bugs. *Built: generated task-list histories with drops, broken sockets and crashes check `SYNC-G-101`, `SYNC-G-114` for names and `SYNC-G-315` with pending mutations. Crashing at every `await`, fake timers and other users come next; `SYNC-G-114`'s headers near their limit need a type with more fields than a task list.*
 4. **Old-version fixtures.** Pilot: `SYNC-G-807`. *Built: a protocol 2 session recorded from `main`, replayed by the current build for every supported version and for older row shapes. Every queued route, and the requests old builds send (`SYNC-G-802`), come next.*
-5. **End-to-end fixtures and the impairment profile.** Pilot: `SYNC-S-001`.
+5. **End-to-end fixtures and the impairment profile.** Pilot: `SYNC-S-001`. *Built: `twoClients` and the offline fixtures, the `impaired` project, and point 3 from it in the report. `SYNC-S-001` passes in both projects after two fixes it forced.*
 
 Then the workstreams bring the remaining IDs up with the framework, data safety first.
 
@@ -103,3 +104,4 @@ Each tool was tried on real code on 2026-12-06, with a deliberate break to see w
 - **Server-side properties.** The `SYNC-G-315` property over every type found two bugs on its first runs, each shrunk to one step: objects serialised with fields read from other rows (an event's `attendanceIds`, whether it may be deleted while it has expenses, a workspace's `memberIds`) weren't logged when those rows changed, so catch-up and live updates kept them stale until a reset (fixed by triggers that touch the derived object, migration 062); and id lists came out in a different order from equal sets (fixed by ordering them). It also showed that `users` has no trigger: its two writers touch the memberships by hand, and a third would go unlogged. 100 histories take about 2 s; the interleaved property's 50 take about 9 s, most of it in thread hand-offs.
 - **Simulation.** The harness boots the real stores against the real backend in about 0.3 s, and a generated history of up to 25 steps, three restarts included, takes about 1.5 s: the default 15 runs take about 20 s, and 150 about four minutes. Its first runs found a real `SYNC-G-101` bug, shrunk to three steps (go offline, create a list, delete it): on restart, a queued delete re-marked its objects against later imports but left the copies the write-behind cache had restored, so the deleted list came back until the delete replayed (fixed in `commandQueue.initialize`). Two harness faults had to go first: a socket still connecting didn't count as in flight, so a restart looked quiet before its socket opened; and a crashed start's timers reconnected through its successor's transport, which hung runs until each start got its own device and pinia. Generated names showed the server strips them, which the model now does too.
 - **Old-version fixtures.** Recording from `main` takes about a minute, most of it installing that checkout's dependencies, and the replay about 0.7 s per row shape. The first recording made an edit the old server refused too (an event with a start date and no end date): the current build reported it rather than dropping it, and the recorder now makes a valid one. Removing the protocol 2 translation of an emptied event description fails every replay, on exactly that edit.
+- **End-to-end fixtures and the impairment profile.** `SYNC-S-001` found a bug in each project. Normally, an item added offline was lost in 2 of 5 runs when the app closed straight after: `useMutation` showed the change before the queue had stored its command, so it now shows it once stored (`onStored`). Impaired, 2 of 6 runs never got past loading: the app and the router each asked `/api/auth/me` on a first launch, and when the app's answer was lost it never started syncing while the router's showed the page; now they share one request, and an unreachable server is asked again with backoff until it answers. The first impaired runs lost 10 % of the app's own modules too, until the profile matched paths rather than `**/api/**`. The scenario takes about 3 s normally and 5 s impaired.
