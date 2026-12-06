@@ -55,6 +55,7 @@ interface ServerMessage {
   message?: string
 }
 
+// Stryker disable next-line StringLiteral: the id only names the store in devtools
 export const useWebSocketStore = defineStore('websocket', () => {
   const state = ref<ConnectionState>('disconnected')
   const workspaceIds = ref<string[]>([])
@@ -127,9 +128,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
   }
 
   function holdsNothingFor(serverScope: string): boolean {
-    const scope = serverScope.startsWith('workspace:')
-      ? Scope.workspace(serverScope.slice('workspace:'.length))
-      : Scope.personal()
+    const scope = Scope.fromServer(serverScope) ?? Scope.personal()
     return useObjectPoolStore().serverObjectsIn(scope).length === 0
   }
 
@@ -142,6 +141,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
   const loadedScopes = ref<string[]>([])
 
   function markLoaded(serverScope: string): void {
+    // Stryker disable next-line ConditionalExpression: a repeat entry changes nothing
     if (!loadedScopes.value.includes(serverScope)) {
       loadedScopes.value = [...loadedScopes.value, serverScope]
     }
@@ -166,6 +166,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     const local = await checksumOf(pool.serverObjectsIn(scope))
     if (local !== checksum) {
       console.warn(
+        // Stryker disable next-line StringLiteral: log text
         `[WebSocket] ${serverScope} differs from the server; resetting it`
       )
       reportSyncEvent('divergence', { scopeKind: serverScope.split(':')[0]! })
@@ -215,10 +216,6 @@ export const useWebSocketStore = defineStore('websocket', () => {
     }
   }
 
-  function sendWorkspaceSyncRequest(workspaceId: string): void {
-    pull(`workspace:${workspaceId}`)
-  }
-
   // The server scope behind a pool scope, or null for the personal scope
   // before the user is known.
   function serverScopeOf(poolScope: Scope): string | null {
@@ -266,11 +263,6 @@ export const useWebSocketStore = defineStore('websocket', () => {
   const lastContactAt = ref<number | null>(null)
   const roundTripMs = ref<number | null>(null)
   let pingSentAt: number | null = null
-
-  const isConnected = computed(() => state.value === 'authenticated')
-  const isReconnecting = computed(
-    () => hasSynced.value && state.value !== 'authenticated'
-  )
 
   function getSyncedAt(workspaceId: string): string | undefined {
     return syncTimestamps.get(workspaceId)
@@ -419,10 +411,11 @@ export const useWebSocketStore = defineStore('websocket', () => {
   // The server refuses a scope the user may not follow; for a workspace
   // that means access was lost
   function handleSyncError(message: { scope?: string }): void {
+    // Stryker disable next-line StringLiteral: log text
     console.warn('[WebSocket] Sync refused:', message.scope)
-    const scope = message.scope ?? ''
-    if (scope.startsWith('workspace:')) {
-      const id = scope.slice('workspace:'.length)
+    const scope = Scope.fromServer(message.scope ?? '')
+    const id = scope && Scope.workspaceId(scope)
+    if (id) {
       const name = useObjectPoolStore().get('workspace', id)?.name
       loseAccess(id, name ?? 'a workspace', false)
     }
@@ -450,12 +443,14 @@ export const useWebSocketStore = defineStore('websocket', () => {
   }
 
   async function handleUpdateRequiredMessage(): Promise<void> {
+    // Stryker disable next-line StringLiteral: log text
     console.warn('[WebSocket] Server requires a newer client — updating')
     const { handleUpdateRequired } = await import('@/api/updateRequired')
     await handleUpdateRequired()
   }
 
   async function handleSessionRevoked(): Promise<void> {
+    // Stryker disable next-line StringLiteral: log text
     console.warn('[WebSocket] Session revoked by another device')
     const { handleSessionExpired } = await import('@/api/sessionExpired')
     await handleSessionExpired()
@@ -527,6 +522,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     if (message.complete === false) {
       incomplete.value = {
         ...incomplete.value,
+        // Stryker disable next-line ArrayDeclaration: no collection has that name
         [message.scope]: message.completeTypes ?? [],
       }
     } else {
@@ -612,6 +608,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
   function ownRoleChanged(objects: PoolObject[]): boolean {
     const pool = useObjectPoolStore()
     return objects.some((o) => {
+      // Stryker disable next-line ConditionalExpression: other types carry no role
       if (o.objectType !== 'member') return false
       const member = o as PoolMember
       return (
@@ -664,6 +661,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
       if (update.kind === 'replace') {
         pool.applyUpdate(scope, { kind: 'replace', objects: [] })
       } else {
+        // Stryker disable next-line StringLiteral: anything but a replace merges
         pool.applyUpdate(scope, { kind: 'merge', deleted: update.deleted })
       }
       for (const object of update.objects) {
@@ -682,6 +680,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     error: string
   ): void {
     console.warn(
+      // Stryker disable next-line StringLiteral: log text
       `[WebSocket] Could not apply ${object.objectType} ${object.id}: ${error}`
     )
     reportSyncEvent('apply_failure', { objectType: object.objectType })
@@ -709,7 +708,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
         pulledWorkspaceScopes.delete(scope)
       }
     }
-    sendWorkspaceSyncRequest(workspaceId)
+    pull(next)
   }
 
   function send(data: object): void {
@@ -724,6 +723,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     clearTimeout(pongTimeout)
     pongTimeout = setTimeout(() => {
       console.warn(
+        // Stryker disable next-line StringLiteral: log text
         '[WebSocket] Pong timeout — connection looks half-open, reconnecting'
       )
       pongTimeout = undefined
@@ -804,8 +804,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
   // The `online` event (or the backoff) brings it back.
   const onOffline = (): void => {
     if (socket) {
-      socket.onclose = null
-      socket.close()
+      closeQuietly()
       cleanup()
       scheduleReconnect()
     }
@@ -901,8 +900,6 @@ export const useWebSocketStore = defineStore('websocket', () => {
   return {
     state,
     workspaceIds,
-    isConnected,
-    isReconnecting,
     hasSynced,
     hasCachedData,
     connectionFailed,

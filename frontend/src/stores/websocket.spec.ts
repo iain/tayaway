@@ -90,8 +90,9 @@ vi.mock('./workspace', () => ({
   WORKSPACE_ID_STORAGE_KEY: 'current_workspace_id',
 }))
 
+const queue = vi.hoisted(() => ({ processQueue: vi.fn() }))
 vi.mock('./commandQueue', () => ({
-  useCommandQueueStore: vi.fn(() => ({ processQueue: vi.fn() })),
+  useCommandQueueStore: vi.fn(() => queue),
 }))
 
 vi.mock('@/api/swUpdate', () => ({
@@ -1385,6 +1386,39 @@ describe('useWebSocketStore — pulling scopes', () => {
       )
     })
 
+    it.each([
+      ['an event page', (id: string) => `/events/${id}`, true],
+      ['a page under another path', (id: string) => `/x/events/${id}`, false],
+      ['a longer id', (id: string) => `/events/${id}0`, false],
+    ])(
+      '[SYNC-G-204] follows a deep link to %s only as far as it is one',
+      async (_, path, focused) => {
+        const id = '0b5c3a7e-1111-4222-8333-444455556666'
+        window.history.pushState({}, '', path(id))
+        await store.connect()
+        authenticate()
+        window.history.pushState({}, '', '/')
+
+        const pulls = sent('pull')
+        expect(pulls.some((p) => p.focusEventId === id)).toBe(focused)
+        expect(pulls.find((p) => p.scope === 'user:u1')).not.toHaveProperty(
+          'focusEventId'
+        )
+      }
+    )
+
+    it('[SYNC-G-204] asks for no first load of its own scope when it holds personal data', async () => {
+      useObjectPoolStore().importObjects([makeWorkspace({ id: 'ws-1' })], {
+        scope: Scope.personal(),
+      })
+      await store.connect()
+      authenticate()
+
+      expect(
+        sent('pull').find((p) => p.scope === 'user:u1')
+      ).not.toHaveProperty('firstLoad')
+    })
+
     it('[SYNC-G-205] counts nothing as complete before anything arrived', async () => {
       await store.connect()
       authenticate()
@@ -2348,5 +2382,611 @@ describe('useWebSocketStore — connection lifecycle', () => {
       .filter((message) => message.type === 'unfollow')
       .map((message) => message.scope)
     expect(unfollowed).not.toContain('workspace:ws-2')
+  })
+})
+
+// ---- the rest of the store ---------------------------------------------------
+
+describe('useWebSocketStore — while connected', () => {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let store: any
+  const listeners = new Map<string, () => void>()
+
+  beforeEach(async () => {
+    installWebSocketMock()
+    setActivePinia(createPinia())
+    vi.spyOn(console, 'info').mockImplementation(() => {})
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.useFakeTimers({ now: 1_000_000_000 })
+    listeners.clear()
+    const remember = (name: string, listener: unknown) => {
+      listeners.set(name, listener as () => void)
+    }
+    const addWindow = window.addEventListener.bind(window)
+    vi.spyOn(window, 'addEventListener').mockImplementation(
+      (name: string, listener: unknown) => remember(name, listener)
+    )
+    vi.spyOn(document, 'addEventListener').mockImplementation(
+      (name: string, listener: unknown) => remember(name, listener)
+    )
+    void addWindow
+    queue.processQueue.mockClear()
+    reporter.flushSyncReports.mockClear()
+    const { useWebSocketStore } = await import('./websocket')
+    store = useWebSocketStore()
+  })
+
+  afterEach(() => {
+    store.disconnect()
+    Object.defineProperty(document, 'visibilityState', {
+      value: 'visible',
+      configurable: true,
+    })
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+    vi.resetModules()
+  })
+
+  function receive(message: Record<string, unknown>): void {
+    lastSocket.onmessage!({ data: JSON.stringify(message) } as MessageEvent)
+  }
+
+  // The server answers every ping, so the watchdog never reconnects
+  async function connected(): Promise<MockSocket> {
+    await store.connect()
+    const socket = lastSocket
+    socket.send.mockImplementation((data: string) => {
+      if (JSON.parse(data).type === 'ping') {
+        queueMicrotask(() =>
+          socket.onmessage?.({
+            data: JSON.stringify({ type: 'pong' }),
+          } as MessageEvent)
+        )
+      }
+    })
+    receive({ type: 'authenticated', userId: 'u1', workspaceIds: ['ws-1'] })
+    return socket
+  }
+
+  // Mocked stores get their default back after the test
+  async function viewing(
+    currentWorkspaceId: string | null,
+    initialize = vi.fn()
+  ) {
+    const { useWorkspaceStore } = await import('./workspace')
+    const original = vi.mocked(useWorkspaceStore).getMockImplementation()!
+    onTestFinished(() => {
+      vi.mocked(useWorkspaceStore).mockImplementation(original)
+    })
+    vi.mocked(useWorkspaceStore).mockReturnValue({
+      currentWorkspaceId,
+      initialize,
+    } as unknown as ReturnType<typeof useWorkspaceStore>)
+  }
+
+  async function signedOut() {
+    const { useAuthStore } = await import('./auth')
+    const original = vi.mocked(useAuthStore).getMockImplementation()!
+    onTestFinished(() => {
+      vi.mocked(useAuthStore).mockImplementation(original)
+    })
+    vi.mocked(useAuthStore).mockReturnValue({
+      isAuthenticated: false,
+      $reset: vi.fn(),
+    } as unknown as ReturnType<typeof useAuthStore>)
+  }
+
+  function sentBy(socket: MockSocket, type: string) {
+    return socket.send.mock.calls
+      .map(([data]) => JSON.parse(data as string))
+      .filter((message) => message.type === type)
+  }
+
+  function visibility(state: 'visible' | 'hidden'): void {
+    Object.defineProperty(document, 'visibilityState', {
+      value: state,
+      configurable: true,
+    })
+    listeners.get('visibilitychange')!()
+  }
+
+  function pull(overrides: Record<string, unknown>) {
+    return {
+      type: 'sync',
+      scope: 'workspace:ws-1',
+      from: null,
+      to: 'c1',
+      reset: true,
+      syncedAt: '2026-07-12T10:00:00.000Z',
+      objects: [],
+      deleted: [],
+      ...overrides,
+    }
+  }
+
+  it('starts out with nothing', () => {
+    expect(store.workspaceIds).toEqual([])
+    expect(store.hasCachedData).toBe(false)
+    expect(store.isComplete('workspace:ws-1')).toBe(false)
+    expect(store.userId).toBeNull()
+  })
+
+  it('knows its user, starts the workspace store and drains the queue once authenticated', async () => {
+    const initialize = vi.fn()
+    await viewing('ws-1', initialize)
+
+    await connected()
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(store.userId).toBe('u1')
+    expect(initialize).toHaveBeenCalledWith(['ws-1'])
+    expect(queue.processQueue).toHaveBeenCalled()
+  })
+
+  it('[SYNC-G-1002] reconnects when the network comes back, unless it is already connected', async () => {
+    const socket = await connected()
+    listeners.get('online')!()
+    expect(lastSocket).toBe(socket)
+
+    socket.onerror!(new Event('error'))
+    listeners.get('online')!()
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(lastSocket).not.toBe(socket)
+  })
+
+  it('[SYNC-G-1002] drops the socket when the network goes, and tries again later', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0)
+    const socket = await connected()
+
+    listeners.get('offline')!()
+    expect(socket.close).toHaveBeenCalled()
+    expect(socket.onclose).toBeNull()
+    expect(store.state).toBe('disconnected')
+    expect(() => listeners.get('offline')!()).not.toThrow()
+
+    await vi.advanceTimersByTimeAsync(500)
+    expect(lastSocket).not.toBe(socket)
+  })
+
+  it('[SYNC-G-1002] checks the connection when the tab comes back, and nothing while hidden', async () => {
+    const socket = await connected()
+    socket.send.mockClear()
+
+    visibility('hidden')
+    expect(socket.send).not.toHaveBeenCalled()
+
+    visibility('visible')
+    expect(sentBy(socket, 'ping')).toHaveLength(1)
+    expect(sentBy(socket, 'pull').length).toBeGreaterThan(0)
+  })
+
+  it('[SYNC-G-312] pulls on becoming visible again a minute later, to the millisecond', async () => {
+    const socket = await connected()
+    visibility('visible')
+    socket.send.mockClear()
+
+    await vi.advanceTimersByTimeAsync(59_999 - 50_000)
+    vi.setSystemTime(Date.now() + 50_000)
+    visibility('visible')
+    expect(sentBy(socket, 'pull')).toHaveLength(0)
+
+    vi.setSystemTime(Date.now() + 1)
+    visibility('visible')
+    expect(sentBy(socket, 'pull').length).toBeGreaterThan(0)
+  })
+
+  it('[SYNC-G-1002] leaves a connection under way alone when the tab comes back', async () => {
+    const { rawApi } = await import('@/api/client')
+    vi.mocked(rawApi.post).mockReturnValueOnce(new Promise(() => {}))
+    const connecting = store.connect()
+    void connecting
+    await vi.advanceTimersByTimeAsync(0)
+    vi.mocked(rawApi.post).mockClear()
+
+    visibility('visible')
+
+    expect(rawApi.post).not.toHaveBeenCalled()
+  })
+
+  it('[SYNC-G-1002] reconnects at once when the tab comes back to a dropped connection', async () => {
+    const socket = await connected()
+    socket.onerror!(new Event('error'))
+
+    visibility('visible')
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(lastSocket).not.toBe(socket)
+  })
+
+  it('[SYNC-G-1002] measures how long the server takes to answer a ping', async () => {
+    const socket = await connected()
+    socket.send.mockReset()
+    receive({ type: 'pong' })
+    expect(store.roundTripMs).toBeNull()
+
+    visibility('visible')
+    await vi.advanceTimersByTimeAsync(120)
+    receive({ type: 'pong' })
+
+    expect(store.roundTripMs).toBe(120)
+  })
+
+  it('keeps the version it knows when a pong names none', async () => {
+    await connected()
+    receive({ type: 'pong', gitSha: 'abc' })
+
+    receive({ type: 'pong' })
+
+    expect(store.gitSha).toBe('abc')
+  })
+
+  it('[SYNC-G-1002] watches only the latest ping', async () => {
+    const socket = await connected()
+    socket.send.mockReset()
+    visibility('visible')
+    await vi.advanceTimersByTimeAsync(1_000)
+    visibility('visible')
+    await vi.advanceTimersByTimeAsync(1_000)
+    receive({ type: 'pong' })
+
+    await vi.advanceTimersByTimeAsync(5_000)
+
+    expect(lastSocket).toBe(socket)
+  })
+
+  it('sends nothing without an open socket', async () => {
+    expect(() => store.sendSwitchWorkspace('ws-2')).not.toThrow()
+
+    const socket = await connected()
+    socket.readyState = 3
+    socket.send.mockClear()
+    store.sendSwitchWorkspace('ws-2')
+
+    expect(socket.send).not.toHaveBeenCalled()
+  })
+
+  it('[SYNC-G-305] stops following each workspace it leaves, once', async () => {
+    const socket = await connected()
+    store.hasSynced = true
+
+    store.sendSwitchWorkspace('ws-1')
+    expect(sentBy(socket, 'unfollow')).toEqual([])
+    expect(store.hasSynced).toBe(false)
+
+    store.sendSwitchWorkspace('ws-2')
+    store.sendSwitchWorkspace('ws-3')
+
+    expect(sentBy(socket, 'unfollow')).toEqual([
+      { type: 'unfollow', scope: 'workspace:ws-1' },
+      { type: 'unfollow', scope: 'workspace:ws-2' },
+    ])
+  })
+
+  it('[SYNC-G-1108] waits a jittered, growing, capped while before reconnecting', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.999)
+    const socket = await connected()
+
+    socket.onclose!({ code: 1006, reason: '' } as CloseEvent)
+    await vi.advanceTimersByTimeAsync(998)
+    expect(lastSocket).toBe(socket)
+    await vi.advanceTimersByTimeAsync(2)
+    expect(lastSocket).not.toBe(socket)
+
+    const second = lastSocket
+    second.onclose!({ code: 1006, reason: '' } as CloseEvent)
+    await vi.advanceTimersByTimeAsync(1_997)
+    expect(lastSocket).toBe(second)
+    await vi.advanceTimersByTimeAsync(2)
+    expect(lastSocket).not.toBe(second)
+  })
+
+  it('[SYNC-G-1002] does not reconnect once signed out', async () => {
+    const socket = await connected()
+    socket.onclose!({ code: 1006, reason: '' } as CloseEvent)
+    await signedOut()
+
+    await vi.advanceTimersByTimeAsync(60_000)
+
+    expect(lastSocket).toBe(socket)
+  })
+
+  it('[SYNC-G-1102] sends its reports a minute after authenticating, under its client', async () => {
+    store.setClientId('client-1')
+    await connected()
+
+    await vi.advanceTimersByTimeAsync(50_000)
+    expect(reporter.flushSyncReports).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    expect(reporter.flushSyncReports).toHaveBeenCalledWith('client-1')
+  })
+
+  it('[SYNC-G-312] pulls on a quiet minute, to the millisecond of the tick', async () => {
+    const socket = await connected()
+    socket.send.mockClear()
+
+    await vi.advanceTimersByTimeAsync(60_000)
+
+    expect(sentBy(socket, 'pull').length).toBeGreaterThan(0)
+  })
+
+  it('[SYNC-G-403] tells the server a new client at once, and only a new one', async () => {
+    const socket = await connected()
+    socket.send.mockClear()
+
+    store.setClientId('client-1')
+    store.setClientId('client-1')
+
+    expect(
+      sentBy(socket, 'pull').filter((p) => p.scope === 'user:u1')
+    ).toHaveLength(1)
+  })
+
+  it('names a client set before authenticating only in the first pulls', async () => {
+    await store.connect()
+    lastSocket.send.mockClear()
+
+    store.setClientId('client-1')
+    expect(lastSocket.send).not.toHaveBeenCalled()
+    receive({ type: 'authenticated', userId: 'u1', workspaceIds: ['ws-1'] })
+
+    expect(sentBy(lastSocket, 'pull')[0]).toMatchObject({
+      clientId: 'client-1',
+    })
+  })
+
+  it('[SYNC-G-313] verifies only the workspace, six hours after it last did', async () => {
+    const socket = await connected()
+    const verified = () =>
+      sentBy(socket, 'pull').filter((p) => p.verify === true)
+
+    // Quiet pulls every minute do not push the verification back
+    for (let hour = 0; hour < 6; hour++) {
+      await vi.advanceTimersByTimeAsync(60 * 60 * 1000 - 1_000)
+      expect(verified()).toEqual([])
+      await vi.advanceTimersByTimeAsync(1_000)
+    }
+
+    expect(verified().map((p) => p.scope)).toEqual(['workspace:ws-1'])
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(verified()).toHaveLength(1)
+  })
+
+  it('[SYNC-G-313] does not move the verification on when it authenticates again', async () => {
+    const socket = await connected()
+    await vi.advanceTimersByTimeAsync(5 * 60 * 60 * 1000)
+    receive({ type: 'authenticated', userId: 'u1', workspaceIds: ['ws-1'] })
+
+    await vi.advanceTimersByTimeAsync(60 * 60 * 1000)
+
+    expect(sentBy(socket, 'pull').filter((p) => p.verify === true)).not.toEqual(
+      []
+    )
+  })
+
+  it('[SYNC-G-313] checks the workspace in view against the server on request', async () => {
+    const socket = await connected()
+    socket.send.mockClear()
+
+    store.verifyWorkspace()
+
+    expect(sentBy(socket, 'pull')).toEqual([
+      expect.objectContaining({ scope: 'workspace:ws-1', verify: true }),
+    ])
+  })
+
+  it('verifies nothing on request when no workspace is in view', async () => {
+    await viewing(null)
+    const socket = await connected()
+    socket.send.mockClear()
+
+    store.verifyWorkspace()
+    store.rebuildFromServer()
+
+    expect(sentBy(socket, 'pull').map((p) => p.scope)).toEqual(['user:u1'])
+  })
+
+  it('follows no scope of its own before it knows the user', async () => {
+    await store.connect()
+    lastSocket.send.mockClear()
+
+    store.rebuildFromServer()
+
+    expect(sentBy(lastSocket, 'pull').map((p) => p.scope)).toEqual([
+      'workspace:ws-1',
+    ])
+  })
+
+  it('[SYNC-G-313] leaves a scope alone while local work is unconfirmed', async () => {
+    const socket = await connected()
+    receive(pull({}))
+    vi.spyOn(useObjectPoolStore(), 'hasUnconfirmedWork').mockReturnValue(true)
+    socket.send.mockClear()
+
+    receive(pull({ from: 'c1', to: 'c2', reset: false, checksum: 'differs' }))
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(sentBy(socket, 'pull')).toEqual([])
+  })
+
+  it("[SYNC-G-702] reloads nothing when someone else's role changes", async () => {
+    const socket = await connected()
+    receive(
+      pull({
+        objects: [makeMember({ id: 'm-2', userId: 'u2', role: 'member' })],
+      })
+    )
+    socket.send.mockClear()
+
+    receive(
+      pull({
+        from: 'c1',
+        to: 'c2',
+        reset: false,
+        objects: [makeMember({ id: 'm-2', userId: 'u2', role: 'admin' })],
+      })
+    )
+
+    expect(sentBy(socket, 'pull')).toEqual([])
+  })
+
+  it('[SYNC-G-317] keeps an object of an unknown type out of the pool', async () => {
+    await connected()
+
+    receive(
+      pull({
+        objects: [
+          {
+            id: 'x-1',
+            objectType: 'hologram',
+            updatedAt: '2026-01-01T00:00:00Z',
+          },
+        ],
+      })
+    )
+
+    expect(
+      useObjectPoolStore()
+        .serverObjectsIn(Scope.workspace('ws-1'))
+        .map((o) => o.id)
+    ).toEqual([])
+  })
+
+  it('[SYNC-G-317] keeps the rest of a scope when a merge cannot apply whole', async () => {
+    await connected()
+    receive(pull({ objects: [makeEvent({ id: 'evt-keep' })] }))
+    const pool = useObjectPoolStore()
+    const apply = pool.applyUpdate.bind(pool)
+    vi.spyOn(pool, 'applyUpdate').mockImplementation((scope, update) => {
+      if (update.kind === 'merge' && update.objects?.length) {
+        throw new Error('apply failed')
+      }
+      apply(scope, update)
+    })
+
+    receive(
+      pull({
+        from: 'c1',
+        to: 'c2',
+        reset: false,
+        objects: [makeEvent({ id: 'evt-bad' })],
+      })
+    )
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(pool.get('event', 'evt-keep')).toBeDefined()
+  })
+
+  it('[SYNC-G-317] leaves exactly the arriving objects after a reset that could not apply whole', async () => {
+    await connected()
+    const pool = useObjectPoolStore()
+    pool.importObjects([makeEvent({ id: 'evt-old' })], {
+      scope: Scope.workspace('ws-1'),
+    })
+    const apply = pool.applyUpdate.bind(pool)
+    let failed = false
+    vi.spyOn(pool, 'applyUpdate').mockImplementation((scope, update) => {
+      if (update.kind === 'replace' && update.objects.length > 0 && !failed) {
+        failed = true
+        throw new Error('apply failed')
+      }
+      apply(scope, update)
+    })
+
+    receive(pull({ objects: [makeEvent({ id: 'evt-new' })] }))
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(
+      pool.serverObjectsIn(Scope.workspace('ws-1')).map((o) => o.id)
+    ).toEqual(['evt-new'])
+  })
+
+  it('[SYNC-G-206] keeps what another scope already brought when one completes', async () => {
+    await connected()
+    receive(
+      pull({
+        scope: 'user:u1',
+        to: null,
+        complete: false,
+        completeTypes: ['workspace'],
+      })
+    )
+    receive(pull({ to: null, complete: false }))
+
+    receive(pull({ to: 'c1', reset: false }))
+
+    expect(store.isComplete('user:u1', 'workspace')).toBe(true)
+  })
+
+  it('counts a scope restored from the cache as loaded', () => {
+    store.restoreCursor('workspace:ws-1', 'cached')
+
+    expect(store.isComplete('workspace:ws-1')).toBe(true)
+  })
+
+  it('pulls a scope on request', async () => {
+    const socket = await connected()
+    socket.send.mockClear()
+
+    store.pullScope('workspace:ws-9')
+
+    expect(sentBy(socket, 'pull')).toEqual([
+      expect.objectContaining({ scope: 'workspace:ws-9' }),
+    ])
+  })
+
+  it('names the server scope behind a pool scope, and lists its cursors', async () => {
+    expect(store.serverScopeOf(Scope.personal())).toBeNull()
+    await connected()
+    receive(pull({ to: 'c1' }))
+
+    expect(store.serverScopeOf(Scope.personal())).toBe('user:u1')
+    expect(store.serverScopeOf(Scope.workspace('ws-2'))).toBe('workspace:ws-2')
+    expect(store.cursorEntries()).toEqual([['workspace:ws-1', 'c1']])
+  })
+
+  it('restores sync times from the cache', () => {
+    store.restoreSyncTimestamp('ws-1', '2026-07-12T10:00:00.000Z')
+    store.restoreFullSyncTimestamp('ws-1', '2026-07-11T10:00:00.000Z')
+
+    expect(store.getSyncedAt('ws-1')).toBe('2026-07-12T10:00:00.000Z')
+    expect(store.getFullSyncedAt('ws-1')).toBe('2026-07-11T10:00:00.000Z')
+  })
+
+  it('[SYNC-G-115] forgets everything on a reset', async () => {
+    const socket = await connected()
+    useObjectPoolStore().importObjects(
+      [makeWorkspace({ id: 'ws-2', name: 'Beta' })],
+      { scope: Scope.personal() }
+    )
+    receive(
+      pull({
+        objects: [
+          {
+            id: 'x-1',
+            objectType: 'hologram',
+            updatedAt: '2026-01-01T00:00:00Z',
+          },
+        ],
+      })
+    )
+    receive({ type: 'sync_error', scope: 'workspace:ws-2' })
+
+    store.$reset()
+
+    expect(socket.close).toHaveBeenCalled()
+    expect(store.getSyncedAt('ws-1')).toBeUndefined()
+    expect(store.getFullSyncedAt('ws-1')).toBeUndefined()
+    expect(store.syncProblems).toEqual([])
+    expect(store.isComplete('workspace:ws-1')).toBe(false)
+    const { useNotificationsStore } = await import('./notifications')
+    const notifications = useNotificationsStore()
+    await connected()
+    receive({ type: 'sync_error', scope: 'workspace:ws-2' })
+    expect(notifications.notifications.map((n) => n.message)).toEqual([
+      'You no longer have access to Beta.',
+      'You no longer have access to Beta.',
+    ])
   })
 })
