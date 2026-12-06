@@ -572,8 +572,14 @@ export const useWebSocketStore = defineStore('websocket', () => {
     const scope = wsId ? Scope.workspace(wsId) : Scope.personal()
 
     // Advance before applying, since persistence reads the cursor when the
-    // replace fires. The first part of a first load has no cursor yet.
-    if (message.to !== null) cursors.set(message.scope, message.to)
+    // replace fires. The first part of a first load has no cursor yet, and
+    // replaces whatever the one held described, so its second part (from
+    // no cursor) follows on from it.
+    if (message.to !== null) {
+      cursors.set(message.scope, message.to)
+    } else if (message.reset) {
+      cursors.delete(message.scope)
+    }
     if (message.complete === false) {
       incomplete.value = {
         ...incomplete.value,

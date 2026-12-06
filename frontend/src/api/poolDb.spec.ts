@@ -12,10 +12,13 @@ vi.mock('idb', () => {
       clear: () => rows.clear(),
       delete: (key: string) => rows.delete(key),
       getAll: async () => Array.from(rows.values()),
+      index: () => ({ openCursor: async () => null }),
     }
   }
   return {
     openDB: async () => ({
+      put: async (name: string, row: { key: string }) =>
+        storeApi(name).put(row),
       transaction: (names: string | string[]) => {
         const first = Array.isArray(names) ? names[0]! : names
         return {
@@ -28,7 +31,14 @@ vi.mock('idb', () => {
   }
 })
 
-import { CACHE_VERSION, clearServerData, loadMeta } from './poolDb'
+import {
+  CACHE_VERSION,
+  clearServerData,
+  loadMeta,
+  replaceScope,
+  saveCursor,
+} from './poolDb'
+import { Scope } from './scope'
 
 describe('clearServerData', () => {
   // Startup wipes the whole cache, pending overlays included, when the
@@ -47,5 +57,21 @@ describe('clearServerData', () => {
     const meta = await loadMeta()
     expect(meta.cacheVersion).toBe(CACHE_VERSION)
     expect(meta.syncedAt.size).toBe(0)
+  })
+})
+
+describe('replaceScope', () => {
+  // A first load's core part replaces the scope without a cursor; the old
+  // one no longer describes what is stored
+  it('forgets the stored cursor when the replace brings none', async () => {
+    vi.stubGlobal('IDBKeyRange', { only: (value: unknown) => value })
+    const scope = Scope.workspace('ws-1')
+    await saveCursor(scope, 'workspace:ws-1', 'cursor-1')
+
+    await replaceScope(scope, [])
+
+    const meta = await loadMeta()
+    expect(meta.cursors.get(scope)).toBeUndefined()
+    vi.unstubAllGlobals()
   })
 })

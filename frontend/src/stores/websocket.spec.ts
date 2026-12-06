@@ -1107,6 +1107,33 @@ describe('useWebSocketStore — pulling scopes', () => {
       expect(store.getCursor('workspace:ws-1')).toBe('c1')
       expect(useObjectPoolStore().get('event', 'evt-1')).toBeDefined()
     })
+
+    // Tab switches and a first mutation can each send a pull before the
+    // first answer arrives; the second answer must arrive whole too
+    it('applies both parts of a second first load', async () => {
+      await store.connect()
+      authenticate()
+      const firstPart = {
+        to: null,
+        complete: false,
+        completeTypes: ['workspace', 'member', 'event'],
+        objects: [makeEvent({ id: 'evt-1' })],
+      }
+      const secondPart = {
+        reset: false,
+        from: null,
+        complete: true,
+        objects: [makeExpense({ id: 'exp-1' })],
+      }
+      receive(syncMessage(firstPart))
+      receive(syncMessage({ ...secondPart, to: 'c1' }))
+
+      receive(syncMessage(firstPart))
+      receive(syncMessage({ ...secondPart, to: 'c2' }))
+
+      expect(useObjectPoolStore().get('expense', 'exp-1')).toBeDefined()
+      expect(store.getCursor('workspace:ws-1')).toBe('c2')
+    })
   })
 
   it('[SYNC-G-1102] reports a change it could not apply, and a divergence', async () => {

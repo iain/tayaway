@@ -230,11 +230,15 @@ export async function replaceScope(
       syncedAt: fullSyncedAt,
     })
   }
+  // A replace without a cursor (a first load's first part) leaves none: an
+  // older one no longer describes what is stored
   if (pullCursor) {
     tx.objectStore('meta').put({
       key: `${CURSOR_META_PREFIX}${scope}`,
       ...pullCursor,
     })
+  } else {
+    tx.objectStore('meta').delete(`${CURSOR_META_PREFIX}${scope}`)
   }
   await tx.done
 }
