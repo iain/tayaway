@@ -1,8 +1,5 @@
 // Runs a change once, however many times it is asked for
-export function once(change: () => void): {
-  run: () => void
-  ran: () => boolean
-} {
+export function once(change: () => void): { run: () => void } {
   let done = false
   return {
     run: () => {
@@ -11,6 +8,5 @@ export function once(change: () => void): {
         change()
       }
     },
-    ran: () => done,
   }
 }

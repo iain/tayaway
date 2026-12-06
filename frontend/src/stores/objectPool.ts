@@ -470,8 +470,9 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
   //      dateRange / vote whose own row doesn't carry workspaceId
   // Throws if none of the above is available — better loud than misrouting.
   function deriveScope(obj: PoolObject): Scope {
+    // The pool drops an object's scope set once it empties
     const existing = objectScopes.get(obj.id)
-    if (existing && existing.size > 0) {
+    if (existing) {
       return existing.values().next().value as Scope
     }
     const objWsId = (obj as { workspaceId?: string | null }).workspaceId
@@ -880,8 +881,6 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     pendingUpdates.value.delete(removedKey)
     tempObjectIds.delete(objectId)
     bumpVersion(objectType)
-    triggerRef(objects)
-    triggerRef(pendingUpdates)
     notifyChange({ type: 'remove', objectType, id: objectId, scopes })
   }
 

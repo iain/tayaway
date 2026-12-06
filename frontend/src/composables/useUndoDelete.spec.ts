@@ -169,6 +169,64 @@ describe('useUndoDelete', () => {
     ).toBe("Couldn't delete: this device couldn't save the change.")
   })
 
+  it('queues nothing for an object that is already gone', async () => {
+    const { undoableDelete } = useUndoDelete()
+    await undoableDelete({
+      objectType: 'taskItem',
+      objectId: 'item-1',
+      message: 'Item deleted',
+      apiPath: '/task-lists/list-1/items/item-1',
+    })
+
+    expect(holdMock).not.toHaveBeenCalled()
+    expect(useNotificationsStore().notifications).toEqual([])
+  })
+
+  it('[SYNC-G-105] puts the object back when the delete fails after it was stored', async () => {
+    holdMock.mockImplementation(async (...args: unknown[]) => {
+      ;(args[5] as { onStored: () => void }).onStored()
+      throw new Error('QuotaExceededError')
+    })
+    const pool = useObjectPoolStore()
+    pool.set(makeTaskItem(), { scope: Scope.workspace('test') })
+
+    const { undoableDelete } = useUndoDelete()
+    await undoableDelete({
+      objectType: 'taskItem',
+      objectId: 'item-1',
+      message: 'Item deleted',
+      apiPath: '/task-lists/list-1/items/item-1',
+    })
+
+    expect(pool.get('taskItem', 'item-1')!.content).toBe('Buy groceries')
+  })
+
+  // Nothing was removed, so nothing is put back over what arrived meanwhile
+  it('leaves a newer copy alone when the delete could not be stored', async () => {
+    const pool = useObjectPoolStore()
+    pool.set(makeTaskItem(), { scope: Scope.workspace('test') })
+    holdMock.mockImplementation(async () => {
+      pool.set(
+        makeTaskItem({
+          content: 'Buy oat milk',
+          updatedAt: '2026-01-02T00:00:00.000Z',
+        }),
+        { scope: Scope.workspace('test') }
+      )
+      throw new Error('QuotaExceededError')
+    })
+
+    const { undoableDelete } = useUndoDelete()
+    await undoableDelete({
+      objectType: 'taskItem',
+      objectId: 'item-1',
+      message: 'Item deleted',
+      apiPath: '/task-lists/list-1/items/item-1',
+    })
+
+    expect(pool.get('taskItem', 'item-1')!.content).toBe('Buy oat milk')
+  })
+
   it('restores the object when Undo is clicked', async () => {
     const pool = useObjectPoolStore()
     pool.set(makeTaskItem(), { scope: Scope.workspace('test') })

@@ -45,9 +45,8 @@ export function useUndoDelete() {
       )
       show.run()
     } catch {
-      if (show.ran()) {
-        pool.restore(removedObjects)
-      }
+      // Puts back only what is gone: restore leaves present objects alone
+      pool.restore(removedObjects)
       notifications.showError(
         "Couldn't delete: this device couldn't save the change."
       )

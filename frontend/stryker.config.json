@@ -8,11 +8,15 @@
   "checkers": [],
   "mutate": [
     "src/api/client.ts",
+    "src/api/commandDb.ts",
     "src/api/poolDb.ts",
     "src/api/poolPersistence.ts",
+    "src/composables/useMutation.ts",
+    "src/composables/useUndoDelete.ts",
     "src/stores/commandQueue.ts",
     "src/stores/objectPool.ts",
-    "src/stores/websocket.ts"
+    "src/stores/websocket.ts",
+    "src/utils/once.ts"
   ],
   "reporters": ["clear-text", "json", "progress"],
   "jsonReporter": {

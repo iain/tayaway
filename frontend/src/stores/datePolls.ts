@@ -191,9 +191,7 @@ export const useDatePollsStore = defineStore('datePolls', () => {
         show.run()
         return
       }
-      if (show.ran()) {
-        pool.restore(removed)
-      }
+      pool.restore(removed)
       pool.removePending(pendingId)
       error.value = 'Failed to remove date range'
       throw e

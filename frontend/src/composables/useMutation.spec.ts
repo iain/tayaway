@@ -207,6 +207,43 @@ describe('useMutation', () => {
     })
   })
 
+  describe('loading', () => {
+    const helpers = {
+      create: (m: ReturnType<typeof useMutation>, fn: () => Promise<never>) =>
+        m.create('fail', makeEvent({ id: 'temp-1' }), fn),
+      update: (m: ReturnType<typeof useMutation>, fn: () => Promise<never>) =>
+        m.update('fail', 'event', 'evt-1', { name: 'Renamed' }, fn),
+      destroy: (m: ReturnType<typeof useMutation>, fn: () => Promise<never>) =>
+        m.destroy('fail', 'event', 'evt-1', fn),
+    }
+
+    it.each(Object.keys(helpers) as (keyof typeof helpers)[])(
+      'is loading only while %s runs, whether it succeeds or fails',
+      async (name) => {
+        useObjectPoolStore().importObjects([makeEvent()], {
+          scope: Scope.workspace('ws-1'),
+        })
+        const mutation = useMutation()
+        const seen: boolean[] = [mutation.loading.value]
+
+        await helpers[name](mutation, async () => {
+          seen.push(mutation.loading.value)
+          return okResponse(null) as never
+        })
+        seen.push(mutation.loading.value)
+        await expect(
+          helpers[name](mutation, async () => {
+            seen.push(mutation.loading.value)
+            throw new Error('Server error')
+          })
+        ).rejects.toThrow('Server error')
+        seen.push(mutation.loading.value)
+
+        expect(seen).toEqual([false, true, false, true, false])
+      }
+    )
+  })
+
   describe('create', () => {
     it('inserts temp object into pool then returns data on success', async () => {
       const pool = useObjectPoolStore()
@@ -230,7 +267,7 @@ describe('useMutation', () => {
       await create('fail', temp, async () => okResponse({ id: 'real-1' }))
 
       // Simulate a full sync that replaces all objects without the temp ID
-      pool.replaceScope(Scope.workspace('test'), [
+      pool.replaceScope(Scope.workspace('ws-1'), [
         makeEvent({ id: 'other-1', name: 'Server Event' }),
       ])
 
@@ -335,20 +372,33 @@ describe('useMutation', () => {
       })
       const { update } = useMutation()
 
-      await update('fail', 'event', 'evt-1', { name: 'Updated' }, async () => {
-        // The command queue imports the server confirmation before enqueue
-        // resolves; its updatedAt (server clock) trails the client's Date.now()
-        pool.importObjects(
-          [
-            makeEvent({
-              name: 'Updated',
-              updatedAt: '2026-01-02T00:00:00.000Z',
-            }),
-          ],
-          { scope: Scope.workspace('test') }
-        )
-        return okResponse(null)
-      })
+      enqueueMock.mockImplementationOnce(
+        async (
+          _method,
+          _path,
+          _body,
+          _optimistic,
+          options: { onStored?: () => void } = {}
+        ) => {
+          options.onStored?.()
+          // The command queue imports the server confirmation before enqueue
+          // resolves; its updatedAt (server clock) trails the client's
+          // Date.now()
+          pool.importObjects(
+            [
+              makeEvent({
+                name: 'Updated',
+                updatedAt: '2026-01-02T00:00:00.000Z',
+              }),
+            ],
+            { scope: Scope.workspace('test') }
+          )
+          return okResponse(null)
+        }
+      )
+      await update('fail', 'event', 'evt-1', { name: 'Updated' }, (q) =>
+        q.enqueue('PUT', '/api/events/evt-1', { name: 'Updated' })
+      )
 
       expect(pool.hasPending('event', 'evt-1')).toBe(false)
       expect(pool.get('event', 'evt-1')?.name).toBe('Updated')

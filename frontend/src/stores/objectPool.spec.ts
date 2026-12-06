@@ -1,8 +1,9 @@
 import { Scope } from '@/api/scope'
+import type { ObjectType } from '@/types/pool'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { watchEffect } from 'vue'
-import { useObjectPoolStore } from './objectPool'
+import { useObjectPoolStore, onPoolChange, offPoolChange } from './objectPool'
 import {
   makeEvent,
   makeAttendance,
@@ -25,6 +26,45 @@ import {
 describe('objectPool store', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
+  })
+
+  describe('the scope of an object imported without one', () => {
+    it('keeps an object in the scopes it is already in', () => {
+      const pool = useObjectPoolStore()
+      pool.importObjects([makeEvent()], { scope: Scope.personal() })
+
+      pool.importObjects([makeEvent({ updatedAt: '2026-01-02T00:00:00.000Z' })])
+
+      expect(pool.scopesOf('evt-1')).toEqual([Scope.personal()])
+    })
+
+    it("files a new object under its own workspace, not the user's current one", async () => {
+      const { useWorkspaceStore } = await import('./workspace')
+      useWorkspaceStore().initialize(['ws-current'])
+      const pool = useObjectPoolStore()
+
+      pool.importObjects([makeEvent({ workspaceId: 'ws-home' })])
+
+      expect(pool.scopesOf('evt-1')).toEqual([Scope.workspace('ws-home')])
+    })
+
+    it("files an object that names no workspace under the user's current one", async () => {
+      const { useWorkspaceStore } = await import('./workspace')
+      useWorkspaceStore().initialize(['ws-current'])
+      const pool = useObjectPoolStore()
+
+      pool.importObjects([makeDateRange()])
+
+      expect(pool.scopesOf('dr-1')).toEqual([Scope.workspace('ws-current')])
+    })
+
+    it('refuses an object it cannot place in any workspace', () => {
+      const pool = useObjectPoolStore()
+
+      expect(() => pool.importObjects([makeDateRange()])).toThrow(
+        'no scope could be derived for dateRange:dr-1'
+      )
+    })
   })
 
   describe('importObjects', () => {
@@ -310,6 +350,100 @@ describe('objectPool store', () => {
       pool.remove('event', 'evt-1')
 
       expect(pool.hasPending('event', 'evt-1')).toBe(false)
+    })
+
+    it('takes the object out of every scope and tells persistence which', () => {
+      const pool = useObjectPoolStore()
+      pool.importObjects([makeMember()], { scope: Scope.personal() })
+      pool.importObjects([makeMember()], { scope: Scope.workspace('ws-1') })
+      const changes: unknown[] = []
+      const listen = (change: unknown) => changes.push(change)
+      onPoolChange(listen)
+
+      pool.remove('member', 'mem-1')
+      offPoolChange(listen)
+
+      expect(pool.scopesOf('mem-1')).toEqual([])
+      expect(pool.serverObjectsIn(Scope.personal())).toEqual([])
+      expect(changes).toEqual([
+        {
+          type: 'remove',
+          objectType: 'member',
+          id: 'mem-1',
+          scopes: [Scope.personal(), Scope.workspace('ws-1')],
+        },
+      ])
+    })
+
+    it('ignores an object of a type it does not know', () => {
+      const pool = useObjectPoolStore()
+
+      expect(() =>
+        pool.remove('unknownType' as ObjectType, 'x-1')
+      ).not.toThrow()
+    })
+
+    it('forgets that a removed object was an unconfirmed create', () => {
+      const pool = useObjectPoolStore()
+      pool.set(makeEvent({ id: 'temp-1' }), { isTemp: true })
+
+      pool.remove('event', 'temp-1')
+
+      expect(pool.isTemp('temp-1')).toBe(false)
+    })
+
+    it('[SYNC-G-303] keeps an object removed during a chunked replace out', async () => {
+      vi.useFakeTimers()
+      const pool = useObjectPoolStore()
+      const events = Array.from({ length: 250 }, (_, i) =>
+        makeEvent({ id: `evt-${i}` })
+      )
+      const replacing = pool.replaceScope(Scope.workspace('test'), events)
+
+      pool.remove('event', 'evt-220')
+      await vi.runAllTimersAsync()
+      await replacing
+
+      expect(pool.get('event', 'evt-220')).toBeUndefined()
+      vi.useRealTimers()
+    })
+
+    it('leaves a removed child out of its old parent once it moves', () => {
+      const pool = useObjectPoolStore()
+      const scope = Scope.workspace('ws-1')
+      pool.importObjects(
+        [
+          makeEvent({ id: 'evt-a' }),
+          makeEvent({ id: 'evt-b' }),
+          makeAttendance({ id: 'att-1', eventId: 'evt-a' }),
+        ],
+        { scope }
+      )
+
+      pool.remove('attendance', 'att-1')
+      pool.importObjects([makeAttendance({ id: 'att-1', eventId: 'evt-b' })], {
+        scope,
+      })
+
+      expect(pool.cascadeOf('event', 'evt-a').map((e) => e.object.id)).toEqual([
+        'evt-a',
+      ])
+    })
+
+    it("forgets a removed object's pending changes", () => {
+      const pool = useObjectPoolStore()
+      const scope = Scope.workspace('ws-1')
+      pool.importObjects([makeEvent()], { scope })
+      const old = pool.addPending('event', 'evt-1', { name: 'Old' })
+      pool.remove('event', 'evt-1')
+      pool.importObjects([makeEvent()], { scope })
+      pool.addPending('event', 'evt-1', { name: 'New' })
+      const version = pool.getVersion('event')
+
+      pool.removePending(old)
+
+      expect(pool.getVersion('event')).toBe(version)
+      expect(pool.get('event', 'evt-1')?.name).toBe('New')
     })
   })
 

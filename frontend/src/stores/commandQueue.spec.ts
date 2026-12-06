@@ -967,6 +967,23 @@ describe('commandQueue store', () => {
       expect(store.pendingCount).toBe(0)
     })
 
+    it('fails an update whose object is gone', async () => {
+      const notFound = { status: 404, message: 'Task item not found' }
+      mockedApi.put.mockRejectedValueOnce(notFound)
+
+      await expect(
+        useCommandQueueStore().enqueue('PUT', '/api/task-items/x', {})
+      ).rejects.toBe(notFound)
+    })
+
+    it('passes on a delete that failed without any answer', async () => {
+      mockedApi.delete.mockRejectedValueOnce(undefined)
+
+      await expect(
+        useCommandQueueStore().enqueue('DELETE', '/api/task-items/x')
+      ).rejects.toBeUndefined()
+    })
+
     it('[SYNC-G-303] treats a 404 on a DELETE replay as success — no rollback, no toast', async () => {
       const store = useCommandQueueStore()
       const pool = useObjectPoolStore()
@@ -1383,6 +1400,29 @@ describe('commandQueue store', () => {
 
       expect(markTemp).toHaveBeenCalledWith('evt-1')
     })
+
+    it('keeps the overlay of a queued update', async () => {
+      const pool = useObjectPoolStore()
+      pool.importObjects([makeEvent()], { scope: Scope.workspace('ws-1') })
+      const pendingId = pool.addPending('event', 'evt-1', { name: 'Mine' })
+      vi.mocked(getPendingCommands).mockResolvedValueOnce([
+        {
+          ...storedCommand('a'),
+          optimistic: {
+            kind: 'update' as const,
+            objectType: 'event' as const,
+            objectId: 'evt-1',
+            pendingId,
+          },
+        },
+      ])
+
+      const store = useCommandQueueStore()
+      await store.initialize()
+      await vi.waitFor(() => expect(store.isProcessing).toBe(false))
+
+      expect(pool.get('event', 'evt-1')?.name).toBe('Mine')
+    })
   })
 
   describe('resync on error', () => {
@@ -1704,6 +1744,34 @@ describe('commandQueue store — held commands', () => {
     expect(order).toEqual(['stored', 'shown'])
   })
 
+  it('files a held command under the workspace it was made in, as queued', async () => {
+    const { useWorkspaceStore } = await import('./workspace')
+    useWorkspaceStore().initialize(['ws-A'])
+    vi.mocked(addCommand).mockResolvedValueOnce('cmd-held')
+    const store = useCommandQueueStore()
+
+    await store.hold('DELETE', '/api/expenses/exp-1', 5_000)
+
+    expect(addCommand).toHaveBeenCalledWith(
+      expect.objectContaining({ workspaceId: 'ws-A' })
+    )
+    expect(store.mutationState('cmd-held')).toBe('queued')
+  })
+
+  it('[SYNC-G-303] keeps an object deleted under a held command from coming back', async () => {
+    const store = useCommandQueueStore()
+    const pool = useObjectPoolStore()
+    const removed = [{ object: makeEvent(), scopes: [Scope.workspace('ws-1')] }]
+
+    await store.hold('DELETE', '/api/events/evt-1', 5_000, undefined, {
+      kind: 'destroy',
+      removed,
+    })
+    pool.importObjects([makeEvent()], { scope: Scope.workspace('ws-1') })
+
+    expect(pool.get('event', 'evt-1')).toBeUndefined()
+  })
+
   it('leaves a held command alone while its window is open', async () => {
     vi.mocked(getPendingCommands).mockResolvedValue([heldDelete(1_005_000)])
     const store = useCommandQueueStore()
@@ -1760,6 +1828,49 @@ describe('commandQueue store — held commands', () => {
     })
 
     expect(response.data).toEqual({ saved: true })
+  })
+
+  it('sends a new change directly while a held command from before a reload waits', async () => {
+    vi.mocked(getPendingCommands).mockResolvedValue([heldDelete(1_005_000)])
+    vi.mocked(dbCount).mockResolvedValue(1)
+    mockedApi.put.mockResolvedValue(okResponse({ saved: true }))
+    const store = useCommandQueueStore()
+    await store.initialize()
+    await vi.advanceTimersByTimeAsync(10)
+
+    const response = await store.enqueue('PUT', '/api/events/evt-1', {
+      name: 'Renamed',
+    })
+
+    expect(response.data).toEqual({ saved: true })
+    vi.mocked(dbCount).mockResolvedValue(0)
+  })
+
+  it('[SYNC-G-401] queues a new change behind an unsent command from before a reload', async () => {
+    const leftover = {
+      id: 'cmd-left',
+      method: 'PUT' as const,
+      path: '/api/events/evt-1',
+      body: { name: 'First' },
+      createdAt: 1_000_000,
+    }
+    vi.mocked(getPendingCommands).mockResolvedValue([leftover])
+    vi.mocked(dbCount).mockResolvedValue(1)
+    mockedApi.put.mockRejectedValue(new TypeError('Failed to fetch'))
+    const store = useCommandQueueStore()
+    await store.initialize()
+    await vi.advanceTimersByTimeAsync(10)
+    mockedApi.put.mockClear()
+
+    await expect(
+      store.enqueue('PUT', '/api/events/evt-1', { name: 'Second' })
+    ).rejects.toThrow(CommandQueuedError)
+    expect(mockedApi.put).not.toHaveBeenCalledWith(
+      '/api/events/evt-1',
+      { name: 'Second' },
+      expect.anything()
+    )
+    vi.mocked(dbCount).mockResolvedValue(0)
   })
 
   it('cancels a held command whose window is still open', async () => {
@@ -2032,7 +2143,86 @@ describe('commandQueue store — mutation numbers', () => {
     ).toBeUndefined()
   })
 
-  it('also sends the old idempotency key for a command queued by an older version', async () => {
+  it('numbers a command that has a client but no mutation number', async () => {
+    const store = useCommandQueueStore()
+    vi.mocked(getPendingCommands).mockResolvedValueOnce([
+      queued('a', { clientId: 'client-old' }),
+    ])
+    mockedApi.put.mockResolvedValueOnce(okResponse(null))
+
+    await store.processQueue()
+
+    expect(assignMutationId).toHaveBeenCalledWith('a')
+  })
+
+  // Pulls carry it, so sync messages can say what they confirm
+  it('tells the socket which client numbered what it sends', async () => {
+    const store = useCommandQueueStore()
+    vi.mocked(getPendingCommands).mockResolvedValueOnce([queued('a')])
+    mockedApi.put.mockResolvedValueOnce(okResponse(null))
+
+    await store.processQueue()
+
+    expect(websocketMocks.setClientId).toHaveBeenCalledWith('client-1')
+  })
+
+  it('[SYNC-G-807] clears the description of an event update queued by an older version without the /api prefix', async () => {
+    const store = useCommandQueueStore()
+    vi.mocked(getPendingCommands).mockResolvedValueOnce([
+      queued('legacy', { protocolVersion: 2, path: '/events/legacy' }),
+    ])
+    mockedApi.put.mockResolvedValueOnce(okResponse(null))
+
+    await store.processQueue()
+
+    expect(mockedApi.put.mock.calls[0]![1]).toEqual({
+      name: 'legacy',
+      description: null,
+    })
+  })
+
+  it('[SYNC-G-807] keeps the description an older version did send', async () => {
+    const store = useCommandQueueStore()
+    vi.mocked(getPendingCommands).mockResolvedValueOnce([
+      queued('legacy', {
+        protocolVersion: 2,
+        body: { name: 'legacy', description: 'Bring snacks' },
+      }),
+    ])
+    mockedApi.put.mockResolvedValueOnce(okResponse(null))
+
+    await store.processQueue()
+
+    expect(mockedApi.put.mock.calls[0]![1]).toEqual({
+      name: 'legacy',
+      description: 'Bring snacks',
+    })
+  })
+
+  // Only an update of the event itself sent every field
+  it.each([
+    ['another resource', 'PUT', '/api/task-lists/legacy'],
+    ['something under an event', 'PUT', '/api/events/e1/attendances/legacy'],
+    ['a path that ends in an event', 'PUT', '/api/workspaces/w1/events/legacy'],
+    ['a create', 'POST', '/api/events/legacy'],
+  ])(
+    '[SYNC-G-807] sends an older version’s command to %s as it was queued',
+    async (_case, method, path) => {
+      const store = useCommandQueueStore()
+      vi.mocked(getPendingCommands).mockResolvedValueOnce([
+        queued('legacy', { protocolVersion: 2, method, path }),
+      ])
+      mockedApi.put.mockResolvedValueOnce(okResponse(null))
+      mockedApi.post.mockResolvedValueOnce(okResponse(null))
+
+      await store.processQueue()
+
+      const sent = [...mockedApi.put.mock.calls, ...mockedApi.post.mock.calls]
+      expect(sent[0]![1]).toEqual({ name: 'legacy' })
+    }
+  )
+
+  it('[SYNC-G-807] also sends the old idempotency key for a command queued by an older version', async () => {
     const store = useCommandQueueStore()
     vi.mocked(getPendingCommands).mockResolvedValueOnce([
       queued('legacy', { protocolVersion: 2 }),
@@ -2048,7 +2238,7 @@ describe('commandQueue store — mutation numbers', () => {
 
   // Older versions sent every event field and left out an emptied
   // description; the server now reads a missing field as "keep it"
-  it('clears the description of an event update queued by an older version', async () => {
+  it('[SYNC-G-807] clears the description of an event update queued by an older version', async () => {
     const store = useCommandQueueStore()
     vi.mocked(getPendingCommands).mockResolvedValueOnce([
       queued('legacy', { protocolVersion: 2 }),
@@ -2237,6 +2427,12 @@ describe('commandQueue store — client identity', () => {
     await useCommandQueueStore().initialize()
 
     expect(websocketMocks.setClientId).toHaveBeenCalledWith('client-7')
+  })
+
+  it('names no client before it has one', async () => {
+    await useCommandQueueStore().initialize()
+
+    expect(websocketMocks.setClientId).not.toHaveBeenCalled()
   })
 })
 
@@ -2595,6 +2791,17 @@ describe('commandQueue store — several tabs', () => {
     expect(posted).toContainEqual({ type: 'enqueued' })
   })
 
+  it('[SYNC-G-901] tells the sender about a held command, and only from another tab', async () => {
+    const store = useCommandQueueStore()
+
+    await store.hold('DELETE', '/api/events/1', 5_000)
+    expect(posted).not.toContainEqual({ type: 'enqueued' })
+
+    sender = false
+    await store.hold('DELETE', '/api/events/2', 5_000)
+    expect(posted).toContainEqual({ type: 'enqueued' })
+  })
+
   it('[SYNC-G-901] sends what another tab queued', async () => {
     const store = useCommandQueueStore()
     vi.mocked(getPendingCommands).mockResolvedValue([
@@ -2683,8 +2890,52 @@ describe('commandQueue store — base values', () => {
     })
   })
 
+  it('[SYNC-G-114] sends a value the user saw as it is, up to the digest cut-off', async () => {
+    mockedApi.put.mockResolvedValueOnce(okResponse(null))
+    const longest = 'a'.repeat(64)
+
+    await useCommandQueueStore().enqueue(
+      'PUT',
+      '/api/events/evt-1',
+      { description: 'New' },
+      {
+        kind: 'update',
+        objectType: 'event',
+        objectId: 'evt-1',
+        pendingId: 'p-1',
+        base: { description: longest },
+      }
+    )
+
+    expect(mockedApi.put.mock.calls[0]![2].syncBase.values).toEqual({
+      description: longest,
+    })
+  })
+
+  it('[SYNC-G-114] sends a list the user saw as it is, however long', async () => {
+    mockedApi.put.mockResolvedValueOnce(okResponse(null))
+    const ids = Array.from({ length: 65 }, (_, i) => `id-${i}`)
+
+    await useCommandQueueStore().enqueue(
+      'PUT',
+      '/api/task-lists/l1',
+      { itemIds: [] },
+      {
+        kind: 'update',
+        objectType: 'taskList',
+        objectId: 'l1',
+        pendingId: 'p-1',
+        base: { itemIds: ids },
+      }
+    )
+
+    expect(mockedApi.put.mock.calls[0]![2].syncBase.values).toEqual({
+      itemIds: ids,
+    })
+  })
+
   // The base travels in a header, whose line the server caps at 8 KB
-  it('sends a long value the user saw as its digest', async () => {
+  it('[SYNC-G-114] sends a long value the user saw as its digest', async () => {
     mockedApi.put.mockResolvedValueOnce(okResponse(null))
     const long = 'é'.repeat(3000)
 

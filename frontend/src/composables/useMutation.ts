@@ -140,10 +140,8 @@ export function useMutation() {
         show.run()
         return { queued: true }
       }
-      if (show.ran()) {
-        for (const temp of temps) {
-          pool.cascadeRemove(temp.objectType, temp.id)
-        }
+      for (const temp of temps) {
+        pool.cascadeRemove(temp.objectType, temp.id)
       }
       error.value = errorMessage
       throw e
@@ -254,9 +252,8 @@ export function useMutation() {
       }
       // Restore each removed object to every scope it came from. The pool
       // tracks scope membership per object, so callers don't have to.
-      if (show.ran()) {
-        pool.restore(removedObjects)
-      }
+      // Objects still present stay as they are.
+      pool.restore(removedObjects)
       error.value = errorMessage
       throw e
     } finally {

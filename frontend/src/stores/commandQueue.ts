@@ -73,13 +73,13 @@ function retryAfterMsOf(e: unknown): number | undefined {
   return undefined
 }
 
+// The HTTP status a failed request was answered with, if it got an answer
+function statusOf(e: unknown): unknown {
+  return (e as { status?: unknown } | null | undefined)?.status
+}
+
 function isAuthError(e: unknown): boolean {
-  return (
-    typeof e === 'object' &&
-    e !== null &&
-    'status' in e &&
-    (e as { status: number }).status === 401
-  )
+  return statusOf(e) === 401
 }
 
 // 426: the server no longer supports this client's protocol version. The
@@ -88,12 +88,7 @@ function isAuthError(e: unknown): boolean {
 // initialize() re-drains them on the new version. No self-retry either —
 // it would keep 426ing until the reload anyway.
 function isUpdateRequiredError(e: unknown): boolean {
-  return (
-    typeof e === 'object' &&
-    e !== null &&
-    'status' in e &&
-    (e as { status: number }).status === 426
-  )
+  return statusOf(e) === 426
 }
 
 // Undo the optimistic state a permanently-failed replay left in the pool.
@@ -645,6 +640,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
 
   // When each held command's window closes. A drain skips them until then,
   // so they don't keep a new change from going straight out either.
+  // heldCount forgets windows that have closed.
   const heldUntil = new Map<string, number>()
 
   function heldCount(): number {
@@ -679,10 +675,9 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     pendingCount.value++
     setState(commandId, 'queued')
     queueOptions.onStored?.()
-    const destroyedIds = destroyedIdsOf(optimisticRefs(optimistic))
-    if (destroyedIds.length > 0) {
-      useObjectPoolStore().markPendingDestroy(destroyedIds)
-    }
+    useObjectPoolStore().markPendingDestroy(
+      destroyedIdsOf(optimisticRefs(optimistic))
+    )
     scheduleRelease(await getPendingCommands())
     if (!tabs.isSender()) tabs.post({ type: 'enqueued' })
     return commandId
@@ -709,7 +704,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     const commands = await getPendingCommands()
     pendingCount.value = commands.length
     for (const command of commands) {
-      if (isHeld(command)) heldUntil.set(command.id, command.notBefore ?? 0)
+      heldUntil.set(command.id, command.notBefore ?? 0)
     }
 
     // Re-mark queued creates as temp: tempObjectIds is in-memory, so after
@@ -1283,13 +1278,7 @@ async function executeRequest<T>(
     // removal and resurrect an object the user can never get rid of.
     // There is no response body to hydrate the pool from; the optimistic
     // removal already took care of the local state.
-    if (
-      method === 'DELETE' &&
-      typeof e === 'object' &&
-      e !== null &&
-      'status' in e &&
-      (e as { status: number }).status === 404
-    ) {
+    if (method === 'DELETE' && statusOf(e) === 404) {
       return { data: null as T, status: 404 }
     }
     throw e
