@@ -227,26 +227,13 @@ async function loadFromCache(): Promise<void> {
 
     const scopesToLoad = [Scope.personal(), workspaceScopeKey]
 
-    // Phase 2: Load priority types first (member, workspace, event) so the
-    // app shell can render immediately with the most important data.
-    // Yield between types so the browser can paint frames.
+    // Priority types first so the app shell can render at once, then the
+    // rest, yielding between types so the browser can paint frames as data
+    // arrives. Once the server has synced, the cache is stale: stop, and
+    // leave the cursors the server set alone.
     let anyLoaded = false
-    for (const type of PRIORITY_TYPES) {
-      if (wsStore.hasSynced) return // Server beat us — stop loading stale cache
-      await new Promise<void>((resolve) => setTimeout(resolve, 0))
-      for (const scope of scopesToLoad) {
-        const objects = await poolDb.loadObjectsByType(scope, type)
-        if (objects.length > 0) {
-          pool.importObjects(objects, { scope, fromCache: true })
-          anyLoaded = true
-        }
-      }
-    }
-
-    // Phase 3: Load remaining types progressively, yielding to the event loop
-    // between each type so the browser can paint frames as data arrives.
-    for (const type of DEFERRED_TYPES) {
-      if (wsStore.hasSynced) break // Server beat us — stop loading stale cache
+    for (const type of [...PRIORITY_TYPES, ...DEFERRED_TYPES]) {
+      if (wsStore.hasSynced) return
       await new Promise<void>((resolve) => setTimeout(resolve, 0))
       for (const scope of scopesToLoad) {
         const objects = await poolDb.loadObjectsByType(scope, type)
