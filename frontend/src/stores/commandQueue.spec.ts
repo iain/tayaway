@@ -1927,6 +1927,21 @@ describe('commandQueue store — mutation numbers', () => {
     )
   })
 
+  // A reset starts a new client numbering from 1; acknowledging the old
+  // client's numbers would make the server forget the new one's outcomes
+  it('acknowledges nothing after a reset until the new client has an outcome', async () => {
+    const store = useCommandQueueStore()
+    mockedApi.put.mockResolvedValue(okResponse(null))
+
+    await store.enqueue('PUT', '/api/events/a', { name: 'a' })
+    await store.reset()
+    await store.enqueue('PUT', '/api/events/b', { name: 'b' })
+
+    expect(
+      mockedApi.put.mock.calls[1]![2].syncMutation.ackedMutationId
+    ).toBeUndefined()
+  })
+
   it('also sends the old idempotency key for a command queued by an older version', async () => {
     const store = useCommandQueueStore()
     vi.mocked(getPendingCommands).mockResolvedValueOnce([

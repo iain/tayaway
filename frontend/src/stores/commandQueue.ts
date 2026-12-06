@@ -1127,6 +1127,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     pendingCount.value = 0
     isProcessing.value = false
     clearRetry()
+    forgetOutcomes()
   }
 
   function $reset(): void {
@@ -1134,6 +1135,18 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     pendingCount.value = 0
     isProcessing.value = false
     clearRetry()
+    forgetOutcomes()
+  }
+
+  // A reset starts a new client, whose mutation numbers start again at 1
+  function forgetOutcomes(): void {
+    lastOutcomeMutationId = undefined
+    confirmedUpTo.clear()
+    for (const awaiting of awaitingConfirmation.values()) {
+      clearTimeout(awaiting.timer)
+    }
+    awaitingConfirmation.clear()
+    countAwaiting()
   }
 
   return {
