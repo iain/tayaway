@@ -11,7 +11,9 @@
       "objectType": "workspace",
       "name": "Personal",
       "timezone": "Europe/Amsterdam",
-      "memberIds": ["0b7c6a52-0000-4000-8000-000000000003"],
+      "memberIds": [
+        "0b7c6a52-0000-4000-8000-000000000003"
+      ],
       "createdAt": "2026-11-01T10:00:00.000Z",
       "updatedAt": "2026-11-01T10:00:00.000Z"
     },
@@ -71,12 +73,67 @@
       "timezone": "Europe/Amsterdam",
       "createdAt": "2026-11-01T10:00:00.000Z",
       "updatedAt": "2026-11-01T10:00:00.000Z"
+    },
+    {
+      "id": "0b7c6a52-0000-4000-8000-000000000008",
+      "objectType": "datePoll",
+      "eventId": "0b7c6a52-0000-4000-8000-000000000007",
+      "deadline": "2027-05-01T00:00:00.000Z",
+      "selectedDateRangeId": null,
+      "closedAt": null,
+      "status": "open",
+      "dateRangeIds": [
+        "0b7c6a52-0000-4000-8000-000000000009"
+      ],
+      "createdAt": "2026-11-01T10:00:00.000Z",
+      "updatedAt": "2026-11-01T10:00:00.000Z"
+    },
+    {
+      "id": "0b7c6a52-0000-4000-8000-000000000009",
+      "objectType": "dateRange",
+      "datePollId": "0b7c6a52-0000-4000-8000-000000000008",
+      "startDate": "2027-06-11",
+      "endDate": "2027-06-13",
+      "updatedAt": "2026-11-01T10:00:00.000Z"
+    },
+    {
+      "id": "0b7c6a52-0000-4000-8000-00000000000a",
+      "objectType": "vote",
+      "dateRangeId": "0b7c6a52-0000-4000-8000-000000000009",
+      "userId": "0b7c6a52-0000-4000-8000-000000000001",
+      "response": "no",
+      "comment": null,
+      "createdAt": "2026-11-01T10:00:00.000Z",
+      "updatedAt": "2026-11-01T10:00:00.000Z"
+    },
+    {
+      "id": "0b7c6a52-0000-4000-8000-00000000000b",
+      "objectType": "choreRoster",
+      "eventId": "0b7c6a52-0000-4000-8000-000000000007",
+      "userId": "0b7c6a52-0000-4000-8000-000000000001",
+      "choreIds": [
+        "0b7c6a52-0000-4000-8000-00000000000c"
+      ],
+      "createdAt": "2026-11-01T10:00:00.000Z",
+      "updatedAt": "2026-11-01T10:00:00.000Z"
+    },
+    {
+      "id": "0b7c6a52-0000-4000-8000-00000000000c",
+      "objectType": "chore",
+      "choreRosterId": "0b7c6a52-0000-4000-8000-00000000000b",
+      "name": "Cooking",
+      "peoplePerDay": 1,
+      "position": 1,
+      "time": null,
+      "assignmentIds": [],
+      "createdAt": "2026-11-01T10:00:00.000Z",
+      "updatedAt": "2026-11-01T10:00:00.000Z"
     }
   ],
   "effects": [
     {
       "objectType": "taskList",
-      "id": "2ab992b7-2e7f-4bb8-a514-8d196a19fbb8",
+      "id": "d86d417a-1e13-46f9-aa2a-a8373691b826",
       "fields": {
         "name": "Groceries"
       }
@@ -90,7 +147,7 @@
     },
     {
       "objectType": "taskItem",
-      "id": "0fa8581b-3a85-4f17-b2ef-514455881d67",
+      "id": "a108c1fe-d46e-4aba-9f77-ef9061e79155",
       "fields": {
         "content": "Tent",
         "taskListId": "0b7c6a52-0000-4000-8000-000000000004"
@@ -117,9 +174,104 @@
     },
     {
       "objectType": "event",
-      "id": "d94037ee-7f0b-4bc7-affa-8e8fbb0a61b0",
+      "id": "ef7d2049-5b29-4bf7-9468-d1df8c7d483e",
       "fields": {
         "name": "Picnic"
+      }
+    },
+    {
+      "objectType": "event",
+      "id": "87c0fc14-9864-48e3-93df-0b3061cc1db6",
+      "fields": {
+        "name": "Trip"
+      }
+    },
+    {
+      "objectType": "attendance",
+      "id": "4a53bf22-6335-43ee-bea3-eca7492b372b",
+      "fields": {
+        "status": "going",
+        "userId": "0b7c6a52-0000-4000-8000-000000000001"
+      }
+    },
+    {
+      "objectType": "guest",
+      "id": "dd047b26-14a1-4044-a7a7-766749181f04",
+      "fields": {
+        "name": "Robin B"
+      }
+    },
+    {
+      "objectType": "attendance",
+      "id": "399b90e6-6c2b-4c19-bed9-a5721de6aaec",
+      "fields": {
+        "status": "declined"
+      }
+    },
+    {
+      "objectType": "dateRange",
+      "id": "00c8a4b3-d5cd-4678-8255-7758e1cc2588",
+      "fields": {
+        "startDate": "2027-06-04",
+        "endDate": "2027-06-07"
+      }
+    },
+    {
+      "objectType": "vote",
+      "id": "0b7c6a52-0000-4000-8000-00000000000a",
+      "gone": true
+    },
+    {
+      "objectType": "dateRange",
+      "id": "0b7c6a52-0000-4000-8000-000000000009",
+      "gone": true
+    },
+    {
+      "objectType": "vote",
+      "id": "400de0bd-3e0b-430f-8c6c-9f9ae144557e",
+      "fields": {
+        "response": "yes"
+      }
+    },
+    {
+      "objectType": "datePoll",
+      "id": "0b7c6a52-0000-4000-8000-000000000008",
+      "fields": {
+        "status": "resolved",
+        "selectedDateRangeId": "00c8a4b3-d5cd-4678-8255-7758e1cc2588"
+      }
+    },
+    {
+      "objectType": "chore",
+      "id": "e5accbc2-a7e1-408f-bbea-41eb2286d064",
+      "fields": {
+        "name": "Dishes after dinner",
+        "choreRosterId": "d5e301a9-af7e-42ab-bf5d-44d03dff1472"
+      }
+    },
+    {
+      "objectType": "chore",
+      "id": "0b7c6a52-0000-4000-8000-00000000000c",
+      "gone": true
+    },
+    {
+      "objectType": "choreAssignment",
+      "id": "ac3e2eb6-4cba-4b01-88ea-14f0fc6c46fe",
+      "fields": {
+        "note": "Bring soap",
+        "pinned": true
+      }
+    },
+    {
+      "objectType": "choreRoster",
+      "id": "0b7c6a52-0000-4000-8000-00000000000b",
+      "gone": true
+    },
+    {
+      "objectType": "expense",
+      "id": "f0defb4b-952f-479e-bce7-1028bdd76979",
+      "fields": {
+        "amount": 5000
       }
     }
   ],
@@ -141,60 +293,251 @@
             }
           ],
           "keys": [
-            "2d1328b5-155f-402b-8054-99938e47f7b7",
-            "3551400b-b3b9-497a-8a05-0832212473ed",
-            "af561302-3551-4ac1-be37-4d7e067818d9",
-            "b59f7d44-277e-4d9f-912f-372c49063683",
-            "c9246a50-2fe6-4e41-a11b-44fab3b0b2db",
-            "e0f0399a-0fd5-4866-8b14-471c68dd70e5",
-            "ebe552d4-b447-46da-b28f-2cd5d54a2243"
+            "0114a24c-341b-40a2-a648-d59436b4a09e",
+            "089e6b3d-7139-4d8a-bbfb-06630d472b7d",
+            "0a78f74b-3a01-4205-9b27-0636415e0224",
+            "1dbc5e2e-be1a-49c3-8dbd-0f692eaf123c",
+            "1ec59867-8c2e-4ed7-af81-5a3549db5728",
+            "274d7a0e-206e-42a1-aca2-4dbf583ed0f5",
+            "2983b23d-c2f7-4eb3-a2ae-17635e4fe400",
+            "3c6a7b0c-0f77-40a1-af51-f6bfe1ebea63",
+            "40dd04dd-57b3-4337-b201-caabe7a91cf5",
+            "4656a0a4-5334-46d4-b4c3-42049f900518",
+            "53b59ad4-963f-4072-bb48-db5d5b053754",
+            "5a0ddebc-2ff5-424f-bcb5-0be13a9715f7",
+            "5fccae43-9ef8-413f-b9b4-e3716b8607ae",
+            "6117fd88-b079-4bcf-8d09-923756f05ebf",
+            "730dc4f0-3753-4b56-84ee-df9c205d6066",
+            "7d577467-fc0e-4a03-9175-a4d410484aa0",
+            "84e97b74-aa1c-48c1-9c09-2e90eb1568ca",
+            "8d37080f-d913-4250-b2ff-8c006f4971e3",
+            "8e94e473-25fd-426e-bf26-b10b3b020c37",
+            "a5311f1d-64fc-402d-a987-cddab7a6144c",
+            "b33a5348-3c53-431e-8a55-1c79949c9f75",
+            "c3cba7a0-fd35-4bfa-9157-00ed23a57f27",
+            "cbc3afa6-07ac-4881-80f1-fe28fb69af20",
+            "cdd151b6-ce4e-4af1-9fbd-5f4bb30e92a9",
+            "d08b8754-737d-4732-a765-d6d33f7c924b",
+            "d7b55f01-942a-4109-89aa-0401cc508abe",
+            "dc24aafb-1ef4-4bf8-8f89-593ddc63531b",
+            "dcc48d86-bbe7-4b88-b749-879639b0bc09",
+            "e1b3b509-ffba-4df1-9d4c-990007f3109e",
+            "e87c7f83-b9c8-4ba3-80a8-e50f8ce924e7",
+            "f03ce41b-e030-4249-b8d2-b31da2012a0c",
+            "f0de4551-e9da-4bad-b737-d581e7e6f83d",
+            "fb4ad66c-ee5e-4ea5-a753-ee512f84831c",
+            "fcc50503-b3ad-489a-ad4c-3ebe051d5f91"
           ],
           "values": [
             {
+              "method": "PUT",
+              "path": "/chore-rosters/d5e301a9-af7e-42ab-bf5d-44d03dff1472/chores/e5accbc2-a7e1-408f-bbea-41eb2286d064",
+              "body": {
+                "name": "Dishes after dinner"
+              },
+              "workspaceId": "0b7c6a52-0000-4000-8000-000000000002",
+              "optimistic": {
+                "kind": "update",
+                "objectType": "chore",
+                "objectId": "e5accbc2-a7e1-408f-bbea-41eb2286d064",
+                "pendingId": "pending_8_1796580631738"
+              },
+              "protocolVersion": 2,
+              "id": "0114a24c-341b-40a2-a648-d59436b4a09e",
+              "createdAt": 1796580631740,
+              "seq": 21
+            },
+            {
+              "method": "POST",
+              "path": "/chore-rosters/d5e301a9-af7e-42ab-bf5d-44d03dff1472/reassign-stale",
+              "workspaceId": "0b7c6a52-0000-4000-8000-000000000002",
+              "protocolVersion": 2,
+              "id": "089e6b3d-7139-4d8a-bbfb-06630d472b7d",
+              "createdAt": 1796580631773,
+              "seq": 26
+            },
+            {
+              "method": "POST",
+              "path": "/expenses/1f4e85a1-afe5-4782-9909-45651a8935a4/revert",
+              "workspaceId": "0b7c6a52-0000-4000-8000-000000000002",
+              "protocolVersion": 2,
+              "id": "0a78f74b-3a01-4205-9b27-0636415e0224",
+              "createdAt": 1796580631810,
+              "seq": 33
+            },
+            {
+              "method": "POST",
+              "path": "/events/0b7c6a52-0000-4000-8000-000000000007/poll/close",
+              "body": {
+                "selected_date_range_id": "00c8a4b3-d5cd-4678-8255-7758e1cc2588"
+              },
+              "workspaceId": "0b7c6a52-0000-4000-8000-000000000002",
+              "optimistic": {
+                "kind": "update",
+                "objectType": "datePoll",
+                "objectId": "0b7c6a52-0000-4000-8000-000000000008",
+                "pendingId": "pending_7_1796580631720"
+              },
+              "protocolVersion": 2,
+              "id": "1dbc5e2e-be1a-49c3-8dbd-0f692eaf123c",
+              "createdAt": 1796580631722,
+              "seq": 18
+            },
+            {
+              "method": "POST",
+              "path": "/task-lists",
+              "body": {
+                "name": "Groceries",
+                "id": "d86d417a-1e13-46f9-aa2a-a8373691b826",
+                "workspace_id": "0b7c6a52-0000-4000-8000-000000000002"
+              },
+              "workspaceId": "0b7c6a52-0000-4000-8000-000000000002",
+              "optimistic": {
+                "kind": "create",
+                "objectType": "taskList",
+                "objectId": "d86d417a-1e13-46f9-aa2a-a8373691b826"
+              },
+              "protocolVersion": 2,
+              "id": "1ec59867-8c2e-4ed7-af81-5a3549db5728",
+              "createdAt": 1796580631616,
+              "seq": 1
+            },
+            {
               "method": "DELETE",
-              "path": "/task-lists/0b7c6a52-0000-4000-8000-000000000004/items/0b7c6a52-0000-4000-8000-000000000006",
+              "path": "/events/0b7c6a52-0000-4000-8000-000000000007/poll/date-ranges/0b7c6a52-0000-4000-8000-000000000009",
+              "workspaceId": "0b7c6a52-0000-4000-8000-000000000002",
+              "optimistic": [
+                {
+                  "kind": "destroy",
+                  "removed": [
+                    {
+                      "object": {
+                        "id": "0b7c6a52-0000-4000-8000-000000000009",
+                        "objectType": "dateRange",
+                        "datePollId": "0b7c6a52-0000-4000-8000-000000000008",
+                        "startDate": "2027-06-11",
+                        "endDate": "2027-06-13",
+                        "updatedAt": "2026-11-01T10:00:00.000Z"
+                      },
+                      "scopes": [
+                        "workspace:0b7c6a52-0000-4000-8000-000000000002"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "kind": "update",
+                  "objectType": "datePoll",
+                  "objectId": "0b7c6a52-0000-4000-8000-000000000008",
+                  "pendingId": "pending_6_1796580631706"
+                }
+              ],
+              "protocolVersion": 2,
+              "id": "274d7a0e-206e-42a1-aca2-4dbf583ed0f5",
+              "createdAt": 1796580631708,
+              "seq": 16
+            },
+            {
+              "method": "POST",
+              "path": "/chore-rosters/d5e301a9-af7e-42ab-bf5d-44d03dff1472/autofill",
+              "workspaceId": "0b7c6a52-0000-4000-8000-000000000002",
+              "protocolVersion": 2,
+              "id": "2983b23d-c2f7-4eb3-a2ae-17635e4fe400",
+              "createdAt": 1796580631767,
+              "seq": 25
+            },
+            {
+              "method": "POST",
+              "path": "/chore-rosters",
+              "body": {
+                "event_id": "87c0fc14-9864-48e3-93df-0b3061cc1db6",
+                "id": "d5e301a9-af7e-42ab-bf5d-44d03dff1472"
+              },
+              "workspaceId": "0b7c6a52-0000-4000-8000-000000000002",
+              "optimistic": {
+                "kind": "create",
+                "objectType": "choreRoster",
+                "objectId": "d5e301a9-af7e-42ab-bf5d-44d03dff1472"
+              },
+              "protocolVersion": 2,
+              "id": "3c6a7b0c-0f77-40a1-af51-f6bfe1ebea63",
+              "createdAt": 1796580631727,
+              "seq": 19
+            },
+            {
+              "method": "DELETE",
+              "path": "/events/0b7c6a52-0000-4000-8000-000000000007/votes/0b7c6a52-0000-4000-8000-00000000000a",
               "workspaceId": "0b7c6a52-0000-4000-8000-000000000002",
               "optimistic": {
                 "kind": "destroy",
                 "removed": [
                   {
                     "object": {
-                      "id": "0b7c6a52-0000-4000-8000-000000000006",
-                      "objectType": "taskItem",
-                      "taskListId": "0b7c6a52-0000-4000-8000-000000000004",
+                      "id": "0b7c6a52-0000-4000-8000-00000000000a",
+                      "objectType": "vote",
+                      "dateRangeId": "0b7c6a52-0000-4000-8000-000000000009",
                       "userId": "0b7c6a52-0000-4000-8000-000000000001",
-                      "content": "Rope",
-                      "completedAt": null,
-                      "position": 1,
+                      "response": "no",
+                      "comment": null,
                       "createdAt": "2026-11-01T10:00:00.000Z",
                       "updatedAt": "2026-11-01T10:00:00.000Z"
                     },
-                    "scopes": ["workspace:0b7c6a52-0000-4000-8000-000000000002"]
+                    "scopes": [
+                      "workspace:0b7c6a52-0000-4000-8000-000000000002"
+                    ]
                   }
                 ]
               },
               "protocolVersion": 2,
-              "id": "2d1328b5-155f-402b-8054-99938e47f7b7",
-              "createdAt": 1796574288259,
-              "seq": 4
+              "id": "40dd04dd-57b3-4337-b201-caabe7a91cf5",
+              "createdAt": 1796580631701,
+              "seq": 15
             },
             {
-              "method": "PUT",
-              "path": "/task-lists/0b7c6a52-0000-4000-8000-000000000004",
+              "method": "POST",
+              "path": "/events/0b7c6a52-0000-4000-8000-000000000007/poll/date-ranges",
               "body": {
-                "name": "Packing"
+                "id": "00c8a4b3-d5cd-4678-8255-7758e1cc2588",
+                "start_date": "2027-06-04",
+                "end_date": "2027-06-07"
+              },
+              "workspaceId": "0b7c6a52-0000-4000-8000-000000000002",
+              "optimistic": [
+                {
+                  "kind": "create",
+                  "objectType": "dateRange",
+                  "objectId": "00c8a4b3-d5cd-4678-8255-7758e1cc2588"
+                },
+                {
+                  "kind": "update",
+                  "objectType": "datePoll",
+                  "objectId": "0b7c6a52-0000-4000-8000-000000000008",
+                  "pendingId": "pending_5_1796580631693"
+                }
+              ],
+              "protocolVersion": 2,
+              "id": "4656a0a4-5334-46d4-b4c3-42049f900518",
+              "createdAt": 1796580631695,
+              "seq": 14
+            },
+            {
+              "method": "POST",
+              "path": "/events/0b7c6a52-0000-4000-8000-000000000007/votes",
+              "body": {
+                "date_range_id": "00c8a4b3-d5cd-4678-8255-7758e1cc2588",
+                "response": "yes",
+                "id": "400de0bd-3e0b-430f-8c6c-9f9ae144557e"
               },
               "workspaceId": "0b7c6a52-0000-4000-8000-000000000002",
               "optimistic": {
-                "kind": "update",
-                "objectType": "taskList",
-                "objectId": "0b7c6a52-0000-4000-8000-000000000004",
-                "pendingId": "pending_1_1796574288258"
+                "kind": "create",
+                "objectType": "vote",
+                "objectId": "400de0bd-3e0b-430f-8c6c-9f9ae144557e"
               },
               "protocolVersion": 2,
-              "id": "3551400b-b3b9-497a-8a05-0832212473ed",
-              "createdAt": 1796574288258,
-              "seq": 2
+              "id": "53b59ad4-963f-4072-bb48-db5d5b053754",
+              "createdAt": 1796580631714,
+              "seq": 17
             },
             {
               "method": "PUT",
@@ -209,30 +552,30 @@
                 "kind": "update",
                 "objectType": "event",
                 "objectId": "0b7c6a52-0000-4000-8000-000000000007",
-                "pendingId": "pending_2_1796574288259"
+                "pendingId": "pending_2_1796580631638"
               },
               "protocolVersion": 2,
-              "id": "af561302-3551-4ac1-be37-4d7e067818d9",
-              "createdAt": 1796574288259,
+              "id": "5a0ddebc-2ff5-424f-bcb5-0be13a9715f7",
+              "createdAt": 1796580631640,
               "seq": 5
             },
             {
-              "method": "POST",
-              "path": "/task-lists/0b7c6a52-0000-4000-8000-000000000004/items",
+              "method": "PUT",
+              "path": "/workspaces/0b7c6a52-0000-4000-8000-000000000002/guests/dd047b26-14a1-4044-a7a7-766749181f04",
               "body": {
-                "content": "Tent",
-                "id": "0fa8581b-3a85-4f17-b2ef-514455881d67"
+                "name": "Robin B"
               },
               "workspaceId": "0b7c6a52-0000-4000-8000-000000000002",
               "optimistic": {
-                "kind": "create",
-                "objectType": "taskItem",
-                "objectId": "0fa8581b-3a85-4f17-b2ef-514455881d67"
+                "kind": "update",
+                "objectType": "guest",
+                "objectId": "dd047b26-14a1-4044-a7a7-766749181f04",
+                "pendingId": "pending_3_1796580631672"
               },
               "protocolVersion": 2,
-              "id": "b59f7d44-277e-4d9f-912f-372c49063683",
-              "createdAt": 1796574288259,
-              "seq": 3
+              "id": "5fccae43-9ef8-413f-b9b4-e3716b8607ae",
+              "createdAt": 1796580631674,
+              "seq": 11
             },
             {
               "method": "POST",
@@ -241,38 +584,37 @@
                 "name": "Picnic",
                 "start_date": "2027-07-01",
                 "end_date": "2027-07-01",
-                "id": "d94037ee-7f0b-4bc7-affa-8e8fbb0a61b0",
+                "id": "ef7d2049-5b29-4bf7-9468-d1df8c7d483e",
                 "workspace_id": "0b7c6a52-0000-4000-8000-000000000002"
               },
               "workspaceId": "0b7c6a52-0000-4000-8000-000000000002",
               "optimistic": {
                 "kind": "create",
                 "objectType": "event",
-                "objectId": "d94037ee-7f0b-4bc7-affa-8e8fbb0a61b0"
+                "objectId": "ef7d2049-5b29-4bf7-9468-d1df8c7d483e"
               },
               "protocolVersion": 2,
-              "id": "c9246a50-2fe6-4e41-a11b-44fab3b0b2db",
-              "createdAt": 1796574288260,
+              "id": "6117fd88-b079-4bcf-8d09-923756f05ebf",
+              "createdAt": 1796580631651,
               "seq": 7
             },
             {
               "method": "POST",
-              "path": "/task-lists",
+              "path": "/task-lists/0b7c6a52-0000-4000-8000-000000000004/items",
               "body": {
-                "name": "Groceries",
-                "id": "2ab992b7-2e7f-4bb8-a514-8d196a19fbb8",
-                "workspace_id": "0b7c6a52-0000-4000-8000-000000000002"
+                "content": "Tent",
+                "id": "a108c1fe-d46e-4aba-9f77-ef9061e79155"
               },
               "workspaceId": "0b7c6a52-0000-4000-8000-000000000002",
               "optimistic": {
                 "kind": "create",
-                "objectType": "taskList",
-                "objectId": "2ab992b7-2e7f-4bb8-a514-8d196a19fbb8"
+                "objectType": "taskItem",
+                "objectId": "a108c1fe-d46e-4aba-9f77-ef9061e79155"
               },
               "protocolVersion": 2,
-              "id": "e0f0399a-0fd5-4866-8b14-471c68dd70e5",
-              "createdAt": 1796574288257,
-              "seq": 1
+              "id": "730dc4f0-3753-4b56-84ee-df9c205d6066",
+              "createdAt": 1796580631628,
+              "seq": 3
             },
             {
               "method": "DELETE",
@@ -292,14 +634,391 @@
                       "createdAt": "2026-11-01T10:00:00.000Z",
                       "updatedAt": "2026-11-01T10:00:00.000Z"
                     },
-                    "scopes": ["workspace:0b7c6a52-0000-4000-8000-000000000002"]
+                    "scopes": [
+                      "workspace:0b7c6a52-0000-4000-8000-000000000002"
+                    ]
                   }
                 ]
               },
               "protocolVersion": 2,
-              "id": "ebe552d4-b447-46da-b28f-2cd5d54a2243",
-              "createdAt": 1796574288260,
+              "id": "7d577467-fc0e-4a03-9175-a4d410484aa0",
+              "createdAt": 1796580631645,
               "seq": 6
+            },
+            {
+              "method": "POST",
+              "path": "/events/87c0fc14-9864-48e3-93df-0b3061cc1db6/poll",
+              "body": {
+                "deadline": "2027-07-01T00:00:00.000Z"
+              },
+              "workspaceId": "0b7c6a52-0000-4000-8000-000000000002",
+              "protocolVersion": 2,
+              "id": "84e97b74-aa1c-48c1-9c09-2e90eb1568ca",
+              "createdAt": 1796580631686,
+              "seq": 13
+            },
+            {
+              "method": "DELETE",
+              "path": "/chore-rosters/0b7c6a52-0000-4000-8000-00000000000b",
+              "workspaceId": "0b7c6a52-0000-4000-8000-000000000002",
+              "optimistic": {
+                "kind": "destroy",
+                "removed": [
+                  {
+                    "object": {
+                      "id": "0b7c6a52-0000-4000-8000-00000000000b",
+                      "objectType": "choreRoster",
+                      "eventId": "0b7c6a52-0000-4000-8000-000000000007",
+                      "userId": "0b7c6a52-0000-4000-8000-000000000001",
+                      "choreIds": [
+                        "0b7c6a52-0000-4000-8000-00000000000c"
+                      ],
+                      "createdAt": "2026-11-01T10:00:00.000Z",
+                      "updatedAt": "2026-11-01T10:00:00.000Z"
+                    },
+                    "scopes": [
+                      "workspace:0b7c6a52-0000-4000-8000-000000000002"
+                    ]
+                  }
+                ]
+              },
+              "protocolVersion": 2,
+              "id": "8d37080f-d913-4250-b2ff-8c006f4971e3",
+              "createdAt": 1796580631779,
+              "seq": 28
+            },
+            {
+              "method": "POST",
+              "path": "/chore-rosters/d5e301a9-af7e-42ab-bf5d-44d03dff1472/assignments",
+              "body": {
+                "chore_id": "e5accbc2-a7e1-408f-bbea-41eb2286d064",
+                "attendance_id": "4a53bf22-6335-43ee-bea3-eca7492b372b",
+                "date": "2027-08-01",
+                "id": "ac3e2eb6-4cba-4b01-88ea-14f0fc6c46fe"
+              },
+              "workspaceId": "0b7c6a52-0000-4000-8000-000000000002",
+              "optimistic": {
+                "kind": "create",
+                "objectType": "choreAssignment",
+                "objectId": "ac3e2eb6-4cba-4b01-88ea-14f0fc6c46fe"
+              },
+              "protocolVersion": 2,
+              "id": "8e94e473-25fd-426e-bf26-b10b3b020c37",
+              "createdAt": 1796580631753,
+              "seq": 23
+            },
+            {
+              "method": "PUT",
+              "path": "/chore-rosters/d5e301a9-af7e-42ab-bf5d-44d03dff1472/assignments/ac3e2eb6-4cba-4b01-88ea-14f0fc6c46fe",
+              "body": {
+                "note": "Bring soap",
+                "pinned": true
+              },
+              "workspaceId": "0b7c6a52-0000-4000-8000-000000000002",
+              "optimistic": {
+                "kind": "update",
+                "objectType": "choreAssignment",
+                "objectId": "ac3e2eb6-4cba-4b01-88ea-14f0fc6c46fe",
+                "pendingId": "pending_9_1796580631759"
+              },
+              "protocolVersion": 2,
+              "id": "a5311f1d-64fc-402d-a987-cddab7a6144c",
+              "createdAt": 1796580631761,
+              "seq": 24
+            },
+            {
+              "method": "POST",
+              "path": "/events",
+              "body": {
+                "name": "Trip",
+                "start_date": "2027-08-01",
+                "end_date": "2027-08-03",
+                "id": "87c0fc14-9864-48e3-93df-0b3061cc1db6",
+                "workspace_id": "0b7c6a52-0000-4000-8000-000000000002"
+              },
+              "workspaceId": "0b7c6a52-0000-4000-8000-000000000002",
+              "optimistic": {
+                "kind": "create",
+                "objectType": "event",
+                "objectId": "87c0fc14-9864-48e3-93df-0b3061cc1db6"
+              },
+              "protocolVersion": 2,
+              "id": "b33a5348-3c53-431e-8a55-1c79949c9f75",
+              "createdAt": 1796580631657,
+              "seq": 8
+            },
+            {
+              "method": "PUT",
+              "path": "/task-lists/0b7c6a52-0000-4000-8000-000000000004",
+              "body": {
+                "name": "Packing"
+              },
+              "workspaceId": "0b7c6a52-0000-4000-8000-000000000002",
+              "optimistic": {
+                "kind": "update",
+                "objectType": "taskList",
+                "objectId": "0b7c6a52-0000-4000-8000-000000000004",
+                "pendingId": "pending_1_1796580631620"
+              },
+              "protocolVersion": 2,
+              "id": "c3cba7a0-fd35-4bfa-9157-00ed23a57f27",
+              "createdAt": 1796580631622,
+              "seq": 2
+            },
+            {
+              "method": "POST",
+              "path": "/expenses",
+              "body": {
+                "event_id": "87c0fc14-9864-48e3-93df-0b3061cc1db6",
+                "user_id": "0b7c6a52-0000-4000-8000-000000000001",
+                "description": "Groceries",
+                "amount": 4200,
+                "start_date": "2027-08-01",
+                "end_date": "2027-08-01",
+                "id": "f0defb4b-952f-479e-bce7-1028bdd76979",
+                "participants": [
+                  {
+                    "user_id": "0b7c6a52-0000-4000-8000-000000000001",
+                    "factor": 1
+                  }
+                ]
+              },
+              "workspaceId": "0b7c6a52-0000-4000-8000-000000000002",
+              "optimistic": {
+                "kind": "create",
+                "objectType": "expense",
+                "objectId": "f0defb4b-952f-479e-bce7-1028bdd76979"
+              },
+              "protocolVersion": 2,
+              "id": "cbc3afa6-07ac-4881-80f1-fe28fb69af20",
+              "createdAt": 1796580631785,
+              "seq": 29
+            },
+            {
+              "method": "PUT",
+              "path": "/expenses/f0defb4b-952f-479e-bce7-1028bdd76979",
+              "body": {
+                "amount": 5000
+              },
+              "workspaceId": "0b7c6a52-0000-4000-8000-000000000002",
+              "optimistic": {
+                "kind": "update",
+                "objectType": "expense",
+                "objectId": "f0defb4b-952f-479e-bce7-1028bdd76979",
+                "pendingId": "pending_10_1796580631791"
+              },
+              "protocolVersion": 2,
+              "id": "cdd151b6-ce4e-4af1-9fbd-5f4bb30e92a9",
+              "createdAt": 1796580631793,
+              "seq": 30
+            },
+            {
+              "method": "POST",
+              "path": "/expenses",
+              "body": {
+                "event_id": "87c0fc14-9864-48e3-93df-0b3061cc1db6",
+                "user_id": "0b7c6a52-0000-4000-8000-000000000001",
+                "description": "Fuel",
+                "amount": 3000,
+                "start_date": "2027-08-02",
+                "end_date": "2027-08-02",
+                "id": "1f4e85a1-afe5-4782-9909-45651a8935a4"
+              },
+              "workspaceId": "0b7c6a52-0000-4000-8000-000000000002",
+              "optimistic": {
+                "kind": "create",
+                "objectType": "expense",
+                "objectId": "1f4e85a1-afe5-4782-9909-45651a8935a4"
+              },
+              "protocolVersion": 2,
+              "id": "d08b8754-737d-4732-a765-d6d33f7c924b",
+              "createdAt": 1796580631799,
+              "seq": 31
+            },
+            {
+              "method": "POST",
+              "path": "/settlements",
+              "body": {
+                "event_id": "87c0fc14-9864-48e3-93df-0b3061cc1db6"
+              },
+              "workspaceId": "0b7c6a52-0000-4000-8000-000000000002",
+              "protocolVersion": 2,
+              "id": "d7b55f01-942a-4109-89aa-0401cc508abe",
+              "createdAt": 1796580631806,
+              "seq": 32
+            },
+            {
+              "method": "POST",
+              "path": "/events/87c0fc14-9864-48e3-93df-0b3061cc1db6/attendances",
+              "body": {
+                "id": "399b90e6-6c2b-4c19-bed9-a5721de6aaec",
+                "guest_id": "dd047b26-14a1-4044-a7a7-766749181f04",
+                "status": "declined"
+              },
+              "workspaceId": "0b7c6a52-0000-4000-8000-000000000002",
+              "optimistic": {
+                "kind": "update",
+                "objectType": "attendance",
+                "objectId": "399b90e6-6c2b-4c19-bed9-a5721de6aaec",
+                "pendingId": "pending_4_1796580631679"
+              },
+              "protocolVersion": 2,
+              "id": "dc24aafb-1ef4-4bf8-8f89-593ddc63531b",
+              "createdAt": 1796580631681,
+              "seq": 12
+            },
+            {
+              "method": "DELETE",
+              "path": "/task-lists/0b7c6a52-0000-4000-8000-000000000004/items/0b7c6a52-0000-4000-8000-000000000006",
+              "workspaceId": "0b7c6a52-0000-4000-8000-000000000002",
+              "optimistic": {
+                "kind": "destroy",
+                "removed": [
+                  {
+                    "object": {
+                      "id": "0b7c6a52-0000-4000-8000-000000000006",
+                      "objectType": "taskItem",
+                      "taskListId": "0b7c6a52-0000-4000-8000-000000000004",
+                      "userId": "0b7c6a52-0000-4000-8000-000000000001",
+                      "content": "Rope",
+                      "completedAt": null,
+                      "position": 1,
+                      "createdAt": "2026-11-01T10:00:00.000Z",
+                      "updatedAt": "2026-11-01T10:00:00.000Z"
+                    },
+                    "scopes": [
+                      "workspace:0b7c6a52-0000-4000-8000-000000000002"
+                    ]
+                  }
+                ]
+              },
+              "protocolVersion": 2,
+              "id": "dcc48d86-bbe7-4b88-b749-879639b0bc09",
+              "createdAt": 1796580631633,
+              "seq": 4
+            },
+            {
+              "method": "POST",
+              "path": "/events/87c0fc14-9864-48e3-93df-0b3061cc1db6/attendances",
+              "body": {
+                "status": "going",
+                "days": null,
+                "guest": {
+                  "id": "dd047b26-14a1-4044-a7a7-766749181f04",
+                  "name": "Robin"
+                },
+                "id": "399b90e6-6c2b-4c19-bed9-a5721de6aaec"
+              },
+              "workspaceId": "0b7c6a52-0000-4000-8000-000000000002",
+              "optimistic": [
+                {
+                  "kind": "create",
+                  "objectType": "attendance",
+                  "objectId": "399b90e6-6c2b-4c19-bed9-a5721de6aaec"
+                },
+                {
+                  "kind": "create",
+                  "objectType": "guest",
+                  "objectId": "dd047b26-14a1-4044-a7a7-766749181f04"
+                }
+              ],
+              "protocolVersion": 2,
+              "id": "e1b3b509-ffba-4df1-9d4c-990007f3109e",
+              "createdAt": 1796580631667,
+              "seq": 10
+            },
+            {
+              "method": "POST",
+              "path": "/chore-rosters/d5e301a9-af7e-42ab-bf5d-44d03dff1472/chores",
+              "body": {
+                "name": "Dishes",
+                "people_per_day": 1,
+                "id": "e5accbc2-a7e1-408f-bbea-41eb2286d064"
+              },
+              "workspaceId": "0b7c6a52-0000-4000-8000-000000000002",
+              "optimistic": {
+                "kind": "create",
+                "objectType": "chore",
+                "objectId": "e5accbc2-a7e1-408f-bbea-41eb2286d064"
+              },
+              "protocolVersion": 2,
+              "id": "e87c7f83-b9c8-4ba3-80a8-e50f8ce924e7",
+              "createdAt": 1796580631733,
+              "seq": 20
+            },
+            {
+              "method": "POST",
+              "path": "/events/87c0fc14-9864-48e3-93df-0b3061cc1db6/attendances",
+              "body": {
+                "status": "going",
+                "user_id": "0b7c6a52-0000-4000-8000-000000000001",
+                "days": null,
+                "id": "4a53bf22-6335-43ee-bea3-eca7492b372b"
+              },
+              "workspaceId": "0b7c6a52-0000-4000-8000-000000000002",
+              "optimistic": {
+                "kind": "create",
+                "objectType": "attendance",
+                "objectId": "4a53bf22-6335-43ee-bea3-eca7492b372b"
+              },
+              "protocolVersion": 2,
+              "id": "f03ce41b-e030-4249-b8d2-b31da2012a0c",
+              "createdAt": 1796580631662,
+              "seq": 9
+            },
+            {
+              "method": "DELETE",
+              "path": "/chore-rosters/0b7c6a52-0000-4000-8000-00000000000b/chores/0b7c6a52-0000-4000-8000-00000000000c",
+              "workspaceId": "0b7c6a52-0000-4000-8000-000000000002",
+              "optimistic": {
+                "kind": "destroy",
+                "removed": [
+                  {
+                    "object": {
+                      "id": "0b7c6a52-0000-4000-8000-00000000000c",
+                      "objectType": "chore",
+                      "choreRosterId": "0b7c6a52-0000-4000-8000-00000000000b",
+                      "name": "Cooking",
+                      "peoplePerDay": 1,
+                      "position": 1,
+                      "time": null,
+                      "assignmentIds": [],
+                      "createdAt": "2026-11-01T10:00:00.000Z",
+                      "updatedAt": "2026-11-01T10:00:00.000Z"
+                    },
+                    "scopes": [
+                      "workspace:0b7c6a52-0000-4000-8000-000000000002"
+                    ]
+                  }
+                ]
+              },
+              "protocolVersion": 2,
+              "id": "f0de4551-e9da-4bad-b737-d581e7e6f83d",
+              "createdAt": 1796580631745,
+              "seq": 22
+            },
+            {
+              "method": "POST",
+              "path": "/invites",
+              "body": {
+                "email": "friend@example.com",
+                "name": "Friend",
+                "workspace_id": "0b7c6a52-0000-4000-8000-000000000002"
+              },
+              "workspaceId": "0b7c6a52-0000-4000-8000-000000000002",
+              "protocolVersion": 2,
+              "id": "fb4ad66c-ee5e-4ea5-a753-ee512f84831c",
+              "createdAt": 1796580631813,
+              "seq": 34
+            },
+            {
+              "method": "POST",
+              "path": "/chore-rosters/d5e301a9-af7e-42ab-bf5d-44d03dff1472/clear-unpinned",
+              "workspaceId": "0b7c6a52-0000-4000-8000-000000000002",
+              "protocolVersion": 2,
+              "id": "fcc50503-b3ad-489a-ad4c-3ebe051d5f91",
+              "createdAt": 1796580631776,
+              "seq": 27
             }
           ]
         }
@@ -330,21 +1049,160 @@
             },
             {
               "name": "scopeAndType",
-              "keyPath": ["scope", "objectType"],
+              "keyPath": [
+                "scope",
+                "objectType"
+              ],
               "unique": false,
               "multiEntry": false
             }
           ],
           "keys": [
+            "workspace:0b7c6a52-0000-4000-8000-000000000002::attendance:399b90e6-6c2b-4c19-bed9-a5721de6aaec",
+            "workspace:0b7c6a52-0000-4000-8000-000000000002::attendance:4a53bf22-6335-43ee-bea3-eca7492b372b",
+            "workspace:0b7c6a52-0000-4000-8000-000000000002::chore:e5accbc2-a7e1-408f-bbea-41eb2286d064",
+            "workspace:0b7c6a52-0000-4000-8000-000000000002::choreAssignment:ac3e2eb6-4cba-4b01-88ea-14f0fc6c46fe",
+            "workspace:0b7c6a52-0000-4000-8000-000000000002::choreRoster:d5e301a9-af7e-42ab-bf5d-44d03dff1472",
+            "workspace:0b7c6a52-0000-4000-8000-000000000002::datePoll:0b7c6a52-0000-4000-8000-000000000008",
+            "workspace:0b7c6a52-0000-4000-8000-000000000002::dateRange:00c8a4b3-d5cd-4678-8255-7758e1cc2588",
             "workspace:0b7c6a52-0000-4000-8000-000000000002::event:0b7c6a52-0000-4000-8000-000000000007",
-            "workspace:0b7c6a52-0000-4000-8000-000000000002::event:d94037ee-7f0b-4bc7-affa-8e8fbb0a61b0",
+            "workspace:0b7c6a52-0000-4000-8000-000000000002::event:87c0fc14-9864-48e3-93df-0b3061cc1db6",
+            "workspace:0b7c6a52-0000-4000-8000-000000000002::event:ef7d2049-5b29-4bf7-9468-d1df8c7d483e",
+            "workspace:0b7c6a52-0000-4000-8000-000000000002::expense:1f4e85a1-afe5-4782-9909-45651a8935a4",
+            "workspace:0b7c6a52-0000-4000-8000-000000000002::expense:f0defb4b-952f-479e-bce7-1028bdd76979",
+            "workspace:0b7c6a52-0000-4000-8000-000000000002::expenseParticipant:a5d93725-67a0-479c-9dec-16a71da0d725",
+            "workspace:0b7c6a52-0000-4000-8000-000000000002::guest:dd047b26-14a1-4044-a7a7-766749181f04",
             "workspace:0b7c6a52-0000-4000-8000-000000000002::member:0b7c6a52-0000-4000-8000-000000000003",
-            "workspace:0b7c6a52-0000-4000-8000-000000000002::taskItem:0fa8581b-3a85-4f17-b2ef-514455881d67",
+            "workspace:0b7c6a52-0000-4000-8000-000000000002::taskItem:a108c1fe-d46e-4aba-9f77-ef9061e79155",
             "workspace:0b7c6a52-0000-4000-8000-000000000002::taskList:0b7c6a52-0000-4000-8000-000000000004",
-            "workspace:0b7c6a52-0000-4000-8000-000000000002::taskList:2ab992b7-2e7f-4bb8-a514-8d196a19fbb8",
+            "workspace:0b7c6a52-0000-4000-8000-000000000002::taskList:d86d417a-1e13-46f9-aa2a-a8373691b826",
+            "workspace:0b7c6a52-0000-4000-8000-000000000002::vote:400de0bd-3e0b-430f-8c6c-9f9ae144557e",
             "workspace:0b7c6a52-0000-4000-8000-000000000002::workspace:0b7c6a52-0000-4000-8000-000000000002"
           ],
           "values": [
+            {
+              "key": "workspace:0b7c6a52-0000-4000-8000-000000000002::attendance:399b90e6-6c2b-4c19-bed9-a5721de6aaec",
+              "scope": "workspace:0b7c6a52-0000-4000-8000-000000000002",
+              "objectType": "attendance",
+              "id": "399b90e6-6c2b-4c19-bed9-a5721de6aaec",
+              "data": {
+                "id": "399b90e6-6c2b-4c19-bed9-a5721de6aaec",
+                "objectType": "attendance",
+                "eventId": "87c0fc14-9864-48e3-93df-0b3061cc1db6",
+                "userId": null,
+                "guestId": "dd047b26-14a1-4044-a7a7-766749181f04",
+                "hostUserId": "0b7c6a52-0000-4000-8000-000000000001",
+                "status": "going",
+                "days": null,
+                "createdByUserId": "0b7c6a52-0000-4000-8000-000000000001",
+                "createdAt": "2026-12-06T18:10:31.620Z",
+                "updatedAt": "2026-12-06T18:10:31.620Z"
+              }
+            },
+            {
+              "key": "workspace:0b7c6a52-0000-4000-8000-000000000002::attendance:4a53bf22-6335-43ee-bea3-eca7492b372b",
+              "scope": "workspace:0b7c6a52-0000-4000-8000-000000000002",
+              "objectType": "attendance",
+              "id": "4a53bf22-6335-43ee-bea3-eca7492b372b",
+              "data": {
+                "id": "4a53bf22-6335-43ee-bea3-eca7492b372b",
+                "objectType": "attendance",
+                "eventId": "87c0fc14-9864-48e3-93df-0b3061cc1db6",
+                "userId": "0b7c6a52-0000-4000-8000-000000000001",
+                "guestId": null,
+                "hostUserId": null,
+                "status": "going",
+                "days": null,
+                "createdByUserId": "0b7c6a52-0000-4000-8000-000000000001",
+                "createdAt": "2026-12-06T18:10:31.619Z",
+                "updatedAt": "2026-12-06T18:10:31.619Z"
+              }
+            },
+            {
+              "key": "workspace:0b7c6a52-0000-4000-8000-000000000002::chore:e5accbc2-a7e1-408f-bbea-41eb2286d064",
+              "scope": "workspace:0b7c6a52-0000-4000-8000-000000000002",
+              "objectType": "chore",
+              "id": "e5accbc2-a7e1-408f-bbea-41eb2286d064",
+              "data": {
+                "id": "e5accbc2-a7e1-408f-bbea-41eb2286d064",
+                "objectType": "chore",
+                "choreRosterId": "d5e301a9-af7e-42ab-bf5d-44d03dff1472",
+                "name": "Dishes",
+                "peoplePerDay": 1,
+                "position": 1796580631732,
+                "time": null,
+                "assignmentIds": [],
+                "createdAt": "2026-12-06T18:10:31.731Z",
+                "updatedAt": "2026-12-06T18:10:31.731Z"
+              }
+            },
+            {
+              "key": "workspace:0b7c6a52-0000-4000-8000-000000000002::choreAssignment:ac3e2eb6-4cba-4b01-88ea-14f0fc6c46fe",
+              "scope": "workspace:0b7c6a52-0000-4000-8000-000000000002",
+              "objectType": "choreAssignment",
+              "id": "ac3e2eb6-4cba-4b01-88ea-14f0fc6c46fe",
+              "data": {
+                "id": "ac3e2eb6-4cba-4b01-88ea-14f0fc6c46fe",
+                "objectType": "choreAssignment",
+                "choreId": "e5accbc2-a7e1-408f-bbea-41eb2286d064",
+                "attendanceId": "4a53bf22-6335-43ee-bea3-eca7492b372b",
+                "userId": "0b7c6a52-0000-4000-8000-000000000001",
+                "date": "2027-08-01",
+                "pinned": true,
+                "note": null,
+                "createdAt": "2026-12-06T18:10:31.752Z",
+                "updatedAt": "2026-12-06T18:10:31.752Z"
+              }
+            },
+            {
+              "key": "workspace:0b7c6a52-0000-4000-8000-000000000002::choreRoster:d5e301a9-af7e-42ab-bf5d-44d03dff1472",
+              "scope": "workspace:0b7c6a52-0000-4000-8000-000000000002",
+              "objectType": "choreRoster",
+              "id": "d5e301a9-af7e-42ab-bf5d-44d03dff1472",
+              "data": {
+                "id": "d5e301a9-af7e-42ab-bf5d-44d03dff1472",
+                "objectType": "choreRoster",
+                "eventId": "87c0fc14-9864-48e3-93df-0b3061cc1db6",
+                "userId": "0b7c6a52-0000-4000-8000-000000000001",
+                "choreIds": [],
+                "createdAt": "2026-12-06T18:10:31.726Z",
+                "updatedAt": "2026-12-06T18:10:31.726Z"
+              }
+            },
+            {
+              "key": "workspace:0b7c6a52-0000-4000-8000-000000000002::datePoll:0b7c6a52-0000-4000-8000-000000000008",
+              "scope": "workspace:0b7c6a52-0000-4000-8000-000000000002",
+              "objectType": "datePoll",
+              "id": "0b7c6a52-0000-4000-8000-000000000008",
+              "data": {
+                "id": "0b7c6a52-0000-4000-8000-000000000008",
+                "objectType": "datePoll",
+                "eventId": "0b7c6a52-0000-4000-8000-000000000007",
+                "deadline": "2027-05-01T00:00:00.000Z",
+                "selectedDateRangeId": null,
+                "closedAt": null,
+                "status": "open",
+                "dateRangeIds": [
+                  "0b7c6a52-0000-4000-8000-000000000009"
+                ],
+                "createdAt": "2026-11-01T10:00:00.000Z",
+                "updatedAt": "2026-11-01T10:00:00.000Z"
+              }
+            },
+            {
+              "key": "workspace:0b7c6a52-0000-4000-8000-000000000002::dateRange:00c8a4b3-d5cd-4678-8255-7758e1cc2588",
+              "scope": "workspace:0b7c6a52-0000-4000-8000-000000000002",
+              "objectType": "dateRange",
+              "id": "00c8a4b3-d5cd-4678-8255-7758e1cc2588",
+              "data": {
+                "id": "00c8a4b3-d5cd-4678-8255-7758e1cc2588",
+                "objectType": "dateRange",
+                "datePollId": "0b7c6a52-0000-4000-8000-000000000008",
+                "startDate": "2027-06-04",
+                "endDate": "2027-06-07",
+                "updatedAt": "2026-12-06T18:10:31.692Z"
+              }
+            },
             {
               "key": "workspace:0b7c6a52-0000-4000-8000-000000000002::event:0b7c6a52-0000-4000-8000-000000000007",
               "scope": "workspace:0b7c6a52-0000-4000-8000-000000000002",
@@ -368,12 +1226,36 @@
               }
             },
             {
-              "key": "workspace:0b7c6a52-0000-4000-8000-000000000002::event:d94037ee-7f0b-4bc7-affa-8e8fbb0a61b0",
+              "key": "workspace:0b7c6a52-0000-4000-8000-000000000002::event:87c0fc14-9864-48e3-93df-0b3061cc1db6",
               "scope": "workspace:0b7c6a52-0000-4000-8000-000000000002",
               "objectType": "event",
-              "id": "d94037ee-7f0b-4bc7-affa-8e8fbb0a61b0",
+              "id": "87c0fc14-9864-48e3-93df-0b3061cc1db6",
               "data": {
-                "id": "d94037ee-7f0b-4bc7-affa-8e8fbb0a61b0",
+                "id": "87c0fc14-9864-48e3-93df-0b3061cc1db6",
+                "objectType": "event",
+                "name": "Trip",
+                "description": null,
+                "startDate": "2027-08-01",
+                "endDate": "2027-08-03",
+                "locationName": null,
+                "latitude": null,
+                "longitude": null,
+                "timezone": "Europe/Amsterdam",
+                "workspaceId": "0b7c6a52-0000-4000-8000-000000000002",
+                "userId": "0b7c6a52-0000-4000-8000-000000000001",
+                "datePollId": null,
+                "attendanceIds": [],
+                "createdAt": "2026-12-06T18:10:31.656Z",
+                "updatedAt": "2026-12-06T18:10:31.656Z"
+              }
+            },
+            {
+              "key": "workspace:0b7c6a52-0000-4000-8000-000000000002::event:ef7d2049-5b29-4bf7-9468-d1df8c7d483e",
+              "scope": "workspace:0b7c6a52-0000-4000-8000-000000000002",
+              "objectType": "event",
+              "id": "ef7d2049-5b29-4bf7-9468-d1df8c7d483e",
+              "data": {
+                "id": "ef7d2049-5b29-4bf7-9468-d1df8c7d483e",
                 "objectType": "event",
                 "name": "Picnic",
                 "description": null,
@@ -387,8 +1269,85 @@
                 "userId": "0b7c6a52-0000-4000-8000-000000000001",
                 "datePollId": null,
                 "attendanceIds": [],
-                "createdAt": "2026-12-06T16:24:48.260Z",
-                "updatedAt": "2026-12-06T16:24:48.260Z"
+                "createdAt": "2026-12-06T18:10:31.650Z",
+                "updatedAt": "2026-12-06T18:10:31.650Z"
+              }
+            },
+            {
+              "key": "workspace:0b7c6a52-0000-4000-8000-000000000002::expense:1f4e85a1-afe5-4782-9909-45651a8935a4",
+              "scope": "workspace:0b7c6a52-0000-4000-8000-000000000002",
+              "objectType": "expense",
+              "id": "1f4e85a1-afe5-4782-9909-45651a8935a4",
+              "data": {
+                "id": "1f4e85a1-afe5-4782-9909-45651a8935a4",
+                "objectType": "expense",
+                "eventId": "87c0fc14-9864-48e3-93df-0b3061cc1db6",
+                "userId": "0b7c6a52-0000-4000-8000-000000000001",
+                "createdByUserId": "0b7c6a52-0000-4000-8000-000000000001",
+                "settlementId": null,
+                "revertsExpenseId": null,
+                "description": "Fuel",
+                "amount": 3000,
+                "startDate": "2027-08-02",
+                "endDate": "2027-08-02",
+                "participantIds": [],
+                "createdAt": "2026-12-06T18:10:31.798Z",
+                "updatedAt": "2026-12-06T18:10:31.798Z"
+              }
+            },
+            {
+              "key": "workspace:0b7c6a52-0000-4000-8000-000000000002::expense:f0defb4b-952f-479e-bce7-1028bdd76979",
+              "scope": "workspace:0b7c6a52-0000-4000-8000-000000000002",
+              "objectType": "expense",
+              "id": "f0defb4b-952f-479e-bce7-1028bdd76979",
+              "data": {
+                "id": "f0defb4b-952f-479e-bce7-1028bdd76979",
+                "objectType": "expense",
+                "eventId": "87c0fc14-9864-48e3-93df-0b3061cc1db6",
+                "userId": "0b7c6a52-0000-4000-8000-000000000001",
+                "createdByUserId": "0b7c6a52-0000-4000-8000-000000000001",
+                "settlementId": null,
+                "revertsExpenseId": null,
+                "description": "Groceries",
+                "amount": 4200,
+                "startDate": "2027-08-01",
+                "endDate": "2027-08-01",
+                "participantIds": [
+                  "a5d93725-67a0-479c-9dec-16a71da0d725"
+                ],
+                "createdAt": "2026-12-06T18:10:31.784Z",
+                "updatedAt": "2026-12-06T18:10:31.784Z"
+              }
+            },
+            {
+              "key": "workspace:0b7c6a52-0000-4000-8000-000000000002::expenseParticipant:a5d93725-67a0-479c-9dec-16a71da0d725",
+              "scope": "workspace:0b7c6a52-0000-4000-8000-000000000002",
+              "objectType": "expenseParticipant",
+              "id": "a5d93725-67a0-479c-9dec-16a71da0d725",
+              "data": {
+                "id": "a5d93725-67a0-479c-9dec-16a71da0d725",
+                "objectType": "expenseParticipant",
+                "expenseId": "f0defb4b-952f-479e-bce7-1028bdd76979",
+                "userId": "0b7c6a52-0000-4000-8000-000000000001",
+                "factor": 1,
+                "createdAt": "2026-12-06T18:10:31.784Z",
+                "updatedAt": "2026-12-06T18:10:31.784Z"
+              }
+            },
+            {
+              "key": "workspace:0b7c6a52-0000-4000-8000-000000000002::guest:dd047b26-14a1-4044-a7a7-766749181f04",
+              "scope": "workspace:0b7c6a52-0000-4000-8000-000000000002",
+              "objectType": "guest",
+              "id": "dd047b26-14a1-4044-a7a7-766749181f04",
+              "data": {
+                "id": "dd047b26-14a1-4044-a7a7-766749181f04",
+                "objectType": "guest",
+                "workspaceId": "0b7c6a52-0000-4000-8000-000000000002",
+                "name": "Robin",
+                "placeholder": false,
+                "createdByUserId": "0b7c6a52-0000-4000-8000-000000000001",
+                "createdAt": "2026-12-06T18:10:31.620Z",
+                "updatedAt": "2026-12-06T18:10:31.620Z"
               }
             },
             {
@@ -408,20 +1367,20 @@
               }
             },
             {
-              "key": "workspace:0b7c6a52-0000-4000-8000-000000000002::taskItem:0fa8581b-3a85-4f17-b2ef-514455881d67",
+              "key": "workspace:0b7c6a52-0000-4000-8000-000000000002::taskItem:a108c1fe-d46e-4aba-9f77-ef9061e79155",
               "scope": "workspace:0b7c6a52-0000-4000-8000-000000000002",
               "objectType": "taskItem",
-              "id": "0fa8581b-3a85-4f17-b2ef-514455881d67",
+              "id": "a108c1fe-d46e-4aba-9f77-ef9061e79155",
               "data": {
-                "id": "0fa8581b-3a85-4f17-b2ef-514455881d67",
+                "id": "a108c1fe-d46e-4aba-9f77-ef9061e79155",
                 "objectType": "taskItem",
                 "taskListId": "0b7c6a52-0000-4000-8000-000000000004",
                 "userId": "0b7c6a52-0000-4000-8000-000000000001",
                 "content": "Tent",
                 "completedAt": null,
-                "position": 1796574288259,
-                "createdAt": "2026-12-06T16:24:48.259Z",
-                "updatedAt": "2026-12-06T16:24:48.259Z"
+                "position": 1796580631627,
+                "createdAt": "2026-12-06T18:10:31.626Z",
+                "updatedAt": "2026-12-06T18:10:31.626Z"
               }
             },
             {
@@ -441,19 +1400,35 @@
               }
             },
             {
-              "key": "workspace:0b7c6a52-0000-4000-8000-000000000002::taskList:2ab992b7-2e7f-4bb8-a514-8d196a19fbb8",
+              "key": "workspace:0b7c6a52-0000-4000-8000-000000000002::taskList:d86d417a-1e13-46f9-aa2a-a8373691b826",
               "scope": "workspace:0b7c6a52-0000-4000-8000-000000000002",
               "objectType": "taskList",
-              "id": "2ab992b7-2e7f-4bb8-a514-8d196a19fbb8",
+              "id": "d86d417a-1e13-46f9-aa2a-a8373691b826",
               "data": {
-                "id": "2ab992b7-2e7f-4bb8-a514-8d196a19fbb8",
+                "id": "d86d417a-1e13-46f9-aa2a-a8373691b826",
                 "objectType": "taskList",
                 "workspaceId": "0b7c6a52-0000-4000-8000-000000000002",
                 "userId": "0b7c6a52-0000-4000-8000-000000000001",
                 "name": "Groceries",
-                "position": 1796574288257,
-                "createdAt": "2026-12-06T16:24:48.257Z",
-                "updatedAt": "2026-12-06T16:24:48.257Z"
+                "position": 1796580631615,
+                "createdAt": "2026-12-06T18:10:31.614Z",
+                "updatedAt": "2026-12-06T18:10:31.614Z"
+              }
+            },
+            {
+              "key": "workspace:0b7c6a52-0000-4000-8000-000000000002::vote:400de0bd-3e0b-430f-8c6c-9f9ae144557e",
+              "scope": "workspace:0b7c6a52-0000-4000-8000-000000000002",
+              "objectType": "vote",
+              "id": "400de0bd-3e0b-430f-8c6c-9f9ae144557e",
+              "data": {
+                "id": "400de0bd-3e0b-430f-8c6c-9f9ae144557e",
+                "objectType": "vote",
+                "dateRangeId": "00c8a4b3-d5cd-4678-8255-7758e1cc2588",
+                "userId": "0b7c6a52-0000-4000-8000-000000000001",
+                "response": "yes",
+                "comment": null,
+                "createdAt": "2026-12-06T18:10:31.713Z",
+                "updatedAt": "2026-12-06T18:10:31.713Z"
               }
             },
             {
@@ -466,7 +1441,9 @@
                 "objectType": "workspace",
                 "name": "Personal",
                 "timezone": "Europe/Amsterdam",
-                "memberIds": ["0b7c6a52-0000-4000-8000-000000000003"],
+                "memberIds": [
+                  "0b7c6a52-0000-4000-8000-000000000003"
+                ],
                 "createdAt": "2026-11-01T10:00:00.000Z",
                 "updatedAt": "2026-11-01T10:00:00.000Z"
               }
@@ -487,9 +1464,15 @@
   "localStorage": [
     [
       "tayaway_auth_user",
-      "{\"user\":{\"id\":\"0b7c6a52-0000-4000-8000-000000000001\",\"email\":\"sim@example.com\",\"name\":\"Sim User\",\"phoneNumber\":null,\"birthday\":null,\"locationName\":null,\"latitude\":null,\"longitude\":null,\"iban\":null,\"ibanHolderName\":null,\"timezone\":null},\"cachedAt\":1796574288138}"
+      "{\"user\":{\"id\":\"0b7c6a52-0000-4000-8000-000000000001\",\"email\":\"sim@example.com\",\"name\":\"Sim User\",\"phoneNumber\":null,\"birthday\":null,\"locationName\":null,\"latitude\":null,\"longitude\":null,\"iban\":null,\"ibanHolderName\":null,\"timezone\":null},\"cachedAt\":1796580631492}"
     ],
-    ["tayaway_last_user_id", "0b7c6a52-0000-4000-8000-000000000001"],
-    ["current_workspace_id", "0b7c6a52-0000-4000-8000-000000000002"]
+    [
+      "tayaway_last_user_id",
+      "0b7c6a52-0000-4000-8000-000000000001"
+    ],
+    [
+      "current_workspace_id",
+      "0b7c6a52-0000-4000-8000-000000000002"
+    ]
   ]
 }

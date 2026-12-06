@@ -21,8 +21,20 @@ const LIST = '0b7c6a52-0000-4000-8000-000000000004'
 const OLD_LIST = '0b7c6a52-0000-4000-8000-000000000005'
 const ITEM = '0b7c6a52-0000-4000-8000-000000000006'
 const EVENT = '0b7c6a52-0000-4000-8000-000000000007'
+const POLL = '0b7c6a52-0000-4000-8000-000000000008'
+const RANGE = '0b7c6a52-0000-4000-8000-000000000009'
+const VOTE = '0b7c6a52-0000-4000-8000-00000000000a'
+const ROSTER = '0b7c6a52-0000-4000-8000-00000000000b'
+const CHORE = '0b7c6a52-0000-4000-8000-00000000000c'
 
 const NOW = '2026-11-01T10:00:00.000Z'
+
+// The store calls the session makes. Some have an outcome the server
+// decides (autofill, a settlement, a revert) or land outside the workspace
+// the replay reads (an invite): those are checked only by the replay's
+// general checks, nothing refused and the client ending as the server
+// does.
+const STORE_CALLS = 34
 
 // What the server holds before the edits, as this build's pool saw it
 const WORLD = [
@@ -92,6 +104,61 @@ const WORLD = [
     createdAt: NOW,
     updatedAt: NOW,
   },
+  // Protocol 2 builds show a new poll only once the server answers, so
+  // the poll edits go to one the server already holds
+  {
+    id: POLL,
+    objectType: 'datePoll',
+    eventId: EVENT,
+    deadline: '2027-05-01T00:00:00.000Z',
+    selectedDateRangeId: null,
+    closedAt: null,
+    status: 'open',
+    dateRangeIds: [RANGE],
+    createdAt: NOW,
+    updatedAt: NOW,
+  },
+  {
+    id: RANGE,
+    objectType: 'dateRange',
+    datePollId: POLL,
+    startDate: '2027-06-11',
+    endDate: '2027-06-13',
+    updatedAt: NOW,
+  },
+  // A delete of something created offline cancels its unsent create, so
+  // the delete routes go to things the server already holds
+  {
+    id: VOTE,
+    objectType: 'vote',
+    dateRangeId: RANGE,
+    userId: USER,
+    response: 'no',
+    comment: null,
+    createdAt: NOW,
+    updatedAt: NOW,
+  },
+  {
+    id: ROSTER,
+    objectType: 'choreRoster',
+    eventId: EVENT,
+    userId: USER,
+    choreIds: [CHORE],
+    createdAt: NOW,
+    updatedAt: NOW,
+  },
+  {
+    id: CHORE,
+    objectType: 'chore',
+    choreRosterId: ROSTER,
+    name: 'Cooking',
+    peoplePerDay: 1,
+    position: 1,
+    time: null,
+    assignmentIds: [],
+    createdAt: NOW,
+    updatedAt: NOW,
+  },
 ]
 
 // What an edit must leave on the server once replayed
@@ -105,6 +172,15 @@ it('records an offline session', async () => {
 
   // Offline: every request fails as a lost network does
   globalThis.fetch = () => Promise.reject(new TypeError('Failed to fetch'))
+  // A person's taps are milliseconds apart at least; this session's come
+  // faster. Rows without seq replay by createdAt alone, so every reading
+  // of the clock moves it on, as a person's pace would
+  const realNow = Date.now.bind(Date)
+  let lastNow = 0
+  Date.now = () => {
+    lastNow = Math.max(realNow(), lastNow + 1)
+    return lastNow
+  }
   // Signed in a moment ago, so the cached user is fresh
   localStorage.setItem(
     'tayaway_auth_user',
@@ -136,6 +212,14 @@ it('records an offline session', async () => {
   const { useTaskListsStore } = await import('@/stores/taskLists')
   const { useTaskItemsStore } = await import('@/stores/taskItems')
   const { useEventsStore } = await import('@/stores/events')
+  const { useAttendancesStore } = await import('@/stores/attendances')
+  const { useGuestsStore } = await import('@/stores/guests')
+  const { useDatePollsStore } = await import('@/stores/datePolls')
+  const { useVotesStore } = await import('@/stores/votes')
+  const { useChoreRostersStore } = await import('@/stores/choreRosters')
+  const { useExpensesStore } = await import('@/stores/expenses')
+  const { useSettlementsStore } = await import('@/stores/settlements')
+  const { useMembersStore } = await import('@/stores/members')
   const { poolPersistence } = await import('@/api/poolPersistence')
   const { Scope } = await import('@/api/scope')
 
@@ -199,10 +283,153 @@ it('records an offline session', async () => {
   })
   effects.push({ objectType: 'event', id: eventId, fields: { name: 'Picnic' } })
 
-  expect(useCommandQueueStore().pendingCount).toBe(effects.length)
+  // Every other queued route a client can reach offline, on a trip made
+  // offline too: its commands carry the ids the app made, so they replay in
+  // order without the server holding anything first. Left out: routes
+  // that need ids only the server makes (settlement transfers, invites
+  // once sent) or a second member (roles), and creating a workspace,
+  // which the queue files under the wrong scope (bugs-to-verify.md #13).
+  const attendances = useAttendancesStore()
+  const guests = useGuestsStore()
+  const polls = useDatePollsStore()
+  const votes = useVotesStore()
+  const chores = useChoreRostersStore()
+  const expenses = useExpensesStore()
+  const settlements = useSettlementsStore()
+  const members = useMembersStore()
+
+  type PoolType = Parameters<typeof pool.getAll>[0]
+  const idsOf = (type: PoolType) =>
+    new Set(pool.getAll(type).map((object) => object.id))
+  // The one object of a type that wasn't there before
+  const createdSince = (type: PoolType, before: Set<string>): string => {
+    const created = pool.getAll(type).filter((object) => !before.has(object.id))
+    expect(created, `one new ${type}`).toHaveLength(1)
+    return created[0]!.id
+  }
+
+  const { eventId: trip } = await events.createEvent({
+    name: 'Trip',
+    startDate: '2027-08-01',
+    endDate: '2027-08-03',
+  })
+  effects.push({ objectType: 'event', id: trip, fields: { name: 'Trip' } })
+
+  const { attendanceId: going } = await attendances.submitMemberAttendance(
+    trip,
+    'going'
+  )
+  effects.push({
+    objectType: 'attendance',
+    id: going,
+    fields: { status: 'going', userId: USER },
+  })
+
+  const guestsBefore = idsOf('guest')
+  const { attendanceId: guestRow } = await attendances.upsertGuestAttendance(
+    trip,
+    WORKSPACE,
+    { name: 'Robin' }
+  )
+  const robin = createdSince('guest', guestsBefore)
+  await guests.renameGuest(WORKSPACE, robin, 'Robin B')
+  effects.push({ objectType: 'guest', id: robin, fields: { name: 'Robin B' } })
+  await attendances.removeGuest(trip, guestRow)
+  effects.push({
+    objectType: 'attendance',
+    id: guestRow,
+    fields: { status: 'declined' },
+  })
+
+  // The server makes a poll's id, so this one is only queued
+  await polls.createPoll(trip, '2027-07-01T00:00:00.000Z')
+  // The range that wins has the dates the event was given above: closing
+  // the poll sets them
+  const rangesBefore = idsOf('dateRange')
+  await polls.addDateRange(EVENT, '2027-06-04', '2027-06-07')
+  const winner = createdSince('dateRange', rangesBefore)
+  effects.push({
+    objectType: 'dateRange',
+    id: winner,
+    fields: { startDate: '2027-06-04', endDate: '2027-06-07' },
+  })
+  await votes.deleteVote(EVENT, VOTE)
+  effects.push({ objectType: 'vote', id: VOTE, gone: true })
+  await polls.removeDateRange(EVENT, RANGE)
+  effects.push({ objectType: 'dateRange', id: RANGE, gone: true })
+  const { voteId: yes } = await votes.submitVote(EVENT, winner, 'yes')
+  effects.push({ objectType: 'vote', id: yes, fields: { response: 'yes' } })
+  await polls.closePoll(EVENT, winner)
+  effects.push({
+    objectType: 'datePoll',
+    id: POLL,
+    fields: { status: 'resolved', selectedDateRangeId: winner },
+  })
+
+  const { rosterId } = await chores.createRoster(trip)
+  const { choreId: dishes } = await chores.addChore(rosterId, 'Dishes', 1)
+  await chores.updateChore(rosterId, dishes, { name: 'Dishes after dinner' })
+  effects.push({
+    objectType: 'chore',
+    id: dishes,
+    fields: { name: 'Dishes after dinner', choreRosterId: rosterId },
+  })
+  await chores.deleteChore(ROSTER, CHORE)
+  effects.push({ objectType: 'chore', id: CHORE, gone: true })
+  const assignmentsBefore = idsOf('choreAssignment')
+  await chores.createAssignment(
+    rosterId,
+    dishes,
+    { attendanceId: going, userId: USER },
+    '2027-08-01'
+  )
+  const assignment = createdSince('choreAssignment', assignmentsBefore)
+  await chores.updateAssignment(rosterId, assignment, {
+    note: 'Bring soap',
+    pinned: true,
+  })
+  effects.push({
+    objectType: 'choreAssignment',
+    id: assignment,
+    fields: { note: 'Bring soap', pinned: true },
+  })
+  await chores.autofill(rosterId)
+  await chores.reassignStale(rosterId)
+  await chores.clearUnpinned(rosterId)
+  await chores.deleteRoster(ROSTER)
+  effects.push({ objectType: 'choreRoster', id: ROSTER, gone: true })
+
+  const expensesBefore = idsOf('expense')
+  await expenses.createExpense(
+    trip,
+    'Groceries',
+    4200,
+    '2027-08-01',
+    '2027-08-01',
+    [{ userId: USER, factor: 1 }]
+  )
+  const groceries = createdSince('expense', expensesBefore)
+  await expenses.updateExpense(groceries, { amount: 5000 })
+  effects.push({
+    objectType: 'expense',
+    id: groceries,
+    fields: { amount: 5000 },
+  })
+  const beforeFuel = idsOf('expense')
+  await expenses.createExpense(trip, 'Fuel', 3000, '2027-08-02', '2027-08-02')
+  const fuel = createdSince('expense', beforeFuel)
+  // Only a settled expense can be reverted
+  await settlements.createSettlement(trip)
+  await expenses.revertExpense(fuel)
+
+  await members.createInvite('friend@example.com', 'Friend')
 
   // Let the cache's write-behind finish, as a user leaving the app idle does
   await new Promise((resolve) => setTimeout(resolve, 2_000))
+
+  // Every store call above stored one command, and none was dropped
+  const { getPendingCommands } = await import('@/api/commandDb')
+  expect(await getPendingCommands()).toHaveLength(STORE_CALLS)
 
   const storage: [string, string][] = []
   for (let i = 0; i < localStorage.length; i += 1) {

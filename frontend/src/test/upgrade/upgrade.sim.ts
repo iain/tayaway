@@ -44,8 +44,25 @@ function remapped(fixture: Fixture, given: Map<string, string>): Fixture {
   return JSON.parse(text) as Fixture
 }
 
-// The rows the older build had stored, as the server must already hold them
-async function buildWorld(user: SimUser, fixture: Fixture): Promise<void> {
+// The fixture with the given ids replaced
+function renamed(fixture: Fixture, ids: Map<string, string>): Fixture {
+  const text = JSON.stringify(fixture).replace(UUID, (id) => ids.get(id) ?? id)
+  return JSON.parse(text) as Fixture
+}
+
+function worldObject(fixture: Fixture, id: unknown) {
+  return fixture.world.find((object) => object.id === id)!
+}
+
+// The rows the older build had stored, as the server must already hold
+// them. Returns the ids the server made in place of the fixture's, for
+// the objects whose routes take none.
+async function buildWorld(
+  user: SimUser,
+  fixture: Fixture,
+  scope: Scope
+): Promise<Map<string, string>> {
+  const madeByServer = new Map<string, string>()
   for (const object of fixture.world) {
     if (object.objectType === 'taskList') {
       await api(user, 'POST', '/task-lists', {
@@ -68,8 +85,45 @@ async function buildWorld(user: SimUser, fixture: Fixture): Promise<void> {
         timezone: object.timezone,
         workspace_id: object.workspaceId,
       })
+    } else if (object.objectType === 'datePoll') {
+      await api(user, 'POST', `/events/${object.eventId}/poll`, {
+        deadline: object.deadline,
+      })
+      const made = (await scopeState(user, scope)).find(
+        (held) =>
+          held.objectType === 'datePoll' &&
+          (held as { eventId?: string }).eventId === object.eventId
+      )!
+      madeByServer.set(object.id, made.id)
+    } else if (object.objectType === 'dateRange') {
+      const poll = worldObject(fixture, object.datePollId)
+      await api(user, 'POST', `/events/${poll.eventId}/poll/date-ranges`, {
+        id: object.id,
+        start_date: object.startDate,
+        end_date: object.endDate,
+      })
+    } else if (object.objectType === 'vote') {
+      const range = worldObject(fixture, object.dateRangeId)
+      const poll = worldObject(fixture, range.datePollId)
+      await api(user, 'POST', `/events/${poll.eventId}/votes`, {
+        id: object.id,
+        date_range_id: object.dateRangeId,
+        response: object.response,
+      })
+    } else if (object.objectType === 'choreRoster') {
+      await api(user, 'POST', '/chore-rosters', {
+        id: object.id,
+        event_id: object.eventId,
+      })
+    } else if (object.objectType === 'chore') {
+      await api(user, 'POST', `/chore-rosters/${object.choreRosterId}/chores`, {
+        id: object.id,
+        name: object.name,
+        people_per_day: object.peoplePerDay,
+      })
     }
   }
+  return madeByServer
 }
 
 // Rows written by older builds of the same protocol lack fields added since
@@ -102,7 +156,7 @@ async function upgrade(recorded: Fixture): Promise<void> {
   const member = (await scopeState(user, scope)).find(
     (object) => object.objectType === 'member'
   )!
-  const fixture = remapped(
+  const fresh = remapped(
     recorded,
     new Map([
       [recorded.ids.user, user.id],
@@ -110,7 +164,7 @@ async function upgrade(recorded: Fixture): Promise<void> {
       [recorded.ids.member, member.id],
     ])
   )
-  await buildWorld(user, fixture)
+  const fixture = renamed(fresh, await buildWorld(user, fresh, scope))
 
   const client = await SimClient.startFrom(
     user,
@@ -119,7 +173,12 @@ async function upgrade(recorded: Fixture): Promise<void> {
   )
   await client.transport.deliverAll()
 
-  expect(client.app.commandQueue.rejections).toEqual([])
+  expect(
+    client.app.commandQueue.rejections.map(
+      (rejection) =>
+        `${rejection.method} ${rejection.path}: ${rejection.reason}`
+    )
+  ).toEqual([])
   expect(client.app.commandQueue.pendingCount).toBe(0)
   const server = await scopeState(user, scope)
   for (const effect of fixture.effects) {

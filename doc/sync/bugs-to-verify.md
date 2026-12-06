@@ -2,7 +2,7 @@
 
 Found by reading code during the prior-art review (2026-11-28). Each has a known-gap test that fails today (see the Coverage section of `spec.md`); fixing the bug makes the test pass, and the run then fails until the known-gap marker is removed. Line numbers are approximate and from the commit at the time.
 
-All twelve are reproduced; #1–#10 came from reading code during the review, #11 and #12 from later work. **Fixed** marks the ones whose test now passes; see [findings.md](findings.md) for how.
+All thirteen are reproduced; #1–#10 came from reading code during the review, #11 to #13 from later work. **Fixed** marks the ones whose test now passes; see [findings.md](findings.md) for how.
 
 | # | Bug | Where | Spec | Known-gap test |
 |---|---|---|---|---|
@@ -18,5 +18,6 @@ All twelve are reproduced; #1–#10 came from reading code during the review, #1
 | 10 | **Fixed.** **Pending updates are cleared by comparing a server timestamp with a client timestamp.** A wrong phone clock keeps changes pending too long (clock ahead) or clears them too early (clock behind). | `importObjects` in `frontend/src/stores/objectPool.ts` ~504–517 | `SYNC-P-7`, `SYNC-G-403` | `frontend/src/stores/objectPool.spec.ts`: both clock directions |
 | 11 | **Fixed.** **An expired session deletes the queue.** On a 401 the queue keeps the command, but `handleSessionExpired` runs `teardownSession`, which calls `commandQueue.reset()` and clears every queued command without telling the user. Found while tagging tests. | `frontend/src/api/teardownSession.ts`; `frontend/src/api/sessionExpired.ts` | `SYNC-G-108`, `SYNC-G-103`, `SYNC-P-3` | `frontend/src/api/sessionExpired.spec.ts`: keeps queued changes for after the user signs in again |
 | 12 | **Fixed.** **Undoable deletes live only in memory for 5 seconds.** `useUndoDelete` removes the object at once but queues the delete after the undo window, so a reload or closed tab within it drops the delete while the object already looked deleted. Found while reproducing #2. | `frontend/src/composables/useUndoDelete.ts` | `SYNC-G-101` | `frontend/src/composables/useUndoDelete.spec.ts`: queues the delete as soon as the object disappears |
+| 13 | **A workspace created through the queue is filed under the workspace it was created in.** The queue files a replayed response under the scope its command was queued in. The direct path adds the personal scope for a new workspace; the replay path doesn't, so the new workspace and its member count as the old workspace's objects, and switching away from that workspace clears them. Found replaying a protocol 2 session. | `executeRequest` in `frontend/src/stores/commandQueue.ts`; `createWorkspace` in `frontend/src/stores/workspace.ts` | `SYNC-G-315` | `frontend/src/test/sim/scopes.sim.ts`: files a workspace created through the queue apart from the workspace it was created in |
 
 Not a bug but stale: `doc/backend-sync.md` documents `Broadcaster.object_changed(..., workspace_id:)`, but the code now takes `topics:` on deletes and no audience on updates.
