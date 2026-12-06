@@ -5,6 +5,7 @@ import type { OptimisticRef } from '@/api/commandDb'
 import type { ApiResponse } from '@/api/client'
 import type { ObjectType, ObjectTypeMap } from '@/types/pool'
 import { once } from '@/utils/once'
+import type { Scope } from '@/api/scope'
 
 /**
  * The slice of the command queue handed to mutation callbacks. create/
@@ -107,13 +108,22 @@ export function useMutation() {
   async function create<T>(
     errorMessage: string,
     tempObject: ObjectTypeMap[ObjectType] | ObjectTypeMap[ObjectType][],
-    fn: (commandQueue: CommandEnqueuer) => Promise<ApiResponse<T>>
+    fn: (commandQueue: CommandEnqueuer) => Promise<ApiResponse<T>>,
+    // Where the server will file the new objects, when the pool can't tell
+    // from the objects themselves (SYNC-G-315)
+    options: { scopes?: Scope[] } = {}
   ): Promise<MutationResult<T>> {
     const pool = useObjectPoolStore()
     const temps = Array.isArray(tempObject) ? tempObject : [tempObject]
     const show = once(() => {
       for (const temp of temps) {
-        pool.set(temp, { isTemp: true })
+        if (options.scopes) {
+          for (const scope of options.scopes) {
+            pool.set(temp, { isTemp: true, scope })
+          }
+        } else {
+          pool.set(temp, { isTemp: true })
+        }
       }
     })
 

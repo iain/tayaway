@@ -139,6 +139,41 @@ RSpec.describe "Sync mutation numbers" do
     expect(last_response.headers["Sync-Mutation-Scopes"]).to eq("workspace:#{workspace[:id]}")
   end
 
+  describe "[SYNC-G-315] where each returned object belongs" do
+    def create_workspace(id, mutation_id:)
+      post "/api/workspaces", { id: id, name: "Club", timezone: "Europe/Amsterdam" }.to_json,
+           headers.merge("HTTP_SYNC_CLIENT_ID" => client_id, "HTTP_SYNC_MUTATION_ID" => mutation_id.to_s)
+    end
+
+    it "names the scopes each object it returns was changed in" do
+      id = SecureRandom.uuid
+      create_workspace(id, mutation_id: 1)
+
+      body = JSON.parse(last_response.body)
+      member = body["objects"].find { |object| object["objectType"] == "member" }
+      both = ["user:#{user[:id]}", "workspace:#{id}"]
+      expect(body["objectScopes"]).to eq(id => both, member["id"] => both)
+    end
+
+    it "names them again when answering a resend" do
+      id = SecureRandom.uuid
+      create_workspace(id, mutation_id: 1)
+      first = JSON.parse(last_response.body)
+
+      create_workspace(id, mutation_id: 1)
+
+      expect(JSON.parse(last_response.body)).to eq(first)
+    end
+
+    it "leaves an answer without objects as the route gave it" do
+      put "/api/events/#{event[:id]}", { name: "" }.to_json,
+          headers.merge("HTTP_SYNC_CLIENT_ID" => client_id, "HTTP_SYNC_MUTATION_ID" => "1")
+
+      expect(last_response.status).to eq(400)
+      expect(JSON.parse(last_response.body)).not_to have_key("objectScopes")
+    end
+  end
+
   it "names the same scopes when answering a resend" do
     rename("Renamed", mutation_id: 1)
     rename("Renamed", mutation_id: 1)

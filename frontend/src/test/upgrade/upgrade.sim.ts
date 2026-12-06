@@ -219,6 +219,16 @@ async function upgrade(recorded: Fixture): Promise<void> {
   const byKey = (objects: PoolObject[]) =>
     objects.map((object) => JSON.stringify(object)).sort()
   expect(byKey(client.app.pool.serverObjectsIn(scope))).toEqual(byKey(server))
+  // Each response is filed where the server put its objects (SYNC-G-315).
+  // The pool keeps one copy of an object in several scopes, so this
+  // compares what the checksum does: which objects, at which version.
+  const versions = (objects: PoolObject[]) =>
+    objects
+      .map((object) => `${object.objectType}:${object.id}:${object.updatedAt}`)
+      .sort()
+  expect(versions(client.app.pool.serverObjectsIn(Scope.personal()))).toEqual(
+    versions(await scopeState(user, `user:${user.id}`))
+  )
 }
 
 // The older build itself sends its queue to the current server, as it

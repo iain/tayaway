@@ -259,6 +259,22 @@ describe('useMutation', () => {
       expect(pool.get('event', 'temp-1')?.name).toBe('New Event')
     })
 
+    it('[SYNC-G-315] shows a created object in the scopes it is given', async () => {
+      const pool = useObjectPoolStore()
+      const { create } = useMutation()
+      const scopes = [Scope.personal(), Scope.workspace('ws-new')]
+
+      await create(
+        'fail',
+        makeEvent({ id: 'temp-1' }),
+        async () => okResponse(null),
+        { scopes }
+      )
+
+      expect(pool.scopesOf('temp-1')).toEqual(scopes)
+      expect(pool.isTemp('temp-1')).toBe(true)
+    })
+
     it('[SYNC-G-402] marks temp object with isTemp flag so it survives replaceObjects during sync', async () => {
       const pool = useObjectPoolStore()
       const { create } = useMutation()

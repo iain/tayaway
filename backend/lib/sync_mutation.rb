@@ -157,8 +157,8 @@ module SyncMutation
 
     def record(client_id, mutation_id, captured)
       status, _headers, body_parts = captured
-      body = Idempotency.serialise_body(body_parts)
       scopes = scopes_changed(client_id, mutation_id)
+      body = with_object_scopes(Idempotency.serialise_body(body_parts), client_id, mutation_id)
       DB[:sync_clients].where(client_id: client_id)
                        .update(last_mutation_id: mutation_id, updated_at: Sequel::CURRENT_TIMESTAMP)
       outcome = { client_id: client_id, mutation_id: mutation_id, response_status: status,
@@ -174,6 +174,31 @@ module SyncMutation
       DB.run("SET CONSTRAINTS ALL IMMEDIATE")
       DB[:sync_changes].where(client_id: client_id, mutation_id: mutation_id)
                        .distinct.order(:scope).select_map(:scope).join(",")
+    end
+
+    # Adds where each returned object was logged, so the client files it
+    # there instead of under the workspace it sent the command from
+    def with_object_scopes(body, client_id, mutation_id)
+      parsed = parse_json(body)
+      if parsed.is_a?(Hash) && parsed["objects"].is_a?(Array)
+        ids = parsed["objects"].map { |object| object["id"] }
+        JSON.dump(parsed.merge("objectScopes" => object_scopes(client_id, mutation_id).slice(*ids)))
+      else
+        body
+      end
+    end
+
+    def object_scopes(client_id, mutation_id)
+      DB[:sync_changes].where(client_id: client_id, mutation_id: mutation_id)
+                       .distinct.order(:object_id, :scope).select_map(%i[object_id scope])
+                       .group_by { |object_id, _scope| object_id.to_s }
+                       .transform_values { |entries| entries.map(&:last) }
+    end
+
+    def parse_json(body)
+      JSON.parse(body)
+    rescue JSON::ParserError
+      nil
     end
 
     def outcome_headers(status, scopes)
