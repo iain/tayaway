@@ -43,17 +43,17 @@ describe('parseInventory', () => {
     const markdown = [
       '# Inventory',
       '',
-      '| ID | Status | Workstream | Evidence |',
-      '|---|---|---|---|',
-      '| SYNC-G-103 | Not met | Local storage and users | Session expiry clears the queue (bug #11) |',
-      '| SYNC-G-201 | Believed met | Initial sync | Pages render from the pool |',
+      '| ID | Status | Workstream | Meets | Evidence |',
+      '|---|---|---|---|---|',
+      '| SYNC-G-103 | Not met | Local storage and users | none | Session expiry clears the queue (bug #11) |',
+      '| SYNC-G-201 | Believed met | Initial sync | 1, 3, 5 | Pages render from the pool |',
       '',
       'Prose mentioning | SYNC-G-999 | in a pipe is ignored.',
     ].join('\n')
 
     assert.deepEqual(parseInventory(markdown), [
-      { id: 'SYNC-G-103', status: 'Not met', workstream: 'Local storage and users', evidence: 'Session expiry clears the queue (bug #11)' },
-      { id: 'SYNC-G-201', status: 'Believed met', workstream: 'Initial sync', evidence: 'Pages render from the pool' },
+      { id: 'SYNC-G-103', status: 'Not met', workstream: 'Local storage and users', meets: [], evidence: 'Session expiry clears the queue (bug #11)' },
+      { id: 'SYNC-G-201', status: 'Believed met', workstream: 'Initial sync', meets: [1, 3, 5], evidence: 'Pages render from the pool' },
     ])
   })
 })
@@ -75,11 +75,34 @@ describe('readVitest', () => {
     }
 
     assert.deepEqual(readVitest(json), [
-      { runner: 'vitest', name: '[SYNC-G-101] queue [SYNC-G-102] survives reload', ids: ['SYNC-G-101', 'SYNC-G-102'], outcome: 'passed' },
-      { runner: 'vitest', name: '[SYNC-G-403] clears pending on confirmation', ids: ['SYNC-G-403'], outcome: 'known-gap' },
-      { runner: 'vitest', name: '[SYNC-G-404] fixed but still marked', ids: ['SYNC-G-404'], outcome: 'failed' },
-      { runner: 'vitest', name: '[SYNC-G-105] skipped', ids: ['SYNC-G-105'], outcome: 'skipped' },
+      { runner: 'vitest', name: '[SYNC-G-101] queue [SYNC-G-102] survives reload', ids: ['SYNC-G-101', 'SYNC-G-102'], propertyIds: [], outcome: 'passed' },
+      { runner: 'vitest', name: '[SYNC-G-403] clears pending on confirmation', ids: ['SYNC-G-403'], propertyIds: [], outcome: 'known-gap' },
+      { runner: 'vitest', name: '[SYNC-G-404] fixed but still marked', ids: ['SYNC-G-404'], propertyIds: [], outcome: 'failed' },
+      { runner: 'vitest', name: '[SYNC-G-105] skipped', ids: ['SYNC-G-105'], propertyIds: [], outcome: 'skipped' },
     ])
+  })
+})
+
+describe('property tags', () => {
+  it('marks the IDs a test checks as a property, in every runner', () => {
+    const vitest = readVitest({
+      testResults: [{ assertionResults: [{ fullName: '[SYNC-G-301 property] [SYNC-G-302] clients converge', status: 'passed', tags: [] }] }],
+    })
+    const rspec = readRspec({
+      examples: [{ full_description: '[SYNC-G-315 property] reset equals catch-up', status: 'passed', pending_message: null }],
+    })
+    const playwright = readPlaywright({
+      suites: [{ title: 'f.spec.ts', specs: [{ title: '[SYNC-G-312 property] redelivery', tags: [], tests: [{ expectedStatus: 'passed', status: 'expected' }] }] }],
+    })
+
+    assert.deepEqual(
+      [...vitest, ...rspec, ...playwright].map((r) => [r.ids, r.propertyIds]),
+      [
+        [['SYNC-G-301', 'SYNC-G-302'], ['SYNC-G-301']],
+        [['SYNC-G-315'], ['SYNC-G-315']],
+        [['SYNC-G-312'], ['SYNC-G-312']],
+      ],
+    )
   })
 })
 
@@ -96,10 +119,10 @@ describe('readRspec', () => {
     }
 
     assert.deepEqual(readRspec(json), [
-      { runner: 'rspec', name: 'Sync [SYNC-G-302] returns rows committed late', ids: ['SYNC-G-302'], outcome: 'passed' },
-      { runner: 'rspec', name: '[SYNC-G-309] resets on unknown cursor', ids: ['SYNC-G-309'], outcome: 'known-gap' },
-      { runner: 'rspec', name: '[SYNC-G-310] temporarily skipped', ids: ['SYNC-G-310'], outcome: 'skipped' },
-      { runner: 'rspec', name: '[SYNC-G-311] broken', ids: ['SYNC-G-311'], outcome: 'failed' },
+      { runner: 'rspec', name: 'Sync [SYNC-G-302] returns rows committed late', ids: ['SYNC-G-302'], propertyIds: [], outcome: 'passed' },
+      { runner: 'rspec', name: '[SYNC-G-309] resets on unknown cursor', ids: ['SYNC-G-309'], propertyIds: [], outcome: 'known-gap' },
+      { runner: 'rspec', name: '[SYNC-G-310] temporarily skipped', ids: ['SYNC-G-310'], propertyIds: [], outcome: 'skipped' },
+      { runner: 'rspec', name: '[SYNC-G-311] broken', ids: ['SYNC-G-311'], propertyIds: [], outcome: 'failed' },
     ])
   })
 })
@@ -128,11 +151,11 @@ describe('readPlaywright', () => {
     }
 
     assert.deepEqual(readPlaywright(json), [
-      { runner: 'playwright', name: '[SYNC-S-001] Shopping without signal combines both lists', ids: ['SYNC-S-001', 'SYNC-G-503'], outcome: 'passed' },
-      { runner: 'playwright', name: '[SYNC-S-001] Shopping without signal [SYNC-G-404] known gap', ids: ['SYNC-S-001', 'SYNC-G-404'], outcome: 'known-gap' },
-      { runner: 'playwright', name: '[SYNC-S-001] Shopping without signal [SYNC-G-405] fixed gap', ids: ['SYNC-S-001', 'SYNC-G-405'], outcome: 'failed' },
-      { runner: 'playwright', name: '[SYNC-S-001] Shopping without signal [SYNC-G-406] retried', ids: ['SYNC-S-001', 'SYNC-G-406'], outcome: 'passed' },
-      { runner: 'playwright', name: '[SYNC-S-001] Shopping without signal [SYNC-G-407] skipped', ids: ['SYNC-S-001', 'SYNC-G-407'], outcome: 'skipped' },
+      { runner: 'playwright', name: '[SYNC-S-001] Shopping without signal combines both lists', ids: ['SYNC-S-001', 'SYNC-G-503'], propertyIds: [], outcome: 'passed' },
+      { runner: 'playwright', name: '[SYNC-S-001] Shopping without signal [SYNC-G-404] known gap', ids: ['SYNC-S-001', 'SYNC-G-404'], propertyIds: [], outcome: 'known-gap' },
+      { runner: 'playwright', name: '[SYNC-S-001] Shopping without signal [SYNC-G-405] fixed gap', ids: ['SYNC-S-001', 'SYNC-G-405'], propertyIds: [], outcome: 'failed' },
+      { runner: 'playwright', name: '[SYNC-S-001] Shopping without signal [SYNC-G-406] retried', ids: ['SYNC-S-001', 'SYNC-G-406'], propertyIds: [], outcome: 'passed' },
+      { runner: 'playwright', name: '[SYNC-S-001] Shopping without signal [SYNC-G-407] skipped', ids: ['SYNC-S-001', 'SYNC-G-407'], propertyIds: [], outcome: 'skipped' },
     ])
   })
 })
@@ -141,16 +164,74 @@ function guarantee(id: string): SpecEntry {
   return { id, kind: 'guarantee', title: `Title of ${id}`, retired: false }
 }
 
-function annotation(id: string, status: string, workstream = 'Queue'): Annotation {
-  return { id, status, workstream, evidence: `evidence for ${id}` }
+function annotation(id: string, status: string, workstream = 'Queue', meets: number[] = []): Annotation {
+  return { id, status, workstream, meets, evidence: `evidence for ${id}` }
 }
 
 function result(ids: string[], outcome: TestResult['outcome'], runner: TestResult['runner'] = 'vitest'): TestResult {
-  return { runner, name: `test of ${ids.join(' ')}`, ids, outcome }
+  return { runner, name: `test of ${ids.join(' ')}`, ids, propertyIds: [], outcome }
 }
 
+function propertyResult(ids: string[], outcome: TestResult['outcome'] = 'passed'): TestResult {
+  return { runner: 'vitest', name: `property test of ${ids.join(' ')}`, ids, propertyIds: ids, outcome }
+}
+
+describe('buildReport: the coverage bar', () => {
+  it('counts a guarantee covered only with all five points, point 2 from a passing property test', () => {
+    const spec = ['SYNC-G-101', 'SYNC-G-102', 'SYNC-G-103', 'SYNC-G-104'].map(guarantee)
+    const results = [
+      result(['SYNC-G-101'], 'passed'),
+      propertyResult(['SYNC-G-102']),
+      propertyResult(['SYNC-G-103']),
+      propertyResult(['SYNC-G-104'], 'skipped'),
+      result(['SYNC-G-104'], 'passed'),
+    ]
+    const annotations = [
+      annotation('SYNC-G-101', 'Believed met', 'Queue', [1, 3, 4, 5]),
+      annotation('SYNC-G-102', 'Believed met', 'Queue', [1, 3, 4, 5]),
+      annotation('SYNC-G-103', 'Believed met', 'Queue', [1, 3]),
+      annotation('SYNC-G-104', 'Believed met', 'Queue', [1, 3, 4, 5]),
+    ]
+
+    const entries = buildReport(spec, results, annotations).entries.map((entry) => [entry.id, entry.status, entry.missing])
+
+    assert.deepEqual(entries, [
+      ['SYNC-G-101', 'probed', [2]],
+      ['SYNC-G-102', 'covered', []],
+      ['SYNC-G-103', 'probed', [4, 5]],
+      ['SYNC-G-104', 'probed', [2]],
+    ])
+  })
+
+  it('counts a scenario covered with points 1, 3 and 4 and a passing end-to-end test', () => {
+    const spec: SpecEntry[] = [
+      { id: 'SYNC-S-001', kind: 'scenario', title: 'Shopping', retired: false },
+      { id: 'SYNC-S-002', kind: 'scenario', title: 'Editing', retired: false },
+    ]
+    const results = [result(['SYNC-S-001'], 'passed', 'playwright'), result(['SYNC-S-002'], 'passed', 'playwright')]
+    const annotations = [annotation('SYNC-S-001', 'Believed met', 'Queue', [1, 3, 4]), annotation('SYNC-S-002', 'Believed met', 'Queue', [1])]
+
+    const entries = buildReport(spec, results, annotations).entries.map((entry) => [entry.id, entry.status, entry.missing])
+
+    assert.deepEqual(entries, [
+      ['SYNC-S-001', 'covered', []],
+      ['SYNC-S-002', 'probed', [3, 4]],
+    ])
+  })
+
+  it('reports point 2 claimed without a property test, and points outside 1 to 5', () => {
+    const spec = ['SYNC-G-101', 'SYNC-G-102'].map(guarantee)
+    const annotations = [annotation('SYNC-G-101', 'Believed met', 'Queue', [1, 2]), annotation('SYNC-G-102', 'Believed met', 'Queue', [1, 7, Number.NaN])]
+
+    assert.deepEqual(buildReport(spec, [result(['SYNC-G-101'], 'passed')], annotations).errors, [
+      'inventory: SYNC-G-101 claims point 2 without a passing property test',
+      'inventory: SYNC-G-102 lists points other than 1 to 5 in Meets; use a list like "1, 3" or none',
+    ])
+  })
+})
+
 describe('buildReport', () => {
-  it('gives each guarantee one status: failing over known gap over covered, then its annotation', () => {
+  it('gives each guarantee one status: failing over known gap over passing tests, then its annotation', () => {
     const spec = ['SYNC-G-101', 'SYNC-G-102', 'SYNC-G-103', 'SYNC-G-104', 'SYNC-G-105'].map(guarantee)
     const results = [
       result(['SYNC-G-101'], 'passed'),
@@ -164,7 +245,7 @@ describe('buildReport', () => {
     const statuses = buildReport(spec, results).entries.map((entry) => [entry.id, entry.status])
 
     assert.deepEqual(statuses, [
-      ['SYNC-G-101', 'covered'],
+      ['SYNC-G-101', 'probed'],
       ['SYNC-G-102', 'known-gap'],
       ['SYNC-G-103', 'failing'],
       ['SYNC-G-104', 'unknown'],
@@ -262,15 +343,16 @@ describe('formatReport', () => {
         '| Not met | 1 |',
         '| Unknown | 1 |',
         '| Believed met | 0 |',
-        '| Covered | 1 |',
+        '| Probed | 1 |',
+        '| Covered | 0 |',
         '',
         '## Open gaps by workstream',
         '',
-        '| Workstream | Failing | Known gap | Not met | Unknown |',
-        '|---|---|---|---|---|',
-        '| Queue | 0 | 1 | 0 | 0 |',
-        '| Visibility | 0 | 0 | 1 | 0 |',
-        '| Unassigned | 0 | 0 | 0 | 1 |',
+        '| Workstream | Failing | Known gap | Not met | Unknown | Probed |',
+        '|---|---|---|---|---|---|',
+        '| Queue | 0 | 1 | 0 | 0 | 0 |',
+        '| Visibility | 0 | 0 | 1 | 0 | 0 |',
+        '| Unassigned | 0 | 0 | 0 | 1 | 1 |',
         '',
         '## Known gap',
         '',
@@ -286,9 +368,9 @@ describe('formatReport', () => {
         '',
         '- **SYNC-G-104** Title of SYNC-G-104',
         '',
-        '## Covered',
+        '## Probed',
         '',
-        '- **SYNC-G-101** Title of SYNC-G-101',
+        '- **SYNC-G-101** Title of SYNC-G-101; missing points 1, 2, 3, 4, 5',
         '  - test of SYNC-G-101 (vitest)',
         '',
         '## Errors',

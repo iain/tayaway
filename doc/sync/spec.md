@@ -820,11 +820,9 @@ A guarantee is a claim about every history, not one. A test that checks one exam
 4. **The test can fail.** It has been seen failing for the right reason: against the code before the fix, or against a deliberate break of the code that provides the guarantee (mutation testing). A test that still passes with that code broken doesn't count.
 5. **It crosses the boundary.** A guarantee that involves both client and server has at least one test that runs both: an end-to-end test, or a contract test that runs the real server code against what the real client sends. Encoding, header and protocol-version bugs live between the two halves, where tests of either half alone can't see them.
 
-A scenario counts as covered when its end-to-end test passes both normally and under the standing impairment profile.
+A scenario needs points 1, 3 and 4. Its point 3 is passing under the standing impairment profile as well as normally; generated histories (2) don't fit a user flow, and an end-to-end test crosses the boundary by definition (5).
 
-Reviewing a test that claims an ID means checking it against these five points, and a change that adds a guarantee or fixes a sync bug brings its tests up to them. A guarantee that meets only some is open, with the missing points recorded in [inventory.md](inventory.md).
-
-**Not yet enforced:** the report still counts any passing tagged test as Covered, so a Covered ID today may meet only the first point. Until the report can tell the levels apart, treat Covered as "has a passing example".
+Point 2 comes from the tests: a passing test tagged as a property test (see [Tagging tests](#tagging-tests)). The other points are a reviewer's judgement, recorded per ID in the Meets column of [inventory.md](inventory.md). Reviewing a test that claims an ID means checking it against these points, and a change that adds a guarantee or fixes a sync bug brings its tests up to them and updates Meets.
 
 ### Tagging tests
 
@@ -833,6 +831,8 @@ A test covers an ID by naming it, in brackets, in its name or the name of an enc
 - **RSpec:** `it "[SYNC-G-302] returns rows committed while a sync ran" do`
 - **Vitest:** `it('[SYNC-G-402] keeps the pending value while the response is in flight', …)`
 - **Playwright:** `test('[SYNC-S-001] shopping without signal', …)`; IDs in the `tag` option (`{ tag: '@SYNC-G-503' }`) count too.
+
+A test that checks a guarantee as a property, across generated histories or every member of a set taken from the code (point 2 of [What counts as covered](#what-counts-as-covered)), says so in the same brackets: `[SYNC-G-501 property]`. Only the brackets in the name count, in every runner.
 
 A guarantee that doesn't hold yet gets a test that is marked as expected to fail. It runs normally, is reported as a known gap while it fails, and fails the run once it passes, so the marker has to be removed together with the fix:
 
@@ -846,12 +846,13 @@ Each guarantee and scenario gets one status, the first that applies:
 
 - **Failing:** a tagged test failed unexpectedly.
 - **Known gap:** a tagged test is marked as expected to fail and still does.
-- **Covered:** a tagged test passed.
+- **Covered:** a tagged test passed and the ID meets every point of [What counts as covered](#what-counts-as-covered).
+- **Probed:** a tagged test passed, but points are missing; the report lists them. Probed counts as open.
 - Otherwise the code-read status from [inventory.md](inventory.md): **Not met**, **Unknown** or **Believed met**. An ID missing from it is Unknown.
 
 The report also counts open gaps per workstream, taken from inventory.md.
 
-The run fails when a test or an inventory entry points at an ID it may not use: one not defined here, a retired one, or a principle (principles are realised through guarantees and aren't coverage targets). It also fails on an inventory entry with an unrecognised status or a duplicate ID.
+The run fails when a test or an inventory entry points at an ID it may not use: one not defined here, a retired one, or a principle (principles are realised through guarantees and aren't coverage targets). It also fails on an inventory entry with an unrecognised status or a duplicate ID, on a Meets entry with points other than 1 to 5, and on point 2 claimed without a passing property test.
 
 A scenario counts as covered only by an end-to-end test; tagging a scenario in another runner is an error. A guarantee needs its own tagged test; being listed under a covered scenario is not enough.
 
