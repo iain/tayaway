@@ -991,57 +991,31 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
             (options.includeHeld || !isHeld(c)) &&
             (!c.issuerUserId || c.issuerUserId === owner)
         )
-        const commandsById = new Map(commands.map((c) => [c.id, c]))
         // Never merged: a command that may have reached the server must be
         // resent as itself (SYNC-G-107)
-        const coalesced = commands.map((c) => ({
-          method: c.method,
-          path: c.path,
-          body: currentBody(c),
-          workspaceId: c.workspaceId,
-          protocolVersion: c.protocolVersion,
-          clientId: c.clientId,
-          mutationId: c.mutationId,
-          originalIds: [c.id],
-        }))
-
-        // Execute commands in order, removing each on success
-        progress.value = { total: coalesced.length, done: 0 }
-        for (const command of coalesced) {
+        progress.value = { total: commands.length, done: 0 }
+        for (const command of commands) {
           // Yield to the event loop between commands so the browser can paint
           // frames and handle user input during a long offline replay.
           await new Promise<void>((r) => setTimeout(r, 0))
-          const options = await sendOptionsFor({
-            id: command.originalIds[0]!,
-            protocolVersion: command.protocolVersion,
-            clientId: command.clientId,
-            mutationId: command.mutationId,
-            optimistic: commandsById.get(command.originalIds[0]!)?.optimistic,
-          })
-          setState(command.originalIds[0]!, 'sent')
+          const options = await sendOptionsFor(command)
+          setState(command.id, 'sent')
           try {
             const response = await executeRequest(
               command.method,
               command.path,
-              command.body,
+              currentBody(command),
               options,
-              command.workspaceId ?? null
+              command.workspaceId
             )
             settled(options)
-            for (const id of command.originalIds) {
-              clearPendingDestroysFor(commandsById.get(id)?.optimistic)
-              attempts.delete(id)
-              awaitConfirmation(
-                id,
-                response,
-                options,
-                commandsById.get(id)?.optimistic
-              )
-              await removeCommand(id)
-              heldUntil.delete(id)
-              await new Promise<void>((r) => setTimeout(r, 0))
-            }
-            pendingCount.value -= command.originalIds.length
+            clearPendingDestroysFor(command.optimistic)
+            // Stryker disable next-line CallExpression: attempts are read only for rows still queued
+            attempts.delete(command.id)
+            awaitConfirmation(command.id, response, options, command.optimistic)
+            await removeCommand(command.id)
+            heldUntil.delete(command.id)
+            pendingCount.value--
             retryDelayMs = BASE_RETRY_DELAY_MS
             advanceProgress()
             sent++
@@ -1063,40 +1037,35 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
               // processing; the queue replays on the next trigger.
               sawRetryableFailure = true
               retryAfterMs = retryAfterMsOf(e)
-              failedAttempt(command.originalIds[0]!)
+              failedAttempt(command.id)
               break
             }
             settled(options)
             // Permanent server rejection — undo whatever optimistic state
-            // the original commands registered and record the failures for
-            // the combined toast below. Counted per original command (one
-            // user change), not per coalesced group and not per ref — a
-            // composite linkage still rolls back all of its refs.
+            // the command registered and record the failure for the
+            // combined toast below. Counted per command (one user change),
+            // not per ref — a composite linkage still rolls back all of its
+            // refs.
             advanceProgress()
-            for (const id of command.originalIds) {
-              const original = commandsById.get(id)
-              attempts.delete(id)
-              setState(id, 'rejected')
-              announce(id, 'rejected', original?.optimistic)
-              if (original) await recordRejection(original, e)
-              const refs = optimisticRefs(commandsById.get(id)?.optimistic)
-              if (refs.length > 0) {
-                for (const ref of refs) {
-                  rollbackOptimistic(ref)
-                }
-                clearPendingDestroysFor(refs)
-                failedRollbacks.push(labelForRefs(refs))
-              } else {
-                unlinkedFailures++
+            // Stryker disable next-line CallExpression: attempts are read only for rows still queued
+            attempts.delete(command.id)
+            setState(command.id, 'rejected')
+            announce(command.id, 'rejected', command.optimistic)
+            await recordRejection(command, e)
+            const refs = optimisticRefs(command.optimistic)
+            if (refs.length > 0) {
+              for (const ref of refs) {
+                rollbackOptimistic(ref)
               }
+              clearPendingDestroysFor(refs)
+              failedRollbacks.push(labelForRefs(refs))
+            } else {
+              unlinkedFailures++
             }
             try {
-              for (const id of command.originalIds) {
-                await removeCommand(id)
-                heldUntil.delete(id)
-                await new Promise<void>((r) => setTimeout(r, 0))
-              }
-              pendingCount.value -= command.originalIds.length
+              await removeCommand(command.id)
+              heldUntil.delete(command.id)
+              pendingCount.value--
             } catch {
               // removeCommand failed — count will be resynced in finally block
             }

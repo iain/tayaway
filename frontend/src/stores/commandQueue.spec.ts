@@ -2791,6 +2791,50 @@ describe('commandQueue store — several tabs', () => {
     expect(posted).toContainEqual({ type: 'enqueued' })
   })
 
+  it('[SYNC-G-901] leaves draining to the sender tab', async () => {
+    sender = false
+    vi.mocked(getPendingCommands).mockResolvedValue([
+      {
+        id: 'cmd-x',
+        method: 'PUT',
+        path: '/api/events/1',
+        body: {},
+        createdAt: 1,
+        protocolVersion: 3,
+      },
+    ])
+
+    await useCommandQueueStore().processQueue()
+
+    expect(mockedApi.put).not.toHaveBeenCalled()
+    expect(posted).toEqual([{ type: 'enqueued' }])
+  })
+
+  it('[SYNC-G-901] tells the other tabs when a replayed command is rejected, and that the queue changed', async () => {
+    vi.mocked(getPendingCommands).mockResolvedValueOnce([
+      {
+        id: 'cmd-x',
+        method: 'PUT',
+        path: '/api/events/1',
+        body: {},
+        createdAt: 1,
+        protocolVersion: 3,
+      },
+    ])
+    mockedApi.put.mockRejectedValueOnce({ status: 422, message: 'Invalid' })
+
+    await useCommandQueueStore().processQueue()
+
+    expect(posted).toContainEqual(
+      expect.objectContaining({
+        type: 'outcome',
+        commandId: 'cmd-x',
+        outcome: 'rejected',
+      })
+    )
+    expect(posted).toContainEqual({ type: 'changed' })
+  })
+
   it('[SYNC-G-901] tells the sender about a held command, and only from another tab', async () => {
     const store = useCommandQueueStore()
 
@@ -3092,4 +3136,312 @@ describe('commandQueue store — contested changes', () => {
       expect.objectContaining({ contested: true })
     )
   })
+})
+
+// How a drain sends what is queued, and what it leaves behind
+describe('commandQueue store — draining', () => {
+  beforeEach(() => {
+    vi.useRealTimers()
+    setActivePinia(createPinia())
+    vi.clearAllMocks()
+    vi.mocked(getPendingCommands).mockReset().mockResolvedValue([])
+    vi.mocked(dbCount).mockReset().mockResolvedValue(0)
+    mockedApi.put.mockReset()
+    websocketMocks.state = 'authenticated'
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  function queued(id: string, overrides: Record<string, unknown> = {}) {
+    return {
+      id,
+      method: 'PUT' as const,
+      path: `/api/events/${id}`,
+      body: {},
+      createdAt: 1,
+      protocolVersion: 3,
+      ...overrides,
+    }
+  }
+
+  function syncMutationOf(call: number) {
+    return mockedApi.put.mock.calls[call]![2].syncMutation
+  }
+
+  it.each([
+    ['applied', okResponse(null)],
+    ['rejected', { status: 422, message: 'Invalid' }],
+  ])(
+    'acknowledges a replayed command the server %s on the next request',
+    async (_outcome, answer) => {
+      vi.mocked(getPendingCommands).mockResolvedValueOnce([
+        queued('a'),
+        queued('b'),
+      ])
+      if ('data' in answer) {
+        mockedApi.put.mockResolvedValueOnce(answer)
+      } else {
+        mockedApi.put.mockRejectedValueOnce(answer)
+      }
+      mockedApi.put.mockResolvedValueOnce(okResponse(null))
+
+      await useCommandQueueStore().processQueue()
+
+      expect(syncMutationOf(1).ackedMutationId).toBe(
+        syncMutationOf(0).mutationId
+      )
+    }
+  )
+
+  it('[SYNC-G-1008] shows a replayed command as sent while its request is out', async () => {
+    const store = useCommandQueueStore()
+    vi.mocked(getPendingCommands).mockResolvedValueOnce([queued('a')])
+    let stateWhileOut: string | undefined
+    mockedApi.put.mockImplementationOnce(async () => {
+      stateWhileOut = store.mutationState('a')
+      return okResponse(null)
+    })
+
+    await store.processQueue()
+
+    expect(stateWhileOut).toBe('sent')
+  })
+
+  it('[SYNC-G-1011] counts down as each replayed command is answered, applied or rejected', async () => {
+    const store = useCommandQueueStore()
+    store.pendingCount = 3
+    vi.mocked(getPendingCommands).mockResolvedValueOnce([
+      queued('a'),
+      queued('b'),
+      queued('c'),
+    ])
+    let seen = ''
+    mockedApi.put
+      .mockResolvedValueOnce(okResponse(null))
+      .mockRejectedValueOnce({ status: 422, message: 'Invalid' })
+      .mockImplementationOnce(async () => {
+        seen = `${store.pendingCount} left, ${store.progress?.done} done`
+        return okResponse(null)
+      })
+
+    await store.processQueue()
+
+    expect(seen).toBe('1 left, 2 done')
+  })
+
+  it('[SYNC-G-108] keeps every command and sends nothing more after a 401', async () => {
+    const store = useCommandQueueStore()
+    vi.mocked(getPendingCommands).mockResolvedValue([queued('a'), queued('b')])
+    vi.mocked(dbCount).mockResolvedValue(2)
+    mockedApi.put.mockRejectedValueOnce({ status: 401 })
+
+    await store.processQueue()
+
+    expect(mockedApi.put).toHaveBeenCalledOnce()
+    expect(removeCommand).not.toHaveBeenCalled()
+    expect(store.rejections).toEqual([])
+  })
+
+  // A drain asked for again while it runs makes a second pass. A retry
+  // armed by the first pass's connection failure would only meet the same
+  // answer as the second pass's 401 or 426.
+  it.each([401, 426])(
+    'arms no retry after a %i, even when an earlier pass failed to connect',
+    async (status) => {
+      const store = useCommandQueueStore()
+      vi.mocked(getPendingCommands).mockResolvedValue([queued('a')])
+      vi.mocked(dbCount).mockResolvedValue(1)
+      mockedApi.put
+        .mockImplementationOnce(async () => {
+          void store.processQueue()
+          throw new TypeError('Failed to fetch')
+        })
+        .mockRejectedValueOnce({ status })
+
+      await store.processQueue()
+
+      expect(mockedApi.put).toHaveBeenCalledTimes(2)
+      expect(store.retryScheduled).toBe(false)
+    }
+  )
+
+  it('[SYNC-G-401] drains what another tab queued only after the change in flight returns', async () => {
+    const store = useCommandQueueStore()
+    let answerDirect!: (value: ApiResponse<unknown>) => void
+    mockedApi.put.mockImplementationOnce(
+      () => new Promise((resolve) => (answerDirect = resolve))
+    )
+    const direct = store.enqueue('PUT', '/api/events/a', {})
+    await vi.waitFor(() => expect(mockedApi.put).toHaveBeenCalledOnce())
+    vi.mocked(getPendingCommands).mockResolvedValue([queued('b')])
+    mockedApi.put.mockResolvedValue(okResponse(null))
+
+    await store.processQueue()
+    expect(mockedApi.put).toHaveBeenCalledOnce()
+
+    answerDirect(okResponse(null))
+    await direct
+    await vi.waitFor(() =>
+      expect(mockedApi.put).toHaveBeenCalledWith(
+        '/api/events/b',
+        {},
+        expect.anything()
+      )
+    )
+  })
+
+  it('[SYNC-G-106] sends a command its own user queued', async () => {
+    localStorage.setItem('tayaway_last_user_id', 'user-1')
+    vi.mocked(getPendingCommands).mockResolvedValueOnce([
+      queued('a', { issuerUserId: 'user-1' }),
+    ])
+    mockedApi.put.mockResolvedValueOnce(okResponse(null))
+
+    await useCommandQueueStore().processQueue()
+
+    expect(mockedApi.put).toHaveBeenCalledOnce()
+    localStorage.removeItem('tayaway_last_user_id')
+  })
+
+  it('[SYNC-G-303] lets the server bring back an object whose delete it rejected', async () => {
+    const pool = useObjectPoolStore()
+    const removed = [{ object: makeEvent(), scopes: [Scope.workspace('ws-1')] }]
+    pool.markPendingDestroy(['evt-1'])
+    vi.mocked(getPendingCommands).mockResolvedValueOnce([
+      queued('a', {
+        method: 'DELETE',
+        path: '/api/events/evt-1',
+        optimistic: { kind: 'destroy', removed },
+      }),
+    ])
+    mockedApi.delete.mockRejectedValueOnce({ status: 403, message: 'No' })
+
+    await useCommandQueueStore().processQueue()
+    pool.importObjects(
+      [makeEvent({ name: 'Newer', updatedAt: '2026-02-01T00:00:00.000Z' })],
+      { scope: Scope.workspace('ws-1') }
+    )
+
+    expect(pool.get('event', 'evt-1')?.name).toBe('Newer')
+  })
+
+  it('[SYNC-G-1101] reports a replay only when it sent something, with how long it took', async () => {
+    vi.useFakeTimers()
+    const store = useCommandQueueStore()
+    await store.processQueue()
+    expect(reporter.reportSyncEvent).not.toHaveBeenCalledWith(
+      'replay',
+      expect.anything()
+    )
+
+    vi.mocked(getPendingCommands).mockResolvedValueOnce([queued('a')])
+    mockedApi.put.mockImplementationOnce(
+      () =>
+        new Promise((resolve) =>
+          setTimeout(() => resolve(okResponse(null)), 2_000)
+        )
+    )
+    const drain = store.processQueue()
+    await vi.advanceTimersByTimeAsync(2_100)
+    await drain
+
+    const [, details] = reporter.reportSyncEvent.mock.calls.find(
+      ([kind]) => kind === 'replay'
+    )!
+    expect(details.ms).toBeGreaterThanOrEqual(2_000)
+    expect(details.ms).toBeLessThan(3_000)
+  })
+
+  it('[SYNC-G-104] disarms a pending retry once a drain sends everything', async () => {
+    vi.useFakeTimers()
+    const store = useCommandQueueStore()
+    mockedApi.put.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await expect(store.enqueue('PUT', '/api/events/a', {})).rejects.toThrow(
+      CommandQueuedError
+    )
+    expect(store.retryScheduled).toBe(true)
+
+    vi.mocked(getPendingCommands).mockResolvedValueOnce([queued('cmd-0')])
+    mockedApi.put.mockResolvedValueOnce(okResponse(null))
+    const drain = store.processQueue()
+    await vi.advanceTimersByTimeAsync(10)
+    await drain
+
+    expect(store.retryScheduled).toBe(false)
+  })
+
+  it('arms no retry when only a held command is left', async () => {
+    vi.useFakeTimers({ now: 1_000_000 })
+    const store = useCommandQueueStore()
+    vi.mocked(getPendingCommands).mockResolvedValue([
+      queued('held', { notBefore: 1_005_000 }),
+    ])
+    vi.mocked(dbCount).mockResolvedValue(1)
+
+    await store.processQueue()
+
+    expect(store.retryScheduled).toBe(false)
+  })
+
+  it('sends a held command it found once its window closes', async () => {
+    vi.useFakeTimers({ now: 1_000_000 })
+    const held = queued('held', {
+      method: 'DELETE',
+      path: '/api/events/held',
+      notBefore: 1_005_000,
+    })
+    vi.mocked(getPendingCommands).mockResolvedValue([held])
+    mockedApi.delete.mockResolvedValue(okResponse(null))
+
+    await useCommandQueueStore().processQueue()
+    expect(mockedApi.delete).not.toHaveBeenCalled()
+
+    await vi.advanceTimersByTimeAsync(5_010)
+    expect(mockedApi.delete).toHaveBeenCalledOnce()
+  })
+
+  // A held command sent before its window closes must stop counting as
+  // held, or a later change could overtake one still waiting to go out
+  it.each([
+    ['applied', () => mockedApi.delete.mockResolvedValueOnce(okResponse(null))],
+    [
+      'rejected',
+      () =>
+        mockedApi.delete.mockRejectedValueOnce({ status: 422, message: 'No' }),
+    ],
+  ])(
+    '[SYNC-G-401] stops counting a held command as held once it was sent early and %s',
+    async (_outcome, answer) => {
+      const store = useCommandQueueStore()
+      vi.mocked(addCommand).mockResolvedValueOnce('held')
+      await store.hold('DELETE', '/api/events/held', 5_000)
+      vi.mocked(getPendingCommands).mockResolvedValueOnce([
+        queued('held', {
+          method: 'DELETE',
+          path: '/api/events/held',
+          notBefore: Date.now() + 5_000,
+        }),
+      ])
+      answer()
+      await store.sendEverythingNow()
+
+      vi.mocked(dbCount).mockResolvedValue(1)
+      mockedApi.put.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      await expect(store.enqueue('PUT', '/api/events/a', {})).rejects.toThrow(
+        CommandQueuedError
+      )
+      mockedApi.put.mockClear()
+
+      await expect(store.enqueue('PUT', '/api/events/b', {})).rejects.toThrow(
+        CommandQueuedError
+      )
+      expect(mockedApi.put).not.toHaveBeenCalledWith(
+        '/api/events/b',
+        {},
+        expect.anything()
+      )
+    }
+  )
 })
