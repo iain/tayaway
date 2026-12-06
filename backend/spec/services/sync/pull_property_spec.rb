@@ -5,7 +5,12 @@ require "spec_helper"
 RSpec.describe Sync::Pull do
   let(:roles) { Pbt.constant_from("owner", "admin", "member") }
 
-  before { DB.run("SET CONSTRAINTS ALL IMMEDIATE") }
+  # Outside a transaction (committed: true) there is nothing to set
+  before do |example|
+    if !example.metadata[:committed]
+      DB.run("SET CONSTRAINTS ALL IMMEDIATE")
+    end
+  end
 
   def pull(scope, cursor, viewer)
     described_class.call(scope: scope, cursor: cursor, user_id: viewer[:id]).value!

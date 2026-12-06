@@ -263,11 +263,12 @@ end
 # Pbt.assert, rolling each run back to its own savepoint (pbt has no per-run
 # hook) unless the example commits (`committed: true`, for
 # SyncInterleaving), where each run makes its own workspace instead.
-# PBT_SEED=<seed> replays the seed a failure printed.
+# PBT_SEED=<seed> replays the seed a failure printed. A mutation run, which
+# runs the property once per mutant, makes a tenth of the runs.
 module SyncProperty
   class << self
     def assert(arbitrary, num_runs: 100, committed: false)
-      options = { num_runs: num_runs }
+      options = { num_runs: runs(num_runs) }
       options[:seed] = Integer(ENV.fetch("PBT_SEED")) if ENV.key?("PBT_SEED")
       Pbt.assert(**options) do
         Pbt.property(arbitrary) do |value|
@@ -277,6 +278,16 @@ module SyncProperty
             DB.transaction(savepoint: true, rollback: :always) { yield value }
           end
         end
+      end
+    end
+
+    private
+
+    def runs(num_runs)
+      if ENV.key?("MUTATION_RUN")
+        [num_runs / 10, 5].max
+      else
+        num_runs
       end
     end
   end
