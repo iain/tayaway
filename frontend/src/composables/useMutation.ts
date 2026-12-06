@@ -23,13 +23,30 @@ export interface CommandEnqueuer {
   ): Promise<ApiResponse<T>>
 }
 
+// `onStored` applies the optimistic change once the command is stored, so
+// nothing the user sees is lost if the app closes at once (SYNC-G-101)
 function withOptimistic(
   queue: ReturnType<typeof useCommandQueueStore>,
-  optimistic: OptimisticRef | OptimisticRef[]
+  optimistic: OptimisticRef | OptimisticRef[],
+  onStored: () => void
 ): CommandEnqueuer {
   return {
     enqueue: (method, path, body) =>
-      queue.enqueue(method, path, body, optimistic),
+      queue.enqueue(method, path, body, optimistic, { onStored }),
+  }
+}
+
+// Runs a change once, however many times it is asked for
+function once(change: () => void): { run: () => void; ran: () => boolean } {
+  let done = false
+  return {
+    run: () => {
+      if (!done) {
+        done = true
+        change()
+      }
+    },
+    ran: () => done,
   }
 }
 
@@ -88,7 +105,8 @@ export function useMutation() {
   }
 
   /**
-   * Optimistic create: adds a temp object to the pool, then fires the API call.
+   * Optimistic create: adds a temp object to the pool once the command is
+   * stored, then fires the API call.
    * On success: server response auto-imports via client interceptor, replacing temp.
    * On queued: keeps optimistic state.
    * On error: removes the temp object and rethrows.
@@ -104,9 +122,11 @@ export function useMutation() {
   ): Promise<MutationResult<T>> {
     const pool = useObjectPoolStore()
     const temps = Array.isArray(tempObject) ? tempObject : [tempObject]
-    for (const temp of temps) {
-      pool.set(temp, { isTemp: true })
-    }
+    const show = once(() => {
+      for (const temp of temps) {
+        pool.set(temp, { isTemp: true })
+      }
+    })
 
     loading.value = true
     error.value = null
@@ -118,15 +138,23 @@ export function useMutation() {
         objectId: temp.id,
       }))
       const response = await fn(
-        withOptimistic(commandQueue, refs.length === 1 ? refs[0]! : refs)
+        withOptimistic(
+          commandQueue,
+          refs.length === 1 ? refs[0]! : refs,
+          show.run
+        )
       )
+      show.run()
       return { queued: false, data: response.data }
     } catch (e) {
       if (e instanceof CommandQueuedError) {
+        show.run()
         return { queued: true }
       }
-      for (const temp of temps) {
-        pool.cascadeRemove(temp.objectType, temp.id)
+      if (show.ran()) {
+        for (const temp of temps) {
+          pool.cascadeRemove(temp.objectType, temp.id)
+        }
       }
       error.value = errorMessage
       throw e
@@ -136,7 +164,8 @@ export function useMutation() {
   }
 
   /**
-   * Optimistic update: adds pending changes to the pool, then fires the API call.
+   * Optimistic update: adds pending changes to the pool once the command is
+   * stored, then fires the API call.
    * On success: the response's server copy is imported, and the pending change dropped.
    * On queued: keeps pending state.
    * On error: removes pending changes and rethrows.
@@ -150,25 +179,32 @@ export function useMutation() {
   ): Promise<MutationResult<T>> {
     const pool = useObjectPoolStore()
     const base = baseValues(pool.get(objectType, objectId), changes)
-    const pendingId = pool.addPending(objectType, objectId, changes)
+    const pendingId = pool.newPendingId()
+    const show = once(() => {
+      pool.addPending(objectType, objectId, changes, undefined, pendingId)
+    })
 
     loading.value = true
     error.value = null
     try {
       const commandQueue = useCommandQueueStore()
       const response = await fn(
-        withOptimistic(commandQueue, {
-          kind: 'update',
-          objectType,
-          objectId,
-          pendingId,
-          intent: {
-            name: `${objectType}.update`,
-            version: 1,
-            args: plainCopy(changes),
+        withOptimistic(
+          commandQueue,
+          {
+            kind: 'update',
+            objectType,
+            objectId,
+            pendingId,
+            intent: {
+              name: `${objectType}.update`,
+              version: 1,
+              args: plainCopy(changes),
+            },
+            base,
           },
-          base,
-        })
+          show.run
+        )
       )
       // The command queue imported the response's server copy, which
       // already includes this change, so the overlay can go now. This ends
@@ -178,6 +214,7 @@ export function useMutation() {
       return { queued: false, data: response.data }
     } catch (e) {
       if (e instanceof CommandQueuedError) {
+        show.run()
         return { queued: true }
       }
       pool.removePending(pendingId)
@@ -189,7 +226,8 @@ export function useMutation() {
   }
 
   /**
-   * Optimistic delete: removes the object from the pool, then fires the API call.
+   * Optimistic delete: removes the object from the pool once the command is
+   * stored, then fires the API call.
    * On success: object stays removed.
    * On queued: object stays removed.
    * On error: restores the object and rethrows.
@@ -201,27 +239,35 @@ export function useMutation() {
     fn: (commandQueue: CommandEnqueuer) => Promise<ApiResponse<T>>
   ): Promise<MutationResult<T>> {
     const pool = useObjectPoolStore()
-    // Cascade-remove parent and all children, saving them for rollback
-    const removedObjects = pool.cascadeRemove(objectType, objectId)
+    // The parent and all its children, saved for rollback
+    const removedObjects = pool.cascadeOf(objectType, objectId)
+    const show = once(() => {
+      pool.cascadeRemove(objectType, objectId)
+    })
 
     loading.value = true
     error.value = null
     try {
       const commandQueue = useCommandQueueStore()
       const response = await fn(
-        withOptimistic(commandQueue, {
-          kind: 'destroy',
-          removed: removedObjects,
-        })
+        withOptimistic(
+          commandQueue,
+          { kind: 'destroy', removed: removedObjects },
+          show.run
+        )
       )
+      show.run()
       return { queued: false, data: response.data }
     } catch (e) {
       if (e instanceof CommandQueuedError) {
+        show.run()
         return { queued: true }
       }
       // Restore each removed object to every scope it came from. The pool
       // tracks scope membership per object, so callers don't have to.
-      pool.restore(removedObjects)
+      if (show.ran()) {
+        pool.restore(removedObjects)
+      }
       error.value = errorMessage
       throw e
     } finally {

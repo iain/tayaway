@@ -674,9 +674,10 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     objectType: T,
     objectId: string,
     changes: Partial<ObjectTypeMap[T]>,
-    intent?: IntentRef
+    intent?: IntentRef,
+    // Given when the caller links the id to a command before applying it
+    pendingId: string = generatePendingId()
   ): string {
-    const pendingId = generatePendingId()
     const pendingKey = `${objectType}:${objectId}`
 
     const update: PendingUpdate<T> = {
@@ -695,6 +696,11 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     triggerRef(pendingUpdates)
 
     return pendingId
+  }
+
+  // An id for a pending update that isn't applied yet
+  function newPendingId(): string {
+    return generatePendingId()
   }
 
   // Remove a specific pending update (for rollback)
@@ -920,6 +926,32 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
   // entry (object + its prior scope set). Rollback callers thread those
   // scopes back into pool.set() so the restored objects re-enter the same
   // channels they came from.
+  // What cascadeRemove would remove, leaving the pool as it is
+  function cascadeOf(objectType: ObjectType, objectId: string): RemovedEntry[] {
+    const found: RemovedEntry[] = []
+
+    function collect(type: ObjectType, id: string): void {
+      const obj = objects.value.get(type)?.get(id)
+      if (obj) {
+        found.push({ object: toRaw(obj), scopes: scopesOf(id) })
+      }
+      for (const rule of CASCADE_RULES[type] ?? []) {
+        const childIds = reverseIndexChildren(
+          cascadeIndex,
+          rule.childType,
+          rule.foreignKey,
+          id
+        )
+        for (const childId of childIds) {
+          collect(rule.childType, childId)
+        }
+      }
+    }
+
+    collect(objectType, objectId)
+    return found
+  }
+
   function cascadeRemove(
     objectType: ObjectType,
     objectId: string
@@ -1296,6 +1328,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     findBy,
     getMany,
     addPending,
+    newPendingId,
     removePending,
     retainPending,
     isKnownType,
@@ -1310,6 +1343,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     restore,
     remove,
     removeMany,
+    cascadeOf,
     cascadeRemove,
     replaceScope,
     clearScope,

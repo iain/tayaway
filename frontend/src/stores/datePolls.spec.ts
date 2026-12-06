@@ -47,7 +47,11 @@ function okResponse<T>(data: T): ApiResponse<T> {
 let enqueueImpl: () => Promise<ApiResponse<unknown>> = async () =>
   okResponse({ objects: [] })
 
-const enqueueMock = vi.fn().mockImplementation(() => enqueueImpl())
+// The real queue shows the change once stored, before sending
+const enqueueMock = vi.fn().mockImplementation((...args: unknown[]) => {
+  ;(args[4] as { onStored?: () => void } | undefined)?.onStored?.()
+  return enqueueImpl()
+})
 
 vi.mock('@/stores/commandQueue', async () => {
   const actual = await vi.importActual<typeof import('@/stores/commandQueue')>(

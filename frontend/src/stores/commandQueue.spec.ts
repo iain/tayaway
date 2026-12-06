@@ -195,6 +195,31 @@ describe('commandQueue store', () => {
       })
     })
 
+    it('[SYNC-G-101] tells the caller once the command is stored, before sending it', async () => {
+      const store = useCommandQueueStore()
+      const order: string[] = []
+      vi.mocked(addCommand).mockImplementationOnce(async () => {
+        order.push('stored')
+        return 'cmd-1'
+      })
+      mockedApi.put.mockImplementationOnce(async () => {
+        order.push('sent')
+        return okResponse(null)
+      })
+
+      await store.enqueue(
+        'PUT',
+        '/api/events/1',
+        { name: 'Updated' },
+        undefined,
+        {
+          onStored: () => order.push('shown'),
+        }
+      )
+
+      expect(order).toEqual(['stored', 'shown', 'sent'])
+    })
+
     it('stamps the command with the protocol version that wrote it', async () => {
       const store = useCommandQueueStore()
       mockedApi.post.mockResolvedValueOnce(okResponse(null))

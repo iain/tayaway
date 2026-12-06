@@ -767,7 +767,9 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     path: string,
     body?: unknown,
     optimistic?: OptimisticRef | OptimisticRef[],
-    queueOptions: { contested?: boolean } = {}
+    // onStored runs as soon as the command is stored, before it is sent:
+    // where the caller shows the change (SYNC-G-101)
+    queueOptions: { contested?: boolean; onStored?: () => void } = {}
   ): Promise<ApiResponse<T>> {
     const workspaceId = useWorkspaceStore().currentWorkspaceId ?? null
     // The rollback linkage is written atomically with the row — a linkage
@@ -787,6 +789,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     })
     pendingCount.value++
     setState(commandId, 'queued')
+    queueOptions.onStored?.()
 
     // While a destroy is unresolved, suppress its objects in the pool so a
     // full sync can't resurrect them; cleared on success or permanent

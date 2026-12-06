@@ -35,6 +35,24 @@ function okResponse<T>(data: T): ApiResponse<T> {
   return { data, status: 200 }
 }
 
+// An enqueue that stores the command (running onStored), lets the test
+// look at what is shown, then gets a server error
+function enqueueStoredThenRefused(whileStored: () => void): void {
+  enqueueMock.mockImplementationOnce(
+    async (
+      _method,
+      _path,
+      _body,
+      _optimistic,
+      options: { onStored?: () => void } = {}
+    ) => {
+      options.onStored?.()
+      whileStored()
+      throw new Error('Server error')
+    }
+  )
+}
+
 // Mock commandQueue — useMutation only needs the enqueue facade it hands
 // to fn(); linkage tests assert on the optimistic ref threaded into it.
 const enqueueMock = vi.hoisted(() => vi.fn())
@@ -107,6 +125,88 @@ describe('useMutation', () => {
     })
   })
 
+  // What the user sees must survive closing the app at once, so the change
+  // shows only after the queue has stored its command
+  describe('[SYNC-G-101] store, then show', () => {
+    // An enqueue that stores the command when `store` is called, then
+    // leaves it queued
+    function enqueueStoredLater(): { store: () => void } {
+      const control = { store: () => {} }
+      enqueueMock.mockImplementation(
+        (
+          _method,
+          _path,
+          _body,
+          _optimistic,
+          options: { onStored?: () => void } = {}
+        ) =>
+          new Promise((_resolve, reject) => {
+            control.store = () => {
+              options.onStored?.()
+              reject(new CommandQueuedError())
+            }
+          })
+      )
+      return control
+    }
+
+    it('[SYNC-G-101] shows a created object only once its command is stored', async () => {
+      const queue = enqueueStoredLater()
+      const pool = useObjectPoolStore()
+      const { create } = useMutation()
+
+      const creating = create('fail', makeEvent({ id: 'temp-1' }), (q) =>
+        q.enqueue('POST', '/api/events', {})
+      )
+      await Promise.resolve()
+      expect(pool.get('event', 'temp-1')).toBeUndefined()
+
+      queue.store()
+      await creating
+      expect(pool.get('event', 'temp-1')).toBeDefined()
+    })
+
+    it('[SYNC-G-101] shows an update only once its command is stored', async () => {
+      const queue = enqueueStoredLater()
+      const pool = useObjectPoolStore()
+      pool.importObjects([makeEvent({ name: 'Original' })], {
+        scope: Scope.workspace('ws-1'),
+      })
+      const { update } = useMutation()
+
+      const updating = update(
+        'fail',
+        'event',
+        'evt-1',
+        { name: 'Renamed' },
+        (q) => q.enqueue('PUT', '/api/events/evt-1', { name: 'Renamed' })
+      )
+      await Promise.resolve()
+      expect(pool.get('event', 'evt-1')?.name).toBe('Original')
+
+      queue.store()
+      await updating
+      expect(pool.get('event', 'evt-1')?.name).toBe('Renamed')
+    })
+
+    it('[SYNC-G-101] removes a deleted object only once its command is stored', async () => {
+      const queue = enqueueStoredLater()
+      const pool = useObjectPoolStore()
+      pool.importObjects([makeEvent()], { scope: Scope.workspace('ws-1') })
+      const { destroy } = useMutation()
+
+      const deleting = destroy('fail', 'event', 'evt-1', (q) =>
+        q.enqueue('DELETE', '/api/events/evt-1')
+      )
+      await Promise.resolve()
+      expect(pool.get('event', 'evt-1')).toBeDefined()
+
+      queue.store()
+      await deleting
+      expect(pool.get('event', 'evt-1')).toBeUndefined()
+    })
+  })
+
   describe('create', () => {
     it('inserts temp object into pool then returns data on success', async () => {
       const pool = useObjectPoolStore()
@@ -159,12 +259,13 @@ describe('useMutation', () => {
         makeEvent({ id: 'temp-2', name: 'Two' }),
       ]
 
+      enqueueStoredThenRefused(() => {
+        expect(pool.get('event', 'temp-1')).toBeDefined()
+        expect(pool.get('event', 'temp-2')).toBeDefined()
+      })
+
       await expect(
-        create('fail', temps, async () => {
-          expect(pool.get('event', 'temp-1')).toBeDefined()
-          expect(pool.get('event', 'temp-2')).toBeDefined()
-          throw new Error('Server error')
-        })
+        create('fail', temps, (q) => q.enqueue('POST', '/api/events', {}))
       ).rejects.toThrow('Server error')
 
       expect(pool.get('event', 'temp-1')).toBeUndefined()
@@ -176,12 +277,12 @@ describe('useMutation', () => {
       const { create } = useMutation()
       const temp = makeEvent({ id: 'temp-1' })
 
+      enqueueStoredThenRefused(() => {
+        expect(pool.get('event', 'temp-1')).toBeDefined()
+      })
+
       await expect(
-        create('fail', temp, async () => {
-          // Verify temp was added before the error
-          expect(pool.get('event', 'temp-1')).toBeDefined()
-          throw new Error('Server error')
-        })
+        create('fail', temp, (q) => q.enqueue('POST', '/api/events', {}))
       ).rejects.toThrow('Server error')
 
       expect(pool.get('event', 'temp-1')).toBeUndefined()
@@ -196,17 +297,27 @@ describe('useMutation', () => {
       })
       const { update } = useMutation()
 
-      // During the API call the pending update should be visible
+      // Once stored, while the request is in flight, the update is visible
       let nameDuringCall: string | undefined
+      enqueueMock.mockImplementationOnce(
+        async (
+          _method,
+          _path,
+          _body,
+          _optimistic,
+          options: { onStored?: () => void } = {}
+        ) => {
+          options.onStored?.()
+          nameDuringCall = pool.get('event', 'evt-1')?.name
+          return okResponse(null)
+        }
+      )
       const result = await update(
         'fail',
         'event',
         'evt-1',
         { name: 'Updated' },
-        async () => {
-          nameDuringCall = pool.get('event', 'evt-1')?.name
-          return okResponse(null)
-        }
+        (q) => q.enqueue('PUT', '/api/events/evt-1', { name: 'Updated' })
       )
 
       expect(nameDuringCall).toBe('Updated')
@@ -295,7 +406,8 @@ describe('useMutation', () => {
         'POST',
         '/api/events',
         { name: 'X' },
-        { kind: 'create', objectType: 'event', objectId: 'temp-1' }
+        { kind: 'create', objectType: 'event', objectId: 'temp-1' },
+        { onStored: expect.any(Function) }
       )
     })
 
@@ -315,7 +427,8 @@ describe('useMutation', () => {
         [
           { kind: 'create', objectType: 'event', objectId: 'temp-1' },
           { kind: 'create', objectType: 'event', objectId: 'temp-2' },
-        ]
+        ],
+        { onStored: expect.any(Function) }
       )
     })
 
@@ -340,7 +453,8 @@ describe('useMutation', () => {
           objectType: 'event',
           objectId: 'evt-1',
           pendingId: expect.any(String),
-        })
+        }),
+        { onStored: expect.any(Function) }
       )
       // The linked pendingId is the live overlay: removing it rolls back
       const { pendingId } = enqueueMock.mock.calls[0]![3] as {
@@ -429,13 +543,15 @@ describe('useMutation', () => {
       })
       const { destroy } = useMutation()
 
+      enqueueStoredThenRefused(() => {
+        expect(pool.get('event', 'evt-1')).toBeUndefined()
+      })
+
       await expect(
-        destroy('fail', 'event', 'evt-1', async () => {
-          // Object should be removed during call
-          expect(pool.get('event', 'evt-1')).toBeUndefined()
-          throw new Error('Cannot delete')
-        })
-      ).rejects.toThrow('Cannot delete')
+        destroy('fail', 'event', 'evt-1', (q) =>
+          q.enqueue('DELETE', '/api/events/evt-1')
+        )
+      ).rejects.toThrow('Server error')
 
       expect(pool.get('event', 'evt-1')?.name).toBe('Keep Me')
     })
@@ -487,7 +603,7 @@ describe('useMutation', () => {
         }
       }
 
-      it('[SYNC-G-202] removes child objects from the pool before the API call', async () => {
+      it('[SYNC-G-202] removes child objects from the pool once stored, before the API call', async () => {
         const pool = useObjectPoolStore()
         pool.importObjects(
           [
@@ -501,11 +617,23 @@ describe('useMutation', () => {
 
         let item1DuringCall: boolean | undefined
         let item2DuringCall: boolean | undefined
-        await destroy('fail', 'taskList', 'list-1', async () => {
-          item1DuringCall = pool.get('taskItem', 'item-1') !== undefined
-          item2DuringCall = pool.get('taskItem', 'item-2') !== undefined
-          return okResponse(null)
-        })
+        enqueueMock.mockImplementationOnce(
+          async (
+            _method,
+            _path,
+            _body,
+            _optimistic,
+            options: { onStored?: () => void } = {}
+          ) => {
+            options.onStored?.()
+            item1DuringCall = pool.get('taskItem', 'item-1') !== undefined
+            item2DuringCall = pool.get('taskItem', 'item-2') !== undefined
+            return okResponse(null)
+          }
+        )
+        await destroy('fail', 'taskList', 'list-1', (q) =>
+          q.enqueue('DELETE', '/api/task-lists/list-1')
+        )
 
         expect(item1DuringCall).toBe(false)
         expect(item2DuringCall).toBe(false)

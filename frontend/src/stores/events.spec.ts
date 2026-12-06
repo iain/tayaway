@@ -46,8 +46,10 @@ vi.mock('@/stores/commandQueue', async () => {
   return {
     ...actual,
     useCommandQueueStore: () => ({
+      // The real queue shows the change once stored, before sending
       enqueue: vi.fn().mockImplementation((...args: unknown[]) => {
-        enqueueCalls.push(args)
+        ;(args[4] as { onStored?: () => void } | undefined)?.onStored?.()
+        enqueueCalls.push(args.slice(0, 4))
         return enqueueImpl()
       }),
     }),

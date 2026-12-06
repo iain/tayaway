@@ -108,36 +108,39 @@ function picked<T>(items: T[], pick: number): T | undefined {
 }
 
 // User actions run as a tap does: the app takes them at once and settles
-// with the server in its own time
+// with the server in its own time. An action counts as accepted once it
+// shows, which the app does once it has stored the command (SYNC-G-101),
+// so the model takes it in after the step settles.
 function act(
   client: SimClient,
   workspaceId: string,
   model: Model,
   step: Step
-): void {
+): () => void {
   const app = client.app
+  const before = new Set(taskLists(client, workspaceId).map((list) => list.id))
   if (step.kind === 'create') {
-    const before = new Set(
-      taskLists(client, workspaceId).map((list) => list.id)
-    )
     void app.taskLists.createTaskList(step.name)
-    const created = taskLists(client, workspaceId).find(
-      (list) => !before.has(list.id)
-    )
-    model.set(created!.id, stored(step.name))
+    return () => {
+      const created = taskLists(client, workspaceId).find(
+        (list) => !before.has(list.id)
+      )
+      model.set(created!.id, stored(step.name))
+    }
   } else if (step.kind === 'rename') {
     const list = picked(taskLists(client, workspaceId), step.pick)
     if (list) {
       void app.taskLists.updateTaskList(list.id, step.name)
-      model.set(list.id, stored(step.name))
+      return () => model.set(list.id, stored(step.name))
     }
   } else if (step.kind === 'delete') {
     const list = picked(taskLists(client, workspaceId), step.pick)
     if (list) {
       void app.taskLists.deleteTaskList(list.id)
-      model.delete(list.id)
+      return () => model.delete(list.id)
     }
   }
+  return () => {}
 }
 
 async function run(
@@ -146,6 +149,7 @@ async function run(
   model: Model,
   step: Step
 ): Promise<void> {
+  let accept = () => {}
   if (step.kind === 'deliver') {
     picked(client.transport.pending, step.pick)?.deliver()
   } else if (step.kind === 'drop') {
@@ -155,9 +159,10 @@ async function run(
   } else if (step.kind === 'crash') {
     await client.crash()
   } else {
-    client.run(() => act(client, workspaceId, model, step))
+    accept = client.run(() => act(client, workspaceId, model, step))
   }
   await client.transport.quiet()
+  accept()
 }
 
 function byKey(objects: PoolObject[]): string[] {
