@@ -2592,6 +2592,37 @@ describe('commandQueue store — base values', () => {
       values: { name: 'Old' },
     })
   })
+
+  // The base travels in a header, whose line the server caps at 8 KB
+  it('sends a long value the user saw as its digest', async () => {
+    mockedApi.put.mockResolvedValueOnce(okResponse(null))
+    const long = 'é'.repeat(3000)
+
+    await useCommandQueueStore().enqueue(
+      'PUT',
+      '/api/events/evt-1',
+      { description: 'New' },
+      {
+        kind: 'update',
+        objectType: 'event',
+        objectId: 'evt-1',
+        pendingId: 'p-1',
+        base: { name: 'Old', description: long },
+      }
+    )
+
+    const bytes = await crypto.subtle.digest(
+      'SHA-256',
+      new TextEncoder().encode(long)
+    )
+    const digest = Array.from(new Uint8Array(bytes), (b) =>
+      b.toString(16).padStart(2, '0')
+    ).join('')
+    expect(mockedApi.put.mock.calls[0]![2].syncBase.values).toEqual({
+      name: 'Old',
+      description: { sha256: digest },
+    })
+  })
 })
 
 describe('commandQueue store — health reports', () => {

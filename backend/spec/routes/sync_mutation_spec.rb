@@ -202,6 +202,41 @@ RSpec.describe "Sync mutation numbers" do
       expect(URI.decode_www_form_component(last_response.headers["Sync-Conflict-By"].to_s)).to eq(user_row[:name])
     end
 
+    # A long value goes as its digest, to keep the header line short
+    def describe_as_other(description, seen_digest:)
+      values = { description: { sha256: seen_digest } }
+      base = URI.encode_www_form_component({ objectType: "event", objectId: event[:id], values: values }.to_json)
+      put "/api/events/#{event[:id]}", { description: description }.to_json,
+          headers.merge("HTTP_COOKIE" => "session_token=#{other_session[:token]}",
+                        "HTTP_SYNC_CLIENT_ID" => SecureRandom.uuid, "HTTP_SYNC_MUTATION_ID" => "1",
+                        "HTTP_SYNC_BASE" => base
+          )
+    end
+
+    def describe_as_me(description)
+      put "/api/events/#{event[:id]}", { description: description }.to_json,
+          headers.merge("HTTP_SYNC_CLIENT_ID" => client_id, "HTTP_SYNC_MUTATION_ID" => "1")
+    end
+
+    # A long value goes as its digest, to keep the header line short
+    it "tells a user whose long value a concurrent change replaced, from its digest" do
+      describe_as_me("Mine")
+
+      describe_as_other("Theirs", seen_digest: Digest::SHA256.hexdigest("Original words. " * 20))
+
+      expect(overwrite_notices.size).to eq(1)
+      expect(overwrite_notices.first[:data].to_s).to include("Mine")
+    end
+
+    it "says nothing when the other user had seen the long value, by its digest" do
+      mine = ("My words. " * 20).strip
+      describe_as_me(mine)
+
+      describe_as_other("Theirs", seen_digest: Digest::SHA256.hexdigest(mine))
+
+      expect(overwrite_notices).to be_empty
+    end
+
     it "says nothing when the other user had seen the change" do
       rename("Mine", mutation_id: 1)
 

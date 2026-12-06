@@ -893,7 +893,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       options.syncBase = {
         objectType: seen.objectType,
         objectId: seen.objectId,
-        values: seen.base,
+        values: await shortenedBase(seen.base),
       }
     }
     return options
@@ -1184,6 +1184,32 @@ function queueOwner(): string | null {
 
 // The protocol version from which queued commands carry mutation numbers
 const MUTATION_NUMBERS_PROTOCOL_VERSION = 3
+
+// The base travels in a header, whose line the server caps at 8 KB, so a
+// long value goes as its digest (SyncOverwrites on the server)
+const LONGEST_BASE_VALUE = 64
+
+async function shortenedBase(
+  base: Record<string, unknown>
+): Promise<Record<string, unknown>> {
+  const shortened: Record<string, unknown> = {}
+  for (const [field, value] of Object.entries(base)) {
+    if (typeof value === 'string' && value.length > LONGEST_BASE_VALUE) {
+      shortened[field] = { sha256: await sha256Hex(value) }
+    } else {
+      shortened[field] = value
+    }
+  }
+  return shortened
+}
+
+async function sha256Hex(text: string): Promise<string> {
+  const bytes = new TextEncoder().encode(text)
+  const digest = await crypto.subtle.digest('SHA-256', bytes)
+  return Array.from(new Uint8Array(digest), (byte) =>
+    byte.toString(16).padStart(2, '0')
+  ).join('')
+}
 
 // The protocol version from which event updates send only changed fields
 const PARTIAL_EVENT_UPDATE_PROTOCOL_VERSION = 3

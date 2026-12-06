@@ -1,7 +1,8 @@
 # frozen_string_literal: true
 
 # Overwrite detection (SYNC-G-504, OQ-10). A queued update carries the
-# fields it changes as its user saw them (Sync-Base). A field whose value
+# fields it changes as its user saw them (Sync-Base), a long value as its
+# SHA-256 digest ({ "sha256": hex }). A field whose value
 # had changed since then, and that this mutation replaces, was someone
 # else's change made without seeing this one: its author is told what their
 # value was.
@@ -84,7 +85,7 @@ module SyncOverwrites
       after = serialized(seen.entry, seen.id) || {}
       replaced = seen.values.select do |field, value|
         prior = seen.before[field.to_sym]
-        prior != value && after[field.to_sym] != prior
+        !seen?(prior, value) && after[field.to_sym] != prior
       end
       if replaced.empty?
         Failure(:nothing_replaced)
@@ -94,7 +95,7 @@ module SyncOverwrites
     end
 
     def changed_since_seen(seen)
-      if seen.values.any? { |field, value| seen.before[field.to_sym] != value }
+      if seen.values.any? { |field, value| !seen?(seen.before[field.to_sym], value) }
         Success()
       else
         Failure(:unchanged)
@@ -108,6 +109,16 @@ module SyncOverwrites
         Success(author)
       else
         Failure(:no_other_author)
+      end
+    end
+
+    # Whether the user saw this value: a long one comes as its digest, to
+    # keep the header line short
+    def seen?(value, seen_value)
+      if seen_value.is_a?(Hash) && seen_value.key?("sha256")
+        value.is_a?(String) && Digest::SHA256.hexdigest(value) == seen_value["sha256"]
+      else
+        value == seen_value
       end
     end
 
