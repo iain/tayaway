@@ -889,6 +889,7 @@ To be reorganised once this spec settles: principles move here, implementation s
 - [prior-art.md](prior-art.md): research behind the principles and open questions, including where sources disagree.
 - [bugs-to-verify.md](bugs-to-verify.md): suspected bugs in the current engine, each to be confirmed with a failing test.
 - [inventory.md](inventory.md): the code-read status and workstream of every ID.
+- [test-framework.md](test-framework.md): the shared tooling that earns each point of the coverage bar.
 - `doc/backend-sync.md`: backend implementation (broadcasts, partial sync, `deleted_items`).
 - `doc/offline-support.md`: frontend implementation (command queue, pool, persistence).
 - `doc/connectivity-guidelines.md`: rules for writing code that stays responsive offline.

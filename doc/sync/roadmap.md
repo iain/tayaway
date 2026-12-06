@@ -7,6 +7,7 @@
 1. **Coverage tooling.** Tag conventions and the report script (see [Coverage](spec.md#coverage)). Then turn [bugs-to-verify.md](bugs-to-verify.md) into expected-failure tests, which also exercises the tooling.
 2. **Decisions.** Record the default answers to the easy open questions in the spec, marked as revisitable. Write a short design document for *the protocol redesign* covering the connected one-way doors (`OQ-1`, `OQ-2`, `OQ-3`, `OQ-14`), and get it signed off before writing code (signed off 2026-11-28). See [Answers](spec.md#answers) and [protocol-redesign.md](protocol-redesign.md).
 3. **Gap inventory.** Complete it through the coverage report (below), then work through the gaps by workstream.
+4. **Test framework.** Build the shared tooling in [test-framework.md](test-framework.md), one component and pilot ID at a time, before bringing the remaining IDs up to the bar.
 
 ## Gap inventory
 
