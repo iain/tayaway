@@ -82,8 +82,8 @@ RSpec.describe Sync::ChangeLog do
       newcomer = TestFactories.user
       TestFactories.workspace_membership(workspace: workspace, user: newcomer)
 
-      expect(entries("user:#{newcomer[:id]}").map { |e| e[:object_type] }).to eq(%w[member workspace])
-      expect(entries.last[:object_type]).to eq("member")
+      expect(entries("user:#{newcomer[:id]}").map { |e| e[:object_type] }.uniq).to eq(%w[member workspace])
+      expect(entries.last(2).map { |e| e[:object_type] }).to contain_exactly("member", "workspace")
     end
 
     it "logs workspace changes in every member's own scope, for their workspace list" do
@@ -97,8 +97,17 @@ RSpec.describe Sync::ChangeLog do
       joined = TestFactories.workspace_membership(workspace: workspace, user: newcomer)
       DB[:workspace_memberships].where(id: joined[:id]).delete
 
-      expect(entries("user:#{newcomer[:id]}").map { |e| [e[:object_type], e[:op]] })
+      expect(entries("user:#{newcomer[:id]}").map { |e| [e[:object_type], e[:op]] }.uniq)
         .to eq([%w[member upsert], %w[workspace upsert], %w[member delete], %w[workspace delete]])
+    end
+
+    it "[SYNC-G-315] logs an object again when a row its serialised fields read changes" do
+      event = TestFactories.event(workspace: workspace, user: user)
+      after = head
+      TestFactories.expense(event: event, user: user)
+
+      changed = described_class.changes_since(scope: scope, after: after).map { |c| c[:object_type] }
+      expect(changed).to contain_exactly("event", "expense")
     end
 
     it "logs notifications in the user's scope" do
