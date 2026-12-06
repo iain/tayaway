@@ -24,53 +24,61 @@ async function waitForPrecachedServiceWorker(page: Page): Promise<void> {
 
   // Wait for the workbox precache to exist and be non-empty. Without this
   // check, we could race the SW install and cut the network before
-  // index.html is actually in the cache.
-  await page.waitForFunction(
-    async () => {
-      const keys = await caches.keys()
-      const precacheName = keys.find((k) => k.startsWith('workbox-precache'))
-      if (!precacheName) return false
-      const cache = await caches.open(precacheName)
-      const entries = await cache.keys()
-      return entries.length > 0
-    },
-    null,
-    { timeout: 15_000 }
-  )
+  // index.html is actually in the cache. Polled through evaluate, because
+  // waitForFunction takes the Promise an async predicate returns as truthy.
+  await expect
+    .poll(
+      () =>
+        page.evaluate(async () => {
+          const keys = await caches.keys()
+          const precacheName = keys.find((k) =>
+            k.startsWith('workbox-precache')
+          )
+          if (!precacheName) return false
+          const cache = await caches.open(precacheName)
+          const entries = await cache.keys()
+          return entries.length > 0
+        }),
+      { timeout: 15_000 }
+    )
+    .toBe(true)
 }
 
 async function waitForCachedTaskList(page: Page, taskListId: string) {
-  await page.waitForFunction(
-    async (id) => {
-      // Opening a database that doesn't exist yet would create it empty at
-      // v1, and the app's own upgrade would then skip creating its stores.
-      const databases = await indexedDB.databases()
-      if (!databases.some((d) => d.name === 'tayaway-pool-cache')) return false
-      const db = await new Promise<IDBDatabase>((resolve, reject) => {
-        const open = indexedDB.open('tayaway-pool-cache')
-        open.onsuccess = () => resolve(open.result)
-        open.onerror = () => reject(open.error)
-      })
-      try {
-        if (!db.objectStoreNames.contains('objects')) return false
-        const objects = await new Promise<{ id: string }[]>(
-          (resolve, reject) => {
-            const request = db
-              .transaction('objects')
-              .objectStore('objects')
-              .getAll()
-            request.onsuccess = () => resolve(request.result)
-            request.onerror = () => reject(request.error)
+  await expect
+    .poll(
+      () =>
+        page.evaluate(async (id) => {
+          // Opening a database that doesn't exist yet would create it empty at
+          // v1, and the app's own upgrade would then skip creating its stores.
+          const databases = await indexedDB.databases()
+          if (!databases.some((d) => d.name === 'tayaway-pool-cache'))
+            return false
+          const db = await new Promise<IDBDatabase>((resolve, reject) => {
+            const open = indexedDB.open('tayaway-pool-cache')
+            open.onsuccess = () => resolve(open.result)
+            open.onerror = () => reject(open.error)
+          })
+          try {
+            if (!db.objectStoreNames.contains('objects')) return false
+            const objects = await new Promise<{ id: string }[]>(
+              (resolve, reject) => {
+                const request = db
+                  .transaction('objects')
+                  .objectStore('objects')
+                  .getAll()
+                request.onsuccess = () => resolve(request.result)
+                request.onerror = () => reject(request.error)
+              }
+            )
+            return objects.some((object) => object.id === id)
+          } finally {
+            db.close()
           }
-        )
-        return objects.some((object) => object.id === id)
-      } finally {
-        db.close()
-      }
-    },
-    taskListId,
-    { timeout: 15_000 }
-  )
+        }, taskListId),
+      { timeout: 15_000 }
+    )
+    .toBe(true)
 }
 
 test.describe('Offline cold-launch', () => {
