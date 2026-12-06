@@ -6,7 +6,8 @@ import { describe, expect, it } from 'vitest'
 import { Scope } from '@/api/scope'
 import type { PoolObject } from '@/types/pool'
 import { SimClient } from '../sim/client'
-import { api, scopeState, signUp } from '../sim/server'
+import { api, scopeState, signUp, SIM_SERVER } from '../sim/server'
+import { realFetch } from '../sim/setup'
 import type { SimUser } from '../sim/server'
 import { loadIndexedDb, memoryStorage } from '../sim/storage'
 import type { DatabaseDump } from '../sim/storage'
@@ -27,6 +28,13 @@ type Fixture = {
   effects: Effect[]
   indexedDb: DatabaseDump[]
   localStorage: [string, string][]
+  // What the build sent when it came back online without updating
+  requests: {
+    method: string
+    path: string
+    headers: Record<string, string>
+    body: string | null
+  }[]
 }
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g
@@ -150,7 +158,9 @@ function withoutFields(fixture: Fixture, fields: string[]): Fixture {
   return { ...fixture, indexedDb }
 }
 
-async function upgrade(recorded: Fixture): Promise<void> {
+// A fresh user with the fixture's world on the server, and the fixture
+// mapped onto them
+async function prepare(recorded: Fixture) {
   const { user, workspaceId } = await signUp()
   const scope = Scope.workspace(workspaceId)
   const member = (await scopeState(user, scope)).find(
@@ -165,6 +175,30 @@ async function upgrade(recorded: Fixture): Promise<void> {
     ])
   )
   const fixture = renamed(fresh, await buildWorld(user, fresh, scope))
+  return { user, scope, fixture }
+}
+
+function expectEffects(server: PoolObject[], effects: Effect[]): void {
+  for (const effect of effects) {
+    const object = server.find(
+      (held) => held.objectType === effect.objectType && held.id === effect.id
+    )
+    if (effect.gone) {
+      expect(
+        object,
+        `${effect.objectType} ${effect.id} deleted`
+      ).toBeUndefined()
+    } else {
+      expect(object, `${effect.objectType} ${effect.id}`).toMatchObject(
+        effect.fields!
+      )
+    }
+  }
+}
+
+// The current build picks up what the older one queued (SYNC-G-807)
+async function upgrade(recorded: Fixture): Promise<void> {
+  const { user, scope, fixture } = await prepare(recorded)
 
   const client = await SimClient.startFrom(
     user,
@@ -181,24 +215,35 @@ async function upgrade(recorded: Fixture): Promise<void> {
   ).toEqual([])
   expect(client.app.commandQueue.pendingCount).toBe(0)
   const server = await scopeState(user, scope)
-  for (const effect of fixture.effects) {
-    const object = server.find(
-      (held) => held.objectType === effect.objectType && held.id === effect.id
-    )
-    if (effect.gone) {
-      expect(
-        object,
-        `${effect.objectType} ${effect.id} deleted`
-      ).toBeUndefined()
-    } else {
-      expect(object, `${effect.objectType} ${effect.id}`).toMatchObject(
-        effect.fields!
-      )
-    }
-  }
+  expectEffects(server, fixture.effects)
   const byKey = (objects: PoolObject[]) =>
     objects.map((object) => JSON.stringify(object)).sort()
   expect(byKey(client.app.pool.serverObjectsIn(scope))).toEqual(byKey(server))
+}
+
+// The older build itself sends its queue to the current server, as it
+// does when it comes back online before updating (SYNC-G-802): every
+// request takes effect as the build meant it, or the server tells it to
+// update before applying any
+async function sendFromOlderBuild(recorded: Fixture): Promise<void> {
+  const { user, scope, fixture } = await prepare(recorded)
+
+  const answers: string[] = []
+  for (const request of fixture.requests) {
+    const response = await realFetch(`${SIM_SERVER}${request.path}`, {
+      method: request.method,
+      headers: { ...request.headers, Cookie: user.cookie },
+      body: request.body,
+    })
+    answers.push(`${response.status} ${request.method} ${request.path}`)
+  }
+
+  if (answers[0]!.startsWith('426 ')) {
+    expect(answers.filter((answer) => !answer.startsWith('426 '))).toEqual([])
+  } else {
+    expect(answers.filter((answer) => !answer.startsWith('2'))).toEqual([])
+    expectEffects(await scopeState(user, scope), fixture.effects)
+  }
 }
 
 // Fields StoredCommand marks as absent on rows from before they existed
@@ -242,6 +287,10 @@ describe.each(supportedOlderVersions())(
         fixture,
         `record one: mise run '//frontend:record-fixture' <ref> protocol-${version}`
       ).toBeDefined()
+    })
+
+    it('[SYNC-G-802] applies every request it sends before updating, or is told to update', async () => {
+      await sendFromOlderBuild(fixture)
     })
 
     it.each(LATER_FIELDS)(

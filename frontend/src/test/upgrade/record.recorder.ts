@@ -443,6 +443,41 @@ it('records an offline session', async () => {
     effects,
     indexedDb: await dumpIndexedDb(indexedDB),
     localStorage: storage,
+    requests: await flushOnline(useCommandQueueStore()),
   }
   writeFileSync(fixtureOut!, `${JSON.stringify(fixture, null, 2)}\n`)
 })
+
+// A request as the build sent it, for the replay to send to the current
+// server unchanged (SYNC-G-802)
+type SentRequest = {
+  method: string
+  path: string
+  headers: Record<string, string>
+  body: string | null
+}
+
+// Back online without updating: the build sends its queue as it would to
+// the server, each request answered as applied
+async function flushOnline(queue: {
+  processQueue: () => Promise<void>
+  pendingCount: number
+}): Promise<SentRequest[]> {
+  const sent: SentRequest[] = []
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(String(input), 'http://localhost')
+    sent.push({
+      method: init.method ?? 'GET',
+      path: `${url.pathname}${url.search}`,
+      headers: Object.fromEntries(new Headers(init.headers).entries()),
+      body: typeof init.body === 'string' ? init.body : null,
+    })
+    return new Response(JSON.stringify({ objects: [] }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    })
+  }
+  await queue.processQueue()
+  expect(queue.pendingCount).toBe(0)
+  return sent.filter((request) => request.method !== 'GET')
+}
