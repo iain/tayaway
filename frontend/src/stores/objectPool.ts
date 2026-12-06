@@ -202,27 +202,16 @@ for (const [, rules] of Object.entries(CASCADE_RULES) as [
       foreignKey: rule.foreignKey,
       indexKey: `${rule.childType}:${rule.foreignKey}`,
     }
-    if (!CHILD_RULE_REFS[rule.childType]) {
-      CHILD_RULE_REFS[rule.childType] = []
-    }
-    CHILD_RULE_REFS[rule.childType]!.push(ref)
+    // Stryker disable next-line ArrayDeclaration: a ref without a foreign key matches no parent
+    const refs = CHILD_RULE_REFS[rule.childType] ?? []
+    refs.push(ref)
+    CHILD_RULE_REFS[rule.childType] = refs
   }
 }
 
 function createEmptyReverseIndex(): ReverseIndex {
-  const index: ReverseIndex = new Map()
-  for (const rules of Object.values(CASCADE_RULES) as {
-    childType: ObjectType
-    foreignKey: string
-  }[][]) {
-    for (const rule of rules) {
-      const key: ReverseIndexKey = `${rule.childType}:${rule.foreignKey}`
-      if (!index.has(key)) {
-        index.set(key, new Map())
-      }
-    }
-  }
-  return index
+  const refs = Object.values(CHILD_RULE_REFS).flat()
+  return new Map(refs.map((ref) => [ref.indexKey, new Map()]))
 }
 
 // Add a child object to the reverse index
@@ -232,15 +221,12 @@ function reverseIndexAdd(index: ReverseIndex, obj: PoolObject): void {
   const raw = obj as unknown as Record<string, unknown>
   for (const ref of refs) {
     const parentId = raw[ref.foreignKey] as string | null | undefined
+    // Stryker disable next-line ConditionalExpression: nothing looks up children of no parent
     if (!parentId) continue
-    const parentMap = index.get(ref.indexKey)
-    if (!parentMap) continue
-    let childSet = parentMap.get(parentId)
-    if (!childSet) {
-      childSet = new Set()
-      parentMap.set(parentId, childSet)
-    }
+    const parentMap = index.get(ref.indexKey)!
+    const childSet = parentMap.get(parentId) ?? new Set()
     childSet.add(obj.id)
+    parentMap.set(parentId, childSet)
   }
 }
 
@@ -252,14 +238,14 @@ function reverseIndexRemove(index: ReverseIndex, obj: PoolObject): void {
   const raw = obj as unknown as Record<string, unknown>
   for (const ref of refs) {
     const parentId = raw[ref.foreignKey] as string | null | undefined
+    // Stryker disable next-line ConditionalExpression: nothing looks up children of no parent
     if (!parentId) continue
-    const parentMap = index.get(ref.indexKey)
-    if (!parentMap) continue
-    const childSet = parentMap.get(parentId)
-    if (childSet) {
-      childSet.delete(obj.id)
-      if (childSet.size === 0) parentMap.delete(parentId)
-    }
+    const parentMap = index.get(ref.indexKey)!
+    // Every object in the pool was added to the index
+    const childSet = parentMap.get(parentId)!
+    childSet.delete(obj.id)
+    // Stryker disable next-line ConditionalExpression,CallExpression,EqualityOperator: memory only; an empty set reads as none
+    if (childSet.size === 0) parentMap.delete(parentId)
   }
 }
 
@@ -271,7 +257,7 @@ function reverseIndexChildren(
   parentId: string
 ): Set<string> {
   const key: ReverseIndexKey = `${childType}:${foreignKey}`
-  return index.get(key)?.get(parentId) ?? new Set()
+  return index.get(key)!.get(parentId) ?? new Set()
 }
 
 export type ReadTransform = <T extends ObjectType>(
@@ -279,6 +265,7 @@ export type ReadTransform = <T extends ObjectType>(
   obj: ObjectTypeMap[T]
 ) => ObjectTypeMap[T]
 
+// Stryker disable next-line StringLiteral: the id only names the store in devtools
 export const useObjectPoolStore = defineStore('objectPool', () => {
   // Storage: Map<ObjectType, Map<id, object>>
   const objects = ref(createEmptyStorage())
@@ -296,6 +283,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
 
   function setReadTransform(transform: ReadTransform): void {
     readTransform.value = transform
+    // Stryker disable next-line UpdateOperator: any change of version empties the cache
     transformVersion++
   }
 
@@ -383,28 +371,24 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     idsInScope.add(id)
   }
 
+  function leaveScope(id: string, scope: Scope): void {
+    const idsInScope = scopeToIds.get(scope)!
+    idsInScope.delete(id)
+    // Stryker disable next-line ConditionalExpression,CallExpression,EqualityOperator: memory only; an empty set reads as none
+    if (idsInScope.size === 0) scopeToIds.delete(scope)
+  }
+
+  // Only for an object in other scopes too
   function removeObjectScope(id: string, scope: Scope): void {
-    const set = objectScopes.get(id)
-    if (set) {
-      set.delete(scope)
-      if (set.size === 0) objectScopes.delete(id)
-    }
-    const idsInScope = scopeToIds.get(scope)
-    if (idsInScope) {
-      idsInScope.delete(id)
-      if (idsInScope.size === 0) scopeToIds.delete(scope)
-    }
+    objectScopes.get(id)!.delete(scope)
+    leaveScope(id, scope)
   }
 
   function dropObjectFromAllScopes(id: string): void {
     const set = objectScopes.get(id)
     if (!set) return
     for (const scope of set) {
-      const idsInScope = scopeToIds.get(scope)
-      if (idsInScope) {
-        idsInScope.delete(id)
-        if (idsInScope.size === 0) scopeToIds.delete(scope)
-      }
+      leaveScope(id, scope)
     }
     objectScopes.delete(id)
   }
@@ -415,9 +399,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
   }
 
   // Per-type version counters to limit reactivity invalidation scope
-  const typeVersions = ref(
-    new Map<ObjectType, number>(OBJECT_TYPES.map((type) => [type, 0]))
-  )
+  const typeVersions = ref(new Map<ObjectType, number>())
 
   // Memoization cache for getAll: type → { typeVersion, transformVersion, result }
   // Bounded by the number of object types — no memory leak risk.
@@ -673,9 +655,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
 
     pendingIdToKey.delete(pendingId)
 
-    const updates = pendingUpdates.value.get(key)
-    if (!updates) return
-
+    const updates = pendingUpdates.value.get(key)!
     const filtered = updates.filter((u) => u.id !== pendingId)
     if (filtered.length === 0) {
       pendingUpdates.value.delete(key)
@@ -730,9 +710,8 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
 
   // Check if an object has pending updates
   function hasPending(objectType: ObjectType, objectId: string): boolean {
-    const pendingKey = `${objectType}:${objectId}`
-    const pending = pendingUpdates.value.get(pendingKey)
-    return Boolean(pending && pending.length > 0)
+    // A key is removed with its last update
+    return pendingUpdates.value.has(`${objectType}:${objectId}`)
   }
 
   // Set an object directly. Scope resolution mirrors `importObjects`:
@@ -767,8 +746,9 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
       addObjectScope(object.id, opts.scope)
       scopes = [opts.scope]
     } else {
+      // An object's scope set is removed with its last scope
       const existingScopes = objectScopes.get(object.id)
-      if (existingScopes && existingScopes.size > 0) {
+      if (existingScopes) {
         scopes = Array.from(existingScopes)
       } else {
         const derived = deriveScope(object)
@@ -806,8 +786,8 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
   function restore(entries: RemovedEntry[]): void {
     for (const entry of entries) {
       const existing = objects.value
-        .get(entry.object.objectType)
-        ?.get(entry.object.id)
+        .get(entry.object.objectType)!
+        .get(entry.object.id)
       if (existing && !isNewer(entry.object.updatedAt, existing.updatedAt)) {
         continue
       }
@@ -867,7 +847,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     const found: RemovedEntry[] = []
 
     function collect(type: ObjectType, id: string): void {
-      const obj = objects.value.get(type)?.get(id)
+      const obj = objects.value.get(type)!.get(id)
       if (obj) {
         found.push({ object: toRaw(obj), scopes: scopesOf(id) })
       }
@@ -904,6 +884,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
         // Storage pre-creates a map per known type, so a missing map means
         // the server sent a type the pool can't resolve. Dropping such a
         // deletion silently is how snake_case sync tombstones went unnoticed.
+        // Stryker disable next-line CallExpression,StringLiteral: logging only
         console.warn(`[pool] dropping deletion for unknown type "${type}"`)
         return
       }
@@ -917,21 +898,13 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
         reverseIndexRemove(cascadeIndex, obj)
         typeMap.delete(id)
         dropObjectFromAllScopes(id)
-        const cascadeKey = `${type}:${id}`
-        const cascadePending = pendingUpdates.value.get(cascadeKey)
-        if (cascadePending) {
-          for (const u of cascadePending) pendingIdToKey.delete(u.id)
-        }
-        pendingUpdates.value.delete(cascadeKey)
+        clearPendingFor(type, id)
         tempObjectIds.delete(id)
         typesChanged.add(type)
       }
 
       // Find and remove children using the reverse index for O(1) lookups
-      const rules = CASCADE_RULES[type]
-      if (!rules) return
-
-      for (const rule of rules) {
+      for (const rule of CASCADE_RULES[type] ?? []) {
         // Snapshot child IDs before iterating — removeRecursive modifies the index
         const childIds = Array.from(
           reverseIndexChildren(
@@ -949,16 +922,14 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
 
     removeRecursive(objectType, objectId)
 
-    if (typesChanged.size > 0) {
-      bumpVersion(...typesChanged)
-      for (const entry of removed) {
-        notifyChange({
-          type: 'remove',
-          objectType: entry.object.objectType,
-          id: entry.object.id,
-          scopes: entry.scopes,
-        })
-      }
+    bumpVersion(...typesChanged)
+    for (const entry of removed) {
+      notifyChange({
+        type: 'remove',
+        objectType: entry.object.objectType,
+        id: entry.object.id,
+        scopes: entry.scopes,
+      })
     }
 
     return removed
@@ -968,7 +939,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
   const stats = computed(() => {
     const result = {} as Record<ObjectType, number>
     for (const type of OBJECT_TYPES) {
-      result[type] = objects.value.get(type)?.size ?? 0
+      result[type] = objects.value.get(type)!.size
     }
     return result
   })
@@ -981,39 +952,44 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
   // in place because those objects also live in `personal`.
   function clearScope(scope: Scope): void {
     const changedTypes = new Set<ObjectType>()
-    const idsInScope = scopeToIds.get(scope)
-    if (idsInScope) {
-      // Snapshot because removeObjectScope/dropObjectFromAllScopes mutate
-      // scopeToIds underneath us.
-      for (const id of Array.from(idsInScope)) {
-        const scopes = objectScopes.get(id)
-        if (!scopes) continue
-        if (scopes.size > 1) {
-          // Object also lives in another scope — strip just this one.
-          removeObjectScope(id, scope)
-          continue
-        }
-        // Last scope — fully remove the object.
-        dropObjectFromAllScopes(id)
+    for (const id of idsIn(scope)) {
+      const dropped = leaveOrDrop(id, scope)
+      if (dropped) {
         tempObjectIds.delete(id)
-        for (const [type, typeMap] of objects.value) {
-          const existing = typeMap.get(id)
-          if (existing) {
-            reverseIndexRemove(cascadeIndex, existing)
-            typeMap.delete(id)
-            changedTypes.add(type)
-            // We know the type, so build the exact pending key directly
-            // instead of scanning every key for a suffix match.
-            clearPendingFor(type, id)
-            break
-          }
-        }
+        changedTypes.add(dropped)
+        clearPendingFor(dropped, id)
       }
     }
-    if (changedTypes.size > 0) {
-      bumpVersion(...changedTypes)
-    }
+    bumpVersion(...changedTypes)
     notifyChange({ type: 'clearScope', scope })
+  }
+
+  // A copy, since leaving a scope changes its set
+  function idsIn(scope: Scope): string[] {
+    return Array.from(scopeToIds.get(scope) ?? [])
+  }
+
+  // Takes an object out of one scope, and out of the pool when that was
+  // its last. Returns the type of an object it took out of the pool.
+  function leaveOrDrop(id: string, scope: Scope): ObjectType | undefined {
+    if (objectScopes.get(id)!.size > 1) {
+      removeObjectScope(id, scope)
+      return undefined
+    }
+    dropObjectFromAllScopes(id)
+    // Only objects in the pool are filed under a scope
+    const existing = findAnywhere(id)!
+    reverseIndexRemove(cascadeIndex, existing)
+    objects.value.get(existing.objectType)!.delete(id)
+    return existing.objectType
+  }
+
+  function findAnywhere(id: string): PoolObject | undefined {
+    for (const typeMap of objects.value.values()) {
+      const found = typeMap.get(id)
+      if (found) return found
+    }
+    return undefined
   }
 
   function clearPendingFor(type: ObjectType, id: string): void {
@@ -1066,22 +1042,13 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     // Snapshot temp objects in this scope that aren't in the server payload —
     // their create commands are still queued and the object must survive.
     // Temp objects confirmed by the server drop their temp flag.
-    const idsInScope = scopeToIds.get(scope)
-    const tempObjectsToPreserve: PoolObject[] = []
-    for (const id of Array.from(tempObjectIds)) {
-      if (serverIds.has(id)) {
-        tempObjectIds.delete(id)
-        continue
-      }
-      if (!idsInScope?.has(id)) continue
-      for (const typeMap of objects.value.values()) {
-        const obj = typeMap.get(id)
-        if (obj) {
-          tempObjectsToPreserve.push(obj)
-          break
-        }
-      }
+    for (const id of serverIds) {
+      tempObjectIds.delete(id)
     }
+    const idsInScope = new Set(idsIn(scope))
+    const tempObjectsToPreserve = [...tempObjectIds]
+      .filter((id) => idsInScope.has(id))
+      .map((id) => findAnywhere(id)!)
 
     // Remove `scope` from every object that carries it. Multi-scope objects
     // (e.g. own member row in both `personal` and `workspace:A`) stay; only
@@ -1090,31 +1057,16 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     // would linger orphaned in pendingUpdates with no server object to
     // overlay, and resurrect if the same id reappeared.
     const changedTypes = new Set<ObjectType>()
-    if (idsInScope) {
-      // Snapshot because removeObjectScope/dropObjectFromAllScopes mutate
-      // scopeToIds underneath us.
-      for (const id of Array.from(idsInScope)) {
-        const scopes = objectScopes.get(id)
-        if (!scopes) continue
-        if (scopes.size > 1) {
-          removeObjectScope(id, scope)
-          continue
-        }
-        dropObjectFromAllScopes(id)
-        for (const [type, typeMap] of objects.value) {
-          const existing = typeMap.get(id)
-          if (existing) {
-            reverseIndexRemove(cascadeIndex, existing)
-            typeMap.delete(id)
-            changedTypes.add(type)
-            // Only drop pending overlays for objects that aren't coming back
-            // in this replay — objects that will be re-inserted below keep
-            // their (newer-than-server) pending updates from the reconcile
-            // pass above.
-            if (!serverIds.has(id)) clearPendingFor(type, id)
-            break
-          }
-        }
+    for (const id of idsIn(scope)) {
+      const dropped = leaveOrDrop(id, scope)
+      // Stryker disable next-line ConditionalExpression: a kept object has no type to bump or overlay to drop
+      if (dropped) {
+        changedTypes.add(dropped)
+        // Only drop pending overlays for objects that aren't coming back
+        // in this replay — objects that will be re-inserted below keep
+        // their (newer-than-server) pending updates from the reconcile
+        // pass above.
+        if (!serverIds.has(id)) clearPendingFor(dropped, id)
       }
     }
 
@@ -1157,7 +1109,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     }
 
     if (allObjects.length <= REPLACE_CHUNK_SIZE) {
-      if (changedTypes.size > 0) bumpVersion(...changedTypes)
+      bumpVersion(...changedTypes)
       notifyChange({ type: 'replaceScope', scope, objects: poolObjects })
       return Promise.resolve()
     }
@@ -1168,6 +1120,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
       let offset = REPLACE_CHUNK_SIZE
 
       function processNextChunk(): void {
+        // Stryker disable next-line MethodExpression: inserting a copy again changes nothing
         const chunk = allObjects.slice(offset, offset + REPLACE_CHUNK_SIZE)
         offset += REPLACE_CHUNK_SIZE
 
@@ -1178,8 +1131,9 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
         if (offset < allObjects.length) {
           setTimeout(processNextChunk, 0)
         } else {
+          // Stryker disable next-line CallExpression: memory only; nothing reads a finished tracker
           replaceRemovalTrackers.delete(removedDuringReplace)
-          if (changedTypes.size > 0) bumpVersion(...changedTypes)
+          bumpVersion(...changedTypes)
           notifyChange({ type: 'replaceScope', scope, objects: poolObjects })
           resolve()
         }
@@ -1213,7 +1167,6 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
 
   // Restore pending updates from cache (used on startup)
   function restorePendingUpdates(cached: Map<string, PendingUpdate[]>): void {
-    if (cached.size === 0) return
     const restoredTypes = new Set<ObjectType>()
     for (const [key, updates] of cached) {
       pendingUpdates.value.set(key, updates)
@@ -1231,7 +1184,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     tempObjectIds.clear()
     objectScopes.clear()
     scopeToIds.clear()
-    getAllCache.clear()
+    // Stryker disable next-line CallExpression: a replace still under way finishes either way
     replaceRemovalTrackers.clear()
     pendingDestroyIds.clear()
     for (const parentMap of cascadeIndex.values()) {
