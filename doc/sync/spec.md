@@ -143,6 +143,14 @@ No single request fails because the queue is large. A long-offline client with m
 
 Each stored command carries its issuer, client ID, mutation ID, idempotency key and protocol version, independent of the session or connection that eventually sends it. (Keeps relaying and multi-user safety possible; see [Out of scope](#out-of-scope).)
 
+#### SYNC-G-114: Every valid mutation fits the transport
+
+A mutation the server would accept is never refused, dropped or retried forever for its size: not its body, its headers or the base values it carries. Limits are explicit, and anything that could exceed one is shortened (for example to a digest) or split. The same holds for the server's messages: no answer is too large for the client to receive and apply.
+
+#### SYNC-G-115: In-memory sync state belongs to one session
+
+Signing out, a different user signing in, or a reset that starts a new client leaves nothing of the old session's in-memory sync state behind: cursors, loaded scopes, acknowledged mutation numbers, held commands and waits for confirmation. A sign-in without a reload ends up in the same state as one after a reload.
+
 ### 2xx: Local responsiveness
 
 #### SYNC-G-201: Reads never wait for the network
@@ -242,6 +250,14 @@ If the client can't apply a server change (unknown type or field, apply error), 
 #### SYNC-G-318: The cursor is opaque
 
 The client stores the cursor and sends it back unchanged. It never parses it, compares it with a clock, or derives anything from it. (Keeps `SYNC-P-7`; keeps per-scope and regional cursors possible.)
+
+#### SYNC-G-319: Sync work is proportional to what changed
+
+A change costs clients work in proportion to its size. No change resets a scope, reloads it or fails its divergence check unless the client's state really must be replaced: a change that doesn't affect what the client holds or may do (an unrelated field of a related object, for example) is applied as a change.
+
+#### SYNC-G-320: Overlapping requests from one client are harmless
+
+A client may have several pulls, flushes or sends in flight at once, from reconnects, tab switches, timers or user actions. Any order in which their answers arrive or their writes complete leads to the same state as if they had run one at a time.
 
 ### 4xx: Ordering and confirmation
 
@@ -364,6 +380,10 @@ Catch-up sync and live updates add or remove objects whose visibility changed fo
 #### SYNC-G-706: Online-only actions are declared
 
 Actions that need a connection (for example signing in or sending an invite) are declared at registration. The client can query whether an action is online-only, so the user is told before starting it, not with a failure afterwards.
+
+#### SYNC-G-707: Every read path agrees on what a scope holds
+
+Full sync, catch-up from the change log, live changes and the divergence checksum include exactly the same objects of a scope. An object one path leaves out (for example one whose state takes it out of the scope) is sent as a deletion by the others, so no path makes a client hold something another path says it shouldn't.
 
 ### 8xx: Reset and versioning
 

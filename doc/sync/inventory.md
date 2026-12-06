@@ -25,6 +25,8 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-G-111 | Believed met | Cursor and confirmation | The server recognises every resend by mutation number; confirmed commands leave IndexedDB |
 | SYNC-G-112 | Believed met | Queue and durability | The queue sends one request per coalesced command, so request size doesn't grow with the backlog |
 | SYNC-G-113 | Believed met | Cursor and confirmation | Commands record their issuer and protocol version when queued, and their client and mutation IDs on first send (so a held command is numbered when released) |
+| SYNC-G-114 | Unknown | Mutation model | Added 2026-12-06 after a review found an 8 KB `Sync-Base` header could block a long description's edits (fixed: long base values go as digests). Body sizes, other headers and the size of server messages and first loads are unchecked |
+| SYNC-G-115 | Unknown | Local storage and users | Added 2026-12-06 after a review found cursors and acknowledged mutation numbers surviving sign-out (fixed: teardown resets the WebSocket store, a queue reset forgets outcomes and held commands). Other stores' in-memory state is unchecked |
 | SYNC-G-201 | Believed met | Initial sync | Pages render from the pool hydrated from IndexedDB |
 | SYNC-G-202 | Believed met | Mutation model | `useMutation` applies to the pool before the request |
 | SYNC-G-203 | Believed met | Mutation model | Creates use `crypto.randomUUID()` and servers accept client IDs |
@@ -49,6 +51,8 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-G-316 | Believed met | Cursor and confirmation | Cursor persisted with the object flush and not advanced on apply failure |
 | SYNC-G-317 | Believed met | Cursor and confirmation | Unknown types and failing objects are skipped and recorded; the rest applies and the scope counts as possibly out of date until a clean reset. Not yet shown to the user or reported to the server (`SYNC-G-1005`, `SYNC-G-1102`) |
 | SYNC-G-318 | Believed met | Cursor and confirmation | The client stores and returns the cursor unchanged |
+| SYNC-G-319 | Unknown | Cursor and confirmation | Added 2026-12-06 after a review found a profile edit reloading the workspace and an accepted invite forcing a reset (both fixed). Resets are counted (`SYNC-G-1101`) but not required to be rare |
+| SYNC-G-320 | Unknown | Cursor and confirmation | Added 2026-12-06 after a review found two overlapping first loads wiping a scope and a flush persisting a cursor that moved during its writes (both fixed). Nothing tests overlap in general; deterministic simulation would |
 | SYNC-G-401 | Believed met | Cursor and confirmation | One command in flight, in order, numbered on first send |
 | SYNC-G-402 | Believed met | Cursor and confirmation | Imports never clear pending changes; only confirmation does |
 | SYNC-G-403 | Believed met | Cursor and confirmation | Pending ends when a sync message for each followed scope includes the mutation, or on rejection |
@@ -77,6 +81,7 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-G-704 | Believed met | Visibility | New members get a full workspace sync on join and on connect |
 | SYNC-G-705 | Believed met | Visibility | Visibility changes only with membership, which the log carries in the workspace and the member's own scope, with the workspace row itself |
 | SYNC-G-706 | Believed met | Transparency API | Online-only actions are declared in `useOnlineOnly`; session management uses it. Other online-only screens still fail after the fact |
+| SYNC-G-707 | Unknown | Visibility | Added 2026-12-06 after a review found accepted invites in the change log but not in the checksum snapshot (fixed: models declare `synced?`, catch-up sends the rest as deletions). The differential test builds a hand-picked history, so other types' rules are unchecked |
 | SYNC-G-801 | Believed met | Reset and versioning | A reset replaces server state only; pending overlays and unconfirmed creates stay and the queue replays on top (probe test) |
 | SYNC-G-802 | Believed met | Reset and versioning | Protocol version gate with the update-required flow; commands kept |
 | SYNC-G-803 | Believed met | Cursor and confirmation | Mutation numbers never expire while the client is signed in (bug #6 fixed) |

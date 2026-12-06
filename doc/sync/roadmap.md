@@ -57,6 +57,7 @@ What happened in each, and why it sometimes differs from the plan, is in [findin
 - **`SYNC-G-406`:** only task items mark server-assigned values as provisional.
 - **`SYNC-S-016`:** a deep link's event isn't loaded first.
 - **`SYNC-G-506`, `SYNC-G-509`:** not yet checked for write skew or interleaved insertions.
+- **`SYNC-G-114`, `SYNC-G-115`, `SYNC-G-319`, `SYNC-G-320`, `SYNC-G-707`:** added 2026-12-06 after a code review found 15 bugs, all under IDs this report marked covered, five of them in areas no guarantee named. The tests written for those fixes are deliberately left untagged: one example each is what let the bugs through, so these stay open until a property test or the deterministic simulation in [Testing methods](spec.md#testing-methods) checks them.
 - **Infra repository:** the restore runbook must rotate epochs (`UPDATE sync_scopes SET epoch = gen_random_uuid()`), and the admin site's read-only user needs `SELECT` on `sync_clients` and `sync_client_reports`.
 
 The order follows priority: data loss (`SYNC-P-3`) first, then silent incorrectness, then transparency, then operations. Within that, the protocol redesign comes early because later workstreams build on it.
