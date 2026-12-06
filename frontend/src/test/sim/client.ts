@@ -63,6 +63,19 @@ export class SimClient {
     return client
   }
 
+  // Starts on a device that already holds what an earlier build stored
+  static async startFrom(
+    user: SimUser,
+    indexedDb: IDBFactory,
+    storage: Storage
+  ): Promise<SimClient> {
+    const client = new SimClient(user)
+    client.indexedDb = indexedDb
+    client.storage = storage
+    await client.boot()
+    return client
+  }
+
   // Starts the app as a page load does, delivering everything until started
   async boot({ blockWrites = false } = {}): Promise<void> {
     vi.resetModules()

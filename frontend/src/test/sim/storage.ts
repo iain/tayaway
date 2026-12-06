@@ -4,7 +4,7 @@
 // the next start reads.
 import { IDBFactory } from 'fake-indexeddb'
 
-type StoreShape = {
+export type StoreShape = {
   name: string
   keyPath: string | string[] | null
   autoIncrement: boolean
@@ -73,16 +73,28 @@ async function readStores(db: IDBDatabase): Promise<StoreShape[]> {
   )
 }
 
-async function copyDatabase(
-  from: IDBFactory,
-  to: IDBFactory,
+// One database as JSON: its schema and every record
+export type DatabaseDump = {
   name: string
+  version: number
+  stores: StoreShape[]
+}
+
+async function dumpDatabase(
+  factory: IDBFactory,
+  name: string
+): Promise<DatabaseDump> {
+  const db = await open(factory, name)
+  const dump = { name, version: db.version, stores: await readStores(db) }
+  db.close()
+  return dump
+}
+
+async function loadDatabase(
+  factory: IDBFactory,
+  { name, version, stores }: DatabaseDump
 ): Promise<void> {
-  const source = await open(from, name)
-  const version = source.version
-  const stores = await readStores(source)
-  source.close()
-  const target = await open(to, name, version, (db) => {
+  const target = await open(factory, name, version, (db) => {
     for (const shape of stores) {
       const store = db.createObjectStore(shape.name, {
         keyPath: shape.keyPath,
@@ -119,21 +131,41 @@ async function copyDatabase(
   target.close()
 }
 
-// A copy of every database the factory holds, as it stands once the
-// transactions already running finish (a crash may or may not have let
-// them commit; either is a possible outcome). Databases named in `except`
-// are left out, as the browser evicting them would.
+// Every database the factory holds, as it stands once the transactions
+// already running finish
+export async function dumpIndexedDb(
+  factory: IDBFactory
+): Promise<DatabaseDump[]> {
+  const dumps: DatabaseDump[] = []
+  for (const { name } of await factory.databases()) {
+    if (name) {
+      dumps.push(await dumpDatabase(factory, name))
+    }
+  }
+  return dumps
+}
+
+// A fresh factory holding the given databases
+export async function loadIndexedDb(
+  dumps: DatabaseDump[]
+): Promise<IDBFactory> {
+  const factory = new IDBFactory()
+  for (const dump of dumps) {
+    await loadDatabase(factory, dump)
+  }
+  return factory
+}
+
+// A copy of every database the factory holds (a crash may or may not have
+// let running transactions commit; either is a possible outcome).
+// Databases named in `except` are left out, as the browser evicting them
+// would.
 export async function copyIndexedDb(
   from: IDBFactory,
   except: string[] = []
 ): Promise<IDBFactory> {
-  const to = new IDBFactory()
-  for (const { name } of await from.databases()) {
-    if (name && !except.includes(name)) {
-      await copyDatabase(from, to, name)
-    }
-  }
-  return to
+  const dumps = await dumpIndexedDb(from)
+  return loadIndexedDb(dumps.filter((dump) => !except.includes(dump.name)))
 }
 
 // A Storage holding the given entries

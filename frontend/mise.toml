@@ -40,6 +40,29 @@ run = 'aube exec vitest run --reporter=dot --reporter=json --outputFile.json=../
 description = "Sync simulation against a real backend on :9294 (doc/sync/test-framework.md) — extra args pass through"
 run = 'aube exec vitest run -c vitest.sim.config.ts --reporter=default --reporter=json --outputFile.json=../tmp/sync-coverage/vitest-sim.json "$@"'
 
+[tasks.record-fixture]
+description = "Record an older build's offline session for the upgrade simulation (doc/sync/test-framework.md)"
+usage = '''
+arg "<ref>" help="Git ref of the older build"
+arg "<name>" help="Fixture name, such as protocol-2"
+'''
+run = '''
+set -eu
+ref="$usage_ref"
+name="$usage_name"
+out="$PWD/src/test/upgrade/fixtures/$name.json"
+tree="$(mktemp -d)/tree"
+git worktree add --quiet --detach "$tree" "$ref"
+trap 'git worktree remove --force "$tree"' EXIT
+mkdir -p "$tree/frontend/src/sim" "$tree/frontend/src/upgrade"
+cp src/test/sim/storage.ts "$tree/frontend/src/sim/"
+cp src/test/upgrade/record.recorder.ts "$tree/frontend/src/upgrade/record.spec.ts"
+cd "$tree/frontend"
+aube install --silent
+grep -q '"fake-indexeddb"' package.json || aube add --silent -D fake-indexeddb@6
+FIXTURE_OUT="$out" FIXTURE_REF="$(git rev-parse --short HEAD)" aube exec vitest run src/upgrade/record.spec.ts
+'''
+
 [tasks.mutation]
 description = "Mutation-test sync code with Stryker (doc/sync/test-framework.md) — extra args pass through"
 # units.ts names each mutant's function, so the coverage report credits per function

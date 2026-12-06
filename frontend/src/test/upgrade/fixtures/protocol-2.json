@@ -1,0 +1,495 @@
+{
+  "recordedFrom": "19bc7225",
+  "ids": {
+    "user": "0b7c6a52-0000-4000-8000-000000000001",
+    "workspace": "0b7c6a52-0000-4000-8000-000000000002",
+    "member": "0b7c6a52-0000-4000-8000-000000000003"
+  },
+  "world": [
+    {
+      "id": "0b7c6a52-0000-4000-8000-000000000002",
+      "objectType": "workspace",
+      "name": "Personal",
+      "timezone": "Europe/Amsterdam",
+      "memberIds": ["0b7c6a52-0000-4000-8000-000000000003"],
+      "createdAt": "2026-11-01T10:00:00.000Z",
+      "updatedAt": "2026-11-01T10:00:00.000Z"
+    },
+    {
+      "id": "0b7c6a52-0000-4000-8000-000000000003",
+      "objectType": "member",
+      "workspaceId": "0b7c6a52-0000-4000-8000-000000000002",
+      "userId": "0b7c6a52-0000-4000-8000-000000000001",
+      "name": "Sim User",
+      "role": "owner",
+      "createdAt": "2026-11-01T10:00:00.000Z",
+      "updatedAt": "2026-11-01T10:00:00.000Z"
+    },
+    {
+      "id": "0b7c6a52-0000-4000-8000-000000000004",
+      "objectType": "taskList",
+      "workspaceId": "0b7c6a52-0000-4000-8000-000000000002",
+      "userId": "0b7c6a52-0000-4000-8000-000000000001",
+      "name": "Todo",
+      "position": 1,
+      "createdAt": "2026-11-01T10:00:00.000Z",
+      "updatedAt": "2026-11-01T10:00:00.000Z"
+    },
+    {
+      "id": "0b7c6a52-0000-4000-8000-000000000005",
+      "objectType": "taskList",
+      "workspaceId": "0b7c6a52-0000-4000-8000-000000000002",
+      "userId": "0b7c6a52-0000-4000-8000-000000000001",
+      "name": "Old list",
+      "position": 2,
+      "createdAt": "2026-11-01T10:00:00.000Z",
+      "updatedAt": "2026-11-01T10:00:00.000Z"
+    },
+    {
+      "id": "0b7c6a52-0000-4000-8000-000000000006",
+      "objectType": "taskItem",
+      "taskListId": "0b7c6a52-0000-4000-8000-000000000004",
+      "userId": "0b7c6a52-0000-4000-8000-000000000001",
+      "content": "Rope",
+      "completedAt": null,
+      "position": 1,
+      "createdAt": "2026-11-01T10:00:00.000Z",
+      "updatedAt": "2026-11-01T10:00:00.000Z"
+    },
+    {
+      "id": "0b7c6a52-0000-4000-8000-000000000007",
+      "objectType": "event",
+      "workspaceId": "0b7c6a52-0000-4000-8000-000000000002",
+      "userId": "0b7c6a52-0000-4000-8000-000000000001",
+      "name": "Weekend",
+      "description": "Bring snacks",
+      "startDate": "2027-06-04",
+      "endDate": "2027-06-06",
+      "locationName": null,
+      "latitude": null,
+      "longitude": null,
+      "timezone": "Europe/Amsterdam",
+      "createdAt": "2026-11-01T10:00:00.000Z",
+      "updatedAt": "2026-11-01T10:00:00.000Z"
+    }
+  ],
+  "effects": [
+    {
+      "objectType": "taskList",
+      "id": "2ab992b7-2e7f-4bb8-a514-8d196a19fbb8",
+      "fields": {
+        "name": "Groceries"
+      }
+    },
+    {
+      "objectType": "taskList",
+      "id": "0b7c6a52-0000-4000-8000-000000000004",
+      "fields": {
+        "name": "Packing"
+      }
+    },
+    {
+      "objectType": "taskItem",
+      "id": "0fa8581b-3a85-4f17-b2ef-514455881d67",
+      "fields": {
+        "content": "Tent",
+        "taskListId": "0b7c6a52-0000-4000-8000-000000000004"
+      }
+    },
+    {
+      "objectType": "taskItem",
+      "id": "0b7c6a52-0000-4000-8000-000000000006",
+      "gone": true
+    },
+    {
+      "objectType": "event",
+      "id": "0b7c6a52-0000-4000-8000-000000000007",
+      "fields": {
+        "name": "Long weekend",
+        "description": null,
+        "endDate": "2027-06-07"
+      }
+    },
+    {
+      "objectType": "taskList",
+      "id": "0b7c6a52-0000-4000-8000-000000000005",
+      "gone": true
+    },
+    {
+      "objectType": "event",
+      "id": "d94037ee-7f0b-4bc7-affa-8e8fbb0a61b0",
+      "fields": {
+        "name": "Picnic"
+      }
+    }
+  ],
+  "indexedDb": [
+    {
+      "name": "tayaway-command-queue",
+      "version": 4,
+      "stores": [
+        {
+          "name": "commands",
+          "keyPath": "id",
+          "autoIncrement": false,
+          "indexes": [
+            {
+              "name": "workspaceId",
+              "keyPath": "workspaceId",
+              "unique": false,
+              "multiEntry": false
+            }
+          ],
+          "keys": [
+            "2d1328b5-155f-402b-8054-99938e47f7b7",
+            "3551400b-b3b9-497a-8a05-0832212473ed",
+            "af561302-3551-4ac1-be37-4d7e067818d9",
+            "b59f7d44-277e-4d9f-912f-372c49063683",
+            "c9246a50-2fe6-4e41-a11b-44fab3b0b2db",
+            "e0f0399a-0fd5-4866-8b14-471c68dd70e5",
+            "ebe552d4-b447-46da-b28f-2cd5d54a2243"
+          ],
+          "values": [
+            {
+              "method": "DELETE",
+              "path": "/task-lists/0b7c6a52-0000-4000-8000-000000000004/items/0b7c6a52-0000-4000-8000-000000000006",
+              "workspaceId": "0b7c6a52-0000-4000-8000-000000000002",
+              "optimistic": {
+                "kind": "destroy",
+                "removed": [
+                  {
+                    "object": {
+                      "id": "0b7c6a52-0000-4000-8000-000000000006",
+                      "objectType": "taskItem",
+                      "taskListId": "0b7c6a52-0000-4000-8000-000000000004",
+                      "userId": "0b7c6a52-0000-4000-8000-000000000001",
+                      "content": "Rope",
+                      "completedAt": null,
+                      "position": 1,
+                      "createdAt": "2026-11-01T10:00:00.000Z",
+                      "updatedAt": "2026-11-01T10:00:00.000Z"
+                    },
+                    "scopes": ["workspace:0b7c6a52-0000-4000-8000-000000000002"]
+                  }
+                ]
+              },
+              "protocolVersion": 2,
+              "id": "2d1328b5-155f-402b-8054-99938e47f7b7",
+              "createdAt": 1796574288259,
+              "seq": 4
+            },
+            {
+              "method": "PUT",
+              "path": "/task-lists/0b7c6a52-0000-4000-8000-000000000004",
+              "body": {
+                "name": "Packing"
+              },
+              "workspaceId": "0b7c6a52-0000-4000-8000-000000000002",
+              "optimistic": {
+                "kind": "update",
+                "objectType": "taskList",
+                "objectId": "0b7c6a52-0000-4000-8000-000000000004",
+                "pendingId": "pending_1_1796574288258"
+              },
+              "protocolVersion": 2,
+              "id": "3551400b-b3b9-497a-8a05-0832212473ed",
+              "createdAt": 1796574288258,
+              "seq": 2
+            },
+            {
+              "method": "PUT",
+              "path": "/events/0b7c6a52-0000-4000-8000-000000000007",
+              "body": {
+                "name": "Long weekend",
+                "start_date": "2027-06-04",
+                "end_date": "2027-06-07"
+              },
+              "workspaceId": "0b7c6a52-0000-4000-8000-000000000002",
+              "optimistic": {
+                "kind": "update",
+                "objectType": "event",
+                "objectId": "0b7c6a52-0000-4000-8000-000000000007",
+                "pendingId": "pending_2_1796574288259"
+              },
+              "protocolVersion": 2,
+              "id": "af561302-3551-4ac1-be37-4d7e067818d9",
+              "createdAt": 1796574288259,
+              "seq": 5
+            },
+            {
+              "method": "POST",
+              "path": "/task-lists/0b7c6a52-0000-4000-8000-000000000004/items",
+              "body": {
+                "content": "Tent",
+                "id": "0fa8581b-3a85-4f17-b2ef-514455881d67"
+              },
+              "workspaceId": "0b7c6a52-0000-4000-8000-000000000002",
+              "optimistic": {
+                "kind": "create",
+                "objectType": "taskItem",
+                "objectId": "0fa8581b-3a85-4f17-b2ef-514455881d67"
+              },
+              "protocolVersion": 2,
+              "id": "b59f7d44-277e-4d9f-912f-372c49063683",
+              "createdAt": 1796574288259,
+              "seq": 3
+            },
+            {
+              "method": "POST",
+              "path": "/events",
+              "body": {
+                "name": "Picnic",
+                "start_date": "2027-07-01",
+                "end_date": "2027-07-01",
+                "id": "d94037ee-7f0b-4bc7-affa-8e8fbb0a61b0",
+                "workspace_id": "0b7c6a52-0000-4000-8000-000000000002"
+              },
+              "workspaceId": "0b7c6a52-0000-4000-8000-000000000002",
+              "optimistic": {
+                "kind": "create",
+                "objectType": "event",
+                "objectId": "d94037ee-7f0b-4bc7-affa-8e8fbb0a61b0"
+              },
+              "protocolVersion": 2,
+              "id": "c9246a50-2fe6-4e41-a11b-44fab3b0b2db",
+              "createdAt": 1796574288260,
+              "seq": 7
+            },
+            {
+              "method": "POST",
+              "path": "/task-lists",
+              "body": {
+                "name": "Groceries",
+                "id": "2ab992b7-2e7f-4bb8-a514-8d196a19fbb8",
+                "workspace_id": "0b7c6a52-0000-4000-8000-000000000002"
+              },
+              "workspaceId": "0b7c6a52-0000-4000-8000-000000000002",
+              "optimistic": {
+                "kind": "create",
+                "objectType": "taskList",
+                "objectId": "2ab992b7-2e7f-4bb8-a514-8d196a19fbb8"
+              },
+              "protocolVersion": 2,
+              "id": "e0f0399a-0fd5-4866-8b14-471c68dd70e5",
+              "createdAt": 1796574288257,
+              "seq": 1
+            },
+            {
+              "method": "DELETE",
+              "path": "/task-lists/0b7c6a52-0000-4000-8000-000000000005",
+              "workspaceId": "0b7c6a52-0000-4000-8000-000000000002",
+              "optimistic": {
+                "kind": "destroy",
+                "removed": [
+                  {
+                    "object": {
+                      "id": "0b7c6a52-0000-4000-8000-000000000005",
+                      "objectType": "taskList",
+                      "workspaceId": "0b7c6a52-0000-4000-8000-000000000002",
+                      "userId": "0b7c6a52-0000-4000-8000-000000000001",
+                      "name": "Old list",
+                      "position": 2,
+                      "createdAt": "2026-11-01T10:00:00.000Z",
+                      "updatedAt": "2026-11-01T10:00:00.000Z"
+                    },
+                    "scopes": ["workspace:0b7c6a52-0000-4000-8000-000000000002"]
+                  }
+                ]
+              },
+              "protocolVersion": 2,
+              "id": "ebe552d4-b447-46da-b28f-2cd5d54a2243",
+              "createdAt": 1796574288260,
+              "seq": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "tayaway-pool-cache",
+      "version": 4,
+      "stores": [
+        {
+          "name": "meta",
+          "keyPath": "key",
+          "autoIncrement": false,
+          "indexes": [],
+          "keys": [],
+          "values": []
+        },
+        {
+          "name": "objects",
+          "keyPath": "key",
+          "autoIncrement": false,
+          "indexes": [
+            {
+              "name": "scope",
+              "keyPath": "scope",
+              "unique": false,
+              "multiEntry": false
+            },
+            {
+              "name": "scopeAndType",
+              "keyPath": ["scope", "objectType"],
+              "unique": false,
+              "multiEntry": false
+            }
+          ],
+          "keys": [
+            "workspace:0b7c6a52-0000-4000-8000-000000000002::event:0b7c6a52-0000-4000-8000-000000000007",
+            "workspace:0b7c6a52-0000-4000-8000-000000000002::event:d94037ee-7f0b-4bc7-affa-8e8fbb0a61b0",
+            "workspace:0b7c6a52-0000-4000-8000-000000000002::member:0b7c6a52-0000-4000-8000-000000000003",
+            "workspace:0b7c6a52-0000-4000-8000-000000000002::taskItem:0fa8581b-3a85-4f17-b2ef-514455881d67",
+            "workspace:0b7c6a52-0000-4000-8000-000000000002::taskList:0b7c6a52-0000-4000-8000-000000000004",
+            "workspace:0b7c6a52-0000-4000-8000-000000000002::taskList:2ab992b7-2e7f-4bb8-a514-8d196a19fbb8",
+            "workspace:0b7c6a52-0000-4000-8000-000000000002::workspace:0b7c6a52-0000-4000-8000-000000000002"
+          ],
+          "values": [
+            {
+              "key": "workspace:0b7c6a52-0000-4000-8000-000000000002::event:0b7c6a52-0000-4000-8000-000000000007",
+              "scope": "workspace:0b7c6a52-0000-4000-8000-000000000002",
+              "objectType": "event",
+              "id": "0b7c6a52-0000-4000-8000-000000000007",
+              "data": {
+                "id": "0b7c6a52-0000-4000-8000-000000000007",
+                "objectType": "event",
+                "workspaceId": "0b7c6a52-0000-4000-8000-000000000002",
+                "userId": "0b7c6a52-0000-4000-8000-000000000001",
+                "name": "Weekend",
+                "description": "Bring snacks",
+                "startDate": "2027-06-04",
+                "endDate": "2027-06-06",
+                "locationName": null,
+                "latitude": null,
+                "longitude": null,
+                "timezone": "Europe/Amsterdam",
+                "createdAt": "2026-11-01T10:00:00.000Z",
+                "updatedAt": "2026-11-01T10:00:00.000Z"
+              }
+            },
+            {
+              "key": "workspace:0b7c6a52-0000-4000-8000-000000000002::event:d94037ee-7f0b-4bc7-affa-8e8fbb0a61b0",
+              "scope": "workspace:0b7c6a52-0000-4000-8000-000000000002",
+              "objectType": "event",
+              "id": "d94037ee-7f0b-4bc7-affa-8e8fbb0a61b0",
+              "data": {
+                "id": "d94037ee-7f0b-4bc7-affa-8e8fbb0a61b0",
+                "objectType": "event",
+                "name": "Picnic",
+                "description": null,
+                "startDate": "2027-07-01",
+                "endDate": "2027-07-01",
+                "locationName": null,
+                "latitude": null,
+                "longitude": null,
+                "timezone": "Europe/Amsterdam",
+                "workspaceId": "0b7c6a52-0000-4000-8000-000000000002",
+                "userId": "0b7c6a52-0000-4000-8000-000000000001",
+                "datePollId": null,
+                "attendanceIds": [],
+                "createdAt": "2026-12-06T16:24:48.260Z",
+                "updatedAt": "2026-12-06T16:24:48.260Z"
+              }
+            },
+            {
+              "key": "workspace:0b7c6a52-0000-4000-8000-000000000002::member:0b7c6a52-0000-4000-8000-000000000003",
+              "scope": "workspace:0b7c6a52-0000-4000-8000-000000000002",
+              "objectType": "member",
+              "id": "0b7c6a52-0000-4000-8000-000000000003",
+              "data": {
+                "id": "0b7c6a52-0000-4000-8000-000000000003",
+                "objectType": "member",
+                "workspaceId": "0b7c6a52-0000-4000-8000-000000000002",
+                "userId": "0b7c6a52-0000-4000-8000-000000000001",
+                "name": "Sim User",
+                "role": "owner",
+                "createdAt": "2026-11-01T10:00:00.000Z",
+                "updatedAt": "2026-11-01T10:00:00.000Z"
+              }
+            },
+            {
+              "key": "workspace:0b7c6a52-0000-4000-8000-000000000002::taskItem:0fa8581b-3a85-4f17-b2ef-514455881d67",
+              "scope": "workspace:0b7c6a52-0000-4000-8000-000000000002",
+              "objectType": "taskItem",
+              "id": "0fa8581b-3a85-4f17-b2ef-514455881d67",
+              "data": {
+                "id": "0fa8581b-3a85-4f17-b2ef-514455881d67",
+                "objectType": "taskItem",
+                "taskListId": "0b7c6a52-0000-4000-8000-000000000004",
+                "userId": "0b7c6a52-0000-4000-8000-000000000001",
+                "content": "Tent",
+                "completedAt": null,
+                "position": 1796574288259,
+                "createdAt": "2026-12-06T16:24:48.259Z",
+                "updatedAt": "2026-12-06T16:24:48.259Z"
+              }
+            },
+            {
+              "key": "workspace:0b7c6a52-0000-4000-8000-000000000002::taskList:0b7c6a52-0000-4000-8000-000000000004",
+              "scope": "workspace:0b7c6a52-0000-4000-8000-000000000002",
+              "objectType": "taskList",
+              "id": "0b7c6a52-0000-4000-8000-000000000004",
+              "data": {
+                "id": "0b7c6a52-0000-4000-8000-000000000004",
+                "objectType": "taskList",
+                "workspaceId": "0b7c6a52-0000-4000-8000-000000000002",
+                "userId": "0b7c6a52-0000-4000-8000-000000000001",
+                "name": "Todo",
+                "position": 1,
+                "createdAt": "2026-11-01T10:00:00.000Z",
+                "updatedAt": "2026-11-01T10:00:00.000Z"
+              }
+            },
+            {
+              "key": "workspace:0b7c6a52-0000-4000-8000-000000000002::taskList:2ab992b7-2e7f-4bb8-a514-8d196a19fbb8",
+              "scope": "workspace:0b7c6a52-0000-4000-8000-000000000002",
+              "objectType": "taskList",
+              "id": "2ab992b7-2e7f-4bb8-a514-8d196a19fbb8",
+              "data": {
+                "id": "2ab992b7-2e7f-4bb8-a514-8d196a19fbb8",
+                "objectType": "taskList",
+                "workspaceId": "0b7c6a52-0000-4000-8000-000000000002",
+                "userId": "0b7c6a52-0000-4000-8000-000000000001",
+                "name": "Groceries",
+                "position": 1796574288257,
+                "createdAt": "2026-12-06T16:24:48.257Z",
+                "updatedAt": "2026-12-06T16:24:48.257Z"
+              }
+            },
+            {
+              "key": "workspace:0b7c6a52-0000-4000-8000-000000000002::workspace:0b7c6a52-0000-4000-8000-000000000002",
+              "scope": "workspace:0b7c6a52-0000-4000-8000-000000000002",
+              "objectType": "workspace",
+              "id": "0b7c6a52-0000-4000-8000-000000000002",
+              "data": {
+                "id": "0b7c6a52-0000-4000-8000-000000000002",
+                "objectType": "workspace",
+                "name": "Personal",
+                "timezone": "Europe/Amsterdam",
+                "memberIds": ["0b7c6a52-0000-4000-8000-000000000003"],
+                "createdAt": "2026-11-01T10:00:00.000Z",
+                "updatedAt": "2026-11-01T10:00:00.000Z"
+              }
+            }
+          ]
+        },
+        {
+          "name": "pendingUpdates",
+          "keyPath": "key",
+          "autoIncrement": false,
+          "indexes": [],
+          "keys": [],
+          "values": []
+        }
+      ]
+    }
+  ],
+  "localStorage": [
+    [
+      "tayaway_auth_user",
+      "{\"user\":{\"id\":\"0b7c6a52-0000-4000-8000-000000000001\",\"email\":\"sim@example.com\",\"name\":\"Sim User\",\"phoneNumber\":null,\"birthday\":null,\"locationName\":null,\"latitude\":null,\"longitude\":null,\"iban\":null,\"ibanHolderName\":null,\"timezone\":null},\"cachedAt\":1796574288138}"
+    ],
+    ["tayaway_last_user_id", "0b7c6a52-0000-4000-8000-000000000001"],
+    ["current_workspace_id", "0b7c6a52-0000-4000-8000-000000000002"]
+  ]
+}
