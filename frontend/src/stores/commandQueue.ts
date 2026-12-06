@@ -1,6 +1,11 @@
 import { ref } from 'vue'
 import { defineStore } from 'pinia'
-import { rawApi, type ApiResponse, type MutationOptions } from '@/api/client'
+import {
+  rawApi,
+  type ApiResponse,
+  type MutationOptions,
+  type SyncMutationHeaders,
+} from '@/api/client'
 import { processPoolResponse } from '@/api/processPoolResponse'
 import { Scope } from '@/api/scope'
 import {
@@ -52,12 +57,10 @@ function isRetryableError(e: unknown): boolean {
   ) {
     return true
   }
-  if (typeof e !== 'object' || e === null || !('status' in e)) return false
-  const status = (e as { status: number }).status
   // Gateway errors are what a deploy window looks like from the client —
   // the backend is restarting behind the proxy and will be back shortly.
   // 429 is overload, never a verdict on the command (SYNC-G-104).
-  if ([429, 502, 503, 504].includes(status)) {
+  if ([429, 502, 503, 504].includes(statusOf(e) as number)) {
     return true
   }
   // Any other answer carrying Retry-After is the server saying "not yet",
@@ -67,10 +70,7 @@ function isRetryableError(e: unknown): boolean {
 }
 
 function retryAfterMsOf(e: unknown): number | undefined {
-  if (typeof e === 'object' && e !== null && 'retryAfterMs' in e) {
-    return (e as { retryAfterMs: number }).retryAfterMs
-  }
-  return undefined
+  return (e as { retryAfterMs?: number } | null | undefined)?.retryAfterMs
 }
 
 // The HTTP status a failed request was answered with, if it got an answer
@@ -107,12 +107,10 @@ function rollbackOptimistic(ref: OptimisticRef): void {
 }
 
 // The server's message for a rejection, or a generic one
-function reasonOf(error: unknown): string {
+export function reasonOf(error: unknown): string {
   let reason = 'The server refused this change.'
-  if (typeof error === 'object' && error !== null && 'message' in error) {
-    const message = String((error as { message: unknown }).message)
-    if (message) reason = message
-  }
+  const message = (error as { message?: unknown } | null | undefined)?.message
+  if (message) reason = String(message)
   const conflictBy = (error as { conflictBy?: unknown } | null)?.conflictBy
   if (typeof conflictBy === 'string') {
     reason = `${reason} (${conflictBy} changed it first)`
@@ -122,10 +120,7 @@ function reasonOf(error: unknown): string {
 
 function humanObjectType(type: string): string {
   // camelCase → spaced lowercase: taskItem → "task item"
-  return type
-    .replace(/([A-Z])/g, ' $1')
-    .toLowerCase()
-    .trim()
+  return type.replace(/([A-Z])/g, ' $1').toLowerCase()
 }
 
 // Human label for one rolled-back ref.
@@ -144,7 +139,7 @@ function optimisticRefs(
 }
 
 // Human label for a failed command: the first labelable of its refs.
-function labelForRefs(refs: OptimisticRef[]): string | null {
+export function labelForRefs(refs: OptimisticRef[]): string | null {
   for (const ref of refs) {
     const label = labelForRef(ref)
     if (label) return label
@@ -171,6 +166,7 @@ function confirmOptimistic(
 ): void {
   const pool = useObjectPoolStore()
   for (const ref of optimisticRefs(optimistic)) {
+    // Stryker disable next-line ConditionalExpression: other refs carry no pending id, and removePending ignores a missing one
     if (ref.kind === 'update') {
       pool.removePending(ref.pendingId)
     }
@@ -182,6 +178,7 @@ function pendingIdsOf(commands: StoredCommand[]): Set<string> {
   const ids = new Set<string>()
   for (const command of commands) {
     for (const ref of optimisticRefs(command.optimistic)) {
+      // Stryker disable next-line ConditionalExpression: an id that is no overlay's keeps nothing
       if (ref.kind === 'update') ids.add(ref.pendingId)
     }
   }
@@ -200,7 +197,7 @@ function clearPendingDestroysFor(
 // Only claim "undone" for changes that actually had a rollback linkage —
 // commands enqueued outside useMutation manage their own optimistic state
 // and nothing here reconciles them.
-function replayFailureMessage(
+export function replayFailureMessage(
   rolledBack: (string | null)[],
   unlinked: number
 ): string {
@@ -223,6 +220,9 @@ function replayFailureMessage(
     rolledBack.length === 1 ? 'was' : 'were'
   } undone.`
 }
+
+// What a queued command is sent with: always numbered
+type SendOptions = MutationOptions & { syncMutation: SyncMutationHeaders }
 
 export type MutationState = 'queued' | 'sent' | 'confirmed' | 'rejected'
 
@@ -276,6 +276,7 @@ function retryDelay(backoffMs: number, retryAfterMs: number | undefined) {
   return retryAfterMs + Math.random() * RETRY_AFTER_SPREAD_MS
 }
 
+// Stryker disable next-line StringLiteral: the id only names the store in devtools
 export const useCommandQueueStore = defineStore('commandQueue', () => {
   const pendingCount = ref(0)
 
@@ -317,7 +318,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     const rows = await getPendingCommands()
     pendingList.value = rows.map((row) => {
       const state = states.value[row.id] ?? (row.mutationId ? 'sent' : 'queued')
-      if (!states.value[row.id]) setState(row.id, state)
+      setState(row.id, state)
       const target = optimisticRefs(row.optimistic).find(
         (ref) => ref.kind !== 'destroy'
       ) as { objectType: string; objectId: string } | undefined
@@ -341,6 +342,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   // started (SYNC-G-1011); null when nothing is being sent
   const progress = ref<{ total: number; done: number } | null>(null)
   function advanceProgress(): void {
+    // Stryker disable next-line ConditionalExpression: only a drain advances it, and a drain sets it first
     if (progress.value) {
       progress.value = { ...progress.value, done: progress.value.done + 1 }
     }
@@ -375,7 +377,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     rejections.value = [...rejections.value, rejection]
     // For operators: codes only, never the reason or the request
     const details: Record<string, string | number> = { method: command.method }
-    const status = (error as { status?: unknown } | null)?.status
+    const status = statusOf(error)
     if (typeof status === 'number') details.status = status
     if (target) details.objectType = target.objectType
     reportSyncEvent('rejection', details)
@@ -404,6 +406,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     }
   }
   const isProcessing = ref(false)
+  // Stryker disable next-line BooleanLiteral: every pass resets it before reading it
   const retryRequested = ref(false)
   // True while a backoff retry is armed — surfaced so the pending-changes
   // pill can show queued work even when the socket looks healthy.
@@ -411,15 +414,13 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
 
   // Requests the server applied whose changes haven't yet arrived through
   // the sync stream, by mutation number
-  const awaitingConfirmation = new Map<
-    number,
-    {
-      commandId: string
-      scopes: Set<string>
-      optimistic: OptimisticRef | OptimisticRef[] | undefined
-      timer: ReturnType<typeof setTimeout>
-    }
-  >()
+  type Awaiting = {
+    commandId: string
+    scopes: Set<string>
+    optimistic: OptimisticRef | OptimisticRef[] | undefined
+    timer: ReturnType<typeof setTimeout> | undefined
+  }
+  const awaitingConfirmation = new Map<number, Awaiting>()
 
   // Ends a request's pending state once server state including it has
   // arrived for every scope it changed that this client follows. Scopes it
@@ -427,29 +428,32 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   function awaitConfirmation(
     commandId: string,
     response: ApiResponse<unknown>,
-    options: MutationOptions,
+    options: SendOptions,
     optimistic: OptimisticRef | OptimisticRef[] | undefined
   ): void {
     const websocket = useWebSocketStore()
-    const mutationId = options.syncMutation?.mutationId
+    const mutationId = options.syncMutation.mutationId
+    // Stryker disable next-line ArrayDeclaration: a made-up scope is never followed
     const scopes = (response.syncScopes ?? []).filter(
       (scope) =>
         websocket.follows(scope) && !alreadyConfirmed(scope, mutationId)
     )
-    if (scopes.length === 0 || mutationId === undefined) {
+    if (scopes.length === 0) {
       confirmOptimistic(optimistic)
       setState(commandId, 'confirmed')
       announce(commandId, 'confirmed', optimistic)
     } else {
-      awaitingConfirmation.set(mutationId, {
+      const awaiting: Awaiting = {
         commandId,
         scopes: new Set(scopes),
         optimistic,
-        timer: setTimeout(
-          () => confirmationLate(mutationId, 1),
-          CONFIRMATION_WAIT_MS
-        ),
-      })
+        timer: undefined,
+      }
+      awaiting.timer = setTimeout(
+        () => confirmationLate(mutationId, awaiting, 1),
+        CONFIRMATION_WAIT_MS
+      )
+      awaitingConfirmation.set(mutationId, awaiting)
       countAwaiting()
     }
   }
@@ -457,12 +461,14 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   // A wait that runs out while the socket is down starts again: the
   // reconnect's pulls bring the confirming message, and until then the
   // change stays marked as not yet confirmed.
-  function confirmationLate(mutationId: number, waits: number): void {
-    const awaiting = awaitingConfirmation.get(mutationId)
-    if (!awaiting) return
+  function confirmationLate(
+    mutationId: number,
+    awaiting: Awaiting,
+    waits: number
+  ): void {
     if (!isOnline()) {
       awaiting.timer = setTimeout(
-        () => confirmationLate(mutationId, waits),
+        () => confirmationLate(mutationId, awaiting, waits),
         CONFIRMATION_WAIT_MS
       )
     } else if (waits === 1) {
@@ -473,27 +479,27 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
         if (!websocket.follows(scope)) awaiting.scopes.delete(scope)
       }
       if (awaiting.scopes.size === 0) {
-        endAwaiting(mutationId)
+        endAwaiting(mutationId, awaiting)
       } else {
         for (const scope of awaiting.scopes) {
           websocket.pullScope(scope)
         }
         awaiting.timer = setTimeout(
-          () => confirmationLate(mutationId, 2),
+          () => confirmationLate(mutationId, awaiting, 2),
           CONFIRMATION_WAIT_MS
         )
       }
     } else {
+      // Stryker disable next-line CallExpression: logging only
       console.warn(
+        // Stryker disable next-line StringLiteral: log text
         `[CommandQueue] No sync message included mutation ${mutationId}; ending its pending state`
       )
-      endAwaiting(mutationId)
+      endAwaiting(mutationId, awaiting)
     }
   }
 
-  function endAwaiting(mutationId: number): void {
-    const awaiting = awaitingConfirmation.get(mutationId)
-    if (!awaiting) return
+  function endAwaiting(mutationId: number, awaiting: Awaiting): void {
     clearTimeout(awaiting.timer)
     awaitingConfirmation.delete(mutationId)
     confirmOptimistic(awaiting.optimistic)
@@ -514,28 +520,23 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   // includes every earlier one's.
   const confirmedUpTo = new Map<string, number>()
 
-  function alreadyConfirmed(
-    scope: string,
-    mutationId: number | undefined
-  ): boolean {
-    if (mutationId === undefined) return false
+  function alreadyConfirmed(scope: string, mutationId: number): boolean {
     return (confirmedUpTo.get(scope) ?? 0) >= mutationId
   }
 
   function confirmFromSync(event: SyncApplied): void {
-    const highest = Math.max(0, ...event.confirmedMutations)
-    if (highest > (confirmedUpTo.get(event.scope) ?? 0)) {
-      confirmedUpTo.set(event.scope, highest)
-    }
+    confirmedUpTo.set(
+      event.scope,
+      Math.max(confirmedUpTo.get(event.scope) ?? 0, ...event.confirmedMutations)
+    )
     for (const [mutationId, awaiting] of awaitingConfirmation) {
       if (event.reset || event.confirmedMutations.includes(mutationId)) {
         awaiting.scopes.delete(event.scope)
       }
       if (awaiting.scopes.size === 0) {
-        endAwaiting(mutationId)
+        endAwaiting(mutationId, awaiting)
       }
     }
-    countAwaiting()
   }
   onSyncApplied(confirmFromSync)
 
@@ -569,8 +570,8 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     tabs.post({ type: 'outcome', commandId, outcome, optimistic })
   }
 
-  let retryTimer: ReturnType<typeof setTimeout> | null = null
-  let releaseTimer: ReturnType<typeof setTimeout> | null = null
+  let retryTimer: ReturnType<typeof setTimeout> | undefined
+  let releaseTimer: ReturnType<typeof setTimeout> | undefined
   let retryDelayMs = BASE_RETRY_DELAY_MS
 
   // A working, authenticated WebSocket is the only reliable "we are online"
@@ -588,12 +589,12 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   // timer would just burn failed fetches. The same holds when the socket
   // dropped after the retry was armed.
   function scheduleRetry(retryAfterMs?: number): void {
-    if (retryTimer !== null) return
+    if (retryTimer !== undefined) return
     if (!isOnline()) return
     retryScheduled.value = true
     retryTimer = setTimeout(
       () => {
-        retryTimer = null
+        retryTimer = undefined
         retryScheduled.value = false
         if (isOnline()) {
           void processQueue()
@@ -605,10 +606,8 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   }
 
   function clearRetry(): void {
-    if (retryTimer !== null) {
-      clearTimeout(retryTimer)
-      retryTimer = null
-    }
+    clearTimeout(retryTimer)
+    retryTimer = undefined
     retryScheduled.value = false
     retryDelayMs = BASE_RETRY_DELAY_MS
   }
@@ -619,14 +618,12 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     const held = commands
       .map((c) => c.notBefore ?? 0)
       .filter((notBefore) => notBefore > now)
-    if (releaseTimer !== null) {
-      clearTimeout(releaseTimer)
-      releaseTimer = null
-    }
+    clearTimeout(releaseTimer)
+    releaseTimer = undefined
     if (held.length > 0) {
       releaseTimer = setTimeout(
         () => {
-          releaseTimer = null
+          releaseTimer = undefined
           void processQueue()
         },
         Math.min(...held) - now
@@ -818,7 +815,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     inFlightCommandIds.add(commandId)
     setState(commandId, 'sent')
 
-    let options: MutationOptions | undefined
+    let options: SendOptions | undefined
     try {
       options = await sendOptionsFor({
         id: commandId,
@@ -837,6 +834,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       pendingCount.value--
       retryDelayMs = BASE_RETRY_DELAY_MS
       clearPendingDestroysFor(optimistic)
+      // Stryker disable next-line CallExpression: attempts are read only for rows still queued
       attempts.delete(commandId)
       awaitConfirmation(commandId, response, options, optimistic)
       void refreshPending()
@@ -860,6 +858,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       // Server error — remove from queue and rethrow; the caller rolls the
       // optimistic state back, so the destroy suppression lifts too
       if (options) settled(options)
+      // Stryker disable next-line CallExpression: attempts are read only for rows still queued
       attempts.delete(commandId)
       setState(commandId, 'rejected')
       await recordRejection(
@@ -894,20 +893,21 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     clientId?: string
     mutationId?: number
     optimistic?: OptimisticRef | OptimisticRef[]
-  }): Promise<MutationOptions> {
+  }): Promise<SendOptions> {
     const numbers =
       command.clientId && command.mutationId
         ? { clientId: command.clientId, mutationId: command.mutationId }
         : await assignMutationId(command.id)
     // Pulls carry it, so sync messages can say what they confirm
     useWebSocketStore().setClientId(numbers.clientId)
-    const options: MutationOptions = {
+    const options: SendOptions = {
       syncMutation: { ...numbers, ackedMutationId: lastOutcomeMutationId },
     }
     if ((command.protocolVersion ?? 0) < MUTATION_NUMBERS_PROTOCOL_VERSION) {
       options.idempotencyKey = command.id
     }
     const seen = optimisticRefs(command.optimistic).find(
+      // Stryker disable next-line ConditionalExpression: only an update has a base
       (ref) => ref.kind === 'update' && ref.base
     )
     if (seen?.kind === 'update' && seen.base) {
@@ -920,8 +920,8 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     return options
   }
 
-  function settled(options: MutationOptions): void {
-    lastOutcomeMutationId = options.syncMutation?.mutationId
+  function settled(options: SendOptions): void {
+    lastOutcomeMutationId = options.syncMutation.mutationId
   }
 
   async function handleAuthError(): Promise<void> {
@@ -1110,22 +1110,17 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     }
   }
 
+  // Deletes the queue too
   async function reset(): Promise<void> {
-    if (releaseTimer !== null) {
-      clearTimeout(releaseTimer)
-      releaseTimer = null
-    }
+    $reset()
     await clearAll()
-    pendingCount.value = 0
-    isProcessing.value = false
-    clearRetry()
-    forgetClient()
   }
 
   function $reset(): void {
-    // Synchronous reset for Pinia — async cleanup handled by reset()
     pendingCount.value = 0
     isProcessing.value = false
+    clearTimeout(releaseTimer)
+    releaseTimer = undefined
     clearRetry()
     forgetClient()
   }
