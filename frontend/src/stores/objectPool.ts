@@ -1,4 +1,4 @@
-import { ref, computed, triggerRef, toRaw } from 'vue'
+import { ref, computed, toRaw } from 'vue'
 import { defineStore } from 'pinia'
 import { applyIntent, type IntentRef } from '@/api/intents'
 import {
@@ -430,26 +430,6 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     for (const type of types) {
       typeVersions.value.set(type, (typeVersions.value.get(type) ?? 0) + 1)
     }
-    triggerRef(typeVersions)
-  }
-
-  // Microtask-debounce state for importObjects().
-  // When multiple importObjects() calls arrive in the same event loop tick
-  // (e.g. during a WebSocket sync burst), we increment version counters eagerly
-  // so the final values are correct, but defer all triggerRef() calls until the
-  // microtask queue drains. This coalesces N Vue reactivity triggers into one
-  // per burst, eliminating redundant recomputation of pool consumers.
-  let importTriggerScheduled = false
-
-  function scheduleImportTrigger(): void {
-    if (importTriggerScheduled) return
-    importTriggerScheduled = true
-    queueMicrotask(() => {
-      importTriggerScheduled = false
-      triggerRef(typeVersions)
-      triggerRef(objects)
-      triggerRef(pendingUpdates)
-    })
   }
 
   // Return the current version number for a specific type.
@@ -502,7 +482,6 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     opts?: { scope?: Scope; fromCache?: boolean }
   ): void {
     const explicitScope = opts?.scope
-    let changed = false
     // Group imported objects by their resolved scope so we can emit one
     // import change per scope (persistence layer routes per-scope buckets).
     const importedByScope = new Map<Scope, PoolObject[]>()
@@ -548,26 +527,10 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
         const bucket = importedByScope.get(scope) ?? []
         bucket.push(obj)
         importedByScope.set(scope, bucket)
-        changed = true
       }
-    }
-    // Trigger reactivity for nested Map changes — deferred to a microtask so
-    // that multiple importObjects() calls within the same event loop tick
-    // (e.g. during a WebSocket sync burst) coalesce into a single Vue trigger.
-    if (changed) {
-      // Increment per-type version counters eagerly so getAll() cache
-      // invalidation is correct when the deferred triggerRef() fires.
-      for (const objs of importedByScope.values()) {
-        for (const obj of objs) {
-          typeVersions.value.set(
-            obj.objectType,
-            (typeVersions.value.get(obj.objectType) ?? 0) + 1
-          )
-        }
-      }
-      scheduleImportTrigger()
     }
     for (const [scope, objs] of importedByScope) {
+      bumpVersion(...objs.map((obj) => obj.objectType))
       notifyChange({ type: 'import', scope, objects: objs })
     }
   }
@@ -694,7 +657,6 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     pendingUpdates.value.set(pendingKey, [...existing, update as PendingUpdate])
     pendingIdToKey.set(pendingId, pendingKey)
     bumpVersion(objectType)
-    triggerRef(pendingUpdates)
 
     return pendingId
   }
@@ -722,7 +684,6 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     }
 
     bumpVersion(key.split(':')[0] as ObjectType)
-    triggerRef(pendingUpdates)
   }
 
   // The server's copies of a scope's objects, without local changes or
@@ -817,7 +778,6 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     }
 
     bumpVersion(object.objectType)
-    triggerRef(objects)
     // Emit one event per scope so persistence routes to every IDB bucket
     // the object belongs to. For the common single-scope case this is just
     // one event; for a multi-scope object (own member row) an update fans
@@ -859,66 +819,43 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     }
   }
 
+  // Takes one object out of the pool with its scopes, pending changes and
+  // temp mark, and returns the scopes it was in
+  function forget(objectType: ObjectType, objectId: string): Scope[] {
+    noteRemovalDuringReplace(objectId)
+    const scopes = scopesOf(objectId)
+    const typeMap = objects.value.get(objectType)
+    const existing = typeMap?.get(objectId)
+    if (existing) {
+      reverseIndexRemove(cascadeIndex, existing)
+      typeMap!.delete(objectId)
+    }
+    dropObjectFromAllScopes(objectId)
+    clearPendingFor(objectType, objectId)
+    tempObjectIds.delete(objectId)
+    return scopes
+  }
+
   // Remove an object from the pool across all scopes it belonged to.
   // The emitted change carries those scopes so persistence can clean up
   // every IDB bucket the object lived in.
   function remove(objectType: ObjectType, objectId: string): void {
-    noteRemovalDuringReplace(objectId)
-    const scopes = scopesOf(objectId)
-    const typeMap = objects.value.get(objectType)
-    if (typeMap) {
-      const existing = typeMap.get(objectId)
-      if (existing) reverseIndexRemove(cascadeIndex, existing)
-      typeMap.delete(objectId)
-    }
-    dropObjectFromAllScopes(objectId)
-    // Also clear any pending updates and temp tracking
-    const removedKey = `${objectType}:${objectId}`
-    const removedPending = pendingUpdates.value.get(removedKey)
-    if (removedPending) {
-      for (const u of removedPending) pendingIdToKey.delete(u.id)
-    }
-    pendingUpdates.value.delete(removedKey)
-    tempObjectIds.delete(objectId)
-    bumpVersion(objectType)
-    notifyChange({ type: 'remove', objectType, id: objectId, scopes })
+    removeMany(objectType, [objectId])
   }
 
-  // Batch remove: removes multiple objects of the same type with a single
-  // reactivity trigger instead of one per object.
   function removeMany(objectType: ObjectType, objectIds: string[]): void {
-    const typeMap = objects.value.get(objectType)
-    const removedScopes = new Map<string, Scope[]>()
-    for (const objectId of objectIds) {
-      noteRemovalDuringReplace(objectId)
-      removedScopes.set(objectId, scopesOf(objectId))
-      if (typeMap) {
-        const existing = typeMap.get(objectId)
-        if (existing) reverseIndexRemove(cascadeIndex, existing)
-        typeMap.delete(objectId)
-      }
-      dropObjectFromAllScopes(objectId)
-      const removedKey = `${objectType}:${objectId}`
-      const removedPending = pendingUpdates.value.get(removedKey)
-      if (removedPending) {
-        for (const u of removedPending) pendingIdToKey.delete(u.id)
-      }
-      pendingUpdates.value.delete(removedKey)
-      tempObjectIds.delete(objectId)
-    }
+    const removedScopes = objectIds.map((id) => forget(objectType, id))
     if (objectIds.length > 0) {
       bumpVersion(objectType)
-      triggerRef(objects)
-      triggerRef(pendingUpdates)
-      for (const id of objectIds) {
-        notifyChange({
-          type: 'remove',
-          objectType,
-          id,
-          scopes: removedScopes.get(id) ?? [],
-        })
-      }
     }
+    objectIds.forEach((id, i) => {
+      notifyChange({
+        type: 'remove',
+        objectType,
+        id,
+        scopes: removedScopes[i]!,
+      })
+    })
   }
 
   // Cascade-remove an object and all its children, returning every removed
@@ -1014,8 +951,6 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
 
     if (typesChanged.size > 0) {
       bumpVersion(...typesChanged)
-      triggerRef(objects)
-      triggerRef(pendingUpdates)
       for (const entry of removed) {
         notifyChange({
           type: 'remove',
@@ -1077,8 +1012,6 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     }
     if (changedTypes.size > 0) {
       bumpVersion(...changedTypes)
-      triggerRef(objects)
-      triggerRef(pendingUpdates)
     }
     notifyChange({ type: 'clearScope', scope })
   }
@@ -1225,8 +1158,6 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
 
     if (allObjects.length <= REPLACE_CHUNK_SIZE) {
       if (changedTypes.size > 0) bumpVersion(...changedTypes)
-      triggerRef(objects)
-      triggerRef(pendingUpdates)
       notifyChange({ type: 'replaceScope', scope, objects: poolObjects })
       return Promise.resolve()
     }
@@ -1249,8 +1180,6 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
         } else {
           replaceRemovalTrackers.delete(removedDuringReplace)
           if (changedTypes.size > 0) bumpVersion(...changedTypes)
-          triggerRef(objects)
-          triggerRef(pendingUpdates)
           notifyChange({ type: 'replaceScope', scope, objects: poolObjects })
           resolve()
         }
@@ -1292,7 +1221,6 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
       restoredTypes.add(key.split(':')[0] as ObjectType)
     }
     bumpVersion(...restoredTypes)
-    triggerRef(pendingUpdates)
   }
 
   // Reset the store
