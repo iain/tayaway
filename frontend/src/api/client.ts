@@ -208,19 +208,13 @@ class RawApiClient {
         void handleUpdateRequired()
       }
 
+      const errorBody = (await response.json().catch(() => null)) as {
+        error?: unknown
+      } | null
+      const reported = errorBody?.error
       let serverMessage: string | undefined
-      try {
-        const body = (await response.json()) as unknown
-        if (
-          body &&
-          typeof body === 'object' &&
-          'error' in body &&
-          typeof (body as { error: unknown }).error === 'string'
-        ) {
-          serverMessage = (body as { error: string }).error
-        }
-      } catch {
-        // ignore parse errors
+      if (typeof reported === 'string') {
+        serverMessage = reported
       }
 
       const error: ApiError = {
@@ -231,7 +225,7 @@ class RawApiClient {
       if (retryAfterMs !== undefined) {
         error.retryAfterMs = retryAfterMs
       }
-      const conflictBy = response.headers?.get('Sync-Conflict-By')
+      const conflictBy = response.headers.get('Sync-Conflict-By')
       if (conflictBy) {
         error.conflictBy = decodeURIComponent(conflictBy)
       }
@@ -272,7 +266,7 @@ class RawApiClient {
       console.error(`API ${method} ${url} response parse failed:`, parseError)
       throw parseError
     }
-    const scopes = response.headers?.get('Sync-Mutation-Scopes')
+    const scopes = response.headers.get('Sync-Mutation-Scopes')
     if (scopes) {
       return { data, status: response.status, syncScopes: scopes.split(',') }
     }

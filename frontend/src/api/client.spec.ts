@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { Scope } from './scope'
+import type { ApiError } from './client'
 
 const mockHandleSessionExpired = vi.fn()
 vi.mock('@/api/sessionExpired', () => ({
@@ -396,6 +397,7 @@ describe('api.get workspace-scope snapshot', () => {
       status: 200,
       statusText: '200',
       json: vi.fn().mockResolvedValue({ objects: [] }),
+      headers: new Headers(),
     })
     await inFlight
 
@@ -413,5 +415,234 @@ describe('api.get workspace-scope snapshot', () => {
 
     expect(mockProcessPoolResponse).toHaveBeenCalledOnce()
     expect(mockProcessPoolResponse.mock.calls[0]![1]).toBeUndefined()
+  })
+})
+
+describe('rawApi requests and failures', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    mockShowError.mockClear()
+    mockHandleSessionExpired.mockClear()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  function sent(): { url: string; init: RequestInit } {
+    const [url, init] = vi.mocked(fetch).mock.calls[0]!
+    return { url: url as string, init: init! }
+  }
+
+  function sentHeaders(): Record<string, string> {
+    return sent().init.headers as Record<string, string>
+  }
+
+  async function failure(promise: Promise<unknown>): Promise<ApiError> {
+    return (await promise.catch((e: unknown) => e)) as ApiError
+  }
+
+  it.each([
+    ['get', 'GET', undefined],
+    ['post', 'POST', '{"a":1}'],
+    ['put', 'PUT', '{"a":1}'],
+    ['patch', 'PATCH', '{"a":1}'],
+    ['delete', 'DELETE', undefined],
+  ] as const)(
+    '%s sends a JSON %s under /api, with the CSRF header',
+    async (name, method, body) => {
+      mockFetchResponse(200, { ok: true })
+
+      const response =
+        name === 'get' || name === 'delete'
+          ? await rawApi[name]('/things/1')
+          : await rawApi[name]('/things/1', { a: 1 })
+
+      expect(response).toEqual({ data: { ok: true }, status: 200 })
+      expect(sent().url).toBe('/api/things/1')
+      expect(sent().init.method).toBe(method)
+      expect(sent().init.body).toBe(body)
+      expect(sentHeaders()).toMatchObject({
+        'Content-Type': 'application/json',
+        'X-CSRF-Protection': '1',
+      })
+    }
+  )
+
+  it('sends the idempotency key of a queued command, and none otherwise', async () => {
+    mockFetchResponse(200, {})
+    await rawApi.post('/x', {}, { idempotencyKey: 'cmd-1' })
+    expect(sentHeaders()['Idempotency-Key']).toBe('cmd-1')
+
+    mockFetchResponse(200, {})
+    await rawApi.post('/x', {})
+    expect(sentHeaders()).not.toHaveProperty('Idempotency-Key')
+  })
+
+  it('leaves out the acknowledged mutation when there is none', async () => {
+    mockFetchResponse(200, {})
+
+    await rawApi.post(
+      '/x',
+      {},
+      {
+        syncMutation: { clientId: 'c-1', mutationId: 3 },
+      }
+    )
+
+    expect(sentHeaders()).not.toHaveProperty('Sync-Acked-Mutation-ID')
+  })
+
+  it('names the client on sign-out', async () => {
+    mockFetchResponse(200, {})
+
+    await rawApi.post('/auth/logout', {}, { syncClientId: 'c-1' })
+
+    expect(sentHeaders()['Sync-Client-ID']).toBe('c-1')
+  })
+
+  it('returns the scopes a mutation changed', async () => {
+    mockFetchResponse(200, {}, true, {
+      'Sync-Mutation-Scopes': 'workspace:ws-1,user:u-1',
+    })
+
+    expect(await rawApi.post('/x', {})).toEqual({
+      data: {},
+      status: 200,
+      syncScopes: ['workspace:ws-1', 'user:u-1'],
+    })
+  })
+
+  it.each([
+    [
+      400,
+      'Something was wrong with that request. Check your input and try again.',
+    ],
+    [401, 'You need to log in to continue.'],
+    [403, "You don't have permission to do that."],
+    [404, "That couldn't be found. It may have been deleted."],
+    [422, 'Check your input and try again.'],
+    [500, 'Something went wrong on our end. Try again in a moment.'],
+    [502, 'The server is temporarily unavailable. Try again in a moment.'],
+    [503, 'The server is temporarily unavailable. Try again in a moment.'],
+    [504, 'The server is temporarily unavailable. Try again in a moment.'],
+    [418, 'Something went wrong. Please try again.'],
+  ])(
+    'toasts a %i without a message of its own as "%s"',
+    async (status, message) => {
+      mockFetchResponse(status, {}, false)
+
+      const error = await failure(rawApi.post('/auth/verify', {}))
+
+      expect(mockShowError).toHaveBeenCalledWith(message)
+      expect(error).toEqual({ message: String(status), status })
+    }
+  )
+
+  it.each([
+    ['no body', null],
+    ['a body without an error', { detail: 'x' }],
+    ['an error that is not text', { error: { code: 1 } }],
+  ])(
+    'falls back to the status when the server sends %s',
+    async (_label, body) => {
+      mockFetchResponse(500, body, false)
+
+      const error = await failure(rawApi.get('/x'))
+
+      expect(error.message).toBe('500')
+      expect(mockShowError).toHaveBeenCalledWith(
+        'Something went wrong on our end. Try again in a moment.'
+      )
+    }
+  )
+
+  it('falls back to the status when the error body is not JSON', async () => {
+    mockFetchResponse(500, null, false)
+    const response = await vi.mocked(fetch)('')
+    vi.mocked(response.json).mockRejectedValue(new SyntaxError('not JSON'))
+
+    const error = await failure(rawApi.get('/x'))
+
+    expect(error).toEqual({ message: '500', status: 500 })
+  })
+
+  it('stays quiet when asked to', async () => {
+    mockFetchResponse(500, { error: 'Boom' }, false)
+
+    const error = await failure(rawApi.post('/x', {}, { silent: true }))
+
+    expect(error.message).toBe('Boom')
+    expect(mockShowError).not.toHaveBeenCalled()
+  })
+
+  it('expires the session on a 401 from an auth path with a query', async () => {
+    mockFetchResponse(401, {}, false)
+    await failure(rawApi.get('/auth/verify?token=abc'))
+    expect(mockHandleSessionExpired).not.toHaveBeenCalled()
+
+    mockFetchResponse(401, {}, false)
+    await failure(rawApi.get('/events/auth/me'))
+    expect(mockHandleSessionExpired).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    ['an idempotency key', { idempotencyKey: 'cmd-1' }],
+    ['mutation numbers', { syncMutation: { clientId: 'c', mutationId: 1 } }],
+  ])(
+    'does not toast a command queued with %s that the server asked to retry',
+    async (_label, options) => {
+      mockFetchResponse(503, {}, false, { 'Retry-After': '5' })
+
+      await failure(rawApi.post('/x', {}, options))
+
+      expect(mockShowError).not.toHaveBeenCalled()
+    }
+  )
+
+  it('toasts a queued command that failed for good', async () => {
+    mockFetchResponse(422, { error: 'Nope' }, false)
+
+    await failure(rawApi.post('/x', {}, { idempotencyKey: 'cmd-1' }))
+
+    expect(mockShowError).toHaveBeenCalledWith('Nope')
+  })
+
+  it('toasts a retry hint on a request nobody will retry', async () => {
+    mockFetchResponse(503, { error: 'Busy' }, false, { 'Retry-After': '5' })
+
+    await failure(rawApi.post('/x', {}))
+
+    expect(mockShowError).toHaveBeenCalledWith('Busy')
+  })
+
+  it('leaves out who changed it first when the server does not say', async () => {
+    mockFetchResponse(422, { error: 'Nope' }, false)
+
+    expect(await failure(rawApi.post('/x', {}))).not.toHaveProperty(
+      'conflictBy'
+    )
+  })
+
+  it.each([
+    ['seconds', '2', 2000],
+    ['negative seconds', '-5', 0],
+    ['an HTTP date', 'Thu, 01 Jan 2026 00:00:30 GMT', 30_000],
+    ['an HTTP date in the past', 'Wed, 31 Dec 2025 23:59:00 GMT', 0],
+  ])('reads a Retry-After in %s', async (_label, header, ms) => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))
+    mockFetchResponse(503, {}, false, { 'Retry-After': header })
+
+    expect((await failure(rawApi.get('/x'))).retryAfterMs).toBe(ms)
+  })
+
+  it('ignores a Retry-After it cannot read', async () => {
+    mockFetchResponse(503, {}, false, { 'Retry-After': 'soon' })
+
+    expect(await failure(rawApi.get('/x'))).not.toHaveProperty('retryAfterMs')
   })
 })
