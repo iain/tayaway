@@ -237,6 +237,7 @@ describe('auth store – protocol version gate', () => {
   it('sends X-Client-Version on the /auth/me probe', async () => {
     vi.mocked(fetch).mockResolvedValue({
       ok: true,
+      headers: new Headers(),
       status: 200,
       json: async () => CACHED_USER,
     } as unknown as Response)
@@ -259,6 +260,7 @@ describe('auth store – protocol version gate', () => {
     seedCache()
     vi.mocked(fetch).mockResolvedValue({
       ok: false,
+      headers: new Headers(),
       status: 426,
       json: async () => ({ error: 'Client update required' }),
     } as unknown as Response)
@@ -310,7 +312,11 @@ describe('auth store – cached user TTL', () => {
     vi.useFakeTimers()
     vi.mocked(fetch)
       .mockRejectedValueOnce(new TypeError('Failed to fetch'))
-      .mockResolvedValueOnce({ ok: false, status: 401 } as Response)
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 401,
+        headers: new Headers(),
+      } as Response)
 
     const { useAuthStore } = await import('./auth')
     const store = useAuthStore()
@@ -328,7 +334,11 @@ describe('auth store – cached user TTL', () => {
     vi.useFakeTimers()
     vi.mocked(fetch)
       .mockRejectedValueOnce(new TypeError('Failed to fetch'))
-      .mockResolvedValueOnce({ ok: false, status: 401 } as Response)
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 401,
+        headers: new Headers(),
+      } as Response)
 
     const { useAuthStore } = await import('./auth')
     const store = useAuthStore()
@@ -345,6 +355,7 @@ describe('auth store – cached user TTL', () => {
     const before = Date.now()
     vi.mocked(fetch).mockResolvedValue({
       ok: true,
+      headers: new Headers(),
       status: 200,
       json: async () => ({
         user_id: 'user-1',
@@ -387,6 +398,7 @@ describe('auth store – logout()', () => {
   it('calls stopPersisting() during logout', async () => {
     vi.mocked(fetch).mockResolvedValue({
       ok: true,
+      headers: new Headers(),
       status: 200,
       json: async () => ({}),
     } as Response)
@@ -401,6 +413,7 @@ describe('auth store – logout()', () => {
   it('[SYNC-G-106] sends queued changes before signing out', async () => {
     vi.mocked(fetch).mockResolvedValue({
       ok: true,
+      headers: new Headers(),
       status: 200,
       json: async () => ({}),
     } as Response)
@@ -415,6 +428,7 @@ describe('auth store – logout()', () => {
     queueMocks.clientId.mockResolvedValueOnce('client-9')
     vi.mocked(fetch).mockResolvedValue({
       ok: true,
+      headers: new Headers(),
       status: 200,
       json: async () => ({}),
     } as Response)
@@ -441,6 +455,7 @@ describe('auth store – logout()', () => {
     queueMocks.storedCount.mockResolvedValue(2)
     vi.mocked(fetch).mockResolvedValue({
       ok: true,
+      headers: new Headers(),
       status: 200,
       json: async () => ({}),
     } as Response)
@@ -528,7 +543,7 @@ describe('auth store – initialize() with cached user (background validation)',
     await store.initialize()
 
     // Simulate server returning 401 after navigation has already rendered
-    resolveFetch({ ok: false, status: 401 } as Response)
+    resolveFetch({ ok: false, status: 401, headers: new Headers() } as Response)
 
     // Flush microtasks so the .then() chain inside validateInBackground runs
     await new Promise((resolve) => setTimeout(resolve, 0))
@@ -554,7 +569,7 @@ describe('auth store – initialize() with cached user (background validation)',
     const store = useAuthStore()
     await store.initialize()
 
-    resolveFetch({ ok: false, status: 403 } as Response)
+    resolveFetch({ ok: false, status: 403, headers: new Headers() } as Response)
     await new Promise((resolve) => setTimeout(resolve, 0))
 
     expect(store.user).toBeNull()
@@ -597,7 +612,7 @@ describe('auth store – initialize() with cached user (background validation)',
     const store = useAuthStore()
     await store.initialize()
 
-    resolveFetch({ ok: false, status: 503 } as Response)
+    resolveFetch({ ok: false, status: 503, headers: new Headers() } as Response)
     await new Promise((resolve) => setTimeout(resolve, 0))
 
     expect(store.user).toMatchObject({ id: 'user-1' })
@@ -629,7 +644,12 @@ describe('auth store – completeLogin() user switch', () => {
     vi.mocked(fetch).mockImplementation(async (input) => {
       const url = String(input)
       const body = url.includes('/auth/me') ? me : {}
-      return { ok: true, status: 200, json: async () => body } as Response
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        json: async () => body,
+      } as Response
     })
   }
 
@@ -728,6 +748,7 @@ describe('auth store – completeLogin() user switch', () => {
 describe('auth store – initialize() without a usable cached user', () => {
   const ME = {
     ok: true,
+    headers: new Headers(),
     status: 200,
     json: async () => ({
       user_id: 'user-1',
@@ -763,7 +784,11 @@ describe('auth store – initialize() without a usable cached user', () => {
     vi.useFakeTimers()
     vi.mocked(fetch)
       .mockRejectedValueOnce(new TypeError('Failed to fetch'))
-      .mockResolvedValueOnce({ ok: false, status: 503 } as Response)
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 503,
+        headers: new Headers(),
+      } as Response)
       .mockResolvedValueOnce(ME)
 
     const { useAuthStore } = await import('./auth')

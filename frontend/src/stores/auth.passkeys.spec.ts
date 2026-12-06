@@ -64,6 +64,7 @@ function jsonResponse(data: unknown, status = 200) {
   return {
     ok: status >= 200 && status < 300,
     status,
+    headers: new Headers(),
     json: async () => data,
   } as Response
 }
