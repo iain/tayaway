@@ -28,4 +28,23 @@ describe('the sync simulation harness', () => {
 
     expect(client.app.pool.get('workspace', workspaceId)).toBeDefined()
   })
+
+  it('crashes just before the transaction it was armed for', async () => {
+    const { user } = await signUp()
+    const client = await SimClient.start(user)
+    client.armCrash(0)
+
+    void client.run(() => client.app.taskLists.createTaskList('Groceries'))
+    await client.transport.quiet()
+    expect(client.struck).toBe(true)
+    const strike = await client.finishCrash()
+
+    // The create's command was the transaction cut off: neither stored
+    // nor shown
+    expect(strike.commands).toEqual([])
+    expect(
+      strike.shown.some((object) => object.objectType === 'taskList')
+    ).toBe(false)
+    expect(client.app.pool.getAll('taskList')).toEqual([])
+  })
 })

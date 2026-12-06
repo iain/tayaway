@@ -1,10 +1,12 @@
 // Generated histories of one user's device against the real server: the
 // user edits task lists while the network delivers, drops and breaks, and
-// the app crashes. See doc/sync/test-framework.md.
+// the app crashes, when quiet or just before any IndexedDB transaction.
+// See doc/sync/test-framework.md.
 import { describe, expect, it } from 'vitest'
 import fc from 'fast-check'
 import { Scope } from '@/api/scope'
 import type { PoolObject, PoolTaskList } from '@/types/pool'
+import type { StoredCommand } from '@/api/commandDb'
 import { SimClient } from './client'
 import { debug } from './transport'
 import { scopeState, signUp } from './server'
@@ -22,6 +24,11 @@ type Step =
   | { kind: 'drop'; pick: number }
   | { kind: 'break' }
   | { kind: 'crash' }
+  // Arms a crash that strikes just before the app's next IndexedDB
+  // transaction but `after`, in whatever step that comes
+  | { kind: 'crashSoon'; after: number }
+  // Crashes, and arms a crash for the start that follows, while it starts
+  | { kind: 'crashWhileStarting'; after: number }
 
 // SYNC-G-114: characters that take one to four bytes in UTF-8 and two
 // UTF-16 units (the emoji), and a combining mark, so encodings grow
@@ -82,7 +89,22 @@ const stepArb: fc.Arbitrary<Step> = fc.oneof(
     arbitrary: fc.record({ kind: fc.constant('drop' as const), pick: pickArb }),
   },
   { weight: 1, arbitrary: fc.constant({ kind: 'break' as const }) },
-  { weight: 1, arbitrary: fc.constant({ kind: 'crash' as const }) }
+  { weight: 1, arbitrary: fc.constant({ kind: 'crash' as const }) },
+  {
+    weight: 3,
+    arbitrary: fc.record({
+      kind: fc.constant('crashSoon' as const),
+      // A tap or a response begins only a few transactions
+      after: fc.nat({ max: 4 }),
+    }),
+  },
+  {
+    weight: 1,
+    arbitrary: fc.record({
+      kind: fc.constant('crashWhileStarting' as const),
+      after: fc.nat({ max: 12 }),
+    }),
+  }
 )
 
 // The name the server keeps: its routes strip what the user typed
@@ -93,11 +115,17 @@ function stored(name: string): string {
 // The task lists the user accepted, by id, with the name they last gave
 type Model = Map<string, string>
 
-function taskLists(client: SimClient, workspaceId: string): PoolTaskList[] {
-  return client.app.pool
-    .getAll('taskList')
+function listsIn(objects: PoolObject[], workspaceId: string): PoolTaskList[] {
+  return objects
+    .filter(
+      (object): object is PoolTaskList => object.objectType === 'taskList'
+    )
     .filter((list) => list.workspaceId === workspaceId)
     .sort((a, b) => a.id.localeCompare(b.id))
+}
+
+function taskLists(client: SimClient, workspaceId: string): PoolTaskList[] {
+  return listsIn(client.app.pool.getAll('taskList'), workspaceId)
 }
 
 function picked<T>(items: T[], pick: number): T | undefined {
@@ -107,49 +135,104 @@ function picked<T>(items: T[], pick: number): T | undefined {
   return items[pick % items.length]
 }
 
+function bodyOf(command: StoredCommand): { id?: string; name?: string } {
+  return (command.body ?? {}) as { id?: string; name?: string }
+}
+
+// The id the app gives what `fn` creates: the first it draws, before its
+// first await
+function idDrawnBy(fn: () => void): string {
+  const draw = crypto.randomUUID.bind(crypto)
+  let drawn = ''
+  crypto.randomUUID = () => {
+    const id = draw()
+    if (drawn === '') {
+      drawn = id
+    }
+    return id
+  }
+  try {
+    fn()
+  } finally {
+    crypto.randomUUID = draw
+  }
+  return drawn
+}
+
+// One edit as the user made it: whether a state shows it, whether a stored
+// command carries it, and how the model takes it in
+type Edit = {
+  shownIn(lists: PoolTaskList[]): boolean
+  carriedBy(commands: StoredCommand[]): boolean
+  accept(): void
+}
+
 // User actions run as a tap does: the app takes them at once and settles
-// with the server in its own time. An action counts as accepted once it
-// shows, which the app does once it has stored the command (SYNC-G-101),
-// so the model takes it in after the step settles.
+// with the server in its own time
 function act(
   client: SimClient,
-  workspaceId: string,
   model: Model,
+  workspaceId: string,
   step: Step
-): () => void {
+): Edit | null {
   const app = client.app
-  const before = new Set(taskLists(client, workspaceId).map((list) => list.id))
   if (step.kind === 'create') {
-    void app.taskLists.createTaskList(step.name)
-    return () => {
-      const created = taskLists(client, workspaceId).find(
-        (list) => !before.has(list.id)
-      )
-      model.set(created!.id, stored(step.name))
+    const id = idDrawnBy(() => void app.taskLists.createTaskList(step.name))
+    return {
+      shownIn: (lists) => lists.some((list) => list.id === id),
+      carriedBy: (commands) =>
+        commands.some(
+          (command) => command.method === 'POST' && bodyOf(command).id === id
+        ),
+      accept: () => model.set(id, stored(step.name)),
     }
   } else if (step.kind === 'rename') {
     const list = picked(taskLists(client, workspaceId), step.pick)
     if (list) {
       void app.taskLists.updateTaskList(list.id, step.name)
-      return () => model.set(list.id, stored(step.name))
+      return {
+        shownIn: (lists) =>
+          lists.find((shown) => shown.id === list.id)?.name === step.name,
+        carriedBy: (commands) =>
+          commands.some(
+            (command) =>
+              command.method === 'PUT' &&
+              command.path === `/task-lists/${list.id}` &&
+              bodyOf(command).name === step.name
+          ),
+        accept: () => model.set(list.id, stored(step.name)),
+      }
     }
   } else if (step.kind === 'delete') {
     const list = picked(taskLists(client, workspaceId), step.pick)
     if (list) {
       void app.taskLists.deleteTaskList(list.id)
-      return () => model.delete(list.id)
+      return {
+        shownIn: (lists) => !lists.some((shown) => shown.id === list.id),
+        carriedBy: (commands) =>
+          commands.some(
+            (command) =>
+              command.method === 'DELETE' &&
+              command.path === `/task-lists/${list.id}`
+          ),
+        accept: () => model.delete(list.id),
+      }
     }
   }
-  return () => {}
+  return null
 }
 
+// An edit counts as accepted once it shows, which the app does only once it
+// has stored the command (SYNC-G-101). Where a crash struck in the middle
+// of a step, its edit is accepted if it showed then, and may land if it was
+// stored; the final check holds the app to whatever was accepted.
 async function run(
   client: SimClient,
   workspaceId: string,
   model: Model,
   step: Step
 ): Promise<void> {
-  let accept = () => {}
+  let edit: Edit | null = null
   if (step.kind === 'deliver') {
     picked(client.transport.pending, step.pick)?.deliver()
   } else if (step.kind === 'drop') {
@@ -158,11 +241,34 @@ async function run(
     client.transport.breakSockets()
   } else if (step.kind === 'crash') {
     await client.crash()
+  } else if (step.kind === 'crashSoon') {
+    client.armCrash(step.after)
+  } else if (step.kind === 'crashWhileStarting') {
+    await client.crash({ crashAfter: step.after })
   } else {
-    accept = client.run(() => act(client, workspaceId, model, step))
+    edit = client.run(() => act(client, model, workspaceId, step))
   }
   await client.transport.quiet()
-  accept()
+  await settle(client, workspaceId, edit)
+}
+
+// Restarts the app if an armed crash struck, and takes in the step's edit
+async function settle(
+  client: SimClient,
+  workspaceId: string,
+  edit: Edit | null
+): Promise<void> {
+  if (client.struck) {
+    debug('crash struck')
+    const strike = await client.finishCrash()
+    const shown = edit?.shownIn(listsIn(strike.shown, workspaceId)) ?? false
+    if (shown || edit?.carriedBy(strike.commands)) {
+      edit!.accept()
+    }
+    await client.transport.quiet()
+  } else {
+    edit?.accept()
+  }
 }
 
 function byKey(objects: PoolObject[]): string[] {
@@ -171,7 +277,7 @@ function byKey(objects: PoolObject[]): string[] {
 
 describe('generated histories against the real server', () => {
   it(
-    '[SYNC-G-101 property] [SYNC-G-114 property] [SYNC-G-315 property] keeps every accepted edit, whatever its size, and loads the same state however it syncs',
+    '[SYNC-G-101 property] [SYNC-G-114 property] [SYNC-G-315 property] keeps every accepted edit, whatever its size and wherever the app crashes, and loads the same state however it syncs',
     async () => {
       await fc.assert(
         fc.asyncProperty(
@@ -185,6 +291,12 @@ describe('generated histories against the real server', () => {
             for (const step of steps) {
               debug(`step ${JSON.stringify(step)}`)
               await run(client, workspaceId, model, step)
+            }
+            // A crash still armed strikes while the app catches up
+            if (client.armed) {
+              debug('phase: settle armed crash')
+              await client.transport.deliverAll()
+              await settle(client, workspaceId, null)
             }
 
             // SYNC-G-315: from the same server state and the same pending

@@ -5,11 +5,34 @@
 import { vi } from 'vitest'
 import { IDBFactory } from 'fake-indexeddb'
 import { Transport } from './transport'
-import { copyIndexedDb, memoryStorage, storageEntries } from './storage'
+import {
+  copyIndexedDb,
+  loadIndexedDb,
+  memoryStorage,
+  storageEntries,
+} from './storage'
+import type { DatabaseDump } from './storage'
+import { CrashPoints } from './crashPoints'
 import { startDevice, within } from './setup'
 import type { Device } from './setup'
 import type { SimUser } from './server'
 import type { PoolObject } from '@/types/pool'
+import type { StoredCommand } from '@/api/commandDb'
+
+const COMMAND_QUEUE = 'tayaway-command-queue'
+
+// What a crash that struck mid-step left behind: what the user saw at that
+// moment, and the commands the disk held
+export type Strike = {
+  shown: PoolObject[]
+  commands: StoredCommand[]
+}
+
+function commandsOn(disk: DatabaseDump[]): StoredCommand[] {
+  const queue = disk.find((dump) => dump.name === COMMAND_QUEUE)
+  const commands = queue?.stores.find((store) => store.name === 'commands')
+  return (commands?.values ?? []) as StoredCommand[]
+}
 
 async function loadApp() {
   const [
@@ -50,6 +73,11 @@ export class SimClient {
   transport!: Transport
   app!: App
   private device!: Device
+  private crashPoints!: CrashPoints
+  private atStrike: {
+    shown: PoolObject[]
+    storage: [string, string][]
+  } | null = null
   private indexedDb: IDBFactory = new IDBFactory()
   private storage: Storage = memoryStorage()
 
@@ -76,14 +104,22 @@ export class SimClient {
     return client
   }
 
-  // Starts the app as a page load does, delivering everything until started
-  async boot({ blockWrites = false } = {}): Promise<void> {
+  // Starts the app as a page load does, delivering everything until
+  // started, or until a crash armed with `crashAfter` strikes (see armCrash)
+  async boot({
+    blockWrites = false,
+    crashAfter = null as number | null,
+  } = {}): Promise<void> {
     vi.resetModules()
     this.transport = new Transport(this.user.cookie, { blockWrites })
+    this.crashPoints = new CrashPoints(this.indexedDb)
+    if (crashAfter !== null) {
+      this.armCrash(crashAfter)
+    }
     this.device = {
       fetch: this.transport.fetch,
       WebSocket: this.transport.WebSocket,
-      indexedDB: this.indexedDb,
+      indexedDB: this.crashPoints.factory,
       localStorage: this.storage,
     }
     this.transport.device = this.device
@@ -98,12 +134,17 @@ export class SimClient {
     }).finally(() => {
       started = true
     })
-    while (!started) {
+    // A start a crash cut short may never settle; it must not fail the run
+    starting.catch(() => undefined)
+    while (!started && !this.struck) {
       await this.transport.quiet()
       const next = this.transport.pending[0]
       if (next) {
         next.deliver()
       }
+    }
+    if (this.struck) {
+      return
     }
     await starting
     await this.transport.deliverAll()
@@ -115,17 +156,53 @@ export class SimClient {
   }
 
   // Kills the app wherever it is, and starts it again from what it stored,
-  // less the databases it is told to forget
+  // less the databases it is told to forget. With `crashAfter`, a crash is
+  // armed for the new start as it starts
   async crash({
     forget = [] as string[],
     blockWrites = false,
+    crashAfter = null as number | null,
   } = {}): Promise<void> {
+    this.crashPoints.disarm()
     this.transport.kill()
     this.indexedDb = await copyIndexedDb(this.indexedDb, forget)
     this.storage = memoryStorage(storageEntries(this.storage))
     // The server finishes what it was sent, whether the client lives or not
     await this.transport.drained()
-    await this.boot({ blockWrites })
+    await this.boot({ blockWrites, crashAfter })
+  }
+
+  // Kills the app just before it begins its IndexedDB transaction after
+  // the next `after` ones, wherever it is then: in the middle of a tap, of
+  // handling a response, of a drain
+  armCrash(after: number): void {
+    this.crashPoints.arm(after, () => {
+      this.atStrike = {
+        shown: this.localState(),
+        storage: storageEntries(this.storage),
+      }
+      this.transport.kill()
+    })
+  }
+
+  get armed(): boolean {
+    return this.crashPoints.armed
+  }
+
+  get struck(): boolean {
+    return this.crashPoints.struck
+  }
+
+  // Starts the app again from what it stored when the armed crash struck
+  async finishCrash(): Promise<Strike> {
+    const disk = await this.crashPoints.diskAtStrike()
+    const { shown, storage } = this.atStrike!
+    this.atStrike = null
+    this.indexedDb = await loadIndexedDb(disk)
+    this.storage = memoryStorage(storage)
+    await this.transport.drained()
+    await this.boot()
+    return { shown, commands: commandsOn(disk) }
   }
 
   // What the user sees: every object with its pending changes applied

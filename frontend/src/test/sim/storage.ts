@@ -39,7 +39,7 @@ function open(
   })
 }
 
-async function readStores(db: IDBDatabase): Promise<StoreShape[]> {
+export async function readStores(db: IDBDatabase): Promise<StoreShape[]> {
   const names = [...db.objectStoreNames]
   if (names.length === 0) {
     return []
@@ -80,7 +80,7 @@ export type DatabaseDump = {
   stores: StoreShape[]
 }
 
-async function dumpDatabase(
+export async function dumpDatabase(
   factory: IDBFactory,
   name: string
 ): Promise<DatabaseDump> {
