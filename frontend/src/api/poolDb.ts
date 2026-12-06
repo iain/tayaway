@@ -88,33 +88,29 @@ function getDb(): Promise<IDBPDatabase<PoolCacheDB>> {
     dbPromise = openDB<PoolCacheDB>('tayaway-pool-cache', 4, {
       upgrade(db, oldVersion, _newVersion, tx) {
         if (oldVersion < 1) {
-          const store = db.createObjectStore('objects', { keyPath: 'key' })
-          store.createIndex('objectType', 'objectType')
+          db.createObjectStore('objects', { keyPath: 'key' })
           db.createObjectStore('meta', { keyPath: 'key' })
         }
         if (oldVersion < 2) {
           db.createObjectStore('pendingUpdates', { keyPath: 'key' })
         }
+        const objectsStore = tx.objectStore('objects')
         if (oldVersion < 3) {
           // Multi-workspace cache: old entries lack `scope` and use a
           // non-scoped key format. Wipe them and create the new index.
-          const objectsStore = tx.objectStore('objects')
           objectsStore.clear()
           objectsStore.createIndex('scope', 'scope')
           tx.objectStore('meta').clear()
           tx.objectStore('pendingUpdates').clear()
         }
-        if (oldVersion < 4) {
-          // Hydration loads one (scope, objectType) bucket at a time; the
-          // standalone `objectType` index would force a full-scope scan
-          // plus filter. Replace it with a compound index so each load
-          // is a single tight seek.
-          const objectsStore = tx.objectStore('objects')
-          if (objectsStore.indexNames.contains('objectType')) {
-            objectsStore.deleteIndex('objectType')
-          }
-          objectsStore.createIndex('scopeAndType', ['scope', 'objectType'])
+        // Versions 1-3 had a standalone `objectType` index. Hydration loads
+        // one (scope, objectType) bucket at a time; that index would force
+        // a full-scope scan plus filter. The compound index makes each
+        // load a single tight seek.
+        if (oldVersion >= 1) {
+          objectsStore.deleteIndex('objectType')
         }
+        objectsStore.createIndex('scopeAndType', ['scope', 'objectType'])
       },
     })
   }
@@ -129,7 +125,6 @@ export async function saveObjects(
   scope: Scope,
   objects: PoolObject[]
 ): Promise<void> {
-  if (objects.length === 0) return
   const db = await getDb()
   const tx = db.transaction('objects', 'readwrite')
   for (const obj of objects) {
@@ -148,7 +143,6 @@ export async function removeObjects(
   scope: Scope,
   entries: { objectType: string; id: string }[]
 ): Promise<void> {
-  if (entries.length === 0) return
   const db = await getDb()
   const tx = db.transaction('objects', 'readwrite')
   for (const entry of entries) {
@@ -167,18 +161,6 @@ export async function savePendingUpdates(
     tx.store.put({ key, updates })
   }
   await tx.done
-}
-
-export async function loadPendingUpdates(): Promise<
-  Map<string, PendingUpdate[]>
-> {
-  const db = await getDb()
-  const stored = await db.getAll('pendingUpdates')
-  const map = new Map<string, PendingUpdate[]>()
-  for (const entry of stored) {
-    map.set(entry.key, entry.updates)
-  }
-  return map
 }
 
 /**
