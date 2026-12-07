@@ -11,10 +11,14 @@
     "src/api/commandDb.ts",
     "src/api/poolDb.ts",
     "src/api/poolPersistence.ts",
+    "src/components/sync/syncStatusText.ts",
+    "src/composables/useCollectionReady.ts",
     "src/composables/useMutation.ts",
+    "src/composables/useOnlineOnly.ts",
     "src/composables/useUndoDelete.ts",
     "src/stores/commandQueue.ts",
     "src/stores/objectPool.ts",
+    "src/stores/syncStatus.ts",
     "src/stores/websocket.ts",
     "src/utils/once.ts"
   ],
@@ -30,5 +34,6 @@
     "break": null
   },
   "incremental": true,
-  "incrementalFile": "../tmp/stryker/incremental.json"
+  "incrementalFile": "../tmp/stryker/incremental.json",
+  "disableBail": true
 }

@@ -1,10 +1,16 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { ref } from 'vue'
 import BaseModal from '@/components/common/BaseModal.vue'
 import AppButton from '@/components/common/AppButton.vue'
 import TimeAnchor from '@/components/common/TimeAnchor.vue'
 import { useSyncStatusStore } from '@/stores/syncStatus'
 import { useCommandQueueStore } from '@/stores/commandQueue'
+import {
+  connectionLabel,
+  describeChange,
+  changeState,
+  progressText,
+} from '@/components/sync/syncStatusText'
 
 // What the user can see about sync (doc/sync/spec.md, "Never surprised"):
 // the connection, whether what's shown may be out of date, every change
@@ -16,32 +22,6 @@ const emit = defineEmits<{ close: [] }>()
 const status = useSyncStatusStore()
 const queue = useCommandQueueStore()
 
-const connectionLabel = computed(() => {
-  if (status.connection === 'offline') return 'Offline'
-  if (status.connection === 'degraded') return 'Connection is poor'
-  return 'Connected'
-})
-
-function describe(change: { label: string | null; method: string }): string {
-  const what = change.label ?? 'change'
-  if (change.method === 'POST') return `New ${what}`
-  if (change.method === 'DELETE') return `Deleted ${what}`
-  return `Changed ${what}`
-}
-
-function stateText(change: {
-  state: string
-  stuck: boolean
-  held: boolean
-  contested?: boolean
-}): string {
-  if (change.held) return 'can still be undone'
-  if (change.contested) return 'not certain until saved'
-  if (change.stuck) return 'not getting through, still trying'
-  if (change.state === 'queued') return 'waiting to be sent'
-  return 'being saved'
-}
-
 // For a bug report (SYNC-G-1105): no change content, only sync state
 const copied = ref(false)
 async function copyDiagnostics(): Promise<void> {
@@ -50,12 +30,6 @@ async function copyDiagnostics(): Promise<void> {
   )
   copied.value = true
 }
-
-const progressText = computed(() => {
-  const progress = queue.progress
-  if (!progress) return null
-  return `Sending ${Math.min(progress.done + 1, progress.total)} of ${progress.total}`
-})
 </script>
 
 <template>
@@ -63,7 +37,9 @@ const progressText = computed(() => {
     <section class="space-y-4 text-sm" data-testid="sync-status-panel">
       <div class="flex items-center justify-between gap-3">
         <div>
-          <p class="text-ink font-medium">{{ connectionLabel }}</p>
+          <p class="text-ink font-medium">
+            {{ connectionLabel(status.connection) }}
+          </p>
           <p v-if="status.lastContactAt" class="text-ink-muted text-xs">
             <TimeAnchor :at="new Date(status.lastContactAt).toISOString()">
               Last heard from the server
@@ -94,8 +70,8 @@ const progressText = computed(() => {
         All changes are saved.
       </p>
 
-      <p v-if="progressText" class="text-ink-muted text-xs">
-        {{ progressText }}
+      <p v-if="queue.progress" class="text-ink-muted text-xs">
+        {{ progressText(queue.progress) }}
       </p>
 
       <div v-if="queue.pendingList.length > 0">
@@ -106,8 +82,8 @@ const progressText = computed(() => {
             :key="change.id"
             class="text-ink"
           >
-            {{ describe(change) }}
-            <span class="text-ink-muted">· {{ stateText(change) }}</span>
+            {{ describeChange(change) }}
+            <span class="text-ink-muted">· {{ changeState(change) }}</span>
           </li>
         </ul>
       </div>
@@ -117,7 +93,7 @@ const progressText = computed(() => {
         <ul class="mt-1 space-y-3">
           <li v-for="rejection in queue.rejections" :key="rejection.id">
             <p class="text-ink">
-              {{ describe(rejection) }} couldn't be saved:
+              {{ describeChange(rejection) }} couldn't be saved:
               {{ rejection.reason }}
             </p>
             <div class="mt-1 flex gap-2">
