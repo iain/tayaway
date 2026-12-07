@@ -10,8 +10,7 @@ export function useCollectionReady(
 ): ComputedRef<boolean> {
   const socket = useWebSocketStore()
   const workspaces = useWorkspaceStore()
-  return computed(() => {
-    const id = workspaces.currentWorkspaceId
-    return id !== null && socket.isComplete(`workspace:${id}`, objectType)
-  })
+  return computed(() =>
+    socket.isComplete(`workspace:${workspaces.currentWorkspaceId}`, objectType)
+  )
 }

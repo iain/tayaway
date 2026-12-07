@@ -147,6 +147,59 @@ describe('syncStatus store', () => {
       expect(status.connection).toBe('connected')
     })
 
+    it('[SYNC-G-1002] is connected at the slow threshold and without a measurement', async () => {
+      const status = useSyncStatusStore()
+      const socket = useWebSocketStore()
+      socket.roundTripMs = 3_000
+      await nextTick()
+      expect(status.connection).toBe('connected')
+
+      socket.roundTripMs = null
+      await nextTick()
+      expect(status.connection).toBe('connected')
+    })
+
+    async function degradeAndRecover(): Promise<void> {
+      const socket = useWebSocketStore()
+      socket.roundTripMs = 5_000
+      await nextTick()
+      socket.roundTripMs = 100
+      await nextTick()
+    }
+
+    it('[SYNC-G-1010] starts the hold again when it degrades during one', async () => {
+      const status = useSyncStatusStore()
+      await degradeAndRecover()
+      await vi.advanceTimersByTimeAsync(5_000)
+      useWebSocketStore().roundTripMs = 5_000
+      await nextTick()
+      await vi.advanceTimersByTimeAsync(1_000)
+      useWebSocketStore().roundTripMs = 100
+      await nextTick()
+
+      // A flap, so this hold lasts 20 seconds
+      await vi.advanceTimersByTimeAsync(19_000)
+      expect(status.connection).toBe('degraded')
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(status.connection).toBe('connected')
+    })
+
+    it('[SYNC-G-1010] holds for the usual time again after five calm minutes', async () => {
+      const status = useSyncStatusStore()
+      await degradeAndRecover()
+      await vi.advanceTimersByTimeAsync(10_000)
+      await degradeAndRecover()
+      await vi.advanceTimersByTimeAsync(20_000)
+      expect(status.connection).toBe('connected')
+
+      // Five minutes after the last degradation, to the millisecond
+      await vi.advanceTimersByTimeAsync(5 * 60_000 - 20_000)
+      await degradeAndRecover()
+
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(status.connection).toBe('connected')
+    })
+
     it('[SYNC-G-1002] retries at once when asked', () => {
       const status = useSyncStatusStore()
 
@@ -169,6 +222,33 @@ describe('syncStatus store', () => {
       // The drain failed and the retry isn't armed yet
       commands.isProcessing = false
       await nextTick()
+      expect(status.showPendingPill).toBe(true)
+    })
+
+    it('shows queued work while offline', async () => {
+      const status = useSyncStatusStore()
+      useCommandQueueStore().pendingCount = 1
+      useWebSocketStore().state = 'disconnected'
+      await nextTick()
+
+      expect(status.showPendingPill).toBe(true)
+    })
+
+    it('[SYNC-G-601] shows a failed change, even with nothing pending', async () => {
+      const status = useSyncStatusStore()
+      useCommandQueueStore().rejections = [{ id: 'r' }]
+      await nextTick()
+
+      expect(status.showPendingPill).toBe(true)
+    })
+
+    it('[SYNC-G-110] shows a stuck change while online', async () => {
+      const status = useSyncStatusStore()
+      const commands = useCommandQueueStore()
+      commands.pendingCount = 2
+      commands.pendingList = [{ stuck: false }, { stuck: true }]
+      await nextTick()
+
       expect(status.showPendingPill).toBe(true)
     })
 
@@ -207,6 +287,17 @@ describe('syncStatus store', () => {
       expect(status.hasPendingChanges).toBe(false)
     })
 
+    it.each([
+      ['queued', { pendingCount: 1 }],
+      ['awaiting confirmation', { awaitingCount: 1 }],
+    ])('has pending changes while one is %s', async (_what, counts) => {
+      const status = useSyncStatusStore()
+      Object.assign(useCommandQueueStore(), counts)
+      await nextTick()
+
+      expect(status.hasPendingChanges).toBe(true)
+    })
+
     it('may be out of date when a change could not be applied', async () => {
       const status = useSyncStatusStore()
       useWebSocketStore().possiblyStale = true
@@ -235,6 +326,32 @@ describe('syncStatus store', () => {
       await nextTick()
 
       expect(status.everythingSaved).toBe(false)
+    })
+
+    it('does not hold the moment the socket drops', () => {
+      const status = useSyncStatusStore()
+
+      useWebSocketStore().state = 'disconnected'
+
+      expect(status.everythingSaved).toBe(false)
+    })
+
+    it('can be waited for when it already holds', async () => {
+      await expect(
+        useSyncStatusStore().waitUntilSaved()
+      ).resolves.toBeUndefined()
+    })
+
+    it('is waited for until it holds', async () => {
+      const status = useSyncStatusStore()
+      useCommandQueueStore().pendingCount = 1
+      await nextTick()
+      let resolved = false
+
+      void status.waitUntilSaved().then(() => (resolved = true))
+      await vi.advanceTimersByTimeAsync(0)
+
+      expect(resolved).toBe(false)
     })
 
     it('can be waited for', async () => {
@@ -311,6 +428,11 @@ describe('syncStatus store', () => {
       await status.checkStorage()
 
       expect(status.storageAtRisk).toBe(true)
+      expect(toasts.showError).not.toHaveBeenCalled()
+    })
+
+    it('assumes storage is safe until checked', () => {
+      expect(useSyncStatusStore().storageAtRisk).toBe(false)
     })
 
     it('tells the user when the device deleted unsent changes', async () => {
@@ -355,6 +477,42 @@ describe('syncStatus store', () => {
       expect(status.objectState('event', 'evt-1').changedByOthers).toBe(false)
     })
 
+    it('counts a change made the moment the user looked as seen', () => {
+      const status = useSyncStatusStore()
+      status.markViewed('event', 'evt-1')
+      useWebSocketStore().changedBy = {
+        'evt-1': { userId: 'them', at: Date.now() },
+      }
+
+      expect(status.objectState('event', 'evt-1').changedByOthers).toBe(false)
+    })
+
+    it('remembers what the user looked at on this device', () => {
+      useSyncStatusStore().markViewed('event', 'evt-1')
+      setActivePinia(createPinia())
+      useWebSocketStore().changedBy = {
+        'evt-1': { userId: 'them', at: Date.now() - 1000 },
+      }
+
+      expect(
+        useSyncStatusStore().objectState('event', 'evt-1').changedByOthers
+      ).toBe(false)
+      expect(
+        JSON.parse(localStorage.getItem('tayaway_last_viewed') ?? '{}')
+      ).toEqual({ 'event:evt-1': Date.now() })
+    })
+
+    it('starts afresh when what it remembered is unreadable', () => {
+      localStorage.setItem('tayaway_last_viewed', '{not json')
+      useWebSocketStore().changedBy = {
+        'evt-1': { userId: 'them', at: Date.now() },
+      }
+
+      expect(
+        useSyncStatusStore().objectState('event', 'evt-1').changedByOthers
+      ).toBe(true)
+    })
+
     it("doesn't count the user's own changes", () => {
       const status = useSyncStatusStore()
       useWebSocketStore().changedBy = {
@@ -381,6 +539,29 @@ describe('syncStatus store', () => {
       ).toBe(true)
       useCommandQueueStore().pendingList = []
     })
+
+    it('says nothing is contested by changes to other objects', () => {
+      useCommandQueueStore().pendingList = [
+        { objectType: 'choreAssignment', objectId: 'ca-1', contested: false },
+        { objectType: 'choreAssignment', objectId: 'ca-2', contested: true },
+        { objectType: 'event', objectId: 'ca-1', contested: true },
+      ]
+
+      expect(
+        useSyncStatusStore().objectState('choreAssignment', 'ca-1').contested
+      ).toBe(false)
+    })
+
+    it('finds the contested change among others', () => {
+      useCommandQueueStore().pendingList = [
+        { objectType: 'choreAssignment', objectId: 'ca-2', contested: true },
+        { objectType: 'choreAssignment', objectId: 'ca-1', contested: true },
+      ]
+
+      expect(
+        useSyncStatusStore().objectState('choreAssignment', 'ca-1').contested
+      ).toBe(true)
+    })
   })
 
   describe('[SYNC-G-1001] per object', () => {
@@ -399,6 +580,24 @@ describe('syncStatus store', () => {
         pending: false,
         failed: true,
       })
+    })
+
+    it('tells failed changes apart by type and id', () => {
+      const status = useSyncStatusStore()
+      useCommandQueueStore().rejections = [
+        { id: 'r1', objectType: 'expense', objectId: 'evt-1' },
+        { id: 'r2', objectType: 'event', objectId: 'evt-2' },
+      ]
+
+      expect(status.objectState('event', 'evt-1').failed).toBe(false)
+      expect(status.objectState('event', 'evt-2').failed).toBe(true)
+    })
+
+    it('says when the server was last heard from', () => {
+      const status = useSyncStatusStore()
+      useWebSocketStore().lastContactAt = 1234
+
+      expect(status.lastContactAt).toBe(1234)
     })
   })
 })

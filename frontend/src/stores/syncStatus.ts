@@ -22,6 +22,7 @@ const MAX_HOLD_MS = 60_000
 // A degradation within this long of the last one counts as a flap
 const FLAP_WINDOW_MS = 5 * 60_000
 
+// Stryker disable next-line StringLiteral: set at load, before a mutant is active; the spec's "remembers" test kills it
 const LAST_VIEWED_KEY = 'tayaway_last_viewed'
 
 function readLastViewed(): Record<string, number> {
@@ -35,6 +36,7 @@ function readLastViewed(): Record<string, number> {
   }
 }
 
+// Stryker disable next-line StringLiteral: the id only tells stores apart
 export const useSyncStatusStore = defineStore('syncStatus', () => {
   const socket = useWebSocketStore()
   const queue = useCommandQueueStore()
@@ -42,38 +44,28 @@ export const useSyncStatusStore = defineStore('syncStatus', () => {
   // What the measurements say right now, before the hold
   const measured = computed<ConnectionQuality>(() => {
     if (socket.state !== 'authenticated') return 'offline'
-    const slow =
-      socket.roundTripMs !== null && socket.roundTripMs > SLOW_ROUND_TRIP_MS
+    const slow = (socket.roundTripMs ?? 0) > SLOW_ROUND_TRIP_MS
     if (slow || queue.retryScheduled) return 'degraded'
     return 'connected'
   })
 
   const connection = ref<ConnectionQuality>(measured.value)
   let holdMs = HOLD_MS
-  let lastDegradedAt: number | null = null
-  let holdTimer: ReturnType<typeof setTimeout> | null = null
+  let lastDegradedAt = -Infinity
+  let holdTimer: ReturnType<typeof setTimeout> | undefined
 
-  function cancelHold(): void {
-    if (holdTimer !== null) {
-      clearTimeout(holdTimer)
-      holdTimer = null
-    }
-  }
-
-  // Worse is shown at once (SYNC-G-1010); better only after the hold
+  // Worse is shown at once (SYNC-G-1010); better only after the hold. Any
+  // change of measured quality is to or from connected, so a recovery
+  // always follows a worse quality, which cancelled any earlier hold.
   watch(measured, (quality) => {
     if (quality === 'connected') {
-      if (connection.value !== 'connected' && holdTimer === null) {
-        holdTimer = setTimeout(() => {
-          holdTimer = null
-          if (measured.value === 'connected') connection.value = 'connected'
-        }, holdMs)
-      }
+      holdTimer = setTimeout(() => {
+        connection.value = 'connected'
+      }, holdMs)
     } else {
-      cancelHold()
+      clearTimeout(holdTimer)
       const now = Date.now()
-      const flapped =
-        lastDegradedAt !== null && now - lastDegradedAt < FLAP_WINDOW_MS
+      const flapped = now - lastDegradedAt < FLAP_WINDOW_MS
       if (flapped) {
         holdMs = Math.min(holdMs * 2, MAX_HOLD_MS)
       } else {
@@ -102,6 +94,7 @@ export const useSyncStatusStore = defineStore('syncStatus', () => {
   // reconnecting and replaying), and hiding then would replay the
   // enter animation on every attempt. Failed and stuck changes always
   // show: they need the user (SYNC-G-601, SYNC-G-110).
+  // Stryker disable next-line BooleanLiteral: the watchEffect sets it at once
   const showPendingPill = ref(false)
   watchEffect(() => {
     const needsUser =
@@ -141,14 +134,11 @@ export const useSyncStatusStore = defineStore('syncStatus', () => {
     return new Promise((resolve) => {
       if (everythingSaved.value) {
         resolve()
-        return
+      } else {
+        // It starts out false, so its first change is to true.
+        // Stryker disable next-line ObjectLiteral,BooleanLiteral: resolving twice does nothing
+        watch(everythingSaved, () => resolve(), { once: true })
       }
-      const stop = watch(everythingSaved, (saved) => {
-        if (saved) {
-          stop()
-          resolve()
-        }
-      })
     })
   }
 
