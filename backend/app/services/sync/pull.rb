@@ -51,7 +51,7 @@ module Sync
 
       def workspace_membership(scope, user_id)
         workspace_id = scope[WORKSPACE_SCOPE, 1]
-        WorkspaceMembership.find_by_workspace_and_user(workspace_id, user_id) if workspace_id
+        WorkspaceMembership.find_by_workspace_and_user(workspace_id, user_id)
       end
 
       def read(scope, cursor, membership, client_id, now, verify)

@@ -43,20 +43,28 @@ module Sync
         removed, changed = changes.partition { |c| c.fetch(:op) == "delete" }
         pool = PoolSerializer.new(membership: membership)
         # evilution:equivalent: map! and flat_map give the same on partition's fresh array of hashes
-        deleted = removed.map { |c| deletion(c.fetch(:object_type), c.fetch(:object_id)) }
+        deleted = removed.map do |c|
+          deletion(c.fetch(:object_type), c.fetch(:object_id))
+        end
 
+        by_type = changed.group_by { |c| c.fetch(:object_type) }
         # evilution:equivalent: the order types are added in, and each's return value, are immaterial
-        changed.group_by { |c| c.fetch(:object_type) }.each do |object_type, upserts|
+        by_type.each do |object_type, upserts|
           model = Object.const_get(ObjectRegistry::BY_KEY.fetch(object_type).model)
           # evilution:equivalent: map! and flat_map give the same on group_by's fresh array of ids
-          ids = upserts.map { |c| c.fetch(:object_id) }
+          ids = upserts.map do |c|
+            c.fetch(:object_id)
+          end
           # In one snapshot a deleted row's deletion entry is visible with
           # it, so rows are only missing outside REPEATABLE READ, for a
           # deletion numbered after `to` that the next catch-up sends.
           rows, left_out = model.find_many(ids).partition { |row| synced?(model, row) }
           pool.add(object_type, rows)
           # evilution:equivalent: map! and flat_map give the same on partition's fresh array of hashes
-          deleted.concat(left_out.map { |row| deletion(object_type, row.id) })
+          left_out_deletions = left_out.map do |row|
+            deletion(object_type, row.id)
+          end
+          deleted.concat(left_out_deletions)
         end
 
         { from: after, to: to, objects: pool.to_a, deleted: deleted, mutations: mutations_of(changes),
@@ -93,9 +101,14 @@ module Sync
 
       def mutations_of(changes)
         # evilution:equivalent: filter is select
-        made = changes.select { |c| c.fetch(:client_id) }
+        made = changes.select do |c|
+          c.fetch(:client_id)
+        end
         # evilution:equivalent: map! and flat_map give the same on select's fresh array of hashes
-        made.map { |c| { clientId: c.fetch(:client_id), mutationId: c.fetch(:mutation_id) } }.uniq
+        mutations = made.map do |c|
+          { clientId: c.fetch(:client_id), mutationId: c.fetch(:mutation_id) }
+        end
+        mutations.uniq
       end
     end
   end

@@ -301,13 +301,15 @@ RSpec.describe Sync::Pull do
       DB.run("SET LOCAL sync.mutation_id = '#{mutation_id}'")
     end
 
+    # Mutation 7 comes first in the log and by object id, so it reads first
+    # however the database scans the entries
     it "are only this client's, each once, in order" do
       cursor = pull(nil)[:to]
       as_client(client_id, 7)
-      TestFactories.task_list(workspace: workspace, user: user)
-      TestFactories.task_list(workspace: workspace, user: user)
+      TestFactories.task_list(workspace: workspace, user: user, id: "00000000-0000-4000-8000-000000000001")
+      TestFactories.task_list(workspace: workspace, user: user, id: "00000000-0000-4000-8000-000000000002")
       as_client(client_id, 2)
-      TestFactories.task_list(workspace: workspace, user: user)
+      TestFactories.task_list(workspace: workspace, user: user, id: "ffffffff-ffff-4fff-bfff-ffffffffffff")
       as_client(SecureRandom.uuid, 3)
       TestFactories.task_list(workspace: workspace, user: user)
 
