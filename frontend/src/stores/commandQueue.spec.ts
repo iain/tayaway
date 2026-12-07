@@ -1200,6 +1200,114 @@ describe('commandQueue store', () => {
     })
   })
 
+  // A reset (sign-out, another user signing in) starts a new session; a
+  // request the old one still had in flight must not settle into it
+  describe('[SYNC-G-115] a reset while a direct request is in flight', () => {
+    async function inFlightThenReset() {
+      const store = useCommandQueueStore()
+      let settle!: (outcome: 'ok' | 'rejected') => void
+      mockedApi.post.mockReturnValueOnce(
+        new Promise((resolve, reject) => {
+          settle = (outcome) => {
+            if (outcome === 'ok') {
+              resolve(okResponse(null))
+            } else {
+              reject({ status: 422, message: 'Nope' })
+            }
+          }
+        })
+      )
+      const old = store.enqueue('POST', '/api/events', {}).catch(() => {})
+      await vi.mocked(addCommand).mock.results[0]!.value
+      await store.reset()
+      mockedApi.post.mockReturnValueOnce(new Promise(() => {}))
+      void store.enqueue('POST', '/api/events', {}).catch(() => {})
+      await vi.waitFor(() => expect(store.pendingCount).toBe(1))
+      return { store, old, settle }
+    }
+
+    it("keeps the new session's count when the old request succeeds", async () => {
+      const { store, old, settle } = await inFlightThenReset()
+
+      settle('ok')
+      await old
+
+      expect(store.pendingCount).toBe(1)
+    })
+
+    it("stops a drain from sending the old session's other commands", async () => {
+      const store = useCommandQueueStore()
+      const command = (id: string) => ({
+        id,
+        method: 'POST' as const,
+        path: '/api/events',
+        body: {},
+        createdAt: 1,
+      })
+      vi.mocked(getPendingCommands).mockResolvedValueOnce([
+        command('old-1'),
+        command('old-2'),
+      ])
+      let settle!: (v: ApiResponse<unknown>) => void
+      mockedApi.post.mockReturnValueOnce(
+        new Promise((resolve) => {
+          settle = resolve
+        })
+      )
+      const drain = store.processQueue()
+      await vi.waitFor(() => expect(mockedApi.post).toHaveBeenCalledTimes(1))
+
+      await store.reset()
+      settle(okResponse(null))
+      await drain
+
+      expect(mockedApi.post).toHaveBeenCalledTimes(1)
+      expect(store.pendingCount).toBe(0)
+    })
+
+    it('leaves a drain of the new session running', async () => {
+      const store = useCommandQueueStore()
+      vi.mocked(getPendingCommands).mockResolvedValueOnce([
+        {
+          id: 'old-1',
+          method: 'POST' as const,
+          path: '/api/events',
+          body: {},
+          createdAt: 1,
+        },
+      ])
+      let settle!: (v: ApiResponse<unknown>) => void
+      mockedApi.post.mockReturnValueOnce(
+        new Promise((resolve) => {
+          settle = resolve
+        })
+      )
+      const oldDrain = store.processQueue()
+      await vi.waitFor(() => expect(mockedApi.post).toHaveBeenCalledTimes(1))
+      await store.reset()
+      mockedApi.post.mockReturnValueOnce(new Promise(() => {}))
+      void store.enqueue('POST', '/api/events', {}).catch(() => {})
+      await vi.waitFor(() => expect(mockedApi.post).toHaveBeenCalledTimes(2))
+      vi.mocked(getPendingCommands).mockResolvedValue([])
+      void store.processQueue()
+
+      settle(okResponse(null))
+      await oldDrain
+
+      expect(store.pendingCount).toBe(1)
+    })
+
+    it('records no rejection for the old session', async () => {
+      const { store, old, settle } = await inFlightThenReset()
+
+      settle('rejected')
+      await old
+
+      expect(store.pendingCount).toBe(1)
+      expect(store.rejections).toEqual([])
+    })
+  })
+
   // A fetch blip too short to drop the WebSocket queues a command that no
   // reconnect will ever replay — the queue must retry on its own while the
   // socket stays healthy.

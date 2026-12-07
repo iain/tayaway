@@ -750,6 +750,9 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   // them: replaying one duplicates the request and double-decrements
   // pendingCount when both paths succeed.
   const inFlightCommandIds = new Set<string>()
+  // Bumped by a reset: a direct request sent before it belongs to the old
+  // session and settles nothing in the new one (SYNC-G-115)
+  let session = 0
   // A drain asked for while a direct request was in flight runs after it
   let drainAfterInFlight = false
   // The latest mutation this client has an outcome for, acknowledged on
@@ -803,17 +806,15 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     // last one it processed as done, so a change that overtook an earlier
     // one would make the earlier one look like a duplicate. Anything
     // queued, draining or in flight goes first (SYNC-G-401).
-    if (
-      pendingCount.value - heldCount() > 1 ||
-      isProcessing.value ||
-      inFlightCommandIds.size > 0
-    ) {
+    // A command in flight is still pending, so it counts here too.
+    if (pendingCount.value - heldCount() > 1 || isProcessing.value) {
       void processQueue()
       throw new CommandQueuedError()
     }
 
     inFlightCommandIds.add(commandId)
     setState(commandId, 'sent')
+    const sentIn = session
 
     let options: SendOptions | undefined
     try {
@@ -829,6 +830,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
         options,
         workspaceId
       )
+      if (sentIn !== session) return response
       settled(options)
       await removeCommand(commandId)
       pendingCount.value--
@@ -840,6 +842,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       void refreshPending()
       return response
     } catch (e) {
+      if (sentIn !== session) throw e
       if (isRetryableError(e)) {
         failedAttempt(commandId)
         scheduleRetry(retryAfterMsOf(e))
@@ -959,6 +962,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       return
     }
     isProcessing.value = true
+    const drainedIn = session
 
     // Human labels of rolled-back optimistic changes plus a count of failed
     // commands that had no rollback linkage, accumulated across the whole
@@ -999,6 +1003,8 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
           // frames and handle user input during a long offline replay.
           await new Promise<void>((r) => setTimeout(r, 0))
           const options = await sendOptionsFor(command)
+          // A reset started another session: the rest isn't its to send
+          if (drainedIn !== session) break
           setState(command.id, 'sent')
           try {
             const response = await executeRequest(
@@ -1008,6 +1014,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
               options,
               command.workspaceId
             )
+            if (drainedIn !== session) break
             settled(options)
             clearPendingDestroysFor(command.optimistic)
             // Stryker disable next-line CallExpression: attempts are read only for rows still queued
@@ -1020,6 +1027,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
             advanceProgress()
             sent++
           } catch (e) {
+            if (drainedIn !== session) break
             if (isAuthError(e)) {
               // Session expired — keep commands, redirect to login
               authFailed = true
@@ -1071,10 +1079,16 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
             }
           }
         }
-      } while (retryRequested.value)
+      } while (retryRequested.value && drainedIn === session)
     } catch {
       // Unexpected error escaped the inner loop — resync to avoid drift
     } finally {
+      if (drainedIn === session) {
+        await finishDrain()
+      }
+    }
+
+    async function finishDrain(): Promise<void> {
       // Notify from the finally so an unexpected error later in the drain
       // can't suppress the toast for rollbacks that already happened.
       if (failedRollbacks.length > 0 || unlinkedFailures > 0) {
@@ -1117,6 +1131,8 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   }
 
   function $reset(): void {
+    session++
+    inFlightCommandIds.clear()
     pendingCount.value = 0
     isProcessing.value = false
     clearTimeout(releaseTimer)

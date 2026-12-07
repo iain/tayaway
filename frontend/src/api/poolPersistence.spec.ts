@@ -501,6 +501,53 @@ describe('poolPersistence — multi-workspace scope routing', () => {
     )
   })
 
+  // The socket store keeps a sync time only for workspaces
+  it.each([
+    [
+      'saveSyncedAt',
+      Scope.workspace('ws-1'),
+      'Failed to persist syncedAt to IndexedDB',
+    ],
+    [
+      'saveCursor',
+      Scope.personal(),
+      'Failed to persist the sync cursor to IndexedDB',
+    ],
+  ] as const)(
+    'logs a %s that fails, without throwing',
+    async (save, scope, message) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const failure = new Error('quota exceeded')
+      vi.mocked(poolDb[save]).mockRejectedValueOnce(failure)
+      vi.mocked(useWebSocketStore).mockReturnValue({
+        hasSynced: false,
+        hasCachedData: false,
+        getSyncedAt: vi.fn(() => '2026-07-12T10:00:00.000Z'),
+        getFullSyncedAt: vi.fn(() => null),
+        serverScopeOf: vi.fn(() => 'user:u1'),
+        getCursor: vi.fn(() => 'cursor-7'),
+      } as unknown as ReturnType<typeof useWebSocketStore>)
+
+      capturedHandler!({
+        type: 'import',
+        scope,
+        objects: [
+          {
+            id: 'n-1',
+            objectType: 'notification',
+            updatedAt: '2026-01-01T00:00:00.000Z',
+          } as PoolObject,
+        ],
+      })
+      await vi.advanceTimersByTimeAsync(500)
+      flushIdleCallbacks()
+      await vi.advanceTimersByTimeAsync(0)
+
+      expect(warn).toHaveBeenCalledWith(message, failure)
+      warn.mockRestore()
+    }
+  )
+
   // A message applied while the writes run moves the cursor, but its
   // objects wait for the next flush
   it('[SYNC-G-316] persists the cursor the flushed objects came with', async () => {
@@ -953,6 +1000,33 @@ describe('poolPersistence — pending overlays', () => {
   afterEach(() => {
     poolPersistence.stopPersisting()
     vi.useRealTimers()
+  })
+
+  it('logs overlays it fails to save, without throwing', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const failure = new Error('quota exceeded')
+    vi.mocked(poolDb.savePendingUpdates).mockRejectedValueOnce(failure)
+    vi.mocked(useObjectPoolStore).mockReturnValue({
+      pendingUpdates: new Map(),
+    } as unknown as ReturnType<typeof useObjectPoolStore>)
+    let handler: ((change: PoolChange) => void) | null = null
+    vi.mocked(onPoolChange).mockImplementation((h) => {
+      handler = h
+    })
+    poolPersistence.startPersisting()
+
+    handler!({
+      type: 'set',
+      scope: Scope.workspace('ws-1'),
+      object: { id: 'item-1', objectType: 'taskItem' } as PoolObject,
+    })
+    await vi.advanceTimersByTimeAsync(500)
+
+    expect(warn).toHaveBeenCalledWith(
+      'Failed to persist pending updates to IndexedDB',
+      failure
+    )
+    warn.mockRestore()
   })
 
   // The store hands out a reactive Map whose values are Vue proxies, and

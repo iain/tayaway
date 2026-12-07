@@ -171,6 +171,20 @@ describe('poolDb', () => {
   })
 
   describe('replaceScope', () => {
+    // A first load's first part brings no cursor, and the stored one no
+    // longer describes what the scope holds
+    it('drops the stored cursor when a replace brings none', async () => {
+      const ws = Scope.workspace('ws-1')
+      await poolDb.replaceScope(ws, [], 't1', 't2', {
+        serverScope: 'workspace:ws-1',
+        cursor: 'c1',
+      })
+
+      await poolDb.replaceScope(ws, [])
+
+      expect((await poolDb.loadMeta()).cursors).toEqual(new Map())
+    })
+
     it('keeps the stored sync times when a replace brings none', async () => {
       const ws = Scope.workspace('ws-1')
       await poolDb.replaceScope(ws, [], 't1', 't2')
