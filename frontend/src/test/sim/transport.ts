@@ -34,6 +34,8 @@ export function debug(line: string): void {
   }
 }
 
+export type SentReport = { kind: string }
+
 export class Transport {
   private cookie: string
   private responses: Delivery[] = []
@@ -44,14 +46,20 @@ export class Transport {
   private lastArrival = Date.now()
   private dead = false
   private writesBlocked: boolean
+  private reports: SentReport[]
   // The start of the app this transport serves; deliveries run as it
   device?: Device
 
   // With writes blocked, every request that isn't a GET fails before it
-  // reaches the server, so the server's state can't change
-  constructor(cookie: string, { blockWrites = false } = {}) {
+  // reaches the server, so the server's state can't change. The sync
+  // reports the server accepts go into `reports`.
+  constructor(
+    cookie: string,
+    { blockWrites = false, reports = [] as SentReport[] } = {}
+  ) {
     this.cookie = cookie
     this.writesBlocked = blockWrites
+    this.reports = reports
   }
 
   // Everything the history can deliver or drop now: every held response and
@@ -160,6 +168,10 @@ export class Transport {
       const cookie = cookiesOf(response)
       if (cookie) {
         this.cookie = cookie
+      }
+      if (url.pathname.endsWith('/sync/reports') && response.ok) {
+        const sent = JSON.parse(String(init.body)) as { reports: SentReport[] }
+        this.reports.push(...sent.reports)
       }
       answer = {
         status: response.status,

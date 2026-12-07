@@ -1,6 +1,7 @@
 // Generated histories of one user's device against the real server: the
-// user edits task lists while the network delivers, drops and breaks, and
-// the app crashes, when quiet or just before any IndexedDB transaction.
+// user edits task lists and leaves and returns to the app while the network
+// delivers, drops and breaks, extra pulls overlap, and the app crashes,
+// when quiet or just before any IndexedDB transaction.
 // See doc/sync/test-framework.md.
 import { describe, expect, it } from 'vitest'
 import fc from 'fast-check'
@@ -10,19 +11,33 @@ import type { StoredCommand } from '@/api/commandDb'
 import { SimClient } from './client'
 import { debug } from './transport'
 import { scopeState, signUp } from './server'
+import { hideAndShow } from './setup'
 
 const RUNS = Number(process.env.SIM_RUNS ?? 15)
 // A run taking longer has hung; fast-check counts that as a failure
 const RUN_TIMEOUT_MS = 20_000
 const POOL_CACHE = 'tayaway-pool-cache'
 
+// What the network and the app's own triggers do, which may happen at once
+type Event =
+  | { kind: 'deliver'; pick: number }
+  | { kind: 'drop'; pick: number }
+  | { kind: 'break' }
+  // SYNC-G-320: another pull of the workspace while others may be in
+  // flight, as a late confirmation starts
+  | { kind: 'pull' }
+  // The user leaves the app, which flushes the cache, and comes back, which
+  // pulls or reconnects
+  | { kind: 'hide' }
+
 type Step =
   | { kind: 'create'; name: string }
   | { kind: 'rename'; pick: number; name: string }
   | { kind: 'delete'; pick: number }
-  | { kind: 'deliver'; pick: number }
-  | { kind: 'drop'; pick: number }
-  | { kind: 'break' }
+  | Event
+  // SYNC-G-320: events with no time between them, so the work one starts
+  // (a flush, a pull) is still running when the next comes
+  | { kind: 'together'; events: Event[] }
   | { kind: 'crash' }
   // Arms a crash that strikes just before the app's next IndexedDB
   // transaction but `after`, in whatever step that comes
@@ -54,6 +69,23 @@ const nameArb = fc
   .filter((name) => name.trim().length > 0)
 const pickArb = fc.nat({ max: 20 })
 
+const eventArb: fc.Arbitrary<Event> = fc.oneof(
+  {
+    weight: 4,
+    arbitrary: fc.record({
+      kind: fc.constant('deliver' as const),
+      pick: pickArb,
+    }),
+  },
+  {
+    weight: 1,
+    arbitrary: fc.record({ kind: fc.constant('drop' as const), pick: pickArb }),
+  },
+  { weight: 1, arbitrary: fc.constant({ kind: 'break' as const }) },
+  { weight: 2, arbitrary: fc.constant({ kind: 'pull' as const }) },
+  { weight: 1, arbitrary: fc.constant({ kind: 'hide' as const }) }
+)
+
 const stepArb: fc.Arbitrary<Step> = fc.oneof(
   {
     weight: 3,
@@ -77,18 +109,14 @@ const stepArb: fc.Arbitrary<Step> = fc.oneof(
       pick: pickArb,
     }),
   },
+  { weight: 9, arbitrary: eventArb },
   {
-    weight: 4,
+    weight: 2,
     arbitrary: fc.record({
-      kind: fc.constant('deliver' as const),
-      pick: pickArb,
+      kind: fc.constant('together' as const),
+      events: fc.array(eventArb, { minLength: 2, maxLength: 3 }),
     }),
   },
-  {
-    weight: 1,
-    arbitrary: fc.record({ kind: fc.constant('drop' as const), pick: pickArb }),
-  },
-  { weight: 1, arbitrary: fc.constant({ kind: 'break' as const }) },
   { weight: 1, arbitrary: fc.constant({ kind: 'crash' as const }) },
   {
     weight: 3,
@@ -222,6 +250,26 @@ function act(
   return null
 }
 
+function isEvent(step: Step): step is Event {
+  return ['deliver', 'drop', 'break', 'pull', 'hide'].includes(step.kind)
+}
+
+function happen(client: SimClient, workspaceId: string, event: Event): void {
+  if (event.kind === 'deliver') {
+    picked(client.transport.pending, event.pick)?.deliver()
+  } else if (event.kind === 'drop') {
+    picked(client.transport.pending, event.pick)?.drop()
+  } else if (event.kind === 'break') {
+    client.transport.breakSockets()
+  } else if (event.kind === 'pull') {
+    client.run(() =>
+      client.app.websocket.pullScope(Scope.workspace(workspaceId))
+    )
+  } else {
+    hideAndShow()
+  }
+}
+
 // An edit counts as accepted once it shows, which the app does only once it
 // has stored the command (SYNC-G-101). Where a crash struck in the middle
 // of a step, its edit is accepted if it showed then, and may land if it was
@@ -233,12 +281,12 @@ async function run(
   step: Step
 ): Promise<void> {
   let edit: Edit | null = null
-  if (step.kind === 'deliver') {
-    picked(client.transport.pending, step.pick)?.deliver()
-  } else if (step.kind === 'drop') {
-    picked(client.transport.pending, step.pick)?.drop()
-  } else if (step.kind === 'break') {
-    client.transport.breakSockets()
+  if (step.kind === 'together') {
+    for (const event of step.events) {
+      happen(client, workspaceId, event)
+    }
+  } else if (isEvent(step)) {
+    happen(client, workspaceId, step)
   } else if (step.kind === 'crash') {
     await client.crash()
   } else if (step.kind === 'crashSoon') {
@@ -277,7 +325,7 @@ function byKey(objects: PoolObject[]): string[] {
 
 describe('generated histories against the real server', () => {
   it(
-    '[SYNC-G-101 property] [SYNC-G-114 property] [SYNC-G-315 property] keeps every accepted edit, whatever its size and wherever the app crashes, and loads the same state however it syncs',
+    '[SYNC-G-101 property] [SYNC-G-114 property] [SYNC-G-315 property] [SYNC-G-319 property] [SYNC-G-320 property] keeps every accepted edit, whatever its size, wherever the app crashes and however its requests overlap, and loads the same state however it syncs',
     async () => {
       await fc.assert(
         fc.asyncProperty(
@@ -327,6 +375,11 @@ describe('generated histories against the real server', () => {
             expect(byKey(client.app.pool.serverObjectsIn(scope))).toEqual(
               byKey(server)
             )
+            // SYNC-G-319: nothing in the history made the client's copy
+            // really differ from the server's, so no check found it did
+            expect(
+              client.reports().filter((report) => report.kind === 'divergence')
+            ).toEqual([])
           }
         ),
         {

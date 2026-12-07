@@ -50,3 +50,56 @@ for (const target of new Set([globalThis, window])) {
     })
   }
 }
+
+// A crashed page's listeners die with it, but every start adds its own to
+// the one jsdom document and window: each listener runs only while the
+// start that added it is the latest, and as that start
+function bindListeners(target: EventTarget): void {
+  const add = target.addEventListener.bind(target)
+  const remove = target.removeEventListener.bind(target)
+  const bound = new Map<
+    string,
+    WeakMap<EventListenerOrEventListenerObject, EventListener>
+  >()
+  const boundFor = (type: string) => {
+    if (!bound.has(type)) bound.set(type, new WeakMap())
+    return bound.get(type)!
+  }
+  target.addEventListener = (type, listener, options) => {
+    if (!listener) return
+    const device = running.getStore() ?? latest
+    const wrapper: EventListener = (event) => {
+      if (device === latest) {
+        within(device, () => {
+          if (typeof listener === 'function') {
+            listener.call(target, event)
+          } else {
+            listener.handleEvent(event)
+          }
+        })
+      }
+    }
+    boundFor(type).set(listener, wrapper)
+    add(type, wrapper, options)
+  }
+  target.removeEventListener = (type, listener, options) => {
+    if (!listener) return
+    remove(type, boundFor(type).get(listener) ?? listener, options)
+  }
+}
+bindListeners(document)
+bindListeners(window)
+
+let visibility: DocumentVisibilityState = 'visible'
+Object.defineProperty(document, 'visibilityState', {
+  configurable: true,
+  get: () => visibility,
+})
+
+// The user leaves the app and comes back to it
+export function hideAndShow(): void {
+  visibility = 'hidden'
+  document.dispatchEvent(new Event('visibilitychange'))
+  visibility = 'visible'
+  document.dispatchEvent(new Event('visibilitychange'))
+}

@@ -5,6 +5,7 @@
 import { vi } from 'vitest'
 import { IDBFactory } from 'fake-indexeddb'
 import { Transport } from './transport'
+import type { SentReport } from './transport'
 import {
   copyIndexedDb,
   loadIndexedDb,
@@ -20,6 +21,7 @@ import type { PoolObject } from '@/types/pool'
 import type { StoredCommand } from '@/api/commandDb'
 
 const COMMAND_QUEUE = 'tayaway-command-queue'
+const SYNC_REPORTS = 'tayaway_sync_reports'
 
 // What a crash that struck mid-step left behind: what the user saw at that
 // moment, and the commands the disk held
@@ -78,6 +80,8 @@ export class SimClient {
     shown: PoolObject[]
     storage: [string, string][]
   } | null = null
+  // Every sync report the server accepted from any start of the app
+  readonly reportsSent: SentReport[] = []
   private indexedDb: IDBFactory = new IDBFactory()
   private storage: Storage = memoryStorage()
 
@@ -111,7 +115,10 @@ export class SimClient {
     crashAfter = null as number | null,
   } = {}): Promise<void> {
     vi.resetModules()
-    this.transport = new Transport(this.user.cookie, { blockWrites })
+    this.transport = new Transport(this.user.cookie, {
+      blockWrites,
+      reports: this.reportsSent,
+    })
     this.crashPoints = new CrashPoints(this.indexedDb)
     if (crashAfter !== null) {
       this.armCrash(crashAfter)
@@ -203,6 +210,12 @@ export class SimClient {
     await this.transport.drained()
     await this.boot()
     return { shown, commands: commandsOn(disk) }
+  }
+
+  // Every sync report this device made: those sent, and those still stored
+  reports(): SentReport[] {
+    const stored = this.storage.getItem(SYNC_REPORTS) ?? '[]'
+    return [...this.reportsSent, ...(JSON.parse(stored) as SentReport[])]
   }
 
   // What the user sees: every object with its pending changes applied
