@@ -4,8 +4,7 @@ import ActionMenu from '@/components/common/ActionMenu.vue'
 import type { ActionMenuAction } from '@/components/common/ActionMenu.vue'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useLocale } from '@/composables/useLocale'
-import { getMemberName } from '@/utils/member'
-import { formatDateTime } from '@/utils/date'
+import { taskItemMeta } from './taskItemMeta'
 import { TEXT_LIMITS } from '@/constants/limits'
 import type { PoolTaskItem } from '@/types/pool'
 
@@ -39,29 +38,11 @@ const menuActions: ActionMenuAction[] = [
   },
 ]
 
-// Who added it and when, plus the completion moment for checked items —
-// surfaced in the overflow menu so the row itself stays a clean tap target.
+// Surfaced in the overflow menu so the row itself stays a clean tap target.
 // A getter (not a computed bound into the row) so the member lookup and
 // date formatting only run once the menu is opened, not on every row render.
 function menuMeta(): string[] {
-  // The server assigns the time; until it has, the phone's guess isn't
-  // shown as final (SYNC-G-406)
-  const added = pool.isTemp(props.item.id)
-    ? 'Added just now, not saved yet'
-    : `Added ${formatDateTime(props.item.createdAt, locale.value)}`
-  const lines = [`Added by ${getMemberName(props.item.userId, pool)}`, added]
-  // Differs from the server's copy only while the toggle isn't saved
-  const server = pool.getServer('taskItem', props.item.id)
-  const completionPending =
-    server !== undefined && server.completedAt !== props.item.completedAt
-  if (props.item.completedAt && completionPending) {
-    lines.push('Completed just now, not saved yet')
-  } else if (props.item.completedAt) {
-    lines.push(
-      `Completed ${formatDateTime(props.item.completedAt, locale.value)}`
-    )
-  }
-  return lines
+  return taskItemMeta(props.item, pool, locale.value)
 }
 
 async function startEdit(): Promise<void> {

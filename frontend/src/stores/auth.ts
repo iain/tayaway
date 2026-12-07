@@ -7,6 +7,7 @@ import { useWebSocketStore } from './websocket'
 import { useMutation, type CommandEnqueuer } from '@/composables/useMutation'
 
 import { teardownSession } from '@/api/teardownSession'
+import { leavePreviousAccount } from '@/api/accountSwitch'
 import { poolPersistence } from '@/api/poolPersistence'
 import { handleUpdateRequired } from '@/api/updateRequired'
 import { PROTOCOL_VERSION } from '@/api/protocolVersion'
@@ -89,18 +90,6 @@ function getCachedUser(): AuthUser | null {
   } catch {
     return null
   }
-}
-
-// The previous account's queue can't be sent under this session
-// (SYNC-G-106), and its owner isn't here to confirm, so the next best is to
-// say it happened (SYNC-G-103).
-async function reportDiscardedChanges(count: number): Promise<void> {
-  const { useNotificationsStore } = await import('./notifications')
-  const changes = count === 1 ? '1 unsent change' : `${count} unsent changes`
-  const verb = count === 1 ? 'was' : 'were'
-  useNotificationsStore().showError(
-    `${changes} from the account previously signed in on this device ${verb} discarded.`
-  )
 }
 
 function clearCachedUser(): void {
@@ -301,22 +290,10 @@ export const useAuthStore = defineStore('auth', () => {
     const meResponse = await rawApi.get<MeResponse>('/auth/me')
     const verifiedUser = mapMeResponseToAuthUser(meResponse.data)
 
-    // Logging in as a different user than the one whose client state is
-    // live (or still persisted from an earlier session) must not inherit
-    // that state: pool objects carry per-user permission stamps, and the
-    // strictly-newer updatedAt merge never refreshes a permission-only
-    // difference — the stale stamps would stick forever. The old user's
-    // queued offline mutations must not replay under the new session
-    // either. Tear everything down before adopting the new identity.
-    const previousUserId =
-      user.value?.id ?? localStorage.getItem(LAST_USER_ID_KEY)
-    if (previousUserId !== null && previousUserId !== verifiedUser.id) {
-      const discarded = await useCommandQueueStore().storedCount()
-      await teardownSession()
-      if (discarded > 0) {
-        await reportDiscardedChanges(discarded)
-      }
-    }
+    await leavePreviousAccount(
+      user.value?.id ?? localStorage.getItem(LAST_USER_ID_KEY),
+      verifiedUser.id
+    )
 
     user.value = verifiedUser
     cacheUser(verifiedUser)
