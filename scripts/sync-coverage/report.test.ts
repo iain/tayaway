@@ -175,12 +175,28 @@ describe('readEvilution', () => {
       {
         file: 'backend/lib/sync_mutation.rb',
         unit: 'SyncMutation.call',
-        killedBy: ['backend/spec/routes/sync_mutation_spec.rb[1:2]', 'backend/spec/services/sync/pull_spec.rb[1:1:3]'],
+        killedBy: [
+          'backend/spec/routes/sync_mutation_spec.rb',
+          'backend/spec/routes/sync_mutation_spec.rb[1:2]',
+          'backend/spec/services/sync/pull_spec.rb',
+          'backend/spec/services/sync/pull_spec.rb[1:1:3]',
+        ],
         survivors: 1,
       },
-      { file: 'backend/lib/sync_mutation.rb', unit: 'SyncMutation.record', killedBy: ['backend/spec/services/sync/pull_spec.rb[1:1:4]'], survivors: 1 },
-      { file: 'backend/lib/sync_overwrites.rb', unit: 'SyncOverwrites.call', killedBy: ['backend/spec/lib/sync_overwrites_spec.rb[2:1]'], survivors: 0 },
+      { file: 'backend/lib/sync_mutation.rb', unit: 'SyncMutation.record', killedBy: ['backend/spec/services/sync/pull_spec.rb', 'backend/spec/services/sync/pull_spec.rb[1:1:4]'], survivors: 1 },
+      { file: 'backend/lib/sync_overwrites.rb', unit: 'SyncOverwrites.call', killedBy: ['backend/spec/lib/sync_overwrites_spec.rb', 'backend/spec/lib/sync_overwrites_spec.rb[2:1]'], survivors: 0 },
     ])
+  })
+  // evilution names only the first example to kill each mutant, so every
+  // example in that spec file shares the credit for the code it reached
+  it('credits the spec file of the example that killed a mutant', () => {
+    const json = {
+      killed: [{ file: 'lib/x.rb', unit: 'X.call', killing_test: '/repo/backend/spec/lib/x_spec.rb[1:2]' }],
+      survived: [],
+      uncovered: [],
+    }
+
+    assert.deepEqual(readEvilution(json, '/repo/')[0]!.killedBy, ['backend/spec/lib/x_spec.rb', 'backend/spec/lib/x_spec.rb[1:2]'])
   })
 })
 

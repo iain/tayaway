@@ -277,8 +277,9 @@ type EvilutionJson = {
   uncovered: EvilutionMutant[]
 }
 
-// evilution names a killing test by absolute path and example ID; a timeout
-// counts as killed
+// evilution names a killing test by absolute path and example ID, and only
+// the first example to kill each mutant, so the whole spec file shares the
+// credit for the code it reached; a timeout counts as killed
 export function readEvilution(json: EvilutionJson, root = ''): MutatedUnit[] {
   const mutant = (entry: EvilutionMutant, killedBy: string[], survived: boolean): Mutant => ({
     file: `backend/${entry.file}`,
@@ -288,8 +289,12 @@ export function readEvilution(json: EvilutionJson, root = ''): MutatedUnit[] {
   })
   return mutatedUnits([
     ...json.killed.map((entry) => {
-      const killedBy = entry.killing_test ? [relativeTo(root, entry.killing_test)] : []
-      return mutant(entry, killedBy, false)
+      if (entry.killing_test) {
+        const example = relativeTo(root, entry.killing_test)
+        return mutant(entry, [example.replace(/\[[\d:]+\]$/, ''), example], false)
+      } else {
+        return mutant(entry, [], false)
+      }
     }),
     ...(json.timed_out ?? []).map((entry) => mutant(entry, [], false)),
     ...[...json.survived, ...json.uncovered].map((entry) => mutant(entry, [], true)),
