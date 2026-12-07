@@ -45,6 +45,7 @@ function withWholeGroups(
   return whole
 }
 
+// Stryker disable next-line StringLiteral: the id only tells stores apart
 export const useEventsStore = defineStore('events', () => {
   const { loading, error, create, update, destroy } = useMutation()
 

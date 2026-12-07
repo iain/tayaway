@@ -6,8 +6,9 @@ const localStorageMock = (() => {
   let store: Record<string, string> = {}
   return {
     getItem: vi.fn((key: string) => store[key] ?? null),
+    // Storage keeps strings only, as browsers do: null becomes "null"
     setItem: vi.fn((key: string, value: string) => {
-      store[key] = value
+      store[key] = String(value)
     }),
     removeItem: vi.fn((key: string) => {
       delete store[key]

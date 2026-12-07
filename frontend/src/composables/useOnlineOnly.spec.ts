@@ -23,4 +23,30 @@ describe('online-only actions', () => {
     expect(reason.value).toBe('Managing sessions needs a connection.')
     status.connection = 'connected'
   })
+
+  it.each([
+    ['signIn', 'Signing in'],
+    ['changeEmail', 'Changing your email address'],
+    ['managePasskeys', 'Managing passkeys'],
+    ['manageSessions', 'Managing sessions'],
+    ['managePushNotifications', 'Setting up push notifications'],
+    ['notificationSettings', 'Changing notification settings'],
+    ['acceptInvite', 'Accepting an invite'],
+  ] as const)('[SYNC-G-706] names %s as "%s"', (action, label) => {
+    status.connection = 'offline'
+
+    expect(useOnlineOnly(action).reason.value).toBe(
+      `${label} needs a connection.`
+    )
+    status.connection = 'connected'
+  })
+
+  it('[SYNC-G-706] lets an action start on a poor connection', () => {
+    status.connection = 'degraded'
+
+    const { available, reason } = useOnlineOnly('signIn')
+
+    expect([available.value, reason.value]).toEqual([true, null])
+    status.connection = 'connected'
+  })
 })

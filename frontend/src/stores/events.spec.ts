@@ -60,14 +60,42 @@ vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({ currentUserId: 'user-1' }),
 }))
 
+const workspace = vi.hoisted(() => ({
+  currentWorkspaceId: 'ws-1',
+  currentWorkspace: null as { timezone: string } | null,
+}))
 vi.mock('@/stores/workspace', () => ({
-  useWorkspaceStore: () => ({ currentWorkspaceId: 'ws-1' }),
+  useWorkspaceStore: () => workspace,
 }))
 
 describe('events store', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     enqueueImpl = async () => okResponse({ objects: [] })
+    enqueueCalls.length = 0
+    workspace.currentWorkspace = null
+  })
+
+  it('sends each change to its endpoint', async () => {
+    useObjectPoolStore().importObjects([makeEvent()], {
+      scope: Scope.workspace('test'),
+    })
+    const store = useEventsStore()
+
+    const { eventId } = await store.createEvent({ name: 'Party' })
+    await store.updateEvent('evt-1', { name: 'Renamed' })
+    await store.deleteEvent('evt-1')
+
+    expect(enqueueCalls.map((call) => call.slice(0, 2))).toEqual([
+      ['POST', '/events'],
+      ['PUT', '/events/evt-1'],
+      ['DELETE', '/events/evt-1'],
+    ])
+    expect(enqueueCalls[0]![2]).toMatchObject({
+      name: 'Party',
+      id: eventId,
+      workspace_id: 'ws-1',
+    })
   })
 
   describe('createEvent', () => {
@@ -142,6 +170,18 @@ describe('events store', () => {
       expect(store.error).toBe('Failed to create event')
     })
 
+    it("guesses the workspace's zone for an event without one", async () => {
+      workspace.currentWorkspace = { timezone: 'Asia/Tokyo' }
+      const store = useEventsStore()
+
+      const { eventId } = await store.createEvent({ name: 'Party' })
+
+      expect(useObjectPoolStore().get('event', eventId)).toMatchObject({
+        timezone: 'Asia/Tokyo',
+        attendanceIds: [],
+      })
+    })
+
     it('returns queued: false on success', async () => {
       const store = useEventsStore()
 
@@ -169,6 +209,35 @@ describe('events store', () => {
       })
 
       expect(enqueueCalls[0]![2]).toEqual({ name: 'New Name' })
+    })
+
+    it('sends nothing when nothing changed', async () => {
+      useObjectPoolStore().importObjects([makeEvent({ name: 'Same' })], {
+        scope: Scope.workspace('test'),
+      })
+
+      await useEventsStore().updateEvent('evt-1', {
+        name: 'Same',
+        description: undefined,
+      })
+
+      expect(enqueueCalls).toEqual([])
+    })
+
+    it('[SYNC-G-502] leaves unchanged dates out of a rename', async () => {
+      useObjectPoolStore().importObjects(
+        [makeEvent({ startDate: '2026-12-01', endDate: '2026-12-05' })],
+        { scope: Scope.workspace('test') }
+      )
+
+      await useEventsStore().updateEvent('evt-1', {
+        name: 'Renamed',
+        startDate: '2026-12-01',
+        endDate: '2026-12-05',
+      })
+
+      const body = enqueueCalls[0]![2] as Record<string, unknown>
+      expect([body.start_date, body.end_date]).toEqual([undefined, undefined])
     })
 
     // The server takes the dates as a pair and the location as one place
