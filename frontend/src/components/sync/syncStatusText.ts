@@ -51,3 +51,9 @@ export function progressText(progress: {
 }): string {
   return `Sending ${Math.min(progress.done + 1, progress.total)} of ${progress.total}`
 }
+
+// What the user copies into a bug report (SYNC-G-1105): readable, and only
+// what the diagnostics hold, never the content of a change
+export function diagnosticsText(diagnostics: Record<string, unknown>): string {
+  return JSON.stringify(diagnostics, null, 2)
+}

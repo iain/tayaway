@@ -10,6 +10,7 @@ import {
   describeChange,
   changeState,
   progressText,
+  diagnosticsText,
 } from '@/components/sync/syncStatusText'
 
 // What the user can see about sync (doc/sync/spec.md, "Never surprised"):
@@ -25,9 +26,7 @@ const queue = useCommandQueueStore()
 // For a bug report (SYNC-G-1105): no change content, only sync state
 const copied = ref(false)
 async function copyDiagnostics(): Promise<void> {
-  await navigator.clipboard.writeText(
-    JSON.stringify(status.diagnostics(), null, 2)
-  )
+  await navigator.clipboard.writeText(diagnosticsText(status.diagnostics()))
   copied.value = true
 }
 </script>
