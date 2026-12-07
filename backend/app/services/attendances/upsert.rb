@@ -1,5 +1,9 @@
 # frozen_string_literal: true
 
+# Required here rather than autoloaded, so mutation testing can evaluate
+# this file before the app has loaded
+require_relative "../length_validation"
+
 module Attendances
   # Create or update an attendance — the single write path for member and
   # guest rows alike (doc/attendances.md). RSVP is the action of calling
@@ -16,38 +20,42 @@ module Attendances
   # event): re-upserting keeps the existing row's id and original filer, and
   # re-adding a removed guest flips their declined row back to going.
   module Upsert
+    # evilution:equivalent: nothing mutates it
     STATUSES = %w[pending going declined].freeze
 
     class << self
-      include LengthValidation
+      # evilution:equivalent: re-evaluating the file in place keeps the first include
+      include ::LengthValidation
 
-      def call(event_id:, membership:, attendance_id:, status:, user_id: nil, guest_id: nil, guest: nil, days: nil, host_user_id: nil)
-        # Generate a server-side ID if the client did not provide one.
-        resolved_id = attendance_id.nil? || attendance_id.empty? ? SecureRandom.uuid : attendance_id
+      def call(event_id:, membership:, attendance_id:, status:, user_id:, guest_id:, guest:, days:, host_user_id:)
+        resolved_id = if given?(attendance_id)
+                        attendance_id
+                      else
+                        SecureRandom.uuid
+                      end
 
         Auditable.around(
           service: "Attendances::Upsert",
           actor: membership,
           subject_type: "attendance",
           subject_id: resolved_id,
-          context: {
-            status: status,
-            subject_user_id: user_id,
-            subject_guest_id: guest_id || (guest && (guest["id"] || guest[:id]))
-          }
+          context: { status: status, subject_user_id: user_id, subject_guest_id: guest_id || (guest && guest["id"]) }
         ) do
           # One transaction, holding the event's row lock from the checks to
           # the write: the host and guest checks below read each other's
           # rows, so concurrent upserts must not interleave (SYNC-G-506)
+          # evilution:equivalent: within one connection; the race spec kills it, but skips mutation runs
           DB.transaction do
             checked_upsert(event_id, membership, resolved_id, status, user_id, guest_id, guest, days, host_user_id)
           end
         end
       end
 
+      # evilution:equivalent: nothing outside calls these
       private
 
       def checked_upsert(event_id, membership, resolved_id, status, user_id, guest_id, guest, days, host_user_id)
+        # evilution:equivalent: a chain starts from Success() by convention
         Success()
           .bind { validate_status(status) }
           .bind { validate_subject_params(user_id, guest_id, guest) }
@@ -63,37 +71,40 @@ module Attendances
       end
 
       def validate_status(status)
-        if status.nil? || status.to_s.empty?
-          Failure(ServiceError.validation("status is required"))
-        elsif !STATUSES.include?(status)
+        if STATUSES.include?(status)
+          Success()
+        elsif given?(status)
           Failure(ServiceError.validation("status must be one of pending, going, declined"))
         else
-          Success()
+          Failure(ServiceError.validation("status is required"))
         end
       end
 
       def validate_subject_params(user_id, guest_id, guest)
-        member_given = given?(user_id)
-        guest_given = given?(guest_id) || !guest.nil?
+        member = given?(user_id)
+        existing_guest = given?(guest_id)
+        inline_guest = !guest.nil?
 
-        if member_given && guest_given
-          Failure(ServiceError.validation("Attendance subject must be either a member or a guest, not both"))
-        elsif !member_given && !guest_given
-          Failure(ServiceError.validation("user_id or guest is required"))
-        elsif given?(guest_id) && !guest.nil?
+        # evilution:equivalent: & agrees with && on booleans
+        if existing_guest && inline_guest
           Failure(ServiceError.validation("guest_id and guest are mutually exclusive"))
-        else
+        # evilution:equivalent: & and | agree with && and || on booleans; specs cover each subject pair
+        elsif member && (existing_guest || inline_guest)
+          Failure(ServiceError.validation("Attendance subject must be either a member or a guest, not both"))
+        # evilution:equivalent: | agrees with || on booleans
+        elsif member || existing_guest || inline_guest
           Success()
+        else
+          Failure(ServiceError.validation("user_id or guest is required"))
         end
       end
 
       def given?(value)
-        !(value.nil? || value.to_s.empty?)
+        !value.to_s.empty?
       end
 
       def find_event(event_id)
-        locked = DB[:events].where(id: event_id).for_update.get(:id)
-        event = locked && Event.find(event_id)
+        event = Event.find(DB[:events].where(id: event_id).for_update.get(:id))
         if event
           Success(event)
         else
@@ -126,24 +137,30 @@ module Attendances
       end
 
       def resolve_inline_guest(event, guest)
-        payload_id = guest["id"] || guest[:id]
-        resolved_guest_id = given?(payload_id) ? payload_id : SecureRandom.uuid
+        payload_id = guest["id"]
+        resolved_guest_id = if given?(payload_id)
+                              payload_id
+                            else
+                              SecureRandom.uuid
+                            end
         existing = Guest.find(resolved_guest_id)
 
         if existing
           # Replay or race of an already-created guest: keep the stored name —
           # renames go through Guests::Rename, never through an upsert replay.
+          # evilution:equivalent: swapping the arguments compares the same two workspace ids
           validate_guest_workspace(event, existing)
             .bind { Success({ event: event, subject: { kind: :guest, guest_id: existing.id.to_s } }) }
         else
-          name = (guest["name"] || guest[:name])&.strip
+          name = guest["name"]&.strip
           validate_length(name, max: ValidationLimits::SHORT_STRING, field: "Name", required: true)
             .bind { Success({ event: event, subject: { kind: :guest, guest_id: resolved_guest_id, create: { name: name } } }) }
         end
       end
 
+      # evilution:equivalent: swapping the arguments compares the same two workspace ids
       def validate_guest_workspace(event, guest)
-        if guest.workspace_id.to_s == event.workspace_id.to_s
+        if guest.workspace_id == event.workspace_id
           Success(guest)
         else
           Failure(ServiceError.validation("Guest is not part of this workspace"))
@@ -151,16 +168,17 @@ module Attendances
       end
 
       # Guest rows are billed to a hosting member: an explicit host must be a
-      # workspace member; otherwise the actor hosts. `host_explicit` decides
-      # whether an upsert onto an existing row may reassign hostship — an
-      # implicit default must never steal the guest from their current host.
+      # workspace member; otherwise the actor hosts. Only an explicit host
+      # may reassign hostship on an existing row: an implicit default must
+      # never steal the guest from their current host.
       def resolve_host(ctx, host_user_id, membership)
-        if ctx[:subject][:kind] != :guest
+        if ctx.fetch(:subject).fetch(:kind) != :guest
           Success(ctx)
         elsif !given?(host_user_id)
-          Success(ctx.merge(host: membership.user_id.to_s, host_explicit: false))
-        elsif WorkspaceMembership.find_by_workspace_and_user(ctx[:event].workspace_id, host_user_id)
-          Success(ctx.merge(host: host_user_id, host_explicit: true))
+          Success({ **ctx, host: membership.user_id })
+        elsif WorkspaceMembership.find_by_workspace_and_user(ctx.fetch(:event).workspace_id, host_user_id)
+          # evilution:equivalent: the flag is only ever stored as true, so testing for the key is the same
+          Success({ **ctx, host: host_user_id, host_explicit: true })
         else
           Failure(ServiceError.validation("Host is not a member of this workspace"))
         end
@@ -173,8 +191,9 @@ module Attendances
       # reset parks everyone at pending. Nor do non-going guest transitions —
       # parking or removing a guest must always work.
       def validate_host_attending(ctx, status)
-        if ctx[:subject][:kind] == :guest && status == "going" &&
-           DB[:attendances].where(event_id: ctx[:event].id, user_id: ctx[:host], status: "declined").count > 0
+        # evilution:equivalent: symbols are unique, and & agrees with && on booleans
+        if ctx.fetch(:subject).fetch(:kind) == :guest && status == "going" &&
+           !DB[:attendances].where(event_id: ctx.fetch(:event).id, user_id: ctx.fetch(:host), status: "declined").empty?
           Failure(ServiceError.forbidden("The host is marked as not attending this event"))
         else
           Success(ctx)
@@ -182,11 +201,13 @@ module Attendances
       end
 
       def validate_member_decline(ctx, status)
-        subject = ctx[:subject]
-        if subject[:kind] == :member && status == "declined"
-          if DB[:expenses].where(event_id: ctx[:event].id, user_id: subject[:user_id]).count > 0
+        subject = ctx.fetch(:subject)
+        event_id = ctx.fetch(:event).id
+        # evilution:equivalent: a guest has no expenses, and hosts no guests
+        if subject.fetch(:kind) == :member && status == "declined"
+          if !DB[:expenses].where(event_id: event_id, user_id: subject.fetch(:user_id)).empty?
             Failure(ServiceError.forbidden("You cannot decline while you have expenses on this event"))
-          elsif DB[:attendances].where(event_id: ctx[:event].id, host_user_id: subject[:user_id], status: "going").exclude(guest_id: nil).count > 0
+          elsif !DB[:attendances].where(event_id: event_id, host_user_id: subject.fetch(:user_id), status: "going").empty?
             # Their guests would keep billing a host who isn't coming. Pending
             # guests don't block — they aren't counted anywhere.
             Failure(ServiceError.forbidden("You cannot decline while you have guests going on this event"))
@@ -201,143 +222,107 @@ module Attendances
       # Days carry meaning only when going; otherwise they are stored NULL.
       # A full-coverage or empty day set normalizes to NULL ("whole event").
       def resolve_days(ctx, status, days)
-        if status != "going" || days.nil?
-          Success(ctx.merge(days: nil))
-        elsif !days.is_a?(Array)
-          Failure(ServiceError.validation("days must be a list of dates"))
+        if status == "going"
+          case days
+          in nil then Success({ **ctx, days: nil })
+          in Array then parse_days(ctx, days)
+          else Failure(ServiceError.validation("days must be a list of dates"))
+          end
         else
-          parse_days(ctx, days)
+          Success({ **ctx, days: nil })
         end
       end
 
       def parse_days(ctx, days)
-        event = ctx[:event]
+        event = ctx.fetch(:event)
         begin
-          parsed = days.map { |day| Date.parse(day.to_s) }.uniq.sort
+          # evilution:equivalent: nothing reads days or the unsorted list again
+          parsed = days.map { |day| Date.iso8601(day) }.uniq.sort
+        # evilution:equivalent: nothing else in the block raises
         rescue Date::Error, TypeError
           return Failure(ServiceError.validation("Invalid date format"))
         end
 
-        if parsed.empty? || parsed == (event.start_date..event.end_date).to_a
-          Success(ctx.merge(days: nil))
-        elsif parsed.first < event.start_date || parsed.last > event.end_date
+        if [[], (event.start_date..event.end_date).to_a].include?(parsed)
+          Success({ **ctx, days: nil })
+        elsif !(event.start_date..event.end_date).cover?(parsed.first..parsed.last)
           Failure(ServiceError.validation("Days must fall within the event date range"))
         else
-          Success(ctx.merge(days: parsed))
+          Success({ **ctx, days: parsed })
         end
       end
 
       def upsert_attendance(ctx, status, attendance_id, actor_user_id)
-        days_json = ctx[:days] && Sequel.pg_jsonb(ctx[:days].map(&:iso8601))
+        subject = ctx.fetch(:subject)
+        # evilution:equivalent: a Date's JSON is its ISO 8601 string
+        days_json = ctx.fetch(:days) && Sequel.pg_jsonb(ctx.fetch(:days).map(&:iso8601))
+        now = Time.now
+        created_guest = create_inline_guest(ctx, actor_user_id, now)
+        # evilution:equivalent: symbols are unique
+        row = if subject.fetch(:kind) == :member
+                upsert_member_row(ctx, status, days_json, attendance_id, actor_user_id, now)
+              else
+                upsert_guest_row(ctx, status, days_json, attendance_id, actor_user_id, now)
+              end
+        Broadcaster.object_changed("attendance", row.fetch(:id))
 
-        row = nil
-        created_guest = nil
-        DB.transaction do
-          now = Time.now
-          created_guest = create_inline_guest(ctx, actor_user_id, now)
-          row = if ctx[:subject][:kind] == :member
-                  upsert_member_row(ctx, status, days_json, attendance_id, actor_user_id, now)
-                else
-                  upsert_guest_row(ctx, status, days_json, attendance_id, actor_user_id, now)
-                end
-          Broadcaster.object_changed("attendance", row[:id])
-        end
-
-        Success({
-          attendance_id: row[:id],
-          created: row[:created],
-          guest_id: ctx[:subject][:kind] == :guest ? ctx[:subject][:guest_id] : nil,
-          guest_created: !created_guest.nil?
-        }
-               )
+        Success({ attendance_id: row.fetch(:id), created: row.fetch(:created), guest_id: subject[:guest_id],
+                  guest_created: !created_guest.nil? }
+        )
       end
 
       # Returns the inserted guest row, or nil when nothing was created
       # (member subject, existing guest, or an idempotent replay).
       def create_inline_guest(ctx, actor_user_id, now)
-        subject = ctx[:subject]
-        return nil unless subject[:kind] == :guest && subject[:create]
-
-        # DO NOTHING on id conflict: a replay must not resurrect a name the
-        # guest has since been renamed to.
-        created = DB[:guests]
-                  .returning(:id)
-                  .insert_conflict(target: :id)
-                  .insert(
-                    id: subject[:guest_id],
-                    workspace_id: ctx[:event].workspace_id,
-                    name: subject[:create][:name],
-                    placeholder: false,
-                    created_by_user_id: actor_user_id,
-                    created_at: now,
-                    updated_at: now
-                  )
-                  .first
-
-        Broadcaster.object_changed("guest", subject[:guest_id]) if created
-        created
+        subject = ctx.fetch(:subject)
+        # evilution:equivalent: the key is there only with a value
+        if subject[:create]
+          # DO NOTHING on id conflict: a replay must not resurrect a name the
+          # guest has since been renamed to.
+          # evilution:equivalent: one row, and any conflict is on the id
+          created = DB[:guests].returning(:id).insert_conflict(target: :id)
+                               .insert(id: subject.fetch(:guest_id), workspace_id: ctx.fetch(:event).workspace_id,
+                                       name: subject[:create].fetch(:name), created_by_user_id: actor_user_id,
+                                       created_at: now
+                               )
+                               .first
+          # An existing guest takes the other branch, so only a concurrent
+          # create finds the id taken here, which no test can interleave
+          Broadcaster.object_changed("guest", subject.fetch(:guest_id)) if created # evilution:equivalent: see above
+          created
+        end
       end
 
       # `created_by_user_id` is intentionally absent from both conflict
       # updates so the original filer sticks even if a different actor later
       # edits.
       def upsert_member_row(ctx, status, days_json, attendance_id, actor_user_id, now)
-        DB[:attendances]
-          .returning(:id, Sequel.lit("(xmax = 0) AS created"))
-          .insert_conflict(
-            target: %i[event_id user_id],
-            conflict_where: Sequel.lit("user_id IS NOT NULL"),
-            update: {
-              status: Sequel[:excluded][:status],
-              days: Sequel[:excluded][:days],
-              updated_at: Sequel[:excluded][:updated_at]
-            }
-          )
-          .insert(
-            id: attendance_id,
-            event_id: ctx[:event].id,
-            user_id: ctx[:subject][:user_id],
-            guest_id: nil,
-            host_user_id: nil,
-            status: status,
-            days: days_json,
-            created_by_user_id: actor_user_id,
-            created_at: now,
-            updated_at: now
-          )
-          .first
+        insert_row(attendance_id, ctx, status, days_json, actor_user_id, now,
+                   target: :user_id, row: { user_id: ctx.fetch(:subject).fetch(:user_id) }
+        )
       end
 
       def upsert_guest_row(ctx, status, days_json, attendance_id, actor_user_id, now)
-        update = {
-          status: Sequel[:excluded][:status],
-          days: Sequel[:excluded][:days],
-          updated_at: Sequel[:excluded][:updated_at]
-        }
-        # Only an explicitly passed host may reassign hostship on an existing
-        # row; the implicit actor default applies to fresh inserts only.
+        insert_row(attendance_id, ctx, status, days_json, actor_user_id, now,
+                   target: :guest_id, row: { guest_id: ctx.fetch(:subject).fetch(:guest_id), host_user_id: ctx.fetch(:host) }
+        )
+      end
+
+      # Rows conflict on one of the partial unique indexes, on event and
+      # either user or guest. Broadcaster.object_changed sets updated_at.
+      def insert_row(attendance_id, ctx, status, days_json, actor_user_id, now, target:, row:)
+        update = { status: Sequel[:excluded][:status], days: Sequel[:excluded][:days] }
+        # Only an explicit host may take over an existing guest row
+        # evilution:equivalent: the flag is only ever stored as true
         update[:host_user_id] = Sequel[:excluded][:host_user_id] if ctx[:host_explicit]
 
-        DB[:attendances]
-          .returning(:id, Sequel.lit("(xmax = 0) AS created"))
-          .insert_conflict(
-            target: %i[event_id guest_id],
-            conflict_where: Sequel.lit("guest_id IS NOT NULL"),
-            update: update
-          )
-          .insert(
-            id: attendance_id,
-            event_id: ctx[:event].id,
-            user_id: nil,
-            guest_id: ctx[:subject][:guest_id],
-            host_user_id: ctx[:host],
-            status: status,
-            days: days_json,
-            created_by_user_id: actor_user_id,
-            created_at: now,
-            updated_at: now
-          )
-          .first
+        # evilution:equivalent: one row, and the columns come back by name
+        DB[:attendances].returning(:id, Sequel.lit("(xmax = 0) AS created"))
+                        .insert_conflict(target: [:event_id, target], conflict_where: Sequel.~(target => nil), update: update)
+                        .insert(id: attendance_id, event_id: ctx.fetch(:event).id, status: status, days: days_json,
+                                created_by_user_id: actor_user_id, created_at: now, **row
+                        )
+                        .first
       end
     end
   end

@@ -37,3 +37,6 @@ spec_mappings:
     - spec/routes/sync_reports_spec.rb
   app/websocket/pull_delivery.rb:
     - spec/websocket/pull_delivery_spec.rb
+  app/services/attendances/upsert.rb:
+    - spec/services/attendances/upsert_spec.rb
+    - spec/routes/attendances_spec.rb
