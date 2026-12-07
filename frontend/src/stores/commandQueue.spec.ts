@@ -1297,6 +1297,100 @@ describe('commandQueue store', () => {
       expect(store.pendingCount).toBe(1)
     })
 
+    function stored(id: string) {
+      return {
+        id,
+        method: 'POST' as const,
+        path: '/api/events',
+        body: {},
+        createdAt: 1,
+      }
+    }
+
+    // The old drain is waiting on old-1's request when the reset lands
+    async function drainThenReset(
+      store: ReturnType<typeof useCommandQueueStore>,
+      before: () => void = () => {}
+    ) {
+      vi.mocked(getPendingCommands).mockResolvedValueOnce([
+        stored('old-1'),
+        stored('old-2'),
+      ])
+      let settle!: (outcome: 'ok' | 'rejected') => void
+      mockedApi.post.mockReturnValueOnce(
+        new Promise((resolve, reject) => {
+          settle = (outcome) => {
+            if (outcome === 'ok') {
+              resolve(okResponse(null))
+            } else {
+              reject({ status: 422, message: 'Nope' })
+            }
+          }
+        })
+      )
+      const drain = store.processQueue()
+      await vi.waitFor(() => expect(mockedApi.post).toHaveBeenCalledTimes(1))
+      before()
+      await store.reset()
+      return { drain, settle }
+    }
+
+    it('records no rejection from an old drain', async () => {
+      const store = useCommandQueueStore()
+      const { drain, settle } = await drainThenReset(store)
+
+      settle('rejected')
+      await drain
+
+      expect(store.rejections).toEqual([])
+      expect(mockedApi.post).toHaveBeenCalledTimes(1)
+    })
+
+    it('stops an old drain between commands', async () => {
+      const store = useCommandQueueStore()
+      vi.mocked(getPendingCommands).mockResolvedValueOnce([
+        stored('old-1'),
+        stored('old-2'),
+      ])
+      mockedApi.post.mockResolvedValueOnce(okResponse(null))
+      vi.mocked(removeCommand).mockImplementationOnce(async () => {
+        await store.reset()
+      })
+
+      await store.processQueue()
+
+      expect(mockedApi.post).toHaveBeenCalledTimes(1)
+    })
+
+    it("doesn't start another round of an old drain", async () => {
+      const store = useCommandQueueStore()
+      const { drain, settle } = await drainThenReset(store, () => {
+        void store.processQueue()
+      })
+      vi.mocked(getPendingCommands).mockResolvedValue([stored('new-1')])
+      mockedApi.post.mockReturnValue(new Promise(() => {}))
+
+      settle('ok')
+      await drain
+
+      expect(mockedApi.post).toHaveBeenCalledTimes(1)
+      expect(store.progress).toBeNull()
+    })
+
+    it('lets the new session drain without waiting for the old request', async () => {
+      const store = useCommandQueueStore()
+      mockedApi.post.mockReturnValueOnce(new Promise(() => {}))
+      void store.enqueue('POST', '/api/events', {}).catch(() => {})
+      await vi.waitFor(() => expect(mockedApi.post).toHaveBeenCalledTimes(1))
+      await store.reset()
+      vi.mocked(getPendingCommands).mockResolvedValueOnce([stored('new-1')])
+      mockedApi.post.mockResolvedValueOnce(okResponse(null))
+
+      await store.processQueue()
+
+      expect(mockedApi.post).toHaveBeenCalledTimes(2)
+    })
+
     it('records no rejection for the old session', async () => {
       const { store, old, settle } = await inFlightThenReset()
 

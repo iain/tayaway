@@ -750,9 +750,9 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   // them: replaying one duplicates the request and double-decrements
   // pendingCount when both paths succeed.
   const inFlightCommandIds = new Set<string>()
-  // Bumped by a reset: a direct request sent before it belongs to the old
-  // session and settles nothing in the new one (SYNC-G-115)
-  let session = 0
+  // Replaced by a reset: a request sent in an older session settles
+  // nothing in the new one (SYNC-G-115)
+  let session = {}
   // A drain asked for while a direct request was in flight runs after it
   let drainAfterInFlight = false
   // The latest mutation this client has an outcome for, acknowledged on
@@ -1131,10 +1131,11 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   }
 
   function $reset(): void {
-    session++
+    session = {}
     inFlightCommandIds.clear()
     pendingCount.value = 0
     isProcessing.value = false
+    progress.value = null
     clearTimeout(releaseTimer)
     releaseTimer = undefined
     clearRetry()
