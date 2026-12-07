@@ -19,6 +19,12 @@ RSpec.describe Websocket::PullDelivery do
 
   after { manager.unregister(connection_id) }
 
+  def pull(scope, cursor: nil, verify: false, first_load: false, focus_event_id: nil)
+    described_class.pull(manager, connection_id, scope, cursor: cursor, verify: verify, first_load: first_load,
+                                                        focus_event_id: focus_event_id
+    )
+  end
+
   def flushable_socket
     Class.new do
       attr_reader :written
@@ -31,7 +37,7 @@ RSpec.describe Websocket::PullDelivery do
   end
 
   it "answers a pull with the scope's changes and remembers the cursor it sent" do
-    described_class.call(manager, connection_id, scope, cursor: nil)
+    pull(scope)
 
     message = socket.written.last
     expect(message).to include(type: "sync", scope: scope, reset: true)
@@ -42,7 +48,7 @@ RSpec.describe Websocket::PullDelivery do
     it "sends the core of the workspace first, then the rest with the cursor" do
       list = TestFactories.task_list(workspace: workspace, user: user)
 
-      described_class.call(manager, connection_id, scope, cursor: nil, first_load: true)
+      pull(scope, first_load: true)
 
       first, second = socket.written.last(2)
       expect(first).to include(reset: true, complete: false, to: nil)
@@ -59,7 +65,7 @@ RSpec.describe Websocket::PullDelivery do
       other_event = TestFactories.event(workspace: workspace, user: user)
       TestFactories.chore_roster(event: other_event, user: user)
 
-      described_class.call(manager, connection_id, scope, cursor: nil, first_load: true, focus_event_id: event[:id])
+      pull(scope, first_load: true, focus_event_id: event[:id])
 
       first = socket.written.last(2).first
       rosters = first[:objects].select { |o| o[:objectType] == "choreRoster" }.map { |o| o[:id] }
@@ -67,7 +73,7 @@ RSpec.describe Websocket::PullDelivery do
     end
 
     it "sends a reset of a scope the client already holds in one message" do
-      described_class.call(manager, connection_id, scope, cursor: nil)
+      pull(scope)
 
       expect(socket.written.last).to include(reset: true, complete: true)
     end
@@ -77,13 +83,111 @@ RSpec.describe Websocket::PullDelivery do
     lines = []
     allow(APP_LOGGER).to receive(:info) { |&block| lines << block&.call }
 
-    described_class.call(manager, connection_id, scope, cursor: nil)
+    pull(scope)
 
     expect(lines).to include(match(/\[SyncMetrics\] pull scope=workspace trigger=client reset=true objects=\d+ deleted=0 ms=\d+/))
   end
 
+  describe "[SYNC-G-1101] the metrics line" do
+    let(:lines) { [] }
+
+    before do
+      allow(APP_LOGGER).to receive(:info) { |&block| lines << block.call }
+      allow(Process).to receive(:clock_gettime).and_call_original
+      allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC, :millisecond).and_return(1000, 1250)
+    end
+
+    it "says what a pull sent and how long it took" do
+      TestFactories.task_list(workspace: workspace, user: user)
+
+      pull(scope)
+
+      objects = socket.written.last[:objects].size
+      expect(lines).to eq(["[SyncMetrics] pull scope=workspace trigger=client reset=true objects=#{objects} deleted=0 ms=250"])
+    end
+
+    it "says what a poke sent" do
+      cursor = Sync::Pull.call(scope: scope, cursor: nil, user_id: user[:id], client_id: nil, verify: false).value![:to]
+      manager.follow(connection_id, scope)
+      manager.set_cursor(connection_id, scope, cursor)
+      TestFactories.task_list(workspace: workspace, user: user)
+      deleted = TestFactories.task_list(workspace: workspace, user: user)
+      DB[:task_lists].where(id: deleted[:id]).delete
+
+      described_class.poke(manager, connection_id, scope)
+
+      expect(lines).to eq(["[SyncMetrics] pull scope=workspace trigger=poke reset=false objects=1 deleted=1 ms=250"])
+    end
+  end
+
+  it "answers a pull that brings nothing new" do
+    pull(scope)
+    cursor = socket.written.last[:to]
+
+    expect { pull(scope, cursor: cursor) }.to change { socket.written.size }.by(1)
+    expect(socket.written.last).to include(from: cursor, to: cursor, reset: false)
+  end
+
+  it "sends a first load from a cursor the server still has as one message" do
+    pull(scope)
+    cursor = socket.written.last[:to]
+    TestFactories.task_list(workspace: workspace, user: user)
+
+    expect { pull(scope, cursor: cursor, first_load: true) }.to change { socket.written.size }.by(1)
+    expect(socket.written.last).to include(reset: false, complete: true)
+  end
+
+  it "[SYNC-G-313] sends a checksum when asked to verify, and only then" do
+    pull(scope, verify: true)
+    verified = socket.written.last
+    pull(scope)
+
+    expect([verified.key?(:checksum), socket.written.last.key?(:checksum)]).to eq([true, false])
+  end
+
+  it "doesn't verify a poke" do
+    pull(scope, verify: true)
+    TestFactories.task_list(workspace: workspace, user: user)
+
+    Websocket::SyncPoker.deliver(scope, manager)
+
+    expect(socket.written.last).not_to have_key(:checksum)
+  end
+
+  describe "[SYNC-G-312] the connection's pull lock" do
+    let(:held) { [] }
+
+    before do
+      locked = false
+      allow(manager).to receive(:with_pull_lock).and_wrap_original do |original, *args, &block|
+        locked = true
+        original.call(*args, &block).tap { locked = false }
+      end
+      allow(manager).to receive(:write_to).and_wrap_original do |original, *args|
+        held << locked
+        original.call(*args)
+      end
+    end
+
+    it "is held while a pull sends" do
+      pull(scope, first_load: true)
+
+      expect(held).to eq([true, true])
+    end
+
+    it "is held while a poke sends" do
+      pull(scope)
+      held.clear
+      TestFactories.task_list(workspace: workspace, user: user)
+
+      described_class.poke(manager, connection_id, scope)
+
+      expect(held).to eq([true])
+    end
+  end
+
   it "brings a following connection up to date when its scope changes" do
-    described_class.call(manager, connection_id, scope, cursor: nil)
+    pull(scope)
     list = TestFactories.task_list(workspace: workspace, user: user)
 
     Websocket::SyncPoker.deliver(scope, manager)
@@ -92,7 +196,7 @@ RSpec.describe Websocket::PullDelivery do
   end
 
   it "[SYNC-G-312] chains each message to the one before it" do
-    described_class.call(manager, connection_id, scope, cursor: nil)
+    pull(scope)
     TestFactories.task_list(workspace: workspace, user: user)
     Websocket::SyncPoker.deliver(scope, manager)
 
@@ -109,28 +213,36 @@ RSpec.describe Websocket::PullDelivery do
       original.call(**args)
     end
 
-    described_class.call(manager, connection_id, scope, cursor: nil)
+    pull(scope)
   end
 
   it "stops following a scope it may not follow" do
     other = "workspace:#{TestFactories.workspace[:id]}"
 
-    described_class.call(manager, connection_id, other, cursor: nil)
+    pull(other)
 
     expect(manager.pullers_for(other)).to be_empty
   end
 
   # A poke can pick the connection just before the client unfollows
   it "drops a poke for a scope the connection no longer follows" do
-    described_class.call(manager, connection_id, scope, cursor: nil)
+    pull(scope)
     manager.unfollow(connection_id, scope)
 
-    expect { described_class.call(manager, connection_id, scope) }.not_to(change { socket.written.size })
+    expect { described_class.poke(manager, connection_id, scope) }.not_to(change { socket.written.size })
     expect(manager.pullers_for(scope)).to be_empty
   end
 
+  it "sends a reset a poke brings in one message" do
+    pull(scope)
+    Sync::ForceReset.workspace(workspace[:id])
+
+    expect { described_class.poke(manager, connection_id, scope) }.to change { socket.written.size }.by(1)
+    expect(socket.written.last).to include(reset: true, to: be_a(String))
+  end
+
   it "sends nothing for a poke that brings nothing new" do
-    described_class.call(manager, connection_id, scope, cursor: nil)
+    pull(scope)
 
     expect { Websocket::SyncPoker.deliver(scope, manager) }.not_to(change { socket.written.size })
   end
@@ -138,7 +250,7 @@ RSpec.describe Websocket::PullDelivery do
   it "only pokes connections that follow the scope" do
     other = TestFactories.workspace
     TestFactories.workspace_membership(workspace: other, user: user)
-    described_class.call(manager, connection_id, "workspace:#{other[:id]}", cursor: nil)
+    pull("workspace:#{other[:id]}")
 
     expect { Websocket::SyncPoker.deliver(scope, manager) }.not_to(change { socket.written.size })
   end
@@ -146,9 +258,10 @@ RSpec.describe Websocket::PullDelivery do
   it "reports a scope the user may not follow" do
     other = TestFactories.workspace
 
-    described_class.call(manager, connection_id, "workspace:#{other[:id]}", cursor: nil)
+    pull("workspace:#{other[:id]}")
 
-    expect(socket.written.last).to include(type: "sync_error", scope: "workspace:#{other[:id]}")
+    expect(socket.written.last)
+      .to eq(type: "sync_error", scope: "workspace:#{other[:id]}", message: "Not allowed to sync workspace:#{other[:id]}")
   end
 
   it "[SYNC-G-304] leaves protocol 3 connections out of broadcasts" do

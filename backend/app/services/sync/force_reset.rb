@@ -6,35 +6,42 @@ module Sync
   # invalidates every cursor for it, and the poke makes connected clients
   # pull, and so reset, now. Pending work is kept (SYNC-G-801).
   #
-  #   Sync::ForceReset.call(workspace_id: id)  # one workspace's clients
-  #   Sync::ForceReset.call(user_id: id)       # one user's: their own scope
-  #                                            # and their workspaces
-  #   Sync::ForceReset.call(all: true)         # everyone
+  #   Sync::ForceReset.workspace(id)  # one workspace's clients
+  #   Sync::ForceReset.user(id)       # one user's: their own scope and
+  #                                   # their workspaces
+  #   Sync::ForceReset.everyone
   #
-  # Run from the console; returns the scopes it reset.
+  # Run from the console; each returns the scopes it reset.
   module ForceReset
     class << self
-      def call(workspace_id: nil, user_id: nil, all: false)
-        scopes = scopes_for(workspace_id, user_id, all)
-        DB.transaction do
-          DB[:sync_scopes].where(scope: scopes).update(epoch: Sequel.function(:gen_random_uuid))
-          scopes.each { |scope| DB.notify(Websocket::SyncPoker::CHANNEL, payload: scope) }
-        end
-        scopes
+      def workspace(workspace_id)
+        reset(["workspace:#{workspace_id}"])
       end
 
+      def user(user_id)
+        workspace_ids = DB[:workspace_memberships].where(user_id: user_id).select_map(:workspace_id)
+        # evilution:equivalent: scopes are strings, and select_map's array is fresh
+        workspace_scopes = workspace_ids.map do |id|
+          "workspace:#{id}"
+        end
+        reset(["user:#{user_id}"] + workspace_scopes)
+      end
+
+      def everyone
+        reset(DB[:sync_scopes].select_map(:scope))
+      end
+
+      # evilution:equivalent: visibility only
       private
 
-      def scopes_for(workspace_id, user_id, all)
-        if all
-          DB[:sync_scopes].select_map(:scope)
-        elsif user_id
-          workspaces = DB[:workspace_memberships].where(user_id: user_id).select_map(:workspace_id)
-          ["user:#{user_id}"] + workspaces.map { |id| "workspace:#{id}" }
-        elsif workspace_id
-          ["workspace:#{workspace_id}"]
-        else
-          []
+      # Each poke goes out once the epoch change is committed, so a client
+      # it wakes reads the new epoch
+      def reset(scopes)
+        DB[:sync_scopes].where(scope: scopes).update(epoch: Sequel.function(:gen_random_uuid))
+        # Returns the scopes
+        # evilution:equivalent: the order clients are poked in is immaterial
+        scopes.each do |scope|
+          DB.notify(Websocket::SyncPoker::CHANNEL, payload: scope)
         end
       end
     end

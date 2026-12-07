@@ -19,28 +19,37 @@ module Sync
     VERSION = 2
     POLICY_FILES = File.expand_path("../../policies/**/*.rb", __dir__)
 
+    # evilution:equivalent: members are only ever passed by keyword
     Fields = Data.define(:scope, :epoch, :seq, :full_due_at, :policies)
 
     class << self
       def encode(scope:, epoch:, seq:, full_due_at:)
-        payload = [VERSION, scope, epoch, seq, full_due_at.to_i, policy_digest]
+        # evilution:equivalent: Integer() converts a Time through to_i too
+        payload = [VERSION, scope, epoch, seq, full_due_at.to_i, POLICY_DIGEST]
+        # evilution:equivalent: padding: nil leaves the padding off as well
         Base64.urlsafe_encode64(payload.to_json, padding: false)
       end
 
-      def policy_digest
-        @_policy_digest ||= Digest::SHA256.hexdigest(Dir[POLICY_FILES].map { |f| File.read(f) }.join)[0, 16]
+      # The start of the SHA-256 of the files' contents, in order
+      def digest_of(paths)
+        contents = paths.sum("") { |path| File.read(path) }
+        Digest::SHA256.hexdigest(contents)[0, 16]
       end
 
+      # nil for anything but a cursor of this version
       def decode(token)
-        return nil unless token.is_a?(String)
-
-        version, scope, epoch, seq, full_due_at, policies = JSON.parse(Base64.urlsafe_decode64(token))
-        if version == VERSION && scope.is_a?(String) && epoch.is_a?(String) && seq.is_a?(Integer) && full_due_at.is_a?(Integer)
+        case JSON.parse(Base64.urlsafe_decode64(token.to_s))
+        in [VERSION, String => scope, String => epoch, Integer => seq, Integer => full_due_at, policies]
           Fields.new(scope: scope, epoch: epoch, seq: seq, full_due_at: Time.at(full_due_at), policies: policies)
+        else
+          nil
         end
-      rescue ArgumentError, JSON::ParserError, TypeError, NoMethodError
+      # evilution:equivalent: nothing else in decode raises
+      rescue ArgumentError, JSON::ParserError
         nil
       end
     end
+
+    POLICY_DIGEST = digest_of(Dir[POLICY_FILES])
   end
 end

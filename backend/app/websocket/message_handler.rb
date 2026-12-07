@@ -41,7 +41,7 @@ module Websocket
         when "pull"
           manager = Websocket::ConnectionManager.instance
           manager.set_client_id(connection_id, data[:clientId].to_s) if data[:clientId]
-          Websocket::PullDelivery.call(
+          Websocket::PullDelivery.pull(
             manager, connection_id, data[:scope].to_s,
             cursor: data[:cursor],
             verify: data[:verify] == true,

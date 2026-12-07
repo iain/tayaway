@@ -23,7 +23,7 @@ module Websocket
 
       def deliver(scope, connections = ConnectionManager.instance)
         connections.pullers_for(scope).each do |connection_id|
-          PullDelivery.call(connections, connection_id, scope)
+          PullDelivery.poke(connections, connection_id, scope)
         end
       end
 

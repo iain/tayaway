@@ -83,7 +83,7 @@ module Sync
           fields.scope == scope &&
           fields.epoch == state.fetch(:epoch) &&
           fields.seq.between?(state.fetch(:horizon), state.fetch(:seq)) &&
-          fields.policies == Cursor.policy_digest &&
+          fields.policies == Cursor::POLICY_DIGEST &&
           now < fields.full_due_at
       end
 

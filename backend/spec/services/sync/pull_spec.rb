@@ -162,7 +162,7 @@ RSpec.describe Sync::Pull do
 
     it "[SYNC-G-702] from before a change to the permission policies" do
       cursor = pull(nil)[:to]
-      allow(Sync::Cursor).to receive(:policy_digest).and_return("policies-after-a-deploy")
+      stub_const("Sync::Cursor::POLICY_DIGEST", "policies-after-a-deploy")
 
       expect(pull(cursor)[:reset]).to be(true)
     end
