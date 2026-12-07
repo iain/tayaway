@@ -8,7 +8,9 @@ incremental: true
 # file like sync_mutation.rb take over 25 minutes rather than two.
 spec_mappings:
   lib/sync_mutation.rb:
+    - spec/lib/sync_mutation_spec.rb
     - spec/routes/sync_mutation_spec.rb
+    - spec/routes/rack_conformance_spec.rb
     - spec/routes/sync_reports_spec.rb
     - spec/routes/auth_logout_spec.rb
     - spec/services/sync/pull_spec.rb

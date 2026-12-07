@@ -6,6 +6,8 @@ require "spec_helper"
 # protocol-redesign.md, section 3): the server records the last mutation it
 # processed per client and recognises every resend, however late.
 RSpec.describe "Sync mutation numbers" do
+  def app = Rack::Lint.new(super)
+
   let(:user) { TestFactories.user }
   let(:session) { TestFactories.session(user: user) }
   let(:headers) do
@@ -22,7 +24,9 @@ RSpec.describe "Sync mutation numbers" do
     # Fire the setup's deferred change-log triggers now. In production a
     # request's transaction holds only its own writes; here the spec's setup
     # shares it, and would otherwise be logged under the first mutation.
+    # Then defer the rest again, as in a request of its own.
     DB.run("SET CONSTRAINTS ALL IMMEDIATE")
+    DB.run("SET CONSTRAINTS ALL DEFERRED")
   end
 
   def rename(name, mutation_id:, client: client_id, extra: {})
@@ -77,6 +81,34 @@ RSpec.describe "Sync mutation numbers" do
     expect(Expenses::OnAdded).to have_received(:call).once
   end
 
+  # The client's row lock serialises a client's mutations: a resend that
+  # arrives while the original still runs waits for it, then gets its outcome
+  it "[SYNC-G-102] makes a resend wait for the original to finish", :committed do
+    rename("First", mutation_id: 1)
+    env = headers.merge("HTTP_SYNC_CLIENT_ID" => client_id, "HTTP_SYNC_MUTATION_ID" => "2")
+    allow(Events::Update).to receive(:call).and_wrap_original do |original, **args|
+      Thread.current[:writer].pause
+      original.call(**args)
+    end
+    responses = {}
+    send_it = lambda do |name, writer|
+      Thread.current[:writer] = writer
+      responses[name] = Rack::MockRequest.new(app)
+                                         .put("/api/events/#{event[:id]}", env.merge(input: { name: "Second" }.to_json))
+    end
+    interleaving = SyncInterleaving.new(original: ->(writer) { send_it.call(:original, writer) },
+                                        resend: ->(writer) { send_it.call(:resend, writer) }
+                                       )
+
+    interleaving.advance(:original)
+    interleaving.advance(:resend)
+    interleaving.finish
+
+    expect(responses.transform_values(&:body).values.uniq.size).to eq(1)
+    expect(responses[:resend].headers["sync-mutation-outcome"]).to eq("applied")
+    expect(Events::Update).to have_received(:call).once
+  end
+
   it "treats any number at or below the last one processed as done" do
     rename("Second", mutation_id: 2)
 
@@ -90,6 +122,8 @@ RSpec.describe "Sync mutation numbers" do
         headers.merge("HTTP_SYNC_CLIENT_ID" => client_id, "HTTP_SYNC_MUTATION_ID" => "1")
     expect(last_response.status).to eq(400)
     expect(last_response.headers["Sync-Mutation-Outcome"]).to eq("rejected")
+    expect(last_response.headers).not_to have_key("Sync-Conflict-By")
+    expect(last_response.headers).not_to have_key("Sync-Mutation-Scopes")
 
     rename("Renamed", mutation_id: 1)
 
@@ -115,7 +149,9 @@ RSpec.describe "Sync mutation numbers" do
 
   it "[SYNC-G-106] refuses a client that belongs to another user" do
     rename("Mine", mutation_id: 1)
-    other_session = TestFactories.session(user: TestFactories.user)
+    other = TestFactories.user
+    TestFactories.workspace_membership(workspace: workspace, user: other, role: "admin")
+    other_session = TestFactories.session(user: other)
 
     put "/api/events/#{event[:id]}", { name: "Hijack" }.to_json,
         headers.merge("HTTP_COOKIE" => "session_token=#{other_session[:token]}",
@@ -123,6 +159,8 @@ RSpec.describe "Sync mutation numbers" do
         )
 
     expect(last_response.status).to eq(403)
+    expect(JSON.parse(last_response.body)).to eq("error" => "This client belongs to another user")
+    expect(last_response.headers["Content-Type"]).to eq("application/json")
     expect(event_name).to eq("Mine")
   end
 
@@ -153,6 +191,7 @@ RSpec.describe "Sync mutation numbers" do
       member = body["objects"].find { |object| object["objectType"] == "member" }
       both = ["user:#{user[:id]}", "workspace:#{id}"]
       expect(body["objectScopes"]).to eq(id => both, member["id"] => both)
+      expect(last_response.headers["Sync-Mutation-Scopes"]).to eq(both.join(","))
     end
 
     it "names them again when answering a resend" do
@@ -405,6 +444,8 @@ RSpec.describe "Sync mutation numbers" do
 
     expect(last_response.status).to eq(500)
     expect(JSON.parse(last_response.body)).to include("error" => "Try again soon")
+    expect(last_response.headers).not_to have_key("Sync-Mutation-Outcome")
+    expect(Events::Update).to have_received(:call).once
     expect(DB[:sync_mutation_outcomes].where(client_id: client_id).count).to eq(0)
 
     allow(Events::Update).to receive(:call).and_call_original
@@ -416,6 +457,12 @@ RSpec.describe "Sync mutation numbers" do
   it "answers a path no route serves with 404" do
     post "/api/no-such-thing", "{}",
          headers.merge("HTTP_SYNC_CLIENT_ID" => client_id, "HTTP_SYNC_MUTATION_ID" => "1")
+
+    expect(last_response.status).to eq(404)
+  end
+
+  it "answers a path no route serves with 404 without the headers too" do
+    post "/api/no-such-thing", "{}", headers
 
     expect(last_response.status).to eq(404)
   end
