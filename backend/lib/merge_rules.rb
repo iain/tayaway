@@ -13,13 +13,17 @@
 # `groups` lists fields that must change together (a parent and a
 # position), so a merge never splits them.
 module MergeRules
+  # evilution:equivalent: nothing mutates it
   NAMES = %i[last_writer_wins delete_wins].freeze
+  # evilution:equivalent: nothing mutates it
   DEFAULT = { fields: :last_writer_wins, deletion: :delete_wins, groups: [] }.freeze
 
   class << self
     def validate!(rules)
       unknown = rules.values_at(:fields, :deletion).reject { |name| NAMES.include?(name) }
-      raise ArgumentError, "Unknown merge rule: #{unknown.join(', ')}" if unknown.any?
+      # evilution:equivalent: inspect gives strings, and reject's array is fresh
+      names = unknown.map(&:inspect)
+      raise ArgumentError, "Unknown merge rule: #{names.join(', ')}" unless unknown.empty?
 
       rules
     end
