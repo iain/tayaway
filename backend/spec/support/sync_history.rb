@@ -37,6 +37,12 @@ class SyncHistory
     "notification" => [%w[workspace make_notification]]
   }.freeze
 
+  # registry key => the method that takes a row out of its scope, for every
+  # type whose model says with `synced?` that its state can
+  LEAVES = {
+    "workspace_invite" => :accept_invite
+  }.freeze
+
   class << self
     def steps(max: 15)
       Pbt.array(step, max: max)
@@ -52,6 +58,7 @@ class SyncHistory
         Pbt.tuple(Pbt.constant(:create), Pbt.constant_from(*keys), Pbt.nat(max: 3), Pbt.nat(max: 20), Pbt.nat(max: 20)),
         Pbt.tuple(Pbt.constant(:update), Pbt.constant_from(*keys), Pbt.nat(max: 20)),
         Pbt.tuple(Pbt.constant(:delete), Pbt.constant_from(*keys), Pbt.nat(max: 20)),
+        Pbt.tuple(Pbt.constant(:leave_scope), Pbt.constant_from(*LEAVES.keys), Pbt.nat(max: 20)),
         Pbt.tuple(Pbt.constant(:rename_person), Pbt.nat(max: 20))
       )
     end
@@ -93,6 +100,8 @@ class SyncHistory
       update(step[1], step[2])
     elsif action == :delete
       delete(step[1], step[2])
+    elsif action == :leave_scope
+      leave_scope(step[1], step[2])
     elsif action == :rename_person
       rename_person(step[1])
     end
@@ -121,6 +130,25 @@ class SyncHistory
     row = pick(rows(key).all, index)
     if row && key != "workspace"
       attempt { DB[table(key)].where(id: row[:id]).delete }
+    end
+  end
+
+  def leave_scope(key, index)
+    model = Object.const_get(ObjectRegistry::BY_KEY.fetch(key).model)
+    row = pick(rows(key).all.select { |candidate| model.synced?(model.find(candidate[:id])) }, index)
+    if row
+      send(LEAVES.fetch(key), row)
+    end
+  end
+
+  # The row keeps only a digest of its token, so the invite gets a new one.
+  # A concurrent history may accept it first, which leaves this one gone.
+  def accept_invite(invite)
+    token = SecureRandom.hex(32)
+    DB[:workspace_invites].where(id: invite[:id]).update(token: Auth::Token.digest(token))
+    result = Invites::Accept.call(token_jwt: Auth::Token.encode_invite(token: token, email: invite[:email]))
+    if result.failure? && result.failure.code != :gone
+      raise "Accepting an invite failed: #{result.failure.message}"
     end
   end
 

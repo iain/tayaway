@@ -1335,7 +1335,7 @@ describe('useWebSocketStore — pulling scopes', () => {
   })
 
   // A profile edit touches the membership row too
-  it('keeps the workspace when only the rest of their membership changes', async () => {
+  it('[SYNC-G-319] keeps the workspace when only the rest of their membership changes', async () => {
     await store.connect()
     authenticate()
     receive(

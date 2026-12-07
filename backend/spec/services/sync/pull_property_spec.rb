@@ -12,8 +12,8 @@ RSpec.describe Sync::Pull do
     end
   end
 
-  def pull(scope, cursor, viewer)
-    described_class.call(scope: scope, cursor: cursor, user_id: viewer[:id], client_id: nil, verify: false).value!
+  def pull(scope, cursor, viewer, verify: false)
+    described_class.call(scope: scope, cursor: cursor, user_id: viewer[:id], client_id: nil, verify: verify).value!
   end
 
   def keyed(objects)
@@ -43,10 +43,12 @@ RSpec.describe Sync::Pull do
     fresh = reset_client(world)
     clients.each do |client|
       world[:scopes].each do |scope|
-        message = pull(scope, client[scope][:cursor], world[:viewer])
+        message = pull(scope, client[scope][:cursor], world[:viewer], verify: true)
+        expect(message[:reset]).to be(false)
         state = client[scope][:objects].merge(keyed(message[:objects]))
         message[:deleted].each { |deletion| state.delete([deletion[:objectType], deletion[:id]]) }
         expect(state).to eq(fresh[scope][:objects])
+        expect(Sync::Checksum.of(state.values)).to eq(message[:checksum])
       end
     end
   end
@@ -66,7 +68,7 @@ RSpec.describe Sync::Pull do
     end
   end
 
-  it "[SYNC-G-315 property] catching up from any earlier cursor reaches what a reset loads" do
+  it "[SYNC-G-315 property] [SYNC-G-319 property] [SYNC-G-707 property] catching up from any earlier cursor reaches what a reset loads, and its checksum, without a reset" do
     SyncProperty.assert(Pbt.tuple(roles, SyncHistory.steps)) do |role, steps|
       world = world(role)
       clients = [reset_client(world)]
@@ -82,7 +84,7 @@ RSpec.describe Sync::Pull do
     end
   end
 
-  it "[SYNC-G-315 property] catching up reaches what a reset loads when writes commit out of order", :committed do
+  it "[SYNC-G-315 property] [SYNC-G-319 property] [SYNC-G-707 property] catching up reaches what a reset loads when writes commit out of order, and its checksum, without a reset", :committed do
     writes = Pbt.array(SyncHistory.write, max: 4)
     order = Pbt.array(Pbt.constant_from(:first, :second, :client_syncs), max: 12)
     SyncProperty.assert(Pbt.tuple(roles, writes, writes, order), num_runs: 50, committed: true) do |role, first, second, order|
