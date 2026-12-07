@@ -188,10 +188,9 @@ function pendingIdsOf(commands: StoredCommand[]): Set<string> {
 function clearPendingDestroysFor(
   optimistic: OptimisticRef | OptimisticRef[] | undefined
 ): void {
-  const ids = destroyedIdsOf(optimisticRefs(optimistic))
-  if (ids.length > 0) {
-    useObjectPoolStore().clearPendingDestroy(ids)
-  }
+  useObjectPoolStore().clearPendingDestroy(
+    destroyedIdsOf(optimisticRefs(optimistic))
+  )
 }
 
 // Only claim "undone" for changes that actually had a rollback linkage —
@@ -791,10 +790,9 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     // While a destroy is unresolved, suppress its objects in the pool so a
     // full sync can't resurrect them; cleared on success or permanent
     // failure below (and by the drain for queued outcomes).
-    const destroyedIds = destroyedIdsOf(optimisticRefs(optimistic))
-    if (destroyedIds.length > 0) {
-      useObjectPoolStore().markPendingDestroy(destroyedIds)
-    }
+    useObjectPoolStore().markPendingDestroy(
+      destroyedIdsOf(optimisticRefs(optimistic))
+    )
 
     if (!tabs.isSender()) {
       tabs.post({ type: 'enqueued' })

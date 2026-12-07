@@ -229,6 +229,37 @@ describe('commandQueue store', () => {
       expect(order).toEqual(['stored', 'shown', 'sent'])
     })
 
+    it('[SYNC-G-1003] shows a stored command as queued until it is sent', async () => {
+      const store = useCommandQueueStore()
+      vi.mocked(addCommand).mockResolvedValueOnce('cmd-1')
+      mockedApi.put.mockResolvedValueOnce(okResponse(null))
+      let stateWhenStored: string | undefined
+
+      await store.enqueue('PUT', '/api/events/1', { name: 'X' }, undefined, {
+        onStored: () => (stateWhenStored = store.mutationState('cmd-1')),
+      })
+
+      expect(stateWhenStored).toBe('queued')
+    })
+
+    it('puts what the server answers into the pool, under the workspace it was issued in', async () => {
+      localStorage.setItem('current_workspace_id', 'ws-A')
+      const { useWorkspaceStore } = await import('./workspace')
+      useWorkspaceStore().initialize(['ws-A'])
+      const store = useCommandQueueStore()
+      const answer = { objects: [{ id: 'evt-1', objectType: 'event' }] }
+      mockedApi.post.mockResolvedValueOnce(okResponse(answer))
+
+      await store.enqueue('POST', '/api/events', { name: 'Event' })
+
+      const { processPoolResponse } = await import('@/api/processPoolResponse')
+      expect(processPoolResponse).toHaveBeenCalledWith(
+        answer,
+        Scope.workspace('ws-A')
+      )
+      localStorage.removeItem('current_workspace_id')
+    })
+
     it('stamps the command with the protocol version that wrote it', async () => {
       const store = useCommandQueueStore()
       mockedApi.post.mockResolvedValueOnce(okResponse(null))
