@@ -80,7 +80,7 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-G-701 | Believed met | Visibility | none | Visibility is per workspace. When the personal scope deletes a workspace, or a pull for it is refused, its data leaves memory and storage, its cursor goes, and the user is told; the app moves off it if it was current |
 | SYNC-G-702 | Believed met | Visibility | 1 | A change to the user's own membership reloads that workspace; the cursor carries a digest of the policy code, so a deploy that changes a policy resets every client |
 | SYNC-G-703 | Believed met | Visibility | none | A 403 replay is a permanent failure, rolled back and reported |
-| SYNC-G-704 | Believed met | Visibility | 5 | New members get a full workspace sync on join and on connect |
+| SYNC-G-704 | Believed met | Visibility | 5 | A new membership reaches the user's own scope, and the first pull of the workspace's scope sends every object in it. Older clients get the new-member bootstrap until phase E |
 | SYNC-G-705 | Believed met | Visibility | none | Visibility changes only with membership, which the log carries in the workspace and the member's own scope, with the workspace row itself |
 | SYNC-G-706 | Believed met | Transparency API | 1, 3, 5 | Online-only actions are declared in `useOnlineOnly`; session management uses it. Other online-only screens still fail after the fact |
 | SYNC-G-707 | Unknown | Visibility | none | Added 2026-12-06 after a review found accepted invites in the change log but not in the checksum snapshot (fixed: models declare `synced?`, catch-up sends the rest as deletions). The differential test builds a hand-picked history, so other types' rules are unchecked |

@@ -192,6 +192,22 @@ RSpec.describe Sync::Pull do
     expect(Sync::Cursor.decode(pull(cursor)[:to]).full_due_at).to eq(Sync::Cursor.decode(cursor).full_due_at)
   end
 
+  # Protocol 3: the membership reaches the user's own scope, and the client
+  # then follows the workspace's scope with no cursor
+  it "[SYNC-G-704] brings a new member the workspace and every object in it, however old" do
+    old_list = TestFactories.task_list(workspace: workspace, user: user)
+    newcomer = TestFactories.user
+    own_scope = "user:#{newcomer[:id]}"
+    before_joining = call(scope: own_scope, user_id: newcomer[:id]).value![:to]
+
+    TestFactories.workspace_membership(workspace: workspace, user: newcomer)
+    joined = call(scope: own_scope, cursor: before_joining, user_id: newcomer[:id]).value!
+    first_pull = call(user_id: newcomer[:id]).value!
+
+    expect(object_ids(joined, "workspace")).to eq([workspace[:id].to_s])
+    expect(object_ids(first_pull, "taskList")).to eq([old_list[:id].to_s])
+  end
+
   it "sends the user's own scope: workspaces, memberships and notifications" do
     TestFactories.notification(user: user, workspace: workspace)
 
