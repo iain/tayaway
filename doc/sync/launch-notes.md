@@ -8,7 +8,7 @@ Nothing of this PR has been deployed. It ships as one deploy: maintenance mode, 
 
 ## Now
 
-Steps 1–4 are done. Next is step 5, the coverage sweep.
+Steps 1–4 are done; step 5, the coverage sweep, is under way. Done in it so far: the reporting guarantees (`SYNC-G-1001` to `SYNC-G-1108`) have the code and tests they lacked, and evilution maps every sync file. `SYNC-S-022` has its Playwright scenario, which found a start that hung after a session expiry (fixed). The full evilution run over all 22 mapped files finished: 7,913 killed, 205 survived, 304 uncovered (message_handler 89 survivors, keepalive 43, compact_change_log 27, checksum 20, listener 13, personal_sync 7, sync_mutation 6; uncovered mostly listener, message_handler, connection_manager, sync_poker, keepalive, sync_overwrites). In progress: killing or explaining them file by file, starting with message_handler (tests added, not yet rerun under evilution). Then: the data-safety IDs that lack points 2 and 3, the other Playwright scenarios.
 
 ## Plan
 
@@ -19,10 +19,10 @@ Steps 1–4 are done. Next is step 5, the coverage sweep.
 5. Coverage sweep:
    - property tests for the remaining Probed IDs: simulation steps for sign-out and user switch, server rejections, session expiry, a second user, fake timers (G-103 to G-110, G-115, G-601 to G-604, G-402 to G-408, G-801, G-804); fast-check model tests for G-1002 to G-1011;
    - reviewer points 1, 3 and 5 per ID in the inventory's Meets column;
-   - Playwright scenario tests, S-022 first;
+   - Playwright scenario tests, ~~S-022 first~~;
    - check the personal scope's checksum too (G-313 says per scope; only the workspace is checked);
    - the open G-320 question (the simulation doesn't catch a reverted flush-cursor fix);
-   - put `compact_change_log.rb` under evilution.
+   - ~~put `compact_change_log.rb` under evilution~~ (and thirteen other unmapped sync files).
 6. Roadmap tidy-up.
 7. Before launch: full `mise run ci`, full Stryker and evilution runs, `mise run sync:coverage`, PR description from `git diff main...HEAD`, runbook, announcement.
 
@@ -35,11 +35,20 @@ Steps 1–4 are done. Next is step 5, the coverage sweep.
 - **2026-12-08, an older version's queue is reported, not sent.** A protocol 2 row has no mutation number, and with idempotency keys gone the server can't tell whether one already reached it (its response may have been lost before the maintenance window), and an event update from it reads an emptied description as "keep". So on first start each such row becomes a rejection: shown in the failed-changes count and the sync panel, with "send again" and "dismiss". Its pool cache was already wiped by the cache version (22), and its localStorage keys are all still in use, so nothing else needed cleaning. Alternatives: replay them blind (double-apply risk, the reason idempotency keys existed) or drop them silently (breaks `SYNC-G-103`). The announcement asks users to open the app and let changes sync before the window, so few rows should be affected.
 - **2026-12-08, commands keep their `protocolVersion` stamp.** The translation code that read it is gone, but the stamp is what a later protocol bump keys off, and what step 4 uses to recognise rows from before v2.
 
+- **2026-12-08, "per app version" in `SYNC-G-1101` means per protocol version.** The bundle doesn't know its build's commit, so a client can't report one. Every metrics line carries the client's protocol, and the server's deploy commit is in its own logs, which together say which build a line came from as long as protocol and deploys move together. Alternative: inject the commit at build time and send it in a header, which only adds detail if two builds of one protocol are live together, and the forced update prevents that.
+- **2026-12-08, full messages say why they reset (`resetCause`).** An extra field, so clients that ignore it are unaffected; the sync panel's diagnostics and the server log show it. Alternative: log the cause only on the server, which leaves a user's diagnostics unable to say why their device reloaded everything.
+
 ## Findings
 
 Findings go in [findings.md](findings.md); this list only points at the ones from the launch work.
 
 - The divergence checksum saw versions, not content (findings.md, late findings).
+- Mutation testing skipped fourteen sync server files.
+- Delivered health reports were resent every minute (204 parsed as JSON).
+- An exception handling a sync message went unseen and unreported.
+- The server logs lacked reset causes, protocol, connections and lag; clients didn't report queue backlog.
+- The status couldn't say which data set might be out of date.
+- A session expiry with a create queued left the app offline on the next start (S-022 scenario).
 - The upgrade simulation ran nothing once `MIN_SUPPORTED_VERSION` reached 3: it only replays fixtures of supported older versions. Step 4 gives the protocol 2 fixture a new job.
 
 ## Open questions for the owner

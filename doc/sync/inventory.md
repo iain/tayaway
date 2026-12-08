@@ -97,23 +97,23 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-G-1001 | Believed met | Transparency API | 1, 5 | `syncStatus.objectState`: pending, failed, and changed by someone else since last viewed on this device |
 | SYNC-G-1002 | Believed met | Transparency API | 1, 5 | Offline, degraded (slow pongs or failing requests) or connected, from measurements; last contact known; retry now |
 | SYNC-G-1003 | Believed met | Transparency API | 1, 5 | Pending changes and rejections are listed in words in the sync status panel; both persist across reloads |
-| SYNC-G-1004 | Believed met | Transparency API | 1 | Catch-ups name the user behind each change made by a client; resets are not attributed |
+| SYNC-G-1004 | Believed met | Transparency API | 1, 5 | Catch-ups and live updates name the user behind each change a client made, checked end to end with a second member (`attribution.sim.ts`); resets are not attributed |
 | SYNC-G-1005 | Believed met | Transparency API | 1, 5 | `possiblyOutOfDate` for the whole client and `outOfDate(scope)` per data set (offline, not yet caught up on this connection, or holding a change it could not apply), separate from pending changes |
-| SYNC-G-1006 | Believed met | Transparency API | 1 | Pong timeout forces a reconnect; fetches time out |
+| SYNC-G-1006 | Believed met | Transparency API | 1, 5 | Pong timeout forces a reconnect, checked end to end with a socket that stops delivering (`stall.sim.ts`); every request gives up after 15 seconds |
 | SYNC-G-1007 | Believed met | Transparency API | 1, 5 | Flushes report progress; a catch-up shows as happening (`outOfDate` per scope until it has synced on this connection, collections of a first load as they arrive); an ordinary catch-up is one message, so it has no progress of its own |
 | SYNC-G-1008 | Believed met | Transparency API | 1, 5 | `mutationState`: queued, sent, confirmed or rejected, confirmed meaning server state including it arrived |
 | SYNC-G-1009 | Believed met | Transparency API | 1, 5 | `everythingSaved` and `waitUntilSaved()`; the panel says when all changes are saved |
 | SYNC-G-1010 | Believed met | Transparency API | 1, 3, 5 | Worse shows at once; back to connected after a 10 s hold, doubling per flap within 5 minutes, up to 60 s |
 | SYNC-G-1011 | Believed met | Transparency API | 1, 5 | Progress is measured against the commands there were when the flush started; commands queued during it get a measurement of their own |
 | SYNC-G-1012 | Believed met | Cursor and confirmation | none | Sync runs over the WebSocket; the service worker has only a precache, no runtime caching |
-| SYNC-G-1101 | Believed met | Operations | none | `[SyncMetrics]` log lines time every mutation (lock wait included) and pull, with sizes and outcomes; clients report flush timings. No dashboards or alerts on them yet |
-| SYNC-G-1102 | Believed met | Operations | none | Clients report rejections, apply failures, divergence, stuck commands, lost storage and flush timings, queued in localStorage and sent in batches each minute; rate-limited |
+| SYNC-G-1101 | Believed met | Operations | 1, 5 | `[SyncMetrics]` log lines carry the client's protocol and time every mutation and pull with sizes, outcomes, reset causes and convergence lag; a line per connection gives reconnect rates; clients report rejections (a real one checked end to end, `reports.sim.ts`), flush timings and queue backlog. App version is read from protocol and the deploy (launch-notes decision). No dashboards or alerts on them yet |
+| SYNC-G-1102 | Believed met | Operations | 1, 5 | Clients report rejections, apply failures, divergence, stuck commands, lost storage, unhandled sync messages, queue backlog and flush timings, queued in localStorage and sent in batches each minute, at most 50 stored per batch; a rejection checked end to end (`reports.sim.ts`) |
 | SYNC-G-1103 | Believed met | Operations | 1, 3, 5 | The admin dashboard shows sync clients, report counts for the last day, and the clients reporting most |
 | SYNC-G-1104 | Believed met | Operations | none | Request logs and audit rows carry `client:mutation`; log entries carry the mutation tag; sync messages list confirmed mutations |
 | SYNC-G-1105 | Believed met | Operations | 1, 5 | "Copy diagnostics" in the sync status panel puts the snapshot on the clipboard and sends nothing; the panel shows exactly what it includes beforehand |
 | SYNC-G-1106 | Believed met | Operations | none | Admin sees clients and their recent reports; sessions record versions. No per-user drill-down yet |
-| SYNC-G-1107 | Believed met | Operations | 3 | Reports keep only allow-listed codes and numbers; request logs hold method, path, status and duration with query values redacted |
-| SYNC-G-1108 | Believed met | Queue and durability | 5 | Full jitter on command retries and reconnects (bug #7 fixed); periodic full syncs were already jittered |
+| SYNC-G-1107 | Believed met | Operations | 1, 3, 5 | Reports keep only allow-listed codes and numbers; request logs hold method, path, status and duration with query values redacted |
+| SYNC-G-1108 | Believed met | Queue and durability | 1, 5 | Full jitter on command retries and reconnects (bug #7 fixed); periodic full syncs jittered; a reset gives a cursor that then pulls normally, so mass resets don't loop |
 | SYNC-S-001 | Believed met | Transparency API | 1, 4 | Relies on `SYNC-G-1001` and `SYNC-G-101`. Its end-to-end test failed for the right reasons before two fixes on 2026-12-06: an item added offline was lost when the app closed at once, and a first launch whose `/api/auth/me` answer was lost never started syncing |
 | SYNC-S-002 | Believed met | Concurrency | none | Relies on `SYNC-G-501`, `SYNC-G-502`, `SYNC-G-504`, `SYNC-G-1004` |
 | SYNC-S-003 | Believed met | Mutation model | none | Relies on `SYNC-G-102`, `SYNC-G-303`, `SYNC-G-401` |
@@ -135,7 +135,7 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-S-019 | Believed met | Visibility | none | Relies on `SYNC-G-704`, `SYNC-G-705`, `SYNC-G-302`, `SYNC-G-205` |
 | SYNC-S-020 | Believed met | Mutation model | 4 | Relies on `SYNC-G-102`, `SYNC-G-107`, `SYNC-G-303`; covered by the lost-response Playwright tests |
 | SYNC-S-021 | Believed met | Local storage and users | none | Relies on `SYNC-G-106`, `SYNC-G-103` |
-| SYNC-S-022 | Believed met | Queue and durability | none | Relies on `SYNC-G-108`, `SYNC-G-101`; needs a Playwright scenario |
+| SYNC-S-022 | Believed met | Queue and durability | 1, 4 | Relies on `SYNC-G-108`, `SYNC-G-101`. Its end-to-end test (`scenario-session-expires-with-queue.spec.ts`) ends the session from another device while changes wait offline, and checks the sign-in notice counts them, and that after signing in they reach the other member. It failed for the right reason before a fix on 2026-12-08 (the start stopped on a queued create with no workspace chosen), and fails when an expired session drops the queue |
 | SYNC-S-023 | Believed met | Local storage and users | none | Relies on `SYNC-G-105` |
 | SYNC-S-024 | Believed met | Cursor and confirmation | none | Relies on `SYNC-G-309` |
 | SYNC-S-025 | Believed met | Cursor and confirmation | none | Relies on `SYNC-G-308`, `SYNC-G-302` |
