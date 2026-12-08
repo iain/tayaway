@@ -80,12 +80,62 @@ RSpec.describe Sync::CompactChangeLog do
   end
 
   it "never moves the horizon back" do
-    TestFactories.task_list(workspace: workspace, user: user)
-    DB[:sync_scopes].where(scope: scope).update(horizon: 1_000)
+    list = TestFactories.task_list(workspace: workspace, user: user)
+    DB[:task_lists].where(id: list[:id]).delete
+    DB[:sync_scopes].where(scope: scope).update(horizon: 1_000_000)
 
     described_class.call(now: Time.now + (31 * 86_400))
 
-    expect(DB[:sync_scopes].where(scope: scope).get(:horizon)).to eq(1_000)
+    expect(entries).to eq([])
+    expect(DB[:sync_scopes].where(scope: scope).get(:horizon)).to eq(1_000_000)
+  end
+
+  describe "the 30 days" do
+    let(:list) { TestFactories.task_list(workspace: workspace, user: user) }
+    let!(:deleted_at) do
+      DB[:task_lists].where(id: list[:id]).delete
+      DB[:sync_changes].where(scope: scope, op: "delete").get(:changed_at)
+    end
+
+    it "keeps a deletion until they have passed" do
+      described_class.call(now: deleted_at + (30 * 86_400) - 60)
+
+      expect(entries).to eq([[list[:id], "delete"]])
+    end
+
+    it "drops a deletion once they have passed" do
+      described_class.call(now: deleted_at + (30 * 86_400) + 60)
+
+      expect(entries).to eq([])
+    end
+  end
+
+  it "moves each scope's horizon past the last entry it dropped there" do
+    other = TestFactories.workspace
+    other_scope = "workspace:#{other[:id]}"
+    lists = [workspace, workspace, other].map { |owner| TestFactories.task_list(workspace: owner, user: user) }
+    lists.each { |list| DB[:task_lists].where(id: list[:id]).delete }
+    last = DB[:sync_changes].where(op: "delete").to_hash_groups(:scope, :seq).transform_values(&:max)
+
+    described_class.call(now: Time.now + (31 * 86_400))
+
+    expect(DB[:sync_scopes].where(scope: [scope, other_scope]).to_hash(:scope, :horizon))
+      .to eq(scope => last.fetch(scope), other_scope => last.fetch(other_scope))
+  end
+
+  it "reports how many expired entries of each kind it removed" do
+    lists = Array.new(3) { TestFactories.task_list(workspace: workspace, user: user) }
+    DB[:sync_changes].where(scope: scope, object_id: lists.first[:id]).update(client_id: SecureRandom.uuid, mutation_id: 1)
+    DB[:task_lists].where(id: lists.first[:id]).update(name: "Theirs")
+    lists.drop(1).each { |list| DB[:task_lists].where(id: list[:id]).delete }
+
+    result = described_class.call(now: Time.now + (31 * 86_400))
+
+    expect(result).to include(expired_confirmations: 1, expired_deletions: 2)
+  end
+
+  it "keeps its steps private" do
+    expect(described_class).not_to respond_to(:delete_superseded)
   end
 
   it "reports how many entries it removed" do

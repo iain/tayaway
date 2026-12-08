@@ -36,7 +36,7 @@ module Sync
       private
 
       def delete_superseded
-        DB[:sync_changes].with_sql_delete(<<~SQL)
+        DB.dataset.with_sql_delete(<<~SQL)
           DELETE FROM sync_changes older
           USING sync_changes newer
           WHERE newer.scope = older.scope
@@ -51,40 +51,40 @@ module Sync
       end
 
       def delete_expired_confirmations(cutoff)
-        DB.transaction do
-          removed = DB.fetch(<<~SQL, cutoff).all
-            DELETE FROM sync_changes older
-            USING sync_changes newer
-            WHERE newer.scope = older.scope
-              AND newer.object_type = older.object_type
-              AND newer.object_id = older.object_id
-              AND newer.seq > older.seq
-              AND older.mutation_id IS NOT NULL
-              AND older.changed_at < ?
-            RETURNING older.scope, older.seq
-          SQL
-          move_horizons(removed)
-          removed.size
-        end
+        delete_moving_horizons(<<~SQL, cutoff)
+          DELETE FROM sync_changes older
+          USING sync_changes newer
+          WHERE newer.scope = older.scope
+            AND newer.object_type = older.object_type
+            AND newer.object_id = older.object_id
+            AND newer.seq > older.seq
+            AND older.mutation_id IS NOT NULL
+            AND older.changed_at < ?
+          RETURNING older.scope, older.seq
+        SQL
       end
 
       def delete_expired_deletions(cutoff)
-        DB.transaction do
-          removed = DB[:sync_changes]
-                    .where(op: "delete")
-                    .where { changed_at < cutoff }
-                    .returning(:scope, :seq)
-                    .delete
-          move_horizons(removed)
-          removed.size
-        end
+        delete_moving_horizons(<<~SQL, cutoff)
+          DELETE FROM sync_changes
+          WHERE op = 'delete' AND changed_at < ?
+          RETURNING scope, seq
+        SQL
       end
 
-      def move_horizons(removed)
-        horizons = removed.group_by { |row| row[:scope] }.transform_values { |rows| rows.map { |row| row[:seq] }.max }
-        horizons.each do |scope, seq|
-          DB[:sync_scopes].where(scope: scope).update(horizon: Sequel.function(:greatest, :horizon, seq))
-        end
+      # One statement, so each scope's horizon moves exactly when its
+      # entries go, and never back
+      def delete_moving_horizons(delete, cutoff)
+        DB.fetch(<<~SQL, cutoff).single_value
+          WITH removed AS (#{delete}),
+          latest AS (SELECT scope, MAX(seq) AS seq FROM removed GROUP BY scope),
+          moved AS (
+            UPDATE sync_scopes SET horizon = GREATEST(sync_scopes.horizon, latest.seq)
+            FROM latest
+            WHERE sync_scopes.scope = latest.scope
+          )
+          SELECT COUNT(*)::integer AS removed FROM removed
+        SQL
       end
     end
   end
