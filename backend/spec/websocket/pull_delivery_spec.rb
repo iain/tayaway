@@ -126,6 +126,114 @@ RSpec.describe Websocket::PullDelivery do
       expect(lines.first).to match(line)
       expect(lines.first[line, 1].to_i).to be_between(2000, 10_000)
     end
+
+    describe "the lag of a poke" do
+      let(:now) { Time.at(Time.now.to_i) }
+
+      before { allow(Time).to receive(:now).and_return(now) }
+
+      def follow_from_head
+        cursor = Sync::Pull.call(scope: scope, cursor: nil, user_id: user[:id], client_id: nil, verify: false).value![:to]
+        manager.follow(connection_id, scope)
+        manager.set_cursor(connection_id, scope, cursor)
+        Sync::Cursor.decode(cursor).seq
+      end
+
+      def change_from(seconds_ago)
+        TestFactories.task_list(workspace: workspace, user: user)
+        DB[:sync_changes].where(scope: scope, seq: DB[:sync_changes].where(scope: scope).max(:seq))
+                         .update(changed_at: now - seconds_ago)
+      end
+
+      def lag
+        described_class.poke(manager, connection_id, scope)
+        lines.last[/lag_ms=(\d+)/, 1]&.to_i
+      end
+
+      it "is the age of the oldest change it sent, past older changes and newer ones" do
+        change_from(30)
+        follow_from_head
+        change_from(5)
+        change_from(2)
+
+        expect(lag).to eq(5000)
+      end
+
+      it "counts only its own scope's changes in the range" do
+        after = follow_from_head
+        DB[:sync_changes].insert(scope: "workspace:#{SecureRandom.uuid}", seq: after + 1, object_type: "task_list",
+                                 object_id: SecureRandom.uuid, op: "upsert", changed_at: now - 60
+        )
+        change_from(3)
+
+        expect(lag).to eq(3000)
+      end
+
+      it "counts no change logged after the range it sent" do
+        follow_from_head
+        change_from(3)
+        allow(Sync::ChangeLog).to receive(:catch_up).and_wrap_original do |original, **args|
+          result = original.call(**args)
+          DB[:sync_changes].insert(scope: scope, seq: result.fetch(:to) + 1, object_type: "task_list",
+                                   object_id: SecureRandom.uuid, op: "upsert", changed_at: now - 60
+          )
+          result
+        end
+
+        expect(lag).to eq(3000)
+      end
+
+      it "counts a change alone in the range" do
+        follow_from_head
+        change_from(3)
+
+        expect(lag).to eq(3000)
+      end
+
+      it "rounds to the nearest millisecond" do
+        follow_from_head
+        change_from(3.0004)
+        expect(lag).to eq(3000)
+
+        follow_from_head
+        change_from(3.0006)
+        expect(lag).to eq(3001)
+      end
+
+      it "is left out when compaction removed the range meanwhile" do
+        after = follow_from_head
+        change_from(3)
+        allow(Sync::ChangeLog).to receive(:catch_up).and_wrap_original do |original, **args|
+          result = original.call(**args)
+          DB[:sync_changes].where(scope: scope).where { seq > after }.delete
+          result
+        end
+
+        expect(lag).to be_nil
+        expect(lines.last).to include("trigger=poke reset=false")
+      end
+    end
+
+    it "gives no lag for a client's own pull" do
+      cursor = Sync::Pull.call(scope: scope, cursor: nil, user_id: user[:id], client_id: nil, verify: false).value![:to]
+      TestFactories.task_list(workspace: workspace, user: user)
+
+      pull(scope, cursor: cursor)
+
+      expect(lines.last).to include("trigger=client reset=false")
+      expect(lines.last).not_to include("lag_ms")
+    end
+
+    it "gives no lag for a poke that reset the client" do
+      manager.follow(connection_id, scope)
+      manager.set_cursor(connection_id, scope, "not a cursor")
+      TestFactories.task_list(workspace: workspace, user: user)
+
+      described_class.poke(manager, connection_id, scope)
+
+      expect(lines.last).to include("trigger=poke reset=true")
+      expect(lines.last).not_to include("lag_ms")
+    end
   end
 
   it "answers a pull that brings nothing new" do

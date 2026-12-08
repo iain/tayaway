@@ -8,6 +8,7 @@ module Sync
   # state; the first says which collections it completes, so screens can
   # tell "not loaded yet" from "empty" (SYNC-G-205, SYNC-G-206).
   module Prioritize
+    # Client types, as objects name theirs
     CORE_TYPES = %w[workspace member event notification].freeze
 
     class << self
@@ -15,21 +16,16 @@ module Sync
         message.merge(complete: true)
       end
 
-      # focus_event_id: the event a deep link points at; its children come
-      # first too (SYNC-S-016)
-      def split(message, focus_event_id: nil)
-        core, rest = message[:objects].partition do |o|
-          CORE_TYPES.include?(o[:objectType]) || (focus_event_id && o[:eventId] == focus_event_id.to_s)
+      # focus_event_id: the event a deep link points at, or nil; its
+      # children come first too (SYNC-S-016)
+      def split(message, focus_event_id:)
+        core, rest = message.fetch(:objects).partition do |object|
+          # evilution:equivalent: every object names its type, and both operands are booleans
+          CORE_TYPES.include?(object[:objectType]) || object[:eventId] == focus_event_id.to_s
         end
-        first = message.merge(objects: core, to: nil, complete: false, completeTypes: core_client_types)
+        first = message.merge(objects: core, to: nil, complete: false, completeTypes: CORE_TYPES)
         second = message.merge(objects: rest, reset: false, complete: true, completeTypes: nil)
         [first, second]
-      end
-
-      private
-
-      def core_client_types
-        CORE_TYPES.filter_map { |key| ObjectRegistry::BY_KEY[key]&.client_type }
       end
     end
   end

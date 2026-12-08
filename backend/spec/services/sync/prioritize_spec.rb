@@ -1,0 +1,73 @@
+# frozen_string_literal: true
+
+require "spec_helper"
+
+RSpec.describe Sync::Prioritize do
+  let(:event_id) { SecureRandom.uuid }
+  let(:objects) do
+    [
+      { id: "w", objectType: "workspace" },
+      { id: "m", objectType: "member" },
+      { id: "e", objectType: "event" },
+      { id: "n", objectType: "notification" },
+      { id: "t", objectType: "taskList" },
+      { id: "a", objectType: "attendance", eventId: event_id },
+      { id: "b", objectType: "attendance", eventId: SecureRandom.uuid }
+    ]
+  end
+  let(:message) { { scope: "workspace:x", reset: true, to: "cursor", objects: objects }.freeze }
+
+  def ids(part)
+    part.fetch(:objects).map { |object| object[:id] }
+  end
+
+  describe "a split first load" do
+    it "sends the core first, without the cursor, saying which types it completes" do
+      first, = described_class.split(message, focus_event_id: nil)
+
+      expect(first).to eq(scope: "workspace:x", reset: true, to: nil, complete: false,
+                          completeTypes: %w[workspace member event notification], objects: objects.first(4)
+      )
+    end
+
+    it "sends the rest second, with the cursor, as an addition that completes the scope" do
+      _, second = described_class.split(message, focus_event_id: nil)
+
+      expect(second).to eq(scope: "workspace:x", reset: false, to: "cursor", complete: true, completeTypes: nil,
+                           objects: objects.last(3)
+      )
+    end
+
+    it "puts the children of the event a deep link points at first too" do
+      first, second = described_class.split(message, focus_event_id: event_id)
+
+      expect([ids(first), ids(second)]).to eq([%w[w m e n a], %w[t b]])
+    end
+
+    it "takes the focus as the client sends it, whatever its type" do
+      numbered = message.merge(objects: [{ id: "a", objectType: "attendance", eventId: "7" }])
+
+      expect(ids(described_class.split(numbered, focus_event_id: 7).first)).to eq(["a"])
+    end
+
+    it "leaves the message it was given as it was" do
+      original = message.dup
+      described_class.split(original, focus_event_id: nil)
+
+      expect(original).to eq(message)
+    end
+
+    it "names the core in client types" do
+      expect(described_class::CORE_TYPES.map { |type| ObjectRegistry::BY_CLIENT_TYPE.fetch(type).client_type })
+        .to eq(described_class::CORE_TYPES)
+      expect(described_class::CORE_TYPES).to be_frozen
+    end
+  end
+
+  it "marks a message sent whole as complete, leaving the original as it was" do
+    original = message.dup
+
+    expect(described_class.complete(original)).to eq(message.merge(complete: true))
+    expect(original).to eq(message)
+  end
+end

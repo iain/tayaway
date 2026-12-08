@@ -62,4 +62,57 @@ RSpec.describe Findable do
       expect(result.failure.message).to eq("Settlement transfer not found")
     end
   end
+
+  describe "which deletion makes it gone" do
+    let(:id) { SecureRandom.uuid }
+
+    def log(object_type: "event", object_id: id, operation: "delete")
+      DB[:sync_changes].insert(scope: "workspace:#{workspace[:id]}", seq: (DB[:sync_changes].max(:seq) || 0) + 1,
+                               object_type: object_type, object_id: object_id, op: operation
+      )
+    end
+
+    it "is found for an id given as a UUID" do
+      log
+
+      expect(Event.find_result(UUID.new(id)).failure.http_status).to eq(410)
+    end
+
+    it "is not another object's deletion" do
+      log(object_id: SecureRandom.uuid)
+
+      expect(Event.find_result(id).failure.http_status).to eq(404)
+    end
+
+    it "is not the deletion of another type's object with the same id" do
+      log(object_type: "task_list")
+
+      expect(Event.find_result(id).failure.http_status).to eq(404)
+    end
+
+    it "is not another change to the object" do
+      log(operation: "upsert")
+
+      expect(Event.find_result(id).failure.http_status).to eq(404)
+    end
+  end
+
+  it "names a class of three or more words by each of them" do
+    model = Class.new do
+      class << self
+        include Findable
+
+        def name = "ChoreRosterReminder"
+        def find(_id) = nil
+      end
+    end
+    id = SecureRandom.uuid
+    DB[:sync_changes].insert(scope: "workspace:#{workspace[:id]}", seq: 1, object_type: "chore_roster_reminder", object_id: id, op: "delete")
+
+    expect(model.find_result(id).failure).to have_attributes(http_status: 410, message: "Chore roster reminder not found")
+  end
+
+  it "keeps its naming to itself" do
+    expect(%i[name_words deleted_item_object_type deleted_item_label].select { |name| Event.respond_to?(name) }).to eq([])
+  end
 end

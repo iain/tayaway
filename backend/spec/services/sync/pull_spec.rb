@@ -151,6 +151,15 @@ RSpec.describe Sync::Pull do
       expect(pull(cursor)).to include(reset: true, resetCause: "horizon")
     end
 
+    it "but not from right at the horizon, which has seen everything compaction removed" do
+      TestFactories.task_list(workspace: workspace, user: user)
+      cursor = pull(nil)[:to]
+      DB[:sync_scopes].where(scope: scope).update(horizon: Sequel[:seq])
+      TestFactories.task_list(workspace: workspace, user: user)
+
+      expect(pull(cursor)).to include(reset: false)
+    end
+
     it "ahead of the scope's counter" do
       fields = Sync::Cursor.decode(pull(nil)[:to])
       ahead = Sync::Cursor.encode(scope: scope, epoch: fields.epoch, seq: fields.seq + 5,

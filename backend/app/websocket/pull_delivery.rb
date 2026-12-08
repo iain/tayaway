@@ -87,6 +87,7 @@ module Websocket
           line += " cause=#{message.fetch(:resetCause)}"
         end
         line += " objects=#{objects} deleted=#{deleted}"
+        # evilution:equivalent: poke is true or false, so & and && agree
         lag = poke && !reset && convergence_lag_ms(scope, cursor, message.fetch(:to))
         if lag
           line += " lag_ms=#{lag}"

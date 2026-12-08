@@ -53,6 +53,7 @@ spec_mappings:
   app/services/sync/workspace_sync.rb:
     - spec/services/sync/workspace_sync_spec.rb
   app/services/sync/prioritize.rb:
+    - spec/services/sync/prioritize_spec.rb
     - spec/websocket/pull_delivery_spec.rb
   lib/sync_overwrites.rb:
     - spec/lib/sync_overwrites_spec.rb

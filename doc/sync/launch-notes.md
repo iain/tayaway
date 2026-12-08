@@ -66,7 +66,7 @@ Findings go in [findings.md](findings.md); this list only points at the ones fro
 
 - Point 2 for the Probed IDs that no property states yet: G-105, G-110, G-204 to G-206, G-317, G-318, G-405 to G-408, G-502, G-508, G-601, G-604, G-702, G-706, G-801 to G-807, G-901. Points 1, 3 and 5 for the rest, per the inventory.
 - `SYNC-G-407` as a property: the history simulation's heal phase restarts the app, which empties its in-memory waits for confirmation, so a check that nothing still waits after healing passed with confirmation from sync messages disabled. It needs a check before that restart, or waits that survive it.
-- Kill or explain the survivors of the full no-cache evilution run (69, in `prioritize.rb`, `pull_delivery.rb`, `findable.rb` and `pull.rb`), then a full Stryker run.
+- The full no-cache evilution run (all 22 files) left 69 survivors in `prioritize.rb`, `pull_delivery.rb`, `findable.rb` and `pull.rb`; each file has since been rerun to 0. A final full run before launch, then a full Stryker run.
 - The other Playwright scenarios, and a full e2e run to refresh `playwright.json` (S-022 shows Failing from a run before its fix).
 - The personal scope's checksum (G-313), the G-320 question, the roadmap tidy-up.
 - Full `mise run ci`, `mise run sync:coverage`, and the PR description from `git diff main...HEAD`.

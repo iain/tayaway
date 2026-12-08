@@ -64,6 +64,7 @@ module Sync
           message = if cause.nil?
                       partial(scope, cursor, fields, membership, client_id, now)
                     else
+                      # evilution:equivalent: the message is a fresh hash
                       full(scope, cursor, state, membership, now).merge(resetCause: cause)
                     end
           message[:checksum] = Checksum.of(snapshot(scope, membership)) if verify
@@ -84,14 +85,17 @@ module Sync
       def reset_cause(fields, scope, state, now)
         if fields.nil?
           "none"
+        # evilution:equivalent: scopes are Strings
         elsif fields.scope != scope
           "scope"
+        # evilution:equivalent: epochs are Strings
         elsif fields.epoch != state.fetch(:epoch)
           "epoch"
         elsif fields.seq < state.fetch(:horizon)
           "horizon"
         elsif fields.seq > state.fetch(:seq)
           "ahead"
+        # evilution:equivalent: digests are Strings
         elsif fields.policies != Cursor::POLICY_DIGEST
           "policies"
         elsif now >= fields.full_due_at

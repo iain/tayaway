@@ -19,10 +19,10 @@
 #   end
 module Findable
   def find_result(id)
-    item = self.find(id)
+    item = find(id)
     if item
       Success(item)
-    elsif DB[:sync_changes].where(object_type: deleted_item_object_type, object_id: id.to_s, op: "delete").any?
+    elsif DB[:sync_changes].where(object_type: deleted_item_object_type, object_id: id, op: "delete").any?
       Failure(ServiceError.gone("#{deleted_item_label} not found"))
     else
       Failure(ServiceError.not_found("#{deleted_item_label} not found"))
@@ -31,11 +31,18 @@ module Findable
 
   private
 
+  # The class name's words, lower case: SettlementTransfer → settlement, transfer
+  def name_words
+    # evilution:equivalent: each word starts with a capital, so downcase! always changes it
+    name.split(/(?=[A-Z])/).map(&:downcase)
+  end
+
   def deleted_item_object_type
-    self.name.gsub(/([a-z])([A-Z])/, '\1_\2').downcase
+    name_words.join("_")
   end
 
   def deleted_item_label
-    self.name.gsub(/([a-z])([A-Z])/, '\1 \2').downcase.capitalize
+    # evilution:equivalent: the first word starts lower case here, so capitalize! always changes it
+    name_words.join(" ").capitalize
   end
 end
