@@ -64,4 +64,60 @@ Findings go in [findings.md](findings.md); this list only points at the ones fro
 
 ## Left
 
-Everything in **Plan** from step 5.
+- Point 2 for the Probed IDs that no property states yet: G-105, G-110, G-204 to G-206, G-317, G-318, G-405 to G-408, G-502, G-508, G-601, G-604, G-702, G-706, G-801 to G-807, G-901. Points 1, 3 and 5 for the rest, per the inventory.
+- Kill or explain the survivors of the full no-cache evilution run, then a full Stryker run.
+- The other Playwright scenarios, and a full e2e run to refresh `playwright.json` (S-022 shows Failing from a run before its fix).
+- The personal scope's checksum (G-313), the G-320 question, the roadmap tidy-up.
+- Full `mise run ci`, `mise run sync:coverage`, and the PR description from `git diff main...HEAD`.
+
+## Deploy runbook
+
+Sync Engine v2 goes out in one deploy behind a maintenance window. Nothing of it is in production yet, and nothing in it serves protocol 2: older bundles are told to update, and their caches and queues are cleaned up on the first start of the new version.
+
+**Before the day**
+
+1. Send the announcement below at least a day ahead, so people open the app while online and their queued changes go out under the old version.
+2. Rehearse the migrations on a copy of production data and time them. `055` backfills `workspace_id` into every synced table with its triggers off, and `062` adds triggers that touch parents. Their run time on real data sets the window's length.
+3. Remove `DELETED_ITEMS_RETENTION_DAYS` and `IDEMPOTENCY_KEY_TTL_HOURS` from the production env (`vps/env/` in the infra repo). The settings are gone from the config schema.
+
+**In the window**
+
+1. Put the maintenance page up at the proxy (infra repo), so no request reaches the old app while the schema changes.
+2. Take a database backup (`pg_dump`) and keep it until the new version has run for a few days. It is the only way back after migration `064`.
+3. Deploy the merged `main`. Migrations `055` to `064` run before the app restarts, as usual. `064` is destructive: it drops `idempotency_keys` and `deleted_items` and the audit log's idempotency hash. That is allowed in this window only.
+4. Check that the app starts and `/health` answers, then sign in through the maintenance bypass, if the proxy has one, and make one change on two devices to see it sync.
+5. Take the maintenance page down.
+
+**What clients do by themselves**
+
+- A bundle older than protocol 3 gets 426 from every request and socket. It shows the update screen, the service worker fetches the new bundle, and the page reloads.
+- The new bundle's first start removes the old pool cache, command queue database and localStorage keys. A queued command from the old version is shown as not sent, with the reason "Saved by an older version of the app and not sent", and the user can send it again. Nothing is dropped silently.
+- With no cursors, every scope is loaded whole on the first pull: the forced full sync. The first part of a workspace comes first, so the app is usable before it is complete.
+
+**Watch for the first hour**
+
+- `[SyncMetrics]` lines: `reset=true` with `resetCause=scope` is expected once per client and scope. Many `horizon` or `epoch` causes, or a growing lag, are not.
+- Sync reports from clients (`sync_client_reports`): `unhandled`, `divergence` and `storage_lost` should stay near zero, and `queue` backlogs should drain.
+
+**Rollback**
+
+- **During the window, before clients load the new bundle:** restore the backup, deploy the previous image, take the maintenance page down. No client has seen the new version, so nothing else is needed.
+- **After clients have loaded it:** fix forward. The new bundle raised the command queue's IndexedDB version from 4 to 6, and an older bundle can't open a newer database, so a device that ran the new version would break on the old one until its site data was cleared. Rolling the server back alone doesn't work either: the new clients speak protocol 3 only. If a rollback is unavoidable, it needs a build of the old app that deletes the newer databases before opening its own. That build doesn't exist; write it before the window if the risk seems worth it.
+
+## Announcement draft
+
+> **Tayaway will be offline for about [N] minutes on [date] at [time].**
+>
+> We're updating how Tayaway keeps your devices in sync. Afterwards, changes show up faster on everyone's devices, changes made offline are kept safely until they're sent, and if something can't be saved you'll see why.
+>
+> Before then, please open Tayaway once while you're online, so any changes waiting on your device are sent. After the update the app reloads by itself and loads everything fresh, which can take a moment the first time. If a change from before the update couldn't be sent, the app will show it and let you send it again.
+
+## Needs the owner
+
+- **Review and merge PR #644.** Squash-merge: the PR title is the commit subject. Close PR #645 unmerged: its work is folded into #644 (decision of 2026-12-08).
+- **Push to `main` and deploy**, following the runbook above, in an announced maintenance window.
+- **Infra repo:** a maintenance page at the proxy for the window; remove `DELETED_ITEMS_RETENTION_DAYS` and `IDEMPOTENCY_KEY_TTL_HOURS` from `vps/env/`.
+- **Production data:** rehearse and time migrations `055` to `064` on a copy; take and keep the backup.
+- **Announcement:** fill in the window and send it a day ahead.
+- **Spot-check the Meets ratings** in `inventory.md`: they are agents' judgement against spec.md's bar, and nobody else has checked them.
+- **Decide on a rollback build**, if fix-forward after the window seems too risky (see Rollback).
