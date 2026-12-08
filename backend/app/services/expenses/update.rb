@@ -24,7 +24,7 @@ module Expenses
             .bind { |expense| Auditable.record_subject_user_id(audit_context, expense) }
             .bind { |expense| ExpensePolicy.enforce(:edit, expense, membership: membership) }
             .bind { |expense| validate_update(expense, description, amount, start_date, end_date, participants, participant_ids) }
-            .bind { |valid| update_expense(valid, workspace_id, membership) }
+            .bind { |valid| update_expense(valid, membership) }
         end
       end
 
@@ -129,7 +129,7 @@ module Expenses
         end
       end
 
-      def update_expense(valid, workspace_id, membership)
+      def update_expense(valid, membership)
         expense = valid[:expense]
         DB.transaction do
           updates = { updated_at: Time.now }
@@ -141,7 +141,7 @@ module Expenses
           end
           DB[:expenses].where(id: expense.id).update(updates)
 
-          sync_participants(expense.id, valid[:participants], workspace_id) unless valid[:participants].nil?
+          sync_participants(expense.id, valid[:participants]) unless valid[:participants].nil?
 
           Broadcaster.object_changed("expense", expense.id)
         end
@@ -153,7 +153,7 @@ module Expenses
         Success({ objects: pool.to_a })
       end
 
-      def sync_participants(expense_id, participants, workspace_id)
+      def sync_participants(expense_id, participants)
         desired_by_user = participants.to_h { |p| [p[:user_id], p[:factor]] }
         desired_user_ids = desired_by_user.keys
 
@@ -161,10 +161,6 @@ module Expenses
         existing_by_user = existing.to_h { |p| [p.user_id.to_s, p] }
 
         to_remove = existing.reject { |p| desired_user_ids.include?(p.user_id.to_s) }
-        to_remove.each do |p|
-          DB[:deleted_items].insert(workspace_id: workspace_id, object_type: "expense_participant", object_id: p.id)
-          Broadcaster.object_deleted("expense_participant", p.id, topics: [Topic.workspace(workspace_id)])
-        end
         unless to_remove.empty?
           DB[:expense_participants].where(id: to_remove.map(&:id)).delete
         end

@@ -46,17 +46,4 @@ RSpec.describe TaskLists::ClearCompleted do
     expect(result.value![:deleted].map { |d| d[:id] }).to contain_exactly(item1[:id], item2[:id])
     expect(DB[:task_items].where(task_list_id: list[:id]).count).to eq(1)
   end
-
-  it "inserts deleted_items records for cleared items" do
-    workspace = TestFactories.workspace
-    user = TestFactories.user
-    membership_row = TestFactories.workspace_membership(workspace: workspace, user: user)
-    membership = WorkspaceMembership.find(membership_row[:id])
-    list = TestFactories.task_list(workspace: workspace, user: user)
-    item = TestFactories.task_item(task_list: list, user: user, completed_at: Time.now)
-
-    described_class.call(task_list_id: list[:id], membership: membership)
-
-    expect(DB[:deleted_items].where(object_type: "task_item", object_id: item[:id]).count).to eq(1)
-  end
 end

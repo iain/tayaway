@@ -7,15 +7,14 @@ RSpec.describe Guests::Delete do
   let(:user) { TestFactories.user }
   let(:membership) { WorkspaceMembership.find(TestFactories.workspace_membership(workspace: workspace, user: user)[:id]) }
 
-  it "deletes an unreferenced guest, leaving a tombstone" do
+  it "deletes an unreferenced guest, and answers a replay with gone" do
+    DB.run("SET CONSTRAINTS ALL IMMEDIATE")
     row = TestFactories.guest(workspace: workspace)
 
     result = described_class.call(workspace_id: workspace[:id], membership: membership, guest_id: row[:id])
 
     expect(result.value![:deleted]).to eq([{ objectType: "guest", id: row[:id] }])
     expect(DB[:guests].where(id: row[:id]).count).to eq(0)
-    tombstone = DB[:deleted_items].where(object_type: "guest", object_id: row[:id]).first
-    expect(tombstone[:workspace_id]).to eq(workspace[:id])
 
     replay = described_class.call(workspace_id: workspace[:id], membership: membership, guest_id: row[:id])
     expect(replay.failure.http_status).to eq(410)

@@ -63,14 +63,13 @@ class BlockingWebsocket
   def flush; end
 end
 
-# Lifecycle + ancillary behaviour for ConnectionManager. Topic-routing
-# semantics live in connection_manager_routing_spec.rb.
+# Lifecycle + ancillary behaviour for ConnectionManager. Following scopes
+# by cursor is covered by pull_delivery_spec.rb.
 RSpec.describe Websocket::ConnectionManager do
   subject(:manager) { described_class.instance }
 
   before do
     manager.instance_variable_get(:@connections).clear
-    manager.instance_variable_get(:@topic_connections).clear
   end
 
   describe "#register" do
@@ -105,16 +104,13 @@ RSpec.describe Websocket::ConnectionManager do
         .to change(manager, :connection_count).by(-1)
     end
 
-    it "removes topic subscriptions" do
-      ws = FakeWebsocket.new
-      workspace_id = SecureRandom.uuid
-      conn_id = manager.register(ws, SecureRandom.uuid)
-      manager.subscribe(conn_id, Topic.workspace(workspace_id))
+    it "stops following the scopes it followed" do
+      conn_id = manager.register(FakeWebsocket.new, SecureRandom.uuid)
+      manager.follow(conn_id, "workspace:abc")
 
       manager.unregister(conn_id)
-      manager.broadcast(Topic.workspace(workspace_id), { type: "test" })
 
-      expect(ws.written).to be_empty
+      expect(manager.pullers_for("workspace:abc")).to be_empty
     end
 
     it "is a no-op for an unknown connection ID" do
@@ -142,63 +138,6 @@ RSpec.describe Websocket::ConnectionManager do
       expect(APP_LOGGER).to have_received(:info).at_least(:once)
       unregister_log = logged_messages.find { |msg| msg.include?("total: 1") }
       expect(unregister_log).to include(user_id)
-    end
-  end
-
-  describe "#subscribe / #unsubscribe" do
-    it "is idempotent — re-subscribing to the same topic does not duplicate delivery" do
-      ws = FakeWebsocket.new
-      workspace_id = SecureRandom.uuid
-      conn_id = manager.register(ws, SecureRandom.uuid)
-      manager.subscribe(conn_id, Topic.workspace(workspace_id))
-      manager.subscribe(conn_id, Topic.workspace(workspace_id))
-
-      manager.broadcast(Topic.workspace(workspace_id), { type: "ping" })
-
-      expect(ws.written.size).to eq(1)
-    end
-
-    it "is a no-op when the connection is unknown" do
-      expect { manager.subscribe(SecureRandom.uuid, Topic.workspace(SecureRandom.uuid)) }.not_to raise_error
-      expect { manager.unsubscribe(SecureRandom.uuid, Topic.workspace(SecureRandom.uuid)) }.not_to raise_error
-    end
-  end
-
-  describe "#subscribed?" do
-    it "returns true for topics the connection subscribes to" do
-      conn_id = manager.register(FakeWebsocket.new, SecureRandom.uuid)
-      topic = Topic.workspace(SecureRandom.uuid)
-      manager.subscribe(conn_id, topic)
-
-      expect(manager.subscribed?(conn_id, topic)).to be(true)
-    end
-
-    it "returns false for topics the connection does not subscribe to" do
-      conn_id = manager.register(FakeWebsocket.new, SecureRandom.uuid)
-
-      expect(manager.subscribed?(conn_id, Topic.workspace(SecureRandom.uuid))).to be(false)
-    end
-
-    it "returns false for an unknown connection" do
-      expect(manager.subscribed?(SecureRandom.uuid, Topic.workspace(SecureRandom.uuid))).to be(false)
-    end
-  end
-
-  # Every topic-accepting API enforces the Topic value type so a stray
-  # string literal can't sneak past the value-object boundary and break
-  # equality-based routing.
-  describe "topic-type guard" do
-    let(:conn_id) { manager.register(FakeWebsocket.new, SecureRandom.uuid) }
-
-    {
-      "#subscribe": ->(mgr, id) { mgr.subscribe(id, "workspace:abc") },
-      "#unsubscribe": ->(mgr, id) { mgr.unsubscribe(id, "workspace:abc") },
-      "#subscribed?": ->(mgr, id) { mgr.subscribed?(id, "workspace:abc") },
-      "#broadcast": ->(mgr, _id) { mgr.broadcast("workspace:abc", { type: "ping" }) }
-    }.each do |method_name, invoke|
-      it "#{method_name} rejects a raw string" do
-        expect { invoke.call(manager, conn_id) }.to raise_error(ArgumentError, /Topic/)
-      end
     end
   end
 
@@ -248,7 +187,7 @@ RSpec.describe Websocket::ConnectionManager do
 
     it "closes the websocket of a pruned connection so the client reconnects" do
       # Unregistering alone leaves the socket open: the client keeps
-      # exchanging pings over a connection that is subscribed to nothing
+      # exchanging pings over a connection that is gone from the registry
       # and silently stops syncing. Closing makes the client's onclose
       # fire, which triggers a reconnect and a fresh sync.
       ws = FakeWebsocket.new
@@ -324,231 +263,6 @@ RSpec.describe Websocket::ConnectionManager do
         ping.wait
         expect(slow.write_count).to eq(1)
       end
-    end
-  end
-
-  describe "#broadcast — workspace topic with policy context" do
-    it "attaches per-connection permissions when a policy_context is supplied" do
-      workspace_row = TestFactories.workspace
-      owner = TestFactories.user
-      TestFactories.workspace_membership(workspace: workspace_row, user: owner)
-      owner_membership = WorkspaceMembership.find_by_workspace_and_user(workspace_row[:id], owner[:id])
-      event_row = TestFactories.event(workspace: workspace_row, user: owner)
-      event_model = Event.find(event_row[:id])
-
-      ws = FakeWebsocket.new
-      workspace_id = workspace_row[:id].to_s
-      conn_id = manager.register(ws, owner[:id])
-      manager.subscribe(conn_id, Topic.workspace(workspace_id))
-      manager.set_membership(conn_id, workspace_id, owner_membership)
-
-      event_hash = { id: event_model.id.to_s, objectType: "event", name: event_model.name }
-      message = {
-        type: "broadcast",
-        workspaceId: workspace_id,
-        action: "update",
-        data: { objects: [event_hash] }
-      }
-      policy_context = Websocket::PolicyContext.new(
-        raw_objects: { "event:#{event_model.id}" => event_model },
-        policy_contexts: { "event:#{event_model.id}" => { has_expenses: false } }
-      )
-
-      manager.broadcast(Topic.workspace(workspace_id), message, policy_context: policy_context)
-
-      delivered = JSON.parse(ws.written.first, symbolize_names: true)
-      permissions = delivered[:data][:objects].first[:permissions]
-      expect(permissions).to include(edit: { allowed: true })
-    end
-
-    it "attaches permissions to fan-out children carried in the PolicyContext" do
-      workspace_row = TestFactories.workspace
-      owner = TestFactories.user
-      TestFactories.workspace_membership(workspace: workspace_row, user: owner)
-      owner_membership = WorkspaceMembership.find_by_workspace_and_user(workspace_row[:id], owner[:id])
-      event_row = TestFactories.event(workspace: workspace_row, user: owner)
-      roster_row = TestFactories.chore_roster(event: event_row, user: owner)
-      TestFactories.chore(chore_roster: roster_row)
-      roster = ChoreRoster.find(roster_row[:id])
-
-      pool = PoolSerializer.new(workspace_id: workspace_row[:id], collect_policy_contexts: true)
-      pool.add(:chore_roster, [roster])
-      message = {
-        type: "broadcast",
-        workspaceId: workspace_row[:id].to_s,
-        action: "update",
-        data: { objects: pool.to_a }
-      }
-      policy_context = Websocket::PolicyContext.new(
-        raw_objects: pool.raw_objects,
-        policy_contexts: pool.policy_contexts
-      )
-
-      ws = FakeWebsocket.new
-      conn_id = manager.register(ws, owner[:id])
-      manager.subscribe(conn_id, Topic.workspace(workspace_row[:id]))
-      manager.set_membership(conn_id, workspace_row[:id].to_s, owner_membership)
-
-      manager.broadcast(
-        Topic.workspace(workspace_row[:id]), message, policy_context: policy_context
-      )
-
-      delivered = JSON.parse(ws.written.first, symbolize_names: true)
-      types = delivered[:data][:objects].map { |o| o[:objectType] }
-      expect(types).to include("choreRoster", "chore")
-      delivered[:data][:objects].each do |obj|
-        expect(obj[:permissions]).to be_a(Hash), "missing permissions on #{obj[:objectType]} #{obj[:id]}"
-      end
-    end
-
-    it "uses the per-workspace membership when computing permissions" do
-      # When a connection sits on multiple workspaces, the membership the
-      # broadcast picks up must match the topic, not whichever was set last.
-      ws_a = TestFactories.workspace
-      ws_b = TestFactories.workspace
-      user = TestFactories.user
-      TestFactories.workspace_membership(workspace: ws_a, user: user, role: "owner")
-      TestFactories.workspace_membership(workspace: ws_b, user: user, role: "member")
-      membership_a = WorkspaceMembership.find_by_workspace_and_user(ws_a[:id], user[:id])
-      membership_b = WorkspaceMembership.find_by_workspace_and_user(ws_b[:id], user[:id])
-      event_b_row = TestFactories.event(workspace: ws_b, user: user)
-      event_b = Event.find(event_b_row[:id])
-
-      ws = FakeWebsocket.new
-      conn_id = manager.register(ws, user[:id])
-      manager.subscribe(conn_id, Topic.workspace(ws_a[:id]), Topic.workspace(ws_b[:id]))
-      manager.set_membership(conn_id, ws_a[:id].to_s, membership_a)
-      manager.set_membership(conn_id, ws_b[:id].to_s, membership_b)
-
-      event_hash = { id: event_b.id.to_s, objectType: "event", name: event_b.name }
-      message = {
-        type: "broadcast",
-        workspaceId: ws_b[:id].to_s,
-        action: "update",
-        data: { objects: [event_hash] }
-      }
-      policy_context = Websocket::PolicyContext.new(
-        raw_objects: { "event:#{event_b.id}" => event_b },
-        policy_contexts: { "event:#{event_b.id}" => { has_expenses: false } }
-      )
-
-      manager.broadcast(Topic.workspace(ws_b[:id]), message, policy_context: policy_context)
-
-      delivered = JSON.parse(ws.written.first, symbolize_names: true)
-      # The membership for ws_b carries role=member, so edit is gated by
-      # MemberPolicy, not OwnerPolicy. The important assertion is that
-      # *some* permissions key was attached — i.e. permission attachment
-      # found a membership rather than silently skipping for nil.
-      expect(delivered[:data][:objects].first).to have_key(:permissions)
-    end
-  end
-
-  describe "#broadcast — error handling" do
-    it "unregisters the connection when its write raises" do
-      ws = BrokenWebsocket.new
-      workspace_id = SecureRandom.uuid
-      conn_id = manager.register(ws, SecureRandom.uuid)
-      manager.subscribe(conn_id, Topic.workspace(workspace_id))
-
-      manager.broadcast(Topic.workspace(workspace_id), { type: "ping" })
-
-      expect(manager.connection_count).to eq(0)
-    end
-
-    it "does not raise when a connection write fails" do
-      ws = BrokenWebsocket.new
-      workspace_id = SecureRandom.uuid
-      conn_id = manager.register(ws, SecureRandom.uuid)
-      manager.subscribe(conn_id, Topic.workspace(workspace_id))
-
-      expect do
-        manager.broadcast(Topic.workspace(workspace_id), { type: "ping" })
-      end.not_to raise_error
-    end
-
-    it "still broadcasts to healthy subscribers when one connection fails" do
-      broken = BrokenWebsocket.new
-      healthy = FakeWebsocket.new
-      workspace_id = SecureRandom.uuid
-
-      conn1 = manager.register(broken, SecureRandom.uuid)
-      conn2 = manager.register(healthy, SecureRandom.uuid)
-      manager.subscribe(conn1, Topic.workspace(workspace_id))
-      manager.subscribe(conn2, Topic.workspace(workspace_id))
-
-      manager.broadcast(Topic.workspace(workspace_id), { type: "ping" })
-
-      expect(healthy.written).to include(include("ping"))
-    end
-
-    it "delivers to fast subscribers without waiting for a slow client's write" do
-      release = Async::Notification.new
-      slow = BlockingWebsocket.new(release)
-      fast = FakeWebsocket.new
-      workspace_id = SecureRandom.uuid
-
-      slow_conn = manager.register(slow, SecureRandom.uuid)
-      fast_conn = manager.register(fast, SecureRandom.uuid)
-      manager.subscribe(slow_conn, Topic.workspace(workspace_id))
-      manager.subscribe(fast_conn, Topic.workspace(workspace_id))
-
-      Sync do |task|
-        broadcast = task.async do
-          manager.broadcast(Topic.workspace(workspace_id), { type: "ping" })
-        end
-
-        task.sleep(0.01)
-        expect(fast.written).not_to be_empty
-        expect(slow.write_count).to eq(0)
-
-        release.signal
-        broadcast.wait
-        expect(slow.write_count).to eq(1)
-      end
-    end
-  end
-
-  describe "#send_to_connections" do
-    it "writes the message to each given connection" do
-      ws1 = FakeWebsocket.new
-      ws2 = FakeWebsocket.new
-      conn1 = manager.register(ws1, SecureRandom.uuid)
-      conn2 = manager.register(ws2, SecureRandom.uuid)
-
-      manager.send_to_connections([conn1, conn2], { type: "sync", data: { ok: true } })
-
-      expect(ws1.written.first).to include('"sync"')
-      expect(ws2.written.first).to include('"sync"')
-    end
-
-    it "is a no-op for an empty connection list" do
-      expect { manager.send_to_connections([], { type: "anything" }) }.not_to raise_error
-    end
-
-    it "skips unknown connection ids without raising" do
-      ws = FakeWebsocket.new
-      conn = manager.register(ws, SecureRandom.uuid)
-
-      manager.send_to_connections([conn, SecureRandom.uuid], { type: "sync" })
-
-      expect(ws.written.size).to eq(1)
-    end
-  end
-
-  describe "#connections_for_user" do
-    it "returns IDs of all connections for a given user" do
-      user_id = SecureRandom.uuid
-      conn1 = manager.register(FakeWebsocket.new, user_id)
-      conn2 = manager.register(FakeWebsocket.new, user_id)
-      manager.register(FakeWebsocket.new, SecureRandom.uuid) # different user
-
-      result = manager.connections_for_user(user_id)
-
-      expect(result).to contain_exactly(conn1, conn2)
-    end
-
-    it "returns an empty array when user has no connections" do
-      expect(manager.connections_for_user(SecureRandom.uuid)).to eq([])
     end
   end
 

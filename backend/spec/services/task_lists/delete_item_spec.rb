@@ -44,12 +44,4 @@ RSpec.describe TaskLists::DeleteItem do
     expect(result.value![:deleted]).to eq([{ objectType: "taskItem", id: item[:id].to_s }])
     expect(DB[:task_items].where(id: item[:id]).count).to eq(0)
   end
-
-  it "inserts a deleted_items record" do
-    item = TestFactories.task_item(task_list: list, user: user)
-
-    described_class.call(task_list_id: list[:id], task_item_id: item[:id], membership: membership)
-
-    expect(DB[:deleted_items].where(object_type: "task_item", object_id: item[:id]).count).to eq(1)
-  end
 end

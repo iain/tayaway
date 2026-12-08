@@ -287,37 +287,4 @@ RSpec.describe Sync::ChangeLog do
       expect(result[:mutations]).to eq([{ clientId: client_id, mutationId: 3 }])
     end
   end
-
-  # Phase A's acceptance test (doc/sync/protocol-redesign.md, Shipping):
-  # catch-up from the log returns what today's timestamp catch-up returns.
-  describe "against Sync::WorkspaceSync" do
-    it "returns the same changes" do
-      event = TestFactories.event(workspace: workspace, user: user)
-      list = TestFactories.task_list(workspace: workspace, user: user)
-      doomed = TestFactories.task_item(task_list: list, user: user)
-      # One spec is one transaction, so every row carries the same
-      # updated_at; backdate the rows that exist "before" the cursor.
-      %i[events task_lists task_items].each do |t|
-        DB.run("ALTER TABLE #{t} DISABLE TRIGGER update_#{t}_updated_at")
-        DB[t].update(updated_at: Time.now - 86_400)
-        DB.run("ALTER TABLE #{t} ENABLE TRIGGER update_#{t}_updated_at")
-      end
-      since = Time.now
-      after = head
-
-      TestFactories.task_item(task_list: list, user: user)
-      DB[:events].where(id: event[:id]).update(name: "Renamed")
-      roster = TestFactories.chore_roster(event: event, user: user)
-      TestFactories.chore(chore_roster: roster)
-      TaskLists::DeleteItem.call(task_list_id: list[:id], task_item_id: doomed[:id], membership: membership)
-
-      from_log = described_class.catch_up(scope: scope, after: after, membership: membership)
-      from_timestamps = Sync::WorkspaceSync.call(workspace_id: workspace[:id], since: since, membership: membership)
-
-      always_sent = %w[workspace member]
-      ids = ->(objects) { objects.reject { |o| always_sent.include?(o[:objectType]) }.map { |o| [o[:objectType], o[:id]] }.sort }
-      expect(ids.call(from_log[:objects])).to eq(ids.call(from_timestamps[:objects]))
-      expect(from_log[:deleted]).to eq(from_timestamps[:deleted])
-    end
-  end
 end

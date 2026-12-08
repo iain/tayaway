@@ -137,16 +137,4 @@ RSpec.describe Settlements::Delete do
     expect(deleted).to include(hash_including(objectType: "settlement", id: settlement_id.to_s))
     expect(deleted).to include(hash_including(objectType: "settlementTransfer", id: transfer[:id].to_s))
   end
-
-  it "inserts deleted_items records for the settlement" do
-    settlement_id = create_settlement
-
-    described_class.call(
-      settlement_id: settlement_id,
-      membership: membership_for(creator),
-      workspace_id: workspace[:id]
-    )
-
-    expect(DB[:deleted_items].where(object_type: "settlement", object_id: settlement_id).count).to eq(1)
-  end
 end

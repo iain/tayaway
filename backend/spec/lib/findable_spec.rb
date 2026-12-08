@@ -28,14 +28,9 @@ RSpec.describe Findable do
       expect(result.failure.message).to eq("Event not found")
     end
 
-    it "returns Failure with gone status when the record is in deleted_items" do
+    it "returns Failure with gone status when the change log records its deletion" do
       id = SecureRandom.uuid
-      DB[:deleted_items].insert(
-        workspace_id: workspace[:id],
-        object_type: "event",
-        object_id: id,
-        deleted_at: Time.now
-      )
+      DB[:sync_changes].insert(scope: "workspace:#{workspace[:id]}", seq: 999_999, object_type: "event", object_id: id, op: "delete")
 
       result = Event.find_result(id)
 
@@ -48,14 +43,9 @@ RSpec.describe Findable do
   # Test multi-word class names to verify correct object_type and label derivation.
   describe "SettlementTransfer.find_result" do
     # SettlementTransfer → object_type "settlement_transfer", label "Settlement transfer"
-    it "uses snake_case object_type for deleted_items lookup" do
+    it "uses snake_case object_type for the change-log lookup" do
       id = SecureRandom.uuid
-      DB[:deleted_items].insert(
-        workspace_id: workspace[:id],
-        object_type: "settlement_transfer",
-        object_id: id,
-        deleted_at: Time.now
-      )
+      DB[:sync_changes].insert(scope: "workspace:#{workspace[:id]}", seq: 999_999, object_type: "settlement_transfer", object_id: id, op: "delete")
 
       result = SettlementTransfer.find_result(id)
 

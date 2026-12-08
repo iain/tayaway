@@ -27,12 +27,8 @@ module TaskLists
         DB.transaction do
           unless completed_items.empty?
             ids = completed_items.map(&:id)
-            DeletedItems.bulk_insert(task_list.workspace_id, "task_item", ids)
             deleted = completed_items.map { |item| { objectType: "taskItem", id: item.id.to_s } }
             DB[:task_items].where(id: ids).delete
-            completed_items.each do |item|
-              Broadcaster.object_deleted("task_item", item.id, topics: [Topic.workspace(task_list.workspace_id)])
-            end
           end
         end
 
