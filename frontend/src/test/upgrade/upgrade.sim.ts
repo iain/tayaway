@@ -256,6 +256,54 @@ async function sendFromOlderBuild(recorded: Fixture): Promise<void> {
   }
 }
 
+// The current build starts from what a build before Sync Engine v2 left:
+// its cache is rebuilt from the server, and every command it queued is
+// reported instead of sent, since nothing tells the server whether one
+// already reached it (SYNC-G-807)
+async function cleanUpAfter(recorded: Fixture): Promise<void> {
+  const { user, scope, fixture } = await prepare(recorded)
+  const before = await scopeState(user, scope)
+  const queued = fixture.indexedDb
+    .find((database) => database.name === 'tayaway-command-queue')!
+    .stores.find((store) => store.name === 'commands')!.values as {
+    id: string
+  }[]
+
+  const client = await SimClient.startFrom(
+    user,
+    await loadIndexedDb(fixture.indexedDb),
+    memoryStorage(fixture.localStorage)
+  )
+  await client.transport.deliverAll()
+
+  expect(client.app.commandQueue.pendingCount).toBe(0)
+  expect(
+    client.app.commandQueue.rejections.map((rejection) => rejection.id).sort()
+  ).toEqual(queued.map((command) => command.id).sort())
+  const server = await scopeState(user, scope)
+  const byKey = (objects: PoolObject[]) =>
+    objects.map((object) => JSON.stringify(object)).sort()
+  expect(byKey(server)).toEqual(byKey(before))
+  expect(byKey(client.app.pool.serverObjectsIn(scope))).toEqual(byKey(server))
+}
+
+// The older build itself is told to update before anything it sends
+// takes effect (SYNC-G-802)
+async function refuseOlderBuild(recorded: Fixture): Promise<void> {
+  const { user, scope, fixture } = await prepare(recorded)
+  const before = await scopeState(user, scope)
+
+  for (const request of fixture.requests) {
+    const response = await realFetch(`${SIM_SERVER}${request.path}`, {
+      method: request.method,
+      headers: { ...request.headers, Cookie: user.cookie },
+      body: request.body,
+    })
+    expect(response.status, `${request.method} ${request.path}`).toBe(426)
+  }
+  expect(await scopeState(user, scope)).toEqual(before)
+}
+
 // Fields StoredCommand marks as absent on rows from before they existed
 const LATER_FIELDS = [
   [],
@@ -269,12 +317,16 @@ const LATER_FIELDS = [
 
 // Every protocol version the server still accepts, below the current one.
 // Runs from frontend/, as every vitest config here does.
-function supportedOlderVersions(): number[] {
+function minimumSupportedVersion(): number {
   const source = readFileSync(
     `${process.cwd()}/../backend/app/client_protocol.rb`,
     'utf8'
   )
-  const minimum = Number(/MIN_SUPPORTED_VERSION = (\d+)/.exec(source)![1])
+  return Number(/MIN_SUPPORTED_VERSION = (\d+)/.exec(source)![1])
+}
+
+function supportedOlderVersions(): number[] {
+  const minimum = minimumSupportedVersion()
   const versions: number[] = []
   for (let version = minimum; version < PROTOCOL_VERSION; version += 1) {
     versions.push(version)
@@ -309,5 +361,24 @@ describe.each(supportedOlderVersions())(
         await upgrade(withoutFields(fixture, fields))
       }
     )
+  }
+)
+
+// Builds from before Sync Engine v2, which the launch retired at once
+const RETIRED_FIXTURES = Object.entries(FIXTURES).filter(([path]) => {
+  const version = Number(/protocol-(\d+)\.json$/.exec(path)![1])
+  return version < minimumSupportedVersion()
+})
+
+describe.each(RETIRED_FIXTURES)(
+  'updating from the build in %s',
+  (_path, fixture) => {
+    it('[SYNC-G-802] is told to update before any request it sends applies', async () => {
+      await refuseOlderBuild(fixture)
+    })
+
+    it('[SYNC-G-807] rebuilds its cache and reports every command it queued', async () => {
+      await cleanUpAfter(fixture)
+    })
   }
 )

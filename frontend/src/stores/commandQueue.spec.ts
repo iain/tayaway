@@ -6,6 +6,7 @@ import {
   labelForRefs,
   reasonOf,
   replayFailureMessage,
+  OLDER_VERSION_REASON,
 } from './commandQueue'
 import { useObjectPoolStore } from './objectPool'
 import { Scope } from '@/api/scope'
@@ -844,6 +845,7 @@ describe('commandQueue store', () => {
           method: 'DELETE' as const,
           path: '/api/events/evt-1',
           createdAt: 1,
+          protocolVersion: 3,
           optimistic: {
             kind: 'destroy' as const,
             removed: [
@@ -1114,6 +1116,7 @@ describe('commandQueue store', () => {
           method: 'DELETE' as const,
           path: '/api/events/evt-1',
           createdAt: 1,
+          protocolVersion: 3,
           optimistic: {
             kind: 'destroy' as const,
             removed: [
@@ -1144,6 +1147,7 @@ describe('commandQueue store', () => {
           method: 'DELETE' as const,
           path: '/api/events/evt-1',
           createdAt: 1,
+          protocolVersion: 3,
           optimistic: {
             kind: 'destroy' as const,
             removed: [
@@ -1577,6 +1581,7 @@ describe('commandQueue store', () => {
         path: '/api/events',
         body: {},
         createdAt: 1,
+        protocolVersion: 3,
       }
     }
 
@@ -1609,6 +1614,46 @@ describe('commandQueue store', () => {
       // and once for its pending list refresh
       expect(getPendingCommands).toHaveBeenCalledTimes(3)
     })
+
+    // Versions before Sync Engine v2 numbered nothing, so the server can't
+    // tell whether such a command already reached it
+    it.each([
+      ['protocol 2', { protocolVersion: 2 }],
+      ['before protocol stamps', {}],
+    ])(
+      '[SYNC-G-807] reports a command queued by a version from %s instead of sending it',
+      async (_label, stamp) => {
+        const unstamped = {
+          id: 'old',
+          method: 'POST' as const,
+          path: '/api/events',
+          body: {},
+          createdAt: 1,
+        }
+        vi.mocked(getPendingCommands).mockResolvedValue([
+          { ...unstamped, ...stamp },
+        ])
+
+        const store = useCommandQueueStore()
+        await store.initialize()
+        await vi.waitFor(() => expect(store.isProcessing).toBe(false))
+
+        expect(mockedApi.post).not.toHaveBeenCalled()
+        expect(removeCommand).toHaveBeenCalledWith('old')
+        expect(store.pendingCount).toBe(0)
+        expect(store.rejections).toEqual([
+          expect.objectContaining({
+            id: 'old',
+            method: 'POST',
+            path: '/api/events',
+            reason: OLDER_VERSION_REASON,
+          }),
+        ])
+        expect(addRejection).toHaveBeenCalledWith(
+          expect.objectContaining({ id: 'old' })
+        )
+      }
+    )
 
     it('does not trigger processQueue when queue is empty', async () => {
       vi.mocked(getPendingCommands).mockResolvedValueOnce([])
@@ -2115,6 +2160,7 @@ describe('commandQueue store — held commands', () => {
       path: '/api/expenses/exp-1',
       createdAt: 1_000_000,
       notBefore,
+      protocolVersion: 3,
     }
   }
 
@@ -2261,6 +2307,7 @@ describe('commandQueue store — held commands', () => {
       path: '/api/events/evt-1',
       body: { name: 'First' },
       createdAt: 1_000_000,
+      protocolVersion: 3,
     }
     vi.mocked(getPendingCommands).mockResolvedValue([leftover])
     vi.mocked(dbCount).mockResolvedValue(1)

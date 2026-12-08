@@ -723,7 +723,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     rejections.value = await getRejections()
     const knownClientId = await currentClientId()
     if (knownClientId) useWebSocketStore().setClientId(knownClientId)
-    const commands = await getPendingCommands()
+    const commands = await sendableCommands(await getPendingCommands())
     pendingCount.value = commands.length
     for (const command of commands) {
       heldUntil.set(command.id, command.notBefore ?? 0)
@@ -759,6 +759,24 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     if (pendingCount.value > 0) {
       processQueue()
     }
+  }
+
+  // Commands an older protocol queued are reported instead of sent: they
+  // carry no mutation numbers, so the server couldn't tell whether one
+  // already reached it (SYNC-G-807)
+  async function sendableCommands(
+    commands: StoredCommand[]
+  ): Promise<StoredCommand[]> {
+    const sendable: StoredCommand[] = []
+    for (const command of commands) {
+      if ((command.protocolVersion ?? 0) >= OLDEST_SENDABLE_PROTOCOL_VERSION) {
+        sendable.push(command)
+      } else {
+        await recordRejection(command, new Error(OLDER_VERSION_REASON))
+        await removeCommand(command.id)
+      }
+    }
+    return sendable
   }
 
   async function resyncPendingCount(): Promise<void> {
@@ -1207,6 +1225,12 @@ const QUEUE_OWNER_KEY = 'tayaway_last_user_id'
 function queueOwner(): string | null {
   return localStorage.getItem(QUEUE_OWNER_KEY)
 }
+
+// Commands queued by an older protocol than this are reported, not sent
+const OLDEST_SENDABLE_PROTOCOL_VERSION = 3
+
+export const OLDER_VERSION_REASON =
+  'Saved by an older version of the app and not sent. Send it again if you still want this change.'
 
 // The base travels in a header, whose line the server caps at 8 KB, so a
 // long value goes as its digest (SyncOverwrites on the server)
