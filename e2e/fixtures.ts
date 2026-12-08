@@ -93,6 +93,7 @@ async function impair(context: BrowserContext, profile: Impairment, seed: number
 // A member of the shared workspace on a device of their own
 export type Member = {
   name: string
+  email: string
   userId: string
   context: BrowserContext
   api: APIRequestContext
@@ -118,6 +119,7 @@ async function member(
   token: string,
   userId: string,
   name: string,
+  email: string,
   workspaceId: string,
   impairment: Impairment | null,
   seed: number
@@ -136,6 +138,7 @@ async function member(
   await setupAuthenticatedPage(page, token)
   const self: Member = {
     name,
+    email,
     userId,
     context,
     api,
@@ -174,15 +177,17 @@ export const test = base.extend<Fixtures & Options>({
     const suffix = `${testInfo.workerIndex}-${Date.now()}`
     const aliceApi = await newApiContext(playwright)
     const bobApi = await newApiContext(playwright)
-    const alice = await getTestSession(aliceApi, `alice-${suffix}@example.com`, 'Alice')
-    const bob = await getTestSession(bobApi, `bob-${suffix}@example.com`, 'Bob')
+    const aliceEmail = `alice-${suffix}@example.com`
+    const bobEmail = `bob-${suffix}@example.com`
+    const alice = await getTestSession(aliceApi, aliceEmail, 'Alice')
+    const bob = await getTestSession(bobApi, bobEmail, 'Bob')
     const workspaceId = await getWorkspaceId(aliceApi)
-    await addMemberToWorkspace(aliceApi, workspaceId, `bob-${suffix}@example.com`)
+    await addMemberToWorkspace(aliceApi, workspaceId, bobEmail)
 
     const seed = seedOf(testInfo.testId) + testInfo.retry
     const clients = {
-      alice: await member(browser, aliceApi, alice.token, alice.userId, 'Alice', workspaceId, impairment, seed),
-      bob: await member(browser, bobApi, bob.token, bob.userId, 'Bob', workspaceId, impairment, seed + 1),
+      alice: await member(browser, aliceApi, alice.token, alice.userId, 'Alice', aliceEmail, workspaceId, impairment, seed),
+      bob: await member(browser, bobApi, bob.token, bob.userId, 'Bob', bobEmail, workspaceId, impairment, seed + 1),
       workspaceId,
     }
     await use(clients)

@@ -17,7 +17,7 @@ import {
   type TabCoordinator,
   type TabMessage,
 } from '@/api/tabCoordinator'
-import { makeDatePoll, makeEvent } from '@/test/factories'
+import { makeDatePoll, makeEvent, makeTaskItem } from '@/test/factories'
 import type { ApiResponse } from '@/api/client'
 
 // Mock commandDb
@@ -1781,6 +1781,32 @@ describe('commandQueue store', () => {
       await vi.waitFor(() => expect(store.isProcessing).toBe(false))
 
       expect(pool.scopesOf('evt-1')).toEqual(scopes)
+    })
+
+    // A start that threw here left the app offline until storage was cleared
+    it("[SYNC-G-108] sends a queued create it can't show, and starts anyway", async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      const { rawApi } = await import('@/api/client')
+      vi.mocked(getPendingCommands).mockResolvedValueOnce([
+        {
+          ...storedCommand('a'),
+          optimistic: {
+            kind: 'create' as const,
+            objectType: 'taskItem' as const,
+            objectId: 'item-1',
+            object: makeTaskItem({ id: 'item-1' }),
+          },
+        },
+      ])
+
+      const store = useCommandQueueStore()
+      await store.initialize()
+      await vi.waitFor(() => expect(store.isProcessing).toBe(false))
+
+      expect(rawApi.post).toHaveBeenCalled()
+      expect(reporter.reportSyncEvent).toHaveBeenCalledWith('unhandled', {
+        messageType: 'queued_command',
+      })
     })
 
     it('[SYNC-G-101] shows a queued update the cache lost, from its command', async () => {

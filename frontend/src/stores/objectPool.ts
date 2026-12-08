@@ -1236,6 +1236,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     restorePendingUpdates,
     setReadTransform,
     scopesOf,
+    deriveScope,
     $reset,
   }
 })

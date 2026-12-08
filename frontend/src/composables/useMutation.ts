@@ -3,7 +3,7 @@ import { useCommandQueueStore, CommandQueuedError } from '@/stores/commandQueue'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import type { OptimisticRef } from '@/api/commandDb'
 import type { ApiResponse } from '@/api/client'
-import type { ObjectType, ObjectTypeMap } from '@/types/pool'
+import type { ObjectType, ObjectTypeMap, PoolObject } from '@/types/pool'
 import { once } from '@/utils/once'
 import type { Scope } from '@/api/scope'
 
@@ -115,6 +115,15 @@ export function useMutation() {
   ): Promise<MutationResult<T>> {
     const pool = useObjectPoolStore()
     const temps = Array.isArray(tempObject) ? tempObject : [tempObject]
+    // Stored with the command, so the queue can show the object again
+    // before the user's workspaces have loaded (SYNC-G-108)
+    function scopesFor(temp: PoolObject): Scope[] {
+      if (options.scopes) {
+        return [...options.scopes]
+      } else {
+        return [pool.deriveScope(temp)]
+      }
+    }
     const show = once(() => {
       for (const temp of temps) {
         if (options.scopes) {
@@ -131,18 +140,13 @@ export function useMutation() {
     error.value = null
     try {
       const commandQueue = useCommandQueueStore()
-      const refs = temps.map((temp): OptimisticRef => {
-        const ref: OptimisticRef = {
-          kind: 'create',
-          objectType: temp.objectType,
-          objectId: temp.id,
-          object: plainCopy(temp),
-        }
-        if (options.scopes) {
-          ref.scopes = [...options.scopes]
-        }
-        return ref
-      })
+      const refs = temps.map((temp): OptimisticRef => ({
+        kind: 'create',
+        objectType: temp.objectType,
+        objectId: temp.id,
+        object: plainCopy(temp),
+        scopes: scopesFor(temp),
+      }))
       const response = await fn(
         withOptimistic(
           commandQueue,

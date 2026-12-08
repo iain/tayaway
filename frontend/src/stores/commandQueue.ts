@@ -211,6 +211,27 @@ function showLostUpdate(ref: Extract<OptimisticRef, { kind: 'update' }>): void {
   }
 }
 
+// What a queued command did, shown again on start: tempObjectIds is
+// in-memory, so without the temp mark the next (reconciliation) full sync
+// would drop a create that is still waiting to replay
+function showStored(ref: OptimisticRef): void {
+  const pool = useObjectPoolStore()
+  if (ref.kind === 'create') {
+    showLostCreate(ref)
+    pool.markTemp(ref.objectId)
+  } else if (ref.kind === 'update') {
+    showLostUpdate(ref)
+  } else {
+    // Suppress until the replay resolves, so a reconciliation full
+    // sync can't resurrect objects whose delete is still queued. The
+    // cache is written behind the pool, so it can still hold them.
+    pool.markPendingDestroy(ref.removed.map((entry) => entry.object.id))
+    for (const entry of ref.removed) {
+      pool.remove(entry.object.objectType, entry.object.id)
+    }
+  }
+}
+
 function clearPendingDestroysFor(
   optimistic: OptimisticRef | OptimisticRef[] | undefined
 ): void {
@@ -729,29 +750,18 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       heldUntil.set(command.id, command.notBefore ?? 0)
     }
 
-    // Re-mark queued creates as temp: tempObjectIds is in-memory, so after
-    // a restart the optimistic objects hydrated from the cache would be
-    // dropped by the next (reconciliation) full sync while their create
-    // commands are still waiting to replay.
-    const pool = useObjectPoolStore()
     // An overlay whose command is gone (confirmed or rejected while its
     // overlay write was still debounced, then a reload) would never end.
-    pool.retainPending(pendingIdsOf(commands))
+    useObjectPoolStore().retainPending(pendingIdsOf(commands))
     for (const command of commands) {
       for (const ref of optimisticRefs(command.optimistic)) {
-        if (ref.kind === 'create') {
-          showLostCreate(ref)
-          pool.markTemp(ref.objectId)
-        } else if (ref.kind === 'update') {
-          showLostUpdate(ref)
-        } else {
-          // Suppress until the replay resolves, so a reconciliation full
-          // sync can't resurrect objects whose delete is still queued. The
-          // cache is written behind the pool, so it can still hold them.
-          pool.markPendingDestroy(ref.removed.map((entry) => entry.object.id))
-          for (const entry of ref.removed) {
-            pool.remove(entry.object.objectType, entry.object.id)
-          }
+        // Showing it is a courtesy: the command is sent either way, and a
+        // start that stopped here would leave the app offline
+        try {
+          showStored(ref)
+        } catch (error) {
+          console.error('Could not show a queued change:', error)
+          reportSyncEvent('unhandled', { messageType: 'queued_command' })
         }
       }
     }

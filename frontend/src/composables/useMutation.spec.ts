@@ -3,6 +3,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { useMutation } from './useMutation'
 import { useObjectPoolStore } from '@/stores/objectPool'
+import { useWorkspaceStore } from '@/stores/workspace'
 import { CommandQueuedError } from '@/stores/commandQueue'
 import type { ObjectTypeMap } from '@/types/pool'
 import type { ApiResponse } from '@/api/client'
@@ -477,6 +478,7 @@ describe('useMutation', () => {
           objectType: 'event',
           objectId: 'temp-1',
           object: temp,
+          scopes: [Scope.workspace('ws-1')],
         },
         { onStored: expect.any(Function) }
       )
@@ -502,6 +504,21 @@ describe('useMutation', () => {
       expect(() => structuredClone(ref)).not.toThrow()
     })
 
+    it('[SYNC-G-108] stores the scope a created object is filed in, so the queue can show it again before a workspace is chosen', async () => {
+      enqueueMock.mockRejectedValueOnce(new CommandQueuedError())
+      useWorkspaceStore().currentWorkspaceId = 'ws-1'
+      const { create } = useMutation()
+
+      await create(
+        'fail',
+        makeEvent({ id: 'temp-1', workspaceId: null as unknown as string }),
+        (q) => q.enqueue('POST', '/api/events', {})
+      )
+
+      const ref = enqueueMock.mock.calls[0]![3]
+      expect(ref).toMatchObject({ scopes: [Scope.workspace('ws-1')] })
+    })
+
     it('threads one create linkage per temp object when given an array', async () => {
       enqueueMock.mockRejectedValueOnce(new CommandQueuedError())
       const { create } = useMutation()
@@ -521,12 +538,14 @@ describe('useMutation', () => {
             objectType: 'event',
             objectId: 'temp-1',
             object: temps[0],
+            scopes: [Scope.workspace('ws-1')],
           },
           {
             kind: 'create',
             objectType: 'event',
             objectId: 'temp-2',
             object: temps[1],
+            scopes: [Scope.workspace('ws-1')],
           },
         ],
         { onStored: expect.any(Function) }
