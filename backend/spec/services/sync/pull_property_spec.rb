@@ -175,7 +175,7 @@ RSpec.describe Sync::Pull do
     end
   end
 
-  it "[SYNC-G-315 property] [SYNC-G-319 property] [SYNC-G-707 property] catching up from any earlier cursor reaches what a reset loads, and its checksum, without a reset" do
+  it "[SYNC-G-302 property] [SYNC-G-315 property] [SYNC-G-319 property] [SYNC-G-707 property] catching up from any earlier cursor reaches what a reset loads, and its checksum, without a reset" do
     SyncProperty.assert(Pbt.tuple(roles, SyncHistory.steps)) do |role, steps|
       world = world(role)
       clients = [reset_client(world)]
@@ -191,7 +191,7 @@ RSpec.describe Sync::Pull do
     end
   end
 
-  it "[SYNC-G-309 property] resets exactly the cursors it can't bring up to date, through compaction and epoch rotation, and never answers with an incomplete catch-up" do
+  it "[SYNC-G-303 property] [SYNC-G-309 property] resets exactly the cursors it can't bring up to date, through compaction and epoch rotation, and never answers with an incomplete catch-up" do
     SyncProperty.assert(Pbt.tuple(roles, SyncHistory.steps(maintenance: true), Pbt.nat(max: 1000))) do |role, steps, ahead_by|
       world = world(role)
       workspace_scope = world[:scopes].first
@@ -253,7 +253,7 @@ RSpec.describe Sync::Pull do
     end
   end
 
-  it "[SYNC-G-315 property] [SYNC-G-319 property] [SYNC-G-707 property] catching up reaches what a reset loads when writes commit out of order, and its checksum, without a reset", :committed do
+  it "[SYNC-G-302 property] [SYNC-G-315 property] [SYNC-G-319 property] [SYNC-G-707 property] catching up reaches what a reset loads when writes commit out of order, and its checksum, without a reset", :committed do
     writes = Pbt.array(SyncHistory.write, max: 4)
     order = Pbt.array(Pbt.constant_from(:first, :second, :client_syncs), max: 12)
     SyncProperty.assert(Pbt.tuple(roles, writes, writes, order), num_runs: 50, committed: true) do |role, first, second, order|

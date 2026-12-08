@@ -385,7 +385,7 @@ async function expectServerState(
 
 describe('generated reads against the real server', () => {
   it(
-    '[SYNC-G-308 property] [SYNC-G-312 property] never shows older server state than it has shown, whatever arrives again or late, and closes every gap',
+    '[SYNC-G-302 property] [SYNC-G-303 property] [SYNC-G-308 property] [SYNC-G-312 property] never shows older server state than it has shown, nor a deleted list again, whatever arrives again or late, and closes every gap',
     async () => {
       await fc.assert(
         fc.asyncProperty(

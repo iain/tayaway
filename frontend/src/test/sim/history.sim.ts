@@ -288,7 +288,15 @@ async function run(
   } else if (isEvent(step)) {
     happen(client, workspaceId, step)
   } else if (step.kind === 'crash') {
+    const converged =
+      client.transport.pending.length === 0 &&
+      client.app.commandQueue.pendingCount === 0
+    const before = byKey(client.localState())
     await client.crash()
+    // SYNC-G-305: reloading an app that has converged shows the same
+    if (converged) {
+      expect(byKey(client.localState())).toEqual(before)
+    }
   } else if (step.kind === 'crashSoon') {
     client.armCrash(step.after)
   } else if (step.kind === 'crashWhileStarting') {
@@ -323,9 +331,16 @@ function byKey(objects: PoolObject[]): string[] {
   return objects.map((object) => JSON.stringify(object)).sort()
 }
 
+// The names the user sees, as the server keeps them
+function shown(client: SimClient, workspaceId: string): Model {
+  return new Map(
+    taskLists(client, workspaceId).map((list) => [list.id, stored(list.name)])
+  )
+}
+
 describe('generated histories against the real server', () => {
   it(
-    '[SYNC-G-101 property] [SYNC-G-114 property] [SYNC-G-315 property] [SYNC-G-319 property] [SYNC-G-320 property] keeps every accepted edit, whatever its size, wherever the app crashes and however its requests overlap, and loads the same state however it syncs',
+    '[SYNC-G-101 property] [SYNC-G-114 property] [SYNC-G-202 property] [SYNC-G-305 property] [SYNC-G-315 property] [SYNC-G-316 property] [SYNC-G-319 property] [SYNC-G-320 property] [SYNC-G-402 property] [SYNC-G-404 property] keeps every accepted edit and shows it throughout, whatever its size, wherever the app crashes and however its requests overlap, and loads the same state however it syncs',
     async () => {
       await fc.assert(
         fc.asyncProperty(
@@ -339,6 +354,10 @@ describe('generated histories against the real server', () => {
             for (const step of steps) {
               debug(`step ${JSON.stringify(step)}`)
               await run(client, workspaceId, model, step)
+              // SYNC-G-202, SYNC-G-402, SYNC-G-404: whenever it is quiet,
+              // the app shows every edit the user made, whether or not
+              // its request has been answered or confirmed
+              expect(shown(client, workspaceId)).toEqual(model)
             }
             // A crash still armed strikes while the app catches up
             if (client.armed) {
