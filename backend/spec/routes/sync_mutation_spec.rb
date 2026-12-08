@@ -424,7 +424,7 @@ RSpec.describe "Sync mutation numbers" do
 
     rename("Renamed", mutation_id: 1)
 
-    expect(lines).to include(match(/\[SyncMetrics\] mutation outcome=applied status=200 ms=\d+/))
+    expect(lines).to include(match(/\[SyncMetrics\] mutation protocol=\d+ outcome=applied status=200 ms=\d+/))
   end
 
   it "forgets outcomes the client acknowledged" do

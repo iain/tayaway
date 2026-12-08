@@ -50,7 +50,8 @@ module Websocket
           if !poke || message.fetch(:to) != cursor
             send_parts(connections, connection_id, message, first_load, focus_event_id)
             connections.set_cursor(connection_id, scope, message.fetch(:to))
-            log_metrics(scope, message, poke, Process.clock_gettime(Process::CLOCK_MONOTONIC, :millisecond) - started)
+            elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC, :millisecond) - started
+            log_metrics(scope, message, cursor, poke, connections.protocol_version_for(connection_id), elapsed)
           end
         else
           connections.unfollow(connection_id, scope)
@@ -71,15 +72,36 @@ module Websocket
         end
       end
 
-      # SYNC-G-1101: catch-up timings and sizes, per kind of scope
-      def log_metrics(scope, message, poke, elapsed_ms)
+      # SYNC-G-1101: catch-up timings and sizes, per kind of scope and
+      # protocol; why a reset was needed; and for a poke, how long its
+      # oldest change took from the database to this client
+      def log_metrics(scope, message, cursor, poke, protocol, elapsed_ms)
+        reset = message.fetch(:reset)
         # evilution:equivalent: length is size for an array
         objects = message.fetch(:objects).size
         # evilution:equivalent: length is size for an array
         deleted = message.fetch(:deleted).size
-        APP_LOGGER.info do
-          "[SyncMetrics] pull scope=#{scope.split(':').first} trigger=#{trigger_of(poke)} " \
-            "reset=#{message.fetch(:reset)} objects=#{objects} deleted=#{deleted} ms=#{elapsed_ms}"
+        line = "[SyncMetrics] pull scope=#{scope.split(':').first} protocol=#{protocol} " \
+               "trigger=#{trigger_of(poke)} reset=#{reset}"
+        if reset
+          line += " cause=#{message.fetch(:resetCause)}"
+        end
+        line += " objects=#{objects} deleted=#{deleted}"
+        lag = poke && !reset && convergence_lag_ms(scope, cursor, message.fetch(:to))
+        if lag
+          line += " lag_ms=#{lag}"
+        end
+        APP_LOGGER.info { "#{line} ms=#{elapsed_ms}" }
+      end
+
+      # A poke that sent something resumed a valid cursor, so both decode; the
+      # range is empty only if compaction removed its entries meanwhile
+      def convergence_lag_ms(scope, from, to)
+        after = Sync::Cursor.decode(from).seq
+        upto = Sync::Cursor.decode(to).seq
+        oldest = DB[:sync_changes].where(scope: scope).where { (seq > after) & (seq <= upto) }.min(:changed_at)
+        if oldest
+          ((Time.now - oldest) * 1000).round
         end
       end
 

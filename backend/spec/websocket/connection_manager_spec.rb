@@ -85,6 +85,15 @@ RSpec.describe Websocket::ConnectionManager do
         .to change(manager, :connection_count).by(1)
     end
 
+    it "[SYNC-G-1101] logs each connection with its protocol, for reconnect rates" do
+      lines = []
+      allow(APP_LOGGER).to receive(:info) { |&block| lines << block.call }
+
+      manager.register(FakeWebsocket.new, SecureRandom.uuid, protocol_version: 3)
+
+      expect(lines).to include("[SyncMetrics] connect protocol=3 total=1")
+    end
+
     it "initialises last_pong_at to now" do
       before_time = Time.now
       id = manager.register(FakeWebsocket.new, "user-1")

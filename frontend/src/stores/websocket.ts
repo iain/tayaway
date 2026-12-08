@@ -394,6 +394,24 @@ export const useWebSocketStore = defineStore('websocket', () => {
       return
     }
 
+    try {
+      dispatch(message)
+    } catch (error) {
+      // A bug, not the server's doing: reported, and what it was applying
+      // counts as possibly out of date (SYNC-G-1102)
+      console.error('[WebSocket] Failed to handle a message', error)
+      reportSyncEvent('unhandled', { messageType: message.type })
+      if (message.type === 'sync') {
+        const { scope } = message as unknown as { scope: string }
+        syncProblems.value = [
+          ...syncProblems.value,
+          { scope, objectType: 'message', id: '', error: String(error) },
+        ]
+      }
+    }
+  }
+
+  function dispatch(message: ServerMessage): void {
     switch (message.type) {
       case 'authenticated':
         handleAuthenticated(message as unknown as AuthenticatedMessage)
@@ -847,8 +865,14 @@ export const useWebSocketStore = defineStore('websocket', () => {
   function flushReportsIfDue(): void {
     if (Date.now() - lastReportFlushAt >= REPORT_FLUSH_INTERVAL_MS) {
       lastReportFlushAt = Date.now()
-      void flushSyncReports(clientId ?? undefined)
+      void reportBacklogAndFlush()
     }
+  }
+
+  async function reportBacklogAndFlush(): Promise<void> {
+    const { useCommandQueueStore } = await import('./commandQueue')
+    await useCommandQueueStore().reportBacklog()
+    await flushSyncReports(clientId ?? undefined)
   }
 
   function pullIfQuiet(): void {

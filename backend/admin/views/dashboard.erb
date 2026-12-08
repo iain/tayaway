@@ -34,7 +34,7 @@
     <h2>Sync</h2>
     <div class="stats">
       <div class="stat"><div class="value"><%= @sync[:clients] %></div><div class="label">clients</div></div>
-      <% %w[rejection apply_failure divergence stuck storage_lost].each do |kind| %>
+      <% %w[rejection apply_failure divergence stuck storage_lost unhandled].each do |kind| %>
         <% count = @sync[:reports_24h].fetch(kind, 0) %>
         <div class="stat"><div class="value<%= count.zero? ? "" : " warn" %>"><%= count %></div><div class="label"><%= kind.tr("_", " ") %> (24h)</div></div>
       <% end %>

@@ -11,6 +11,8 @@ export type SyncReportKind =
   | 'stuck'
   | 'storage_lost'
   | 'replay'
+  | 'queue'
+  | 'unhandled'
 
 interface SyncReport {
   kind: SyncReportKind

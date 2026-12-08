@@ -3723,6 +3723,35 @@ describe('commandQueue store — health reports', () => {
       expect.objectContaining({ count: 1, ms: expect.any(Number) })
     )
   })
+
+  it('[SYNC-G-1101] reports how many changes wait, and how long the oldest has', async () => {
+    const waiting = (id: string, createdAt: number) => ({
+      id,
+      method: 'PUT' as const,
+      path: `/api/events/${id}`,
+      body: {},
+      createdAt,
+      protocolVersion: 3,
+    })
+    vi.spyOn(Date, 'now').mockReturnValue(100_000)
+    vi.mocked(getPendingCommands).mockResolvedValueOnce([
+      waiting('a', 40_000),
+      waiting('b', 90_000),
+    ])
+
+    await useCommandQueueStore().reportBacklog()
+
+    expect(reporter.reportSyncEvent).toHaveBeenCalledWith('queue', {
+      count: 2,
+      ms: 60_000,
+    })
+  })
+
+  it('reports no backlog when nothing waits', async () => {
+    await useCommandQueueStore().reportBacklog()
+
+    expect(reporter.reportSyncEvent).not.toHaveBeenCalled()
+  })
 })
 
 // SYNC-G-508: a change whose success depends on a rule across objects (the

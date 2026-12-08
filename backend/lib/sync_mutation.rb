@@ -41,7 +41,8 @@ module SyncMutation
       response = RequestContext.with(sync_mutation: "#{client_id}:#{mutation_id}") do
         locked_transaction(client_id, mutation_id, request, user, &)
       end
-      log_metrics(response, Process.clock_gettime(Process::CLOCK_MONOTONIC, :millisecond) - started)
+      protocol = ClientProtocol.parse(request.env["HTTP_X_CLIENT_VERSION"])
+      log_metrics(response, protocol, Process.clock_gettime(Process::CLOCK_MONOTONIC, :millisecond) - started)
       # No response: no route matched, so routing goes on as without headers
       throw :halt, response if response
     end
@@ -72,8 +73,8 @@ module SyncMutation
     end
 
     # SYNC-G-1101: how long mutations take, lock wait included, and how
-    # they end
-    def log_metrics(response, elapsed_ms)
+    # they end, per protocol
+    def log_metrics(response, protocol, elapsed_ms)
       if response
         status, headers, = response
         outcome = headers.fetch(OUTCOME_HEADER, "unrecorded")
@@ -81,7 +82,7 @@ module SyncMutation
         outcome = "unrouted"
         status = "none"
       end
-      APP_LOGGER.info { "[SyncMetrics] mutation outcome=#{outcome} status=#{status} ms=#{elapsed_ms}" }
+      APP_LOGGER.info { "[SyncMetrics] mutation protocol=#{protocol} outcome=#{outcome} status=#{status} ms=#{elapsed_ms}" }
     end
 
     # [client_id, mutation_id] when the request carries valid sync headers

@@ -297,22 +297,22 @@ RSpec.describe SyncMutation do
       allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC, :millisecond).and_return(1000, 1250)
     end
 
-    it "says how a mutation ended and how long it took" do
-      answer([422, {}, ["{}"]])
+    it "says how a mutation ended, from which protocol, and how long it took" do
+      answer([422, {}, ["{}"]], extra: { "HTTP_X_CLIENT_VERSION" => "3" })
 
-      expect(lines).to eq(["[SyncMetrics] mutation outcome=rejected status=422 ms=250"])
+      expect(lines).to eq(["[SyncMetrics] mutation protocol=3 outcome=rejected status=422 ms=250"])
     end
 
     it "says when nothing was recorded" do
       answer([500, {}, ["{}"]])
 
-      expect(lines).to eq(["[SyncMetrics] mutation outcome=unrecorded status=500 ms=250"])
+      expect(lines).to eq(["[SyncMetrics] mutation protocol=0 outcome=unrecorded status=500 ms=250"])
     end
 
     it "says when no route answered" do
       answer(nil)
 
-      expect(lines).to eq(["[SyncMetrics] mutation outcome=unrouted status=none ms=250"])
+      expect(lines).to eq(["[SyncMetrics] mutation protocol=0 outcome=unrouted status=none ms=250"])
     end
   end
 end

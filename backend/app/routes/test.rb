@@ -138,5 +138,22 @@ class App
         end
       end
     end
+
+    # GET /api/test/sync-reports - The sync health reports stored for the
+    # current user, as the server kept them. Lets the sync simulation check
+    # that what a client reports arrives (SYNC-G-1102).
+    r.is "sync-reports" do
+      r.get do
+        user = current_user
+        unless user
+          response.status = 401
+          next { error: "Not authenticated" }
+        end
+
+        reports = DB[:sync_client_reports].where(user_id: user.id.to_s).order(:id)
+                                          .select_map(%i[kind details protocol_version])
+        { reports: reports.map { |kind, details, protocol| { kind: kind, details: details, protocol: protocol } } }
+      end
+    end
   end
 end

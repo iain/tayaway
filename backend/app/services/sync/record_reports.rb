@@ -6,9 +6,9 @@ module Sync
   # codes, so no user content can be stored (SYNC-G-1107).
   module RecordReports
     # evilution:equivalent: nothing mutates it
-    KINDS = %w[rejection apply_failure divergence stuck storage_lost replay].freeze
+    KINDS = %w[rejection apply_failure divergence stuck storage_lost replay queue unhandled].freeze
     # evilution:equivalent: nothing mutates it
-    DETAIL_KEYS = %w[status objectType method attempts count ms scopeKind].freeze
+    DETAIL_KEYS = %w[status objectType method attempts count ms scopeKind messageType].freeze
     CODE = /\A[A-Za-z0-9_.:-]{1,40}\z/
     MAX_PER_BATCH = 50
 

@@ -29,7 +29,7 @@ RSpec.describe Sync::Pull do
 
     message = pull(nil)
 
-    expect(message).to include(type: "sync", scope: scope, from: nil, reset: true)
+    expect(message).to include(type: "sync", scope: scope, from: nil, reset: true, resetCause: "none")
     expect(object_ids(message, "taskList")).to eq([list[:id].to_s])
     expect(message[:to]).to be_a(String)
   end
@@ -131,15 +131,15 @@ RSpec.describe Sync::Pull do
     cursor = pull(nil)[:to]
 
     expect(pull(cursor, now: Time.now + (21 * 3600))[:reset]).to be(false)
-    expect(pull(cursor, now: Time.now + (25 * 3600))[:reset]).to be(true)
+    expect(pull(cursor, now: Time.now + (25 * 3600))).to include(reset: true, resetCause: "due")
   end
 
-  describe "[SYNC-G-309] resets a cursor it can't bring up to date" do
+  describe "[SYNC-G-309] [SYNC-G-1101] resets a cursor it can't bring up to date, saying why" do
     it "from another epoch, as after restoring a backup" do
       cursor = pull(nil)[:to]
       DB[:sync_scopes].where(scope: scope).update(epoch: Sequel.function(:gen_random_uuid))
 
-      expect(pull(cursor)[:reset]).to be(true)
+      expect(pull(cursor)).to include(reset: true, resetCause: "epoch")
     end
 
     it "from behind the compaction horizon" do
@@ -148,7 +148,7 @@ RSpec.describe Sync::Pull do
       TestFactories.task_list(workspace: workspace, user: user)
       DB[:sync_scopes].where(scope: scope).update(horizon: Sequel[:seq])
 
-      expect(pull(cursor)[:reset]).to be(true)
+      expect(pull(cursor)).to include(reset: true, resetCause: "horizon")
     end
 
     it "ahead of the scope's counter" do
@@ -157,14 +157,14 @@ RSpec.describe Sync::Pull do
                                   full_due_at: fields.full_due_at
       )
 
-      expect(pull(ahead)[:reset]).to be(true)
+      expect(pull(ahead)).to include(reset: true, resetCause: "ahead")
     end
 
     it "[SYNC-G-702] from before a change to the permission policies" do
       cursor = pull(nil)[:to]
       stub_const("Sync::Cursor::POLICY_DIGEST", "policies-after-a-deploy")
 
-      expect(pull(cursor)[:reset]).to be(true)
+      expect(pull(cursor)).to include(reset: true, resetCause: "policies")
     end
 
     it "for another scope" do
@@ -172,7 +172,7 @@ RSpec.describe Sync::Pull do
       TestFactories.workspace_membership(workspace: other, user: user)
       cursor = pull(nil, "workspace:#{other[:id]}")[:to]
 
-      expect(pull(cursor)[:reset]).to be(true)
+      expect(pull(cursor)).to include(reset: true, resetCause: "scope")
     end
 
     it "naming another scope, even with this scope's epoch and number" do
@@ -181,7 +181,7 @@ RSpec.describe Sync::Pull do
                                       full_due_at: fields.full_due_at
       )
 
-      expect(pull(elsewhere)[:reset]).to be(true)
+      expect(pull(elsewhere)).to include(reset: true, resetCause: "scope")
     end
   end
 
@@ -282,7 +282,7 @@ RSpec.describe Sync::Pull do
     expect(pull(cursor[:to], now: now)[:syncedAt]).to eq("2027-01-15T08:00:00.987Z")
   end
 
-  it "[SYNC-G-313] schedules the next full sync a day ahead, less up to two hours of jitter" do
+  it "[SYNC-G-313] [SYNC-G-1108] schedules the next full sync a day ahead, less up to two hours of jitter" do
     now = Time.at(1_800_000_000)
     allow(described_class).to receive(:rand).and_return(0, 1)
 

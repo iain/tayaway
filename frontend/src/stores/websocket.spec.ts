@@ -90,7 +90,10 @@ vi.mock('./workspace', () => ({
   WORKSPACE_ID_STORAGE_KEY: 'current_workspace_id',
 }))
 
-const queue = vi.hoisted(() => ({ processQueue: vi.fn() }))
+const queue = vi.hoisted(() => ({
+  processQueue: vi.fn(),
+  reportBacklog: vi.fn(async () => {}),
+}))
 vi.mock('./commandQueue', () => ({
   useCommandQueueStore: vi.fn(() => queue),
 }))
@@ -1510,11 +1513,27 @@ describe('useWebSocketStore — pulling scopes', () => {
     })
   })
 
-  it('[SYNC-G-1102] sends its reports on the ping tick, at most once a minute', async () => {
+  it('[SYNC-G-1102] reports a sync message it failed to handle, and keeps going', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await store.connect()
+    authenticate()
+
+    expect(() => receive(syncMessage({ objects: null }))).not.toThrow()
+
+    expect(reporter.reportSyncEvent).toHaveBeenCalledWith('unhandled', {
+      messageType: 'sync',
+    })
+    expect(store.possiblyStale).toBe(true)
+    receive({ type: 'pong' })
+    expect(store.state).toBe('authenticated')
+  })
+
+  it('[SYNC-G-1102] [SYNC-G-1101] sends its reports on the ping tick, at most once a minute, with the backlog first', async () => {
     vi.useFakeTimers()
     await store.connect()
     authenticate()
     reporter.flushSyncReports.mockClear()
+    queue.reportBacklog.mockClear()
 
     for (let i = 0; i < 7; i++) {
       await vi.advanceTimersByTimeAsync(10_000)
@@ -1522,6 +1541,10 @@ describe('useWebSocketStore — pulling scopes', () => {
     }
 
     expect(reporter.flushSyncReports).toHaveBeenCalledTimes(1)
+    expect(queue.reportBacklog).toHaveBeenCalledTimes(1)
+    expect(queue.reportBacklog.mock.invocationCallOrder[0]).toBeLessThan(
+      reporter.flushSyncReports.mock.invocationCallOrder[0]!
+    )
   })
 
   it('ignores a message that is not JSON', async () => {

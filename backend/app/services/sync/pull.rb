@@ -60,10 +60,11 @@ module Sync
         DB.transaction(isolation: :repeatable) do
           state = DB[:sync_scopes].where(scope: scope).first
           fields = Cursor.decode(cursor)
-          message = if resumable?(fields, scope, state, now)
+          cause = reset_cause(fields, scope, state, now)
+          message = if cause.nil?
                       partial(scope, cursor, fields, membership, client_id, now)
                     else
-                      full(scope, cursor, state, membership, now)
+                      full(scope, cursor, state, membership, now).merge(resetCause: cause)
                     end
           message[:checksum] = Checksum.of(snapshot(scope, membership).fetch(:objects)) if verify
           message
@@ -78,13 +79,24 @@ module Sync
         end
       end
 
-      def resumable?(fields, scope, state, now)
-        !fields.nil? &&
-          fields.scope == scope &&
-          fields.epoch == state.fetch(:epoch) &&
-          fields.seq.between?(state.fetch(:horizon), state.fetch(:seq)) &&
-          fields.policies == Cursor::POLICY_DIGEST &&
-          now < fields.full_due_at
+      # Why a cursor can't be brought up to date, for operators (SYNC-G-1101);
+      # nil when it can
+      def reset_cause(fields, scope, state, now)
+        if fields.nil?
+          "none"
+        elsif fields.scope != scope
+          "scope"
+        elsif fields.epoch != state.fetch(:epoch)
+          "epoch"
+        elsif fields.seq < state.fetch(:horizon)
+          "horizon"
+        elsif fields.seq > state.fetch(:seq)
+          "ahead"
+        elsif fields.policies != Cursor::POLICY_DIGEST
+          "policies"
+        elsif now >= fields.full_due_at
+          "due"
+        end
       end
 
       def partial(scope, cursor, fields, membership, client_id, now)

@@ -46,6 +46,8 @@ module Websocket
         total = @connections.size
       end
       APP_LOGGER.info { "[ConnectionManager] User #{uid} connected (conn: #{connection_id}, total: #{total})" }
+      # SYNC-G-1101: reconnect rates, per protocol
+      APP_LOGGER.info { "[SyncMetrics] connect protocol=#{protocol_version} total=#{total}" }
       connection_id
     end
 
@@ -161,6 +163,10 @@ module Websocket
 
     def user_id_for(connection_id)
       @mutex.synchronize { @connections[connection_id]&.user_id }
+    end
+
+    def protocol_version_for(connection_id)
+      @mutex.synchronize { @connections[connection_id]&.protocol_version }
     end
 
     # Pulls on one connection run one at a time, so the cursor it holds is

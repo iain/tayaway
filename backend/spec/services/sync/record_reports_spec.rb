@@ -27,7 +27,7 @@ RSpec.describe Sync::RecordReports do
   end
 
   it "stores every kind it knows" do
-    kinds = %w[rejection apply_failure divergence stuck storage_lost replay]
+    kinds = %w[rejection apply_failure divergence stuck storage_lost replay queue unhandled]
 
     record(kinds.map { |kind| { "kind" => kind } })
 
@@ -56,7 +56,7 @@ RSpec.describe Sync::RecordReports do
   end
 
   it "[SYNC-G-1107] keeps every listed detail key, and only those" do
-    keys = %w[status objectType method attempts count ms scopeKind]
+    keys = %w[status objectType method attempts count ms scopeKind messageType]
 
     kept = details_kept(keys.to_h { |key| [key, 1] }.merge("reason" => 1, "name" => 1))
 

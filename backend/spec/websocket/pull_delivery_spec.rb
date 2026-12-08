@@ -85,7 +85,9 @@ RSpec.describe Websocket::PullDelivery do
 
     pull(scope)
 
-    expect(lines).to include(match(/\[SyncMetrics\] pull scope=workspace trigger=client reset=true objects=\d+ deleted=0 ms=\d+/))
+    expect(lines).to include(
+      match(/\[SyncMetrics\] pull scope=workspace protocol=3 trigger=client reset=true cause=none objects=\d+ deleted=0 ms=\d+/)
+    )
   end
 
   describe "[SYNC-G-1101] the metrics line" do
@@ -103,20 +105,26 @@ RSpec.describe Websocket::PullDelivery do
       pull(scope)
 
       objects = socket.written.last[:objects].size
-      expect(lines).to eq(["[SyncMetrics] pull scope=workspace trigger=client reset=true objects=#{objects} deleted=0 ms=250"])
+      expect(lines).to eq(
+        ["[SyncMetrics] pull scope=workspace protocol=3 trigger=client reset=true cause=none objects=#{objects} deleted=0 ms=250"]
+      )
     end
 
-    it "says what a poke sent" do
+    it "says what a poke sent, and how long its oldest change took to go out" do
       cursor = Sync::Pull.call(scope: scope, cursor: nil, user_id: user[:id], client_id: nil, verify: false).value![:to]
       manager.follow(connection_id, scope)
       manager.set_cursor(connection_id, scope, cursor)
       TestFactories.task_list(workspace: workspace, user: user)
       deleted = TestFactories.task_list(workspace: workspace, user: user)
       DB[:task_lists].where(id: deleted[:id]).delete
+      DB[:sync_changes].where(scope: scope).update(changed_at: Time.now - 2)
 
       described_class.poke(manager, connection_id, scope)
 
-      expect(lines).to eq(["[SyncMetrics] pull scope=workspace trigger=poke reset=false objects=1 deleted=1 ms=250"])
+      expect(lines.size).to eq(1)
+      line = /\A\[SyncMetrics\] pull scope=workspace protocol=3 trigger=poke reset=false objects=1 deleted=1 lag_ms=(\d+) ms=250\z/
+      expect(lines.first).to match(line)
+      expect(lines.first[line, 1].to_i).to be_between(2000, 10_000)
     end
   end
 

@@ -789,6 +789,19 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     return sendable
   }
 
+  // For operators: how many changes wait, and how long the oldest has
+  // (SYNC-G-1101)
+  async function reportBacklog(): Promise<void> {
+    const commands = await getPendingCommands()
+    if (commands.length > 0) {
+      const oldest = Math.min(...commands.map((command) => command.createdAt))
+      reportSyncEvent('queue', {
+        count: commands.length,
+        ms: Date.now() - oldest,
+      })
+    }
+  }
+
   async function resyncPendingCount(): Promise<void> {
     pendingCount.value = await dbCount()
   }
@@ -1223,6 +1236,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     cancelHeld,
     processQueue,
     sendEverythingNow,
+    reportBacklog,
     reset,
     $reset,
   }
