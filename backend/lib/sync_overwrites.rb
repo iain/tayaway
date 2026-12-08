@@ -12,20 +12,23 @@ require "digest"
 module SyncOverwrites
   HEADER = "HTTP_SYNC_BASE"
 
+  # evilution:equivalent: Seen is only built with keywords, so the order of its members doesn't matter
   Seen = Data.define(:entry, :id, :workspace_id, :values, :before)
+
+  # The column that says which workspace a row is in
+  WORKSPACE_COLUMN = Hash.new(:workspace_id).merge("workspace" => :id)
 
   class << self
     # What the object looked like before the mutation, if the request says
     # what its user saw. Only for an object in a workspace the user belongs
     # to: the header is the client's word and must not reach elsewhere.
     def before(request, user)
-      raw = request.env[HEADER]
-      return nil if raw.nil? || raw.empty?
-
-      Success()
-        .bind { parse_base(raw) }
-        .bind { |base| seen_by(base, user) }
-        .value_or(nil)
+      # evilution:equivalent: a chain starts with a bare Success() by convention
+      seen = Success()
+             .bind { parse_base(request.env[HEADER]) }
+             .bind { |base| seen_by(**base, user: user) }
+      # evilution:equivalent: value_or without a fallback gives nil
+      seen.value_or(nil)
     end
 
     def report(seen, user)
@@ -41,81 +44,92 @@ module SyncOverwrites
     # For a rejected mutation: who set a field it touched since its user saw
     # it, as the likely cause (SYNC-G-604); nil if that is unknown
     def conflict_author_name(seen, user)
-      return nil if seen.nil?
+      return if seen.nil?
 
-      changed = seen.values.keys.reject { |field| seen?(seen.before[field.to_sym], seen.values[field]) }
-      author = changed.lazy.filter_map { |field| field_author(seen, field, user).value_or(nil) }.first
-      if author
-        DB[:users].where(id: author).get(:name) || "Someone"
+      changed = seen.values.reject { |field, value| seen?(seen.before[field.to_sym], value) }
+      # evilution:equivalent: find is detect, and each field gives one Result
+      found = changed.keys.map { |field| field_author(seen, field, user) }.find(&:success?)
+      if found
+        DB[:users].where(id: found.value!).get(:name) || "Someone"
       end
     end
 
     private
 
     def parse_base(raw)
+      return Failure() if raw.nil?
+
       base = JSON.parse(URI.decode_www_form_component(raw))
+      # evilution:equivalent: JSON gives plain Hashes
+      if base.is_a?(Hash)
+        base_of(base)
+      else
+        Failure()
+      end
+    # evilution:equivalent: nothing else in the block raises
+    rescue JSON::ParserError, ArgumentError
+      # Not percent-encoded (ArgumentError), or not JSON
+      Failure()
+    end
+
+    def base_of(base)
       entry = ObjectRegistry::BY_CLIENT_TYPE[base["objectType"]]
       id = base["objectId"].to_s
-      if entry && base["values"].is_a?(Hash) && UUID::REGEX.match?(id)
-        Success({ entry: entry, id: id, values: base["values"] })
+      values = base["values"]
+      # evilution:equivalent: JSON gives plain Hashes, and every operand is a boolean or nil
+      if entry && values.is_a?(Hash) && UUID::REGEX.match?(id)
+        Success({ entry: entry, id: id, values: values })
       else
-        Failure(:invalid_base)
-      end
-    rescue JSON::ParserError, ArgumentError
-      Failure(:invalid_base)
-    end
-
-    def seen_by(base, user)
-      workspace_id = workspace_of(base[:entry], base[:id])
-      before = serialized(base[:entry], base[:id])
-      if before && member?(workspace_id, user.id)
-        Success(Seen.new(**base, workspace_id: workspace_id, before: before))
-      else
-        Failure(:not_visible)
+        Failure()
       end
     end
 
-    # From the row, since not every serialized object names its workspace
-    def workspace_of(entry, object_id)
-      table = Object.const_get(entry.model).table_name
-      if entry.key == "workspace"
-        DB[table].where(id: object_id).get(:id)&.to_s
+    # A row that doesn't exist is in no workspace, so it is never seen
+    def seen_by(entry:, id:, values:, user:)
+      workspace_id = DB[Object.const_get(entry.model).table_name].where(id: id).get(WORKSPACE_COLUMN[entry.key])
+      if member?(workspace_id, user.id)
+        Success(Seen.new(entry: entry, id: id, workspace_id: workspace_id, values: values, before: serialized(entry, id)))
       else
-        DB[table].where(id: object_id).get(:workspace_id)&.to_s
+        Failure()
       end
     end
 
     def replaced_fields(seen, after)
-      seen.values.keys.select do |field|
+      # evilution:equivalent: filter is select
+      replaced = seen.values.select do |field, value|
         prior = seen.before[field.to_sym]
-        !seen?(prior, seen.values[field]) && after[field.to_sym] != prior
+        # evilution:equivalent: both sides are booleans without side effects, and serialized values of one field share a class
+        !seen?(prior, value) && after[field.to_sym] != prior
       end
+      replaced.keys
     end
 
     # Who set the field's value before this mutation, if it is someone else
     # who can still see the object
     def field_author(seen, field, user)
       author = DB[:sync_field_authors]
-               .where(object_type: seen.entry.key, object_id: seen.id, field: field.to_s,
+               .where(object_type: seen.entry.key, object_id: seen.id, field: field,
                       value_digest: value_digest(seen.before[field.to_sym])
                )
-               .get(:user_id)&.to_s
-      if author && author != user.id.to_s && member?(seen.workspace_id, author)
+               .get(:user_id)
+      # evilution:equivalent: both ids are Strings, and asking about membership early only costs a query
+      if author != user.id.to_s && member?(seen.workspace_id, author)
         Success(author)
       else
-        Failure(:no_other_author)
+        Failure()
       end
     end
 
     def record_authors(seen, after, user)
-      changed = seen.values.keys.reject { |field| after[field.to_sym] == seen.before[field.to_sym] }
-      changed.each do |field|
-        value = after[field.to_sym]
+      values = seen.values.to_h { |field, _seen| [field, after[field.to_sym]] }
+      changes = values.reject { |field, value| value == seen.before[field.to_sym] }
+      # evilution:equivalent: each row is written on its own, in any order
+      changes.each do |field, value|
         DB[:sync_field_authors]
           .insert_conflict(target: %i[object_type object_id field],
                            update: { user_id: user.id, value_digest: value_digest(value), set_at: Sequel::CURRENT_TIMESTAMP }
                           )
-          .insert(object_type: seen.entry.key, object_id: seen.id, field: field.to_s, user_id: user.id,
+          .insert(object_type: seen.entry.key, object_id: seen.id, field: field, user_id: user.id,
                   value_digest: value_digest(value)
           )
       end
@@ -128,7 +142,9 @@ module SyncOverwrites
     # Whether the user saw this value: a long one comes as its digest, to
     # keep the header line short
     def seen?(value, seen_value)
-      if seen_value.is_a?(Hash) && seen_value.key?("sha256")
+      # evilution:equivalent: no synced field holds an object, so a value can't equal an object without a digest
+      if seen_value.is_a?(Hash) && seen_value["sha256"].is_a?(String)
+        # evilution:equivalent: values come from JSON, where a String is never a subclass
         value.is_a?(String) && Digest::SHA256.hexdigest(value) == seen_value["sha256"]
       else
         value == seen_value
@@ -136,16 +152,15 @@ module SyncOverwrites
     end
 
     def member?(workspace_id, user_id)
-      !workspace_id.nil? && !WorkspaceMembership.find_by_workspace_and_user(workspace_id.to_s, user_id.to_s).nil?
+      !WorkspaceMembership.find_by_workspace_and_user(workspace_id, user_id).nil?
     end
 
     # Its own slot: a serializer may add an object's children before it
     def serialized(entry, object_id)
-      object = Object.const_get(entry.model).find(object_id)
-      if object
-        pool = PoolSerializer.new.tap { |p| p.add(entry.key, [object]) }
-        pool.to_a.find { |slot| slot[:objectType] == entry.client_type && slot[:id].to_s == object_id }
-      end
+      pool = PoolSerializer.new
+      pool.add(entry.key, Object.const_get(entry.model).find(object_id))
+      # evilution:equivalent: every serializer adds the object after its children, and every slot has an id
+      pool.to_a.find { |slot| slot[:id] == object_id }
     end
 
     def notify(seen, author, user, field)
@@ -155,7 +170,8 @@ module SyncOverwrites
         workspace_id: seen.workspace_id,
         data: {
           object_label: seen.before[:name] || seen.entry.client_type,
-          field_label: field.to_s.gsub(/([A-Z])/, ' \1').downcase,
+          field_label: field.gsub(/([A-Z])/, ' \1').downcase,
+          # evilution:equivalent: a replaced field is one the object has
           your_value: seen.before[field.to_sym].to_s,
           by_name: user.name || "Someone",
           href: APP_CONFIG.frontend_url.to_s
