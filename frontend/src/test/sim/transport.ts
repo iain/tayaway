@@ -180,12 +180,23 @@ export class Transport {
     const headers = new Headers(init.headers)
     headers.set('Cookie', this.cookie)
     this.inFlight += 1
+    // A write's push can arrive before its response; under load it can
+    // also come well after it. Health reports change no synced data.
+    const write =
+      isWrite(init.method, url.pathname) &&
+      !url.pathname.endsWith('/sync/reports')
+    if (write) {
+      this.expectPush()
+    }
     let answer: { status: number; headers: Headers; body: string } | Error
     try {
       const response = await realFetch(
         `${SIM_SERVER}${url.pathname}${url.search}`,
         { ...init, headers }
       )
+      if (write && !response.ok) {
+        this.pushExpectedAt = 0
+      }
       const cookie = cookiesOf(response)
       if (cookie) {
         this.cookie = cookie

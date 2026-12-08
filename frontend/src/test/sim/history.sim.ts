@@ -10,6 +10,7 @@ import type { PoolObject, PoolTaskList } from '@/types/pool'
 import type { StoredCommand } from '@/api/commandDb'
 import { SimClient } from './client'
 import { debug } from './transport'
+import type { Delivery } from './transport'
 import { scopeState, signUp } from './server'
 import { hideAndShow } from './setup'
 
@@ -17,7 +18,7 @@ const RUNS = Number(process.env.SIM_RUNS ?? 15)
 // A run taking longer has hung; fast-check counts that as a failure
 const RUN_TIMEOUT_MS = 20_000
 const POOL_CACHE = 'tayaway-pool-cache'
-// How long an edit may take to show once the network is quiet
+// How long the app may take to take something in once the network is quiet
 const EDIT_SHOWN_MS = 1_000
 
 // What the network and the app's own triggers do, which may happen at once
@@ -359,14 +360,27 @@ async function taken(
   workspaceId: string,
   edit: Edit
 ): Promise<void> {
+  await until(
+    () => client.struck || edit.shownIn(taskLists(client, workspaceId))
+  )
+}
+
+// Waits until `done` holds, for at most EDIT_SHOWN_MS
+async function until(done: () => boolean | Promise<boolean>): Promise<void> {
   const started = Date.now()
-  while (
-    !client.struck &&
-    !edit.shownIn(taskLists(client, workspaceId)) &&
-    Date.now() - started < EDIT_SHOWN_MS
-  ) {
+  while (!(await done()) && Date.now() - started < EDIT_SHOWN_MS) {
     await new Promise((resolve) => setTimeout(resolve, 5))
   }
+}
+
+// The server's answer to a request the app is about to send, held back
+async function answerTo(client: SimClient, label: string): Promise<Delivery> {
+  const find = () =>
+    client.transport.pending.find((delivery) => delivery.label === label)
+  await until(() => find() !== undefined)
+  const answer = find()
+  expect(answer?.label).toBe(label)
+  return answer!
 }
 
 // Restarts the app if an armed crash struck, and takes in the step's edit
@@ -455,6 +469,24 @@ async function checkHistory(steps: Step[]): Promise<void> {
   expect(
     client.reports().filter((report) => report.kind === 'divergence')
   ).toEqual([])
+
+  // SYNC-G-407: after any history, a change the server applied waits for a
+  // sync message that includes it, whatever its answer said, and is
+  // confirmed once one arrives
+  debug('phase: confirm')
+  client.run(() => void client.app.taskLists.createTaskList('Confirmed'))
+  const answer = await answerTo(client, 'POST /api/task-lists')
+  answer.deliver()
+  await client.transport.quiet()
+  expect(client.app.commandQueue.awaitingCount).toBe(1)
+  // Under load the push can come after the network went quiet; all of this
+  // stays well within the wait after which the app would pull for the
+  // confirmation itself
+  await until(async () => {
+    await client.transport.deliverAll()
+    return client.app.commandQueue.awaitingCount === 0
+  })
+  expect(client.app.commandQueue.awaitingCount).toBe(0)
 }
 
 const PROPERTY_OPTIONS = {
@@ -479,7 +511,7 @@ const leaveAfterCreateArb: fc.Arbitrary<Step[]> = fc
 
 describe('generated histories against the real server', () => {
   it(
-    '[SYNC-G-101 property] [SYNC-G-114 property] [SYNC-G-202 property] [SYNC-G-203 property] [SYNC-G-301 property] [SYNC-G-304 property] [SYNC-G-305 property] [SYNC-G-315 property] [SYNC-G-316 property] [SYNC-G-319 property] [SYNC-G-402 property] [SYNC-G-404 property] [SYNC-G-408 property] keeps every accepted edit and shows it throughout, whatever its size, wherever the app crashes and however its requests overlap, and loads the same state however it syncs',
+    '[SYNC-G-101 property] [SYNC-G-114 property] [SYNC-G-202 property] [SYNC-G-203 property] [SYNC-G-301 property] [SYNC-G-304 property] [SYNC-G-305 property] [SYNC-G-315 property] [SYNC-G-316 property] [SYNC-G-319 property] [SYNC-G-402 property] [SYNC-G-404 property] [SYNC-G-407 property] [SYNC-G-408 property] keeps every accepted edit and shows it throughout, whatever its size, wherever the app crashes and however its requests overlap, and loads the same state however it syncs',
     async () => {
       await fc.assert(
         fc.asyncProperty(fc.array(stepArb, { maxLength: 25 }), checkHistory),
