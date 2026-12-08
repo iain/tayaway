@@ -23,7 +23,7 @@ module Sync
       # verify: also send a checksum of the scope's state at the new cursor,
       # for the client to compare with its own (SYNC-G-313). It costs a full
       # read of the scope, so clients ask rarely.
-      def call(scope:, cursor:, user_id:, client_id:, verify:, now: Time.now)
+      def call(scope:, cursor:, user_id:, client_id:, verify:, now:)
         # evilution:equivalent: a chain starts from Success() by convention
         Success()
           .bind { authorize(scope, user_id) }
@@ -73,14 +73,13 @@ module Sync
       end
 
       # A scope's objects as the divergence check compares them (SYNC-G-313).
-      # The user's own scope leaves out its notifications: its snapshot has
-      # only the newest, and the inbox loads older ones into the client's
-      # copy, so the two never match on them.
+      # Notifications are left out: only the user's own scope holds them,
+      # its snapshot has only the newest, and the inbox loads older ones into
+      # the client's copy, so the two never match on them.
       def verified(scope, membership)
-        if membership
-          snapshot(scope, membership)
-        else
-          snapshot(scope, membership).reject { |object| object[:objectType] == "notification" }
+        snapshot(scope, membership).reject do |object|
+          # evilution:equivalent: object types are deduplicated frozen literals
+          object.fetch(:objectType) == "notification"
         end
       end
 

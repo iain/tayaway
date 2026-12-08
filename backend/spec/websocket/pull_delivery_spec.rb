@@ -111,7 +111,7 @@ RSpec.describe Websocket::PullDelivery do
     end
 
     it "says what a poke sent, and how long its oldest change took to go out" do
-      cursor = Sync::Pull.call(scope: scope, cursor: nil, user_id: user[:id], client_id: nil, verify: false).value![:to]
+      cursor = Sync::Pull.call(scope: scope, cursor: nil, user_id: user[:id], client_id: nil, verify: false, now: Time.now).value![:to]
       manager.follow(connection_id, scope)
       manager.set_cursor(connection_id, scope, cursor)
       TestFactories.task_list(workspace: workspace, user: user)
@@ -133,7 +133,7 @@ RSpec.describe Websocket::PullDelivery do
       before { allow(Time).to receive(:now).and_return(now) }
 
       def follow_from_head
-        cursor = Sync::Pull.call(scope: scope, cursor: nil, user_id: user[:id], client_id: nil, verify: false).value![:to]
+        cursor = Sync::Pull.call(scope: scope, cursor: nil, user_id: user[:id], client_id: nil, verify: false, now: Time.now).value![:to]
         manager.follow(connection_id, scope)
         manager.set_cursor(connection_id, scope, cursor)
         Sync::Cursor.decode(cursor).seq
@@ -215,7 +215,7 @@ RSpec.describe Websocket::PullDelivery do
     end
 
     it "gives no lag for a client's own pull" do
-      cursor = Sync::Pull.call(scope: scope, cursor: nil, user_id: user[:id], client_id: nil, verify: false).value![:to]
+      cursor = Sync::Pull.call(scope: scope, cursor: nil, user_id: user[:id], client_id: nil, verify: false, now: Time.now).value![:to]
       TestFactories.task_list(workspace: workspace, user: user)
 
       pull(scope, cursor: cursor)

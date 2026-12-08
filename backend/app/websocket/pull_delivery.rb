@@ -41,7 +41,8 @@ module Websocket
       def deliver(connections, connection_id, scope, cursor:, poke:, verify:, first_load:, focus_event_id:)
         started = Process.clock_gettime(Process::CLOCK_MONOTONIC, :millisecond)
         result = Sync::Pull.call(scope: scope, cursor: cursor, user_id: connections.user_id_for(connection_id),
-                                 client_id: connections.client_id_for(connection_id), verify: verify
+                                 client_id: connections.client_id_for(connection_id), verify: verify,
+                                 now: Time.now
         )
         if result.success?
           message = result.value!

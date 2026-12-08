@@ -186,16 +186,14 @@ export const useWebSocketStore = defineStore('websocket', () => {
     }
   }
 
-  // The scope's objects as the server's checksum covers them. The personal
-  // scope's checksum leaves notifications out: the pool keeps older ones
-  // the inbox loaded, beyond the window a sync message holds (SYNC-G-313).
+  // The scope's objects as the server's checksum covers them, which leaves
+  // notifications out: only the personal scope holds them, and the pool
+  // keeps older ones the inbox loaded, beyond the window a sync message
+  // holds (SYNC-G-313)
   function verifiedObjectsIn(scope: Scope): PoolObject[] {
-    const objects = useObjectPoolStore().serverObjectsIn(scope)
-    if (Scope.isPersonal(scope)) {
-      return objects.filter((object) => object.objectType !== 'notification')
-    } else {
-      return objects
-    }
+    return useObjectPoolStore()
+      .serverObjectsIn(scope)
+      .filter((object) => object.objectType !== 'notification')
   }
 
   function setClientId(id: string): void {
@@ -411,7 +409,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     } catch (error) {
       // A bug, not the server's doing: reported, and what it was applying
       // counts as possibly out of date (SYNC-G-1102)
-      // Stryker disable next-line StringLiteral: log text
+      // Stryker disable next-line StringLiteral,CallExpression: logging only
       console.error('[WebSocket] Failed to handle a message', error)
       reportSyncEvent('unhandled', { messageType: message.type })
       if (message.type === 'sync') {

@@ -119,7 +119,7 @@ RSpec.describe "Sync mutation numbers over generated histories", :committed do
 
   def pull(world, cursor)
     Sync::Pull.call(scope: workspace_scope(world), cursor: cursor, user_id: world[:user][:id],
-                    client_id: world[:client_id], verify: false
+                    client_id: world[:client_id], verify: false, now: Time.now
     ).value!
   end
 

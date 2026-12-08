@@ -258,7 +258,7 @@ RSpec.describe Sync::Pull do
 
       member = !viewer_membership(world).nil?
       expect(fresh.key?(["workspace", world[:other][:id]])).to be(member)
-      other_pull = described_class.call(scope: world[:other_scope], cursor: nil, user_id: world[:viewer][:id], client_id: nil, verify: false)
+      other_pull = described_class.call(scope: world[:other_scope], cursor: nil, user_id: world[:viewer][:id], client_id: nil, verify: false, now: Time.now)
       expect(other_pull.success?).to be(member)
     end
   end
