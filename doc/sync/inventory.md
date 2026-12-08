@@ -64,7 +64,7 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-G-407 | Believed met | Cursor and confirmation | 1, 5 | A late confirmation pulls the scope again; a second wait ends the pending state with a warning |
 | SYNC-G-408 | Believed met | Mutation model | 1, 5 | Updates record an intent name, arguments and the touched fields as the user saw them, stored with the command |
 | SYNC-G-501 | Believed met | Concurrency | 3, 5 | Every registry entry declares its merge rules by name (`MergeRules`): last writer wins per field, deletion wins, and field groups; a spec checks them all |
-| SYNC-G-502 | Believed met | Concurrency | 1 | Event edits send only changed fields and the server leaves the rest; other forms send what their callers set |
+| SYNC-G-502 | Believed met | Concurrency | 1 | Event edits send only changed fields and the server leaves the rest; other forms send what their callers set. A property sends two members' edits of random field subsets in random order through the events route, and every field ends with the value last sent for it |
 | SYNC-G-503 | Believed met | Concurrency | none | Collection members are separate objects with client IDs |
 | SYNC-G-504 | Believed met | Concurrency | none | Updates send base values, long ones as digests; the server notices a replaced value changed since its user saw it and notifies whoever set that value in an update with a base (`sync_field_authors`) with their value. Values set any other way notify nobody. Restoring is a manual edit |
 | SYNC-G-505 | Believed met | Concurrency | none | Services validate against the database inside the request |
