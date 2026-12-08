@@ -198,6 +198,11 @@ class App < Roda
       if r.path_info.start_with?("/api") && !VERSION_EXEMPT_PATHS.include?(r.path_info)
         verify_client_version!
       end
+      # No cache may answer for the server, a mutation's confirmation
+      # included (SYNC-G-1012). A route can still set a stricter rule.
+      if r.path_info.start_with?("/api")
+        response.headers["Cache-Control"] = "no-store"
+      end
 
       r.hash_routes
 
