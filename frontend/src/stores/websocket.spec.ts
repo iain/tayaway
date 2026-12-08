@@ -1308,6 +1308,10 @@ describe('useWebSocketStore — pulling scopes', () => {
       receive({ type: 'sync_error', scope: 'workspace:ws-2', message: 'nope' })
 
       expect(switchWorkspace).not.toHaveBeenCalled()
+      expect(reporter.reportSyncEvent).not.toHaveBeenCalledWith(
+        'unhandled',
+        expect.anything()
+      )
     })
   })
 
