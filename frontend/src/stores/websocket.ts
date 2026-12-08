@@ -66,6 +66,8 @@ export const useWebSocketStore = defineStore('websocket', () => {
     { scope: string; objectType: string; id: string; error: string }[]
   >([])
   const possiblyStale = computed(() => syncProblems.value.length > 0)
+  // Scopes that have arrived whole on this connection (SYNC-G-1005)
+  const caughtUpScopes = ref<Scope[]>([])
   // Who last changed each object, and when this client learned of it
   // (SYNC-G-1004); per device, not persisted
   const changedBy = ref<Record<string, { userId: string; at: number }>>({})
@@ -145,6 +147,13 @@ export const useWebSocketStore = defineStore('websocket', () => {
     // Stryker disable next-line ConditionalExpression: a repeat entry changes nothing
     if (!loadedScopes.value.includes(serverScope)) {
       loadedScopes.value = [...loadedScopes.value, serverScope]
+    }
+  }
+
+  function markCaughtUp(serverScope: string): void {
+    const scope = Scope.fromServer(serverScope)
+    if (scope && !caughtUpScopes.value.includes(scope)) {
+      caughtUpScopes.value = [...caughtUpScopes.value, scope]
     }
   }
 
@@ -462,6 +471,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
   function handleAuthenticated(message: AuthenticatedMessage): void {
     state.value = 'authenticated'
     reconnectAttempts = 0
+    caughtUpScopes.value = []
     gitSha.value = null
     workspaceIds.value = message.workspaceIds
 
@@ -530,6 +540,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
       }
     } else {
       markLoaded(message.scope)
+      markCaughtUp(message.scope)
       const rest = { ...incomplete.value }
       delete rest[message.scope]
       incomplete.value = rest
@@ -918,6 +929,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     restoreFullSyncTimestamp,
     syncProblems,
     possiblyStale,
+    caughtUpScopes,
     lastContactAt,
     roundTripMs,
     changedBy,

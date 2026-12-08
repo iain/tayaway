@@ -92,7 +92,7 @@ describe('SyncStatusPanel', () => {
     expect(render().text()).toContain('not certain until saved')
   })
 
-  it('[SYNC-G-601] shows a failed change with its reason, and acts on it', async () => {
+  it('[SYNC-G-601] [SYNC-G-1003] shows a failed change with its reason, and acts on it', async () => {
     status.everythingSaved = false
     queue.rejections = [
       {
@@ -160,6 +160,23 @@ describe('SyncStatusPanel', () => {
     expect(writeText).toHaveBeenCalledWith(
       JSON.stringify({ connection: 'connected' }, null, 2)
     )
+    vi.unstubAllGlobals()
+  })
+
+  it('[SYNC-G-1105] shows what the diagnostics include, and sends them nowhere', async () => {
+    const fetch = vi.fn()
+    vi.stubGlobal('fetch', fetch)
+    vi.stubGlobal('navigator', {
+      clipboard: { writeText: vi.fn(async () => {}) },
+    })
+    const wrapper = render()
+
+    const preview = wrapper.get('[data-testid="diagnostics-preview"]')
+    expect(preview.text()).toContain(
+      JSON.stringify({ connection: 'connected' }, null, 2)
+    )
+    await wrapper.get('[data-testid="copy-diagnostics"]').trigger('click')
+    expect(fetch).not.toHaveBeenCalled()
     vi.unstubAllGlobals()
   })
 

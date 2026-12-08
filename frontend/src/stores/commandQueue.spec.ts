@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
+import { nextTick, watch } from 'vue'
 import {
   useCommandQueueStore,
   CommandQueuedError,
@@ -2954,7 +2955,7 @@ describe('commandQueue store — rejections', () => {
     )
   })
 
-  it('[SYNC-G-601] shows rejections from before a reload until they are acknowledged', async () => {
+  it('[SYNC-G-601] [SYNC-G-1003] shows rejections from before a reload until they are acknowledged', async () => {
     vi.mocked(getRejections).mockResolvedValueOnce([
       {
         id: 'cmd-old',
@@ -3061,6 +3062,37 @@ describe('commandQueue store — observable state', () => {
       reset: false,
     })
     expect(store.mutationState(id)).toBe('confirmed')
+  })
+
+  it('[SYNC-G-1008] tells a watcher each state of a mutation that touches several objects, as one', async () => {
+    const store = useCommandQueueStore()
+    mockedApi.post.mockResolvedValueOnce({
+      data: null,
+      status: 201,
+      syncScopes: ['workspace:ws-1'],
+    })
+    vi.mocked(addCommand).mockResolvedValueOnce('cmd-watched')
+    const seen: (string | undefined)[] = []
+    const stop = watch(
+      () => store.mutationState('cmd-watched'),
+      (state) => seen.push(state),
+      { flush: 'sync' }
+    )
+
+    await store.enqueue('POST', '/api/events/evt-1/chore-rosters', {}, [
+      { kind: 'create', objectType: 'choreRoster', objectId: 'r-1' },
+      { kind: 'create', objectType: 'chore', objectId: 'c-1' },
+    ])
+    const mutationId = mockedApi.post.mock.calls[0]![2].syncMutation.mutationId
+    emitSyncApplied({
+      scope: 'workspace:ws-1',
+      confirmedMutations: [mutationId],
+      reset: false,
+    })
+    await nextTick()
+    stop()
+
+    expect(seen).toEqual(['queued', 'sent', 'confirmed'])
   })
 
   it('[SYNC-G-1008] reports a queued mutation as queued and a rejected one as rejected', async () => {
@@ -3170,6 +3202,30 @@ describe('commandQueue store — observable state', () => {
     await store.processQueue()
 
     expect(seen).toEqual(['0/2', '1/2'])
+    expect(store.progress).toBeNull()
+  })
+
+  it('[SYNC-G-1011] measures work that arrives during a flush separately', async () => {
+    const store = useCommandQueueStore()
+    const seen: string[] = []
+    vi.mocked(getPendingCommands)
+      .mockResolvedValueOnce([queued('a'), queued('b')])
+      .mockResolvedValueOnce([queued('c')])
+      .mockResolvedValue([])
+    mockedApi.put.mockImplementation(async (path: string) => {
+      seen.push(`${path}: ${store.progress?.done}/${store.progress?.total}`)
+      if (path === '/api/events/a') store.processQueue()
+      return okResponse(null)
+    })
+
+    await store.processQueue()
+    await vi.waitFor(() => expect(store.isProcessing).toBe(false))
+
+    expect(seen).toEqual([
+      '/api/events/a: 0/2',
+      '/api/events/b: 1/2',
+      '/api/events/c: 0/1',
+    ])
     expect(store.progress).toBeNull()
   })
 })
@@ -4237,7 +4293,7 @@ describe('commandQueue store — more of the queue', () => {
 
   // Earlier tests' stores may still be draining, so these watch this
   // store's own retry flag rather than the shared storage mocks
-  it('[SYNC-G-104] retries when the server says, plus a little spread', async () => {
+  it('[SYNC-G-104] [SYNC-G-1108] retries when the server says, plus a little spread', async () => {
     vi.useFakeTimers()
     vi.spyOn(Math, 'random').mockReturnValue(0.5)
     const store = useCommandQueueStore()

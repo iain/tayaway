@@ -4,6 +4,7 @@ import { useWebSocketStore } from './websocket'
 import { useCommandQueueStore } from './commandQueue'
 import { useObjectPoolStore } from './objectPool'
 import type { ObjectType } from '@/types/pool'
+import { Scope } from '@/api/scope'
 import { checkStorage as checkStorageHealth } from '@/api/storageHealth'
 import { PROTOCOL_VERSION } from '@/api/protocolVersion'
 
@@ -120,6 +121,17 @@ export const useSyncStatusStore = defineStore('syncStatus', () => {
       !socket.hasSynced ||
       socket.possiblyStale
   )
+
+  // The same, for one data set: it may be out of date offline, until it
+  // has caught up on this connection, and while a change to it couldn't be
+  // applied (SYNC-G-1005)
+  function outOfDate(scope: Scope): boolean {
+    const caughtUp = socket.caughtUpScopes.includes(scope)
+    const problem = socket.syncProblems.some(
+      (p) => Scope.fromServer(p.scope) === scope
+    )
+    return connection.value === 'offline' || !caughtUp || problem
+  }
 
   // Nothing pending, nothing failed, everything downloaded (SYNC-G-1009)
   const everythingSaved = computed(
@@ -253,6 +265,7 @@ export const useSyncStatusStore = defineStore('syncStatus', () => {
     hasPendingChanges,
     showPendingPill,
     possiblyOutOfDate,
+    outOfDate,
     everythingSaved,
     waitUntilSaved,
     objectState,

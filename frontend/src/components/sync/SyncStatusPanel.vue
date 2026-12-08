@@ -140,6 +140,18 @@ async function copyDiagnostics(): Promise<void> {
         >
           {{ copied ? 'Copied' : 'Copy diagnostics' }}
         </AppButton>
+        <details class="mt-2 text-sm" data-testid="diagnostics-preview">
+          <summary class="text-ink-muted cursor-pointer">
+            What diagnostics include
+          </summary>
+          <p class="text-ink-muted mt-1">
+            Copying puts this on your clipboard and sends nothing. Paste it into
+            a report only if you want to share it.
+          </p>
+          <pre class="mt-1 max-h-48 overflow-auto text-xs">{{
+            diagnosticsText(status.diagnostics())
+          }}</pre>
+        </details>
       </div>
     </section>
   </BaseModal>

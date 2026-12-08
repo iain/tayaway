@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { nextTick } from 'vue'
+import { Scope } from '@/api/scope'
 
 const ws = vi.hoisted(() => ({
   state: 'authenticated',
@@ -12,6 +13,7 @@ const ws = vi.hoisted(() => ({
   rebuildFromServer: vi.fn(),
   cursorEntries: vi.fn(() => [['workspace:ws-1', 'cursor-1']]),
   syncProblems: [] as unknown[],
+  caughtUpScopes: ['workspace:ws-1', 'personal'] as string[],
   gitSha: 'abc123' as string | null,
   userId: 'me' as string | null,
   changedBy: {} as Record<string, { userId: string; at: number }>,
@@ -77,6 +79,8 @@ describe('syncStatus store', () => {
     socket.roundTripMs = 100
     socket.hasSynced = true
     socket.possiblyStale = false
+    socket.syncProblems = []
+    socket.caughtUpScopes = ['workspace:ws-1', 'personal']
     const commands = useCommandQueueStore()
     commands.pendingCount = 0
     commands.awaitingCount = 0
@@ -296,6 +300,23 @@ describe('syncStatus store', () => {
       await nextTick()
 
       expect(status.hasPendingChanges).toBe(true)
+    })
+
+    it('tells per data set whether what is shown may be out of date', async () => {
+      const status = useSyncStatusStore()
+      useWebSocketStore().syncProblems = [
+        { scope: 'personal', objectType: 'notification', id: 'n-1' },
+      ]
+      await nextTick()
+
+      expect(status.outOfDate(Scope.workspace('ws-1'))).toBe(false)
+      expect(status.outOfDate(Scope.workspace('ws-2'))).toBe(true)
+      expect(status.outOfDate(Scope.personal())).toBe(true)
+
+      useWebSocketStore().state = 'disconnected'
+      await nextTick()
+
+      expect(status.outOfDate(Scope.workspace('ws-1'))).toBe(true)
     })
 
     it('may be out of date when a change could not be applied', async () => {

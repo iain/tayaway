@@ -942,7 +942,7 @@ describe('useWebSocketStore — pulling scopes', () => {
       expect(store.isComplete('user:u1')).toBe(false)
     })
 
-    it('[SYNC-G-206] knows which collections a first load already brought', async () => {
+    it('[SYNC-G-206] [SYNC-G-1007] knows which collections a first load already brought', async () => {
       await store.connect()
       authenticate()
 
@@ -2504,6 +2504,21 @@ describe('useWebSocketStore — while connected', () => {
     }
   }
 
+  it('[SYNC-G-1005] [SYNC-G-1007] counts a data set caught up once it has synced on this connection', async () => {
+    await connected()
+    expect(store.caughtUpScopes).toEqual([])
+
+    receive(pull({ scope: 'workspace:ws-1', complete: false }))
+    expect(store.caughtUpScopes).toEqual([])
+
+    receive(pull({ scope: 'workspace:ws-1', to: 'c2' }))
+    receive(pull({ scope: 'user:u1', to: 'c3' }))
+    expect(store.caughtUpScopes).toEqual(['workspace:ws-1', 'personal'])
+
+    receive({ type: 'authenticated', userId: 'u1', workspaceIds: ['ws-1'] })
+    expect(store.caughtUpScopes).toEqual([])
+  })
+
   it('starts out with nothing', () => {
     expect(store.workspaceIds).toEqual([])
     expect(store.hasCachedData).toBe(false)
@@ -2637,6 +2652,18 @@ describe('useWebSocketStore — while connected', () => {
     receive({ type: 'pong' })
 
     expect(store.roundTripMs).toBe(120)
+  })
+
+  it('[SYNC-G-1002] remembers when it last heard from the server, whatever the message', async () => {
+    await connected()
+    await vi.advanceTimersByTimeAsync(5_000)
+    receive({ type: 'pong' })
+    expect(store.lastContactAt).toBe(Date.now())
+
+    await vi.advanceTimersByTimeAsync(5_000)
+    receive({ type: 'no_such_kind' })
+
+    expect(store.lastContactAt).toBe(Date.now())
   })
 
   it('keeps the version it knows when a pong names none', async () => {

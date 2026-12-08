@@ -95,22 +95,22 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-G-901 | Believed met | Multiple tabs | 5 | One tab, elected with a Web Lock, sends every command; the others queue, notify it over a BroadcastChannel and apply the outcomes it reports. Without Web Locks every tab sends |
 | SYNC-G-902 | Believed met | Multiple tabs | none | Other devices are separate connections with no special handling |
 | SYNC-G-1001 | Believed met | Transparency API | 1, 5 | `syncStatus.objectState`: pending, failed, and changed by someone else since last viewed on this device |
-| SYNC-G-1002 | Believed met | Transparency API | 5 | Offline, degraded (slow pongs or failing requests) or connected, from measurements; last contact known; retry now |
-| SYNC-G-1003 | Believed met | Transparency API | 5 | Pending changes and rejections are listed in words in the sync status panel; both persist across reloads |
+| SYNC-G-1002 | Believed met | Transparency API | 1, 5 | Offline, degraded (slow pongs or failing requests) or connected, from measurements; last contact known; retry now |
+| SYNC-G-1003 | Believed met | Transparency API | 1, 5 | Pending changes and rejections are listed in words in the sync status panel; both persist across reloads |
 | SYNC-G-1004 | Believed met | Transparency API | 1 | Catch-ups name the user behind each change made by a client; resets are not attributed |
-| SYNC-G-1005 | Believed met | Transparency API | 5 | `possiblyOutOfDate`, separate from pending changes; per scope only as far as `syncProblems` and `hasSynced` go |
+| SYNC-G-1005 | Believed met | Transparency API | 1, 5 | `possiblyOutOfDate` for the whole client and `outOfDate(scope)` per data set (offline, not yet caught up on this connection, or holding a change it could not apply), separate from pending changes |
 | SYNC-G-1006 | Believed met | Transparency API | 1 | Pong timeout forces a reconnect; fetches time out |
-| SYNC-G-1007 | Believed met | Transparency API | 5 | Flushes report progress; a catch-up is one message, so it has no progress of its own |
-| SYNC-G-1008 | Believed met | Transparency API | 5 | `mutationState`: queued, sent, confirmed or rejected, confirmed meaning server state including it arrived |
+| SYNC-G-1007 | Believed met | Transparency API | 1, 5 | Flushes report progress; a catch-up shows as happening (`outOfDate` per scope until it has synced on this connection, collections of a first load as they arrive); an ordinary catch-up is one message, so it has no progress of its own |
+| SYNC-G-1008 | Believed met | Transparency API | 1, 5 | `mutationState`: queued, sent, confirmed or rejected, confirmed meaning server state including it arrived |
 | SYNC-G-1009 | Believed met | Transparency API | 1, 5 | `everythingSaved` and `waitUntilSaved()`; the panel says when all changes are saved |
 | SYNC-G-1010 | Believed met | Transparency API | 1, 3, 5 | Worse shows at once; back to connected after a 10 s hold, doubling per flap within 5 minutes, up to 60 s |
-| SYNC-G-1011 | Believed met | Transparency API | 5 | Progress is measured against the commands there were when the flush started |
+| SYNC-G-1011 | Believed met | Transparency API | 1, 5 | Progress is measured against the commands there were when the flush started; commands queued during it get a measurement of their own |
 | SYNC-G-1012 | Believed met | Cursor and confirmation | none | Sync runs over the WebSocket; the service worker has only a precache, no runtime caching |
 | SYNC-G-1101 | Believed met | Operations | none | `[SyncMetrics]` log lines time every mutation (lock wait included) and pull, with sizes and outcomes; clients report flush timings. No dashboards or alerts on them yet |
 | SYNC-G-1102 | Believed met | Operations | none | Clients report rejections, apply failures, divergence, stuck commands, lost storage and flush timings, queued in localStorage and sent in batches each minute; rate-limited |
 | SYNC-G-1103 | Believed met | Operations | 1, 3, 5 | The admin dashboard shows sync clients, report counts for the last day, and the clients reporting most |
 | SYNC-G-1104 | Believed met | Operations | none | Request logs and audit rows carry `client:mutation`; log entries carry the mutation tag; sync messages list confirmed mutations |
-| SYNC-G-1105 | Believed met | Operations | 5 | "Copy diagnostics" in the sync status panel |
+| SYNC-G-1105 | Believed met | Operations | 1, 5 | "Copy diagnostics" in the sync status panel puts the snapshot on the clipboard and sends nothing; the panel shows exactly what it includes beforehand |
 | SYNC-G-1106 | Believed met | Operations | none | Admin sees clients and their recent reports; sessions record versions. No per-user drill-down yet |
 | SYNC-G-1107 | Believed met | Operations | 3 | Reports keep only allow-listed codes and numbers; request logs hold method, path, status and duration with query values redacted |
 | SYNC-G-1108 | Believed met | Queue and durability | 5 | Full jitter on command retries and reconnects (bug #7 fixed); periodic full syncs were already jittered |
