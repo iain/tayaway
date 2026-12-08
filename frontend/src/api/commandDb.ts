@@ -1,6 +1,7 @@
 import { openDB, type IDBPDatabase } from 'idb'
 import type { RemovedEntry } from '@/stores/objectPool'
-import type { ObjectType } from '@/types/pool'
+import type { ObjectType, PoolObject } from '@/types/pool'
+import type { Scope } from '@/api/scope'
 
 // What to undo in the object pool if this command permanently fails on
 // replay. Threaded into enqueue by useMutation and written atomically with
@@ -10,8 +11,24 @@ import type { ObjectType } from '@/types/pool'
 // the replay happens after an app restart — pending overlays keep their
 // ids across restarts via poolDb. Must be structured-cloneable: no Vue
 // reactive proxies.
+// What `objectPool.addPending` was given: the changes, and the intent they
+// are recomputed from against the latest server state (SYNC-G-404)
+export type PendingOverlay = {
+  changes: Record<string, unknown>
+  intent?: { name: string; args: unknown }
+}
+
 export type OptimisticRef =
-  | { kind: 'create'; objectType: ObjectType; objectId: string }
+  | {
+      kind: 'create'
+      objectType: ObjectType
+      objectId: string
+      // What the user saw and where the pool filed it, so the queue can
+      // show it again when the pool cache is gone. Absent on rows from
+      // before the fields existed.
+      object?: PoolObject
+      scopes?: Scope[]
+    }
   | {
       kind: 'update'
       objectType: ObjectType
@@ -21,6 +38,9 @@ export type OptimisticRef =
       // (SYNC-G-408), for replay and overwrite detection
       intent?: { name: string; version: number; args: unknown }
       base?: Record<string, unknown>
+      // The pool's overlay, so the queue can show it again when the pool
+      // cache is gone. Absent on rows from before the field existed.
+      overlay?: PendingOverlay
     }
   | { kind: 'destroy'; removed: RemovedEntry[] }
 

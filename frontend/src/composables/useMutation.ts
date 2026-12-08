@@ -131,11 +131,18 @@ export function useMutation() {
     error.value = null
     try {
       const commandQueue = useCommandQueueStore()
-      const refs = temps.map((temp): OptimisticRef => ({
-        kind: 'create',
-        objectType: temp.objectType,
-        objectId: temp.id,
-      }))
+      const refs = temps.map((temp): OptimisticRef => {
+        const ref: OptimisticRef = {
+          kind: 'create',
+          objectType: temp.objectType,
+          objectId: temp.id,
+          object: plainCopy(temp),
+        }
+        if (options.scopes) {
+          ref.scopes = [...options.scopes]
+        }
+        return ref
+      })
       const response = await fn(
         withOptimistic(
           commandQueue,
@@ -199,6 +206,7 @@ export function useMutation() {
               args: plainCopy(changes),
             },
             base,
+            overlay: { changes: plainCopy(changes) },
           },
           show.run
         )

@@ -708,6 +708,10 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     }
   }
 
+  function hasPendingUpdate(pendingId: string): boolean {
+    return pendingIdToKey.has(pendingId)
+  }
+
   // Check if an object has pending updates
   function hasPending(objectType: ObjectType, objectId: string): boolean {
     // A key is removed with its last update
@@ -1216,6 +1220,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     serverObjectsIn,
     hasUnconfirmedWork,
     hasPending,
+    hasPendingUpdate,
     set,
     markTemp,
     markPendingDestroy,

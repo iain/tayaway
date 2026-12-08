@@ -185,6 +185,33 @@ function pendingIdsOf(commands: StoredCommand[]): Set<string> {
   return ids
 }
 
+// A queued create whose object the pool cache no longer holds, shown again
+// from its command (SYNC-G-101), filed where it was or where it derives
+function showLostCreate(ref: Extract<OptimisticRef, { kind: 'create' }>): void {
+  const pool = useObjectPoolStore()
+  if (ref.object && !pool.get(ref.objectType, ref.objectId)) {
+    const scopes = ref.scopes ?? [undefined]
+    for (const scope of scopes) {
+      pool.set(ref.object, { scope })
+    }
+  }
+}
+
+// A queued update whose overlay the pool cache no longer holds, shown again
+// from its command (SYNC-G-101)
+function showLostUpdate(ref: Extract<OptimisticRef, { kind: 'update' }>): void {
+  const pool = useObjectPoolStore()
+  if (ref.overlay && !pool.hasPendingUpdate(ref.pendingId)) {
+    pool.addPending(
+      ref.objectType,
+      ref.objectId,
+      ref.overlay.changes,
+      ref.overlay.intent,
+      ref.pendingId
+    )
+  }
+}
+
 function clearPendingDestroysFor(
   optimistic: OptimisticRef | OptimisticRef[] | undefined
 ): void {
@@ -714,8 +741,11 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     for (const command of commands) {
       for (const ref of optimisticRefs(command.optimistic)) {
         if (ref.kind === 'create') {
+          showLostCreate(ref)
           pool.markTemp(ref.objectId)
-        } else if (ref.kind === 'destroy') {
+        } else if (ref.kind === 'update') {
+          showLostUpdate(ref)
+        } else {
           // Suppress until the replay resolves, so a reconciliation full
           // sync can't resurrect objects whose delete is still queued. The
           // cache is written behind the pool, so it can still hold them.

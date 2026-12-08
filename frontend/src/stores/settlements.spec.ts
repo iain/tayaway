@@ -32,6 +32,8 @@ let enqueueImpl: () => Promise<ApiResponse<unknown>> = async () =>
   okResponse({})
 // When the command counts as stored: at once, unless a test holds it
 let store: (onStored: () => void) => void = (onStored) => onStored()
+// The arguments of every enqueue call
+let enqueued: unknown[][] = []
 
 vi.mock('@/stores/commandQueue', async () => {
   const actual = await vi.importActual<typeof import('@/stores/commandQueue')>(
@@ -42,6 +44,7 @@ vi.mock('@/stores/commandQueue', async () => {
     useCommandQueueStore: () => ({
       // The real queue shows the change once stored, before sending
       enqueue: vi.fn().mockImplementation((...args: unknown[]) => {
+        enqueued.push(args)
         const onStored = (args[4] as { onStored?: () => void } | undefined)
           ?.onStored
         if (onStored) {
@@ -155,5 +158,24 @@ describe('settlements store — markNetPaid', () => {
 
     expect(paidBeforeStored).toBe(false)
     expect(pool.get('settlementTransfer', 'transfer-1')!.paidAt).not.toBeNull()
+  })
+
+  it('[SYNC-G-101] stores each overlay with the command, so the queue can show it again', async () => {
+    const pool = useObjectPoolStore()
+    pool.importObjects([makeTransfer()], { scope: Scope.workspace('test') })
+    enqueued = []
+
+    await useSettlementsStore().markNetUnpaid({
+      workspaceId: 'test',
+      counterpartyUserId: 'user-2',
+      underlyingTransferIds: ['transfer-1'],
+    })
+
+    expect(enqueued[0]![3]).toEqual([
+      expect.objectContaining({
+        objectId: 'transfer-1',
+        overlay: { changes: { paidAt: null, paidByUserId: null } },
+      }),
+    ])
   })
 })

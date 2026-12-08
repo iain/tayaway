@@ -15,7 +15,7 @@ import {
   type TabCoordinator,
   type TabMessage,
 } from '@/api/tabCoordinator'
-import { makeEvent } from '@/test/factories'
+import { makeDatePoll, makeEvent } from '@/test/factories'
 import type { ApiResponse } from '@/api/client'
 
 // Mock commandDb
@@ -1664,6 +1664,172 @@ describe('commandQueue store', () => {
       await vi.waitFor(() => expect(store.isProcessing).toBe(false))
 
       expect(pool.get('event', 'evt-1')?.name).toBe('Mine')
+    })
+
+    // The pool cache can go while the queue stays: a cache version bump
+    // clears it, and so does a repair (SYNC-G-804)
+    it('[SYNC-G-101] shows a queued create the cache lost, from its command', async () => {
+      vi.mocked(getPendingCommands).mockResolvedValueOnce([
+        {
+          ...storedCommand('a'),
+          optimistic: {
+            kind: 'create' as const,
+            objectType: 'event' as const,
+            objectId: 'evt-1',
+            object: makeEvent({ name: 'Made offline' }),
+          },
+        },
+      ])
+      const pool = useObjectPoolStore()
+
+      const store = useCommandQueueStore()
+      await store.initialize()
+      await vi.waitFor(() => expect(store.isProcessing).toBe(false))
+
+      expect(pool.get('event', 'evt-1')?.name).toBe('Made offline')
+      expect(pool.isTemp('evt-1')).toBe(true)
+    })
+
+    it('keeps the copy the cache holds of a queued create', async () => {
+      const pool = useObjectPoolStore()
+      pool.importObjects([makeEvent({ name: 'From the server' })], {
+        scope: Scope.workspace('ws-1'),
+      })
+      vi.mocked(getPendingCommands).mockResolvedValueOnce([
+        {
+          ...storedCommand('a'),
+          optimistic: {
+            kind: 'create' as const,
+            objectType: 'event' as const,
+            objectId: 'evt-1',
+            object: makeEvent({ name: 'Made offline' }),
+          },
+        },
+      ])
+
+      const store = useCommandQueueStore()
+      await store.initialize()
+      await vi.waitFor(() => expect(store.isProcessing).toBe(false))
+
+      expect(pool.get('event', 'evt-1')?.name).toBe('From the server')
+    })
+
+    it('files a queued create the cache lost where it was filed', async () => {
+      const scopes = [Scope.workspace('ws-1'), Scope.personal()]
+      vi.mocked(getPendingCommands).mockResolvedValueOnce([
+        {
+          ...storedCommand('a'),
+          optimistic: {
+            kind: 'create' as const,
+            objectType: 'event' as const,
+            objectId: 'evt-1',
+            object: makeEvent(),
+            scopes,
+          },
+        },
+      ])
+      const pool = useObjectPoolStore()
+
+      const store = useCommandQueueStore()
+      await store.initialize()
+      await vi.waitFor(() => expect(store.isProcessing).toBe(false))
+
+      expect(pool.scopesOf('evt-1')).toEqual(scopes)
+    })
+
+    it('[SYNC-G-101] shows a queued update the cache lost, from its command', async () => {
+      const pool = useObjectPoolStore()
+      pool.importObjects([makeEvent({ name: 'Theirs' })], {
+        scope: Scope.workspace('ws-1'),
+      })
+      vi.mocked(getPendingCommands).mockResolvedValueOnce([
+        {
+          ...storedCommand('a'),
+          optimistic: {
+            kind: 'update' as const,
+            objectType: 'event' as const,
+            objectId: 'evt-1',
+            pendingId: 'pending-1',
+            overlay: { changes: { name: 'Mine' } },
+          },
+        },
+      ])
+
+      const store = useCommandQueueStore()
+      await store.initialize()
+      await vi.waitFor(() => expect(store.isProcessing).toBe(false))
+
+      expect(pool.get('event', 'evt-1')?.name).toBe('Mine')
+      pool.removePending('pending-1')
+      expect(pool.get('event', 'evt-1')?.name).toBe('Theirs')
+    })
+
+    it('keeps the overlay the cache holds of a queued update, once', async () => {
+      const pool = useObjectPoolStore()
+      pool.importObjects([makeEvent({ name: 'Theirs' })], {
+        scope: Scope.workspace('ws-1'),
+      })
+      pool.addPending(
+        'event',
+        'evt-1',
+        { name: 'Cached' },
+        undefined,
+        'pending-1'
+      )
+      vi.mocked(getPendingCommands).mockResolvedValueOnce([
+        {
+          ...storedCommand('a'),
+          optimistic: {
+            kind: 'update' as const,
+            objectType: 'event' as const,
+            objectId: 'evt-1',
+            pendingId: 'pending-1',
+            overlay: { changes: { name: 'Mine' } },
+          },
+        },
+      ])
+
+      const store = useCommandQueueStore()
+      await store.initialize()
+      await vi.waitFor(() => expect(store.isProcessing).toBe(false))
+
+      expect(pool.get('event', 'evt-1')?.name).toBe('Cached')
+      pool.removePending('pending-1')
+      expect(pool.hasPending('event', 'evt-1')).toBe(false)
+    })
+
+    it('[SYNC-G-404] recomputes a queued update the cache lost against the latest server state', async () => {
+      const pool = useObjectPoolStore()
+      pool.importObjects([makeDatePoll({ dateRangeIds: ['range-1'] })], {
+        scope: Scope.workspace('ws-1'),
+      })
+      vi.mocked(getPendingCommands).mockResolvedValueOnce([
+        {
+          ...storedCommand('a'),
+          optimistic: {
+            kind: 'update' as const,
+            objectType: 'datePoll' as const,
+            objectId: 'poll-1',
+            pendingId: 'pending-1',
+            overlay: {
+              changes: { dateRangeIds: ['mine'] },
+              intent: {
+                name: 'datePoll.addDateRange',
+                args: { dateRangeId: 'mine' },
+              },
+            },
+          },
+        },
+      ])
+
+      const store = useCommandQueueStore()
+      await store.initialize()
+      await vi.waitFor(() => expect(store.isProcessing).toBe(false))
+
+      expect(pool.get('datePoll', 'poll-1')?.dateRangeIds).toEqual([
+        'range-1',
+        'mine',
+      ])
     })
   })
 

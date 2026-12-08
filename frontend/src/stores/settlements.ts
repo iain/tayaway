@@ -8,16 +8,19 @@ import type { OptimisticRef } from '@/api/commandDb'
 import { once } from '@/utils/once'
 
 // Links each transfer's overlay to the command, so the queue clears them
-// when it is confirmed and rolls them back if it is rejected.
+// when it is confirmed, rolls them back if it is rejected, and shows them
+// again if the pool cache is gone.
 function transferRefs(
   transferIds: string[],
-  pendingIds: string[]
+  pendingIds: string[],
+  changes: { paidAt: string | null; paidByUserId: string | null }
 ): OptimisticRef[] {
   return transferIds.map((objectId, i) => ({
     kind: 'update',
     objectType: 'settlementTransfer',
     objectId,
     pendingId: pendingIds[i]!,
+    overlay: { changes: { ...changes } },
   }))
 }
 
@@ -140,7 +143,7 @@ export const useSettlementsStore = defineStore('settlements', () => {
           'PUT',
           path,
           body,
-          transferRefs(transferIds, pendingIds),
+          transferRefs(transferIds, pendingIds, changes),
           { onStored: show.run }
         )
       )

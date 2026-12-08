@@ -5,6 +5,7 @@ import { useObjectPoolStore } from './objectPool'
 import { useCommandQueueStore, CommandQueuedError } from './commandQueue'
 import type { PoolApiResponse, PoolDatePoll, PoolDateRange } from '@/types/pool'
 import { once } from '@/utils/once'
+import type { PendingOverlay } from '@/api/commandDb'
 
 function latestRangeIds(poll: PoolDatePoll): string[] {
   const latest = useObjectPoolStore().get('datePoll', poll.id) ?? poll
@@ -94,15 +95,19 @@ export const useDatePollsStore = defineStore('datePolls', () => {
     // dateRange has no workspaceId field; the pool falls back to the active
     // workspace's scope.
     const pendingId = pool.newPendingId()
+    // Recomputed against the latest poll, so ranges others add meanwhile
+    // stay visible (SYNC-G-404)
+    const overlay: PendingOverlay = {
+      changes: { dateRangeIds: [...latestRangeIds(poll), dateRangeId] },
+      intent: { name: 'datePoll.addDateRange', args: { dateRangeId } },
+    }
     const show = once(() => {
       pool.set(tempDateRange, { isTemp: true })
-      // Recomputed against the latest poll, so ranges others add meanwhile
-      // stay visible (SYNC-G-404)
       pool.addPending(
         'datePoll',
         poll.id,
-        { dateRangeIds: [...latestRangeIds(poll), dateRangeId] },
-        { name: 'datePoll.addDateRange', args: { dateRangeId } },
+        overlay.changes,
+        overlay.intent,
         pendingId
       )
     })
@@ -117,12 +122,18 @@ export const useDatePollsStore = defineStore('datePolls', () => {
         // Composite rollback: a permanently-failed replay must undo both
         // optimistic pool mutations, mirroring the error path below.
         [
-          { kind: 'create', objectType: 'dateRange', objectId: dateRangeId },
+          {
+            kind: 'create',
+            objectType: 'dateRange',
+            objectId: dateRangeId,
+            object: tempDateRange,
+          },
           {
             kind: 'update',
             objectType: 'datePoll',
             objectId: poll.id,
             pendingId,
+            overlay,
           },
         ],
         { onStored: show.run }
@@ -154,15 +165,19 @@ export const useDatePollsStore = defineStore('datePolls', () => {
     // attached, which pool.restore replays on failure
     const removed = pool.cascadeOf('dateRange', dateRangeId)
     const pendingId = pool.newPendingId()
+    const overlay: PendingOverlay = {
+      changes: {
+        dateRangeIds: latestRangeIds(poll).filter((id) => id !== dateRangeId),
+      },
+      intent: { name: 'datePoll.removeDateRange', args: { dateRangeId } },
+    }
     const show = once(() => {
       pool.cascadeRemove('dateRange', dateRangeId)
       pool.addPending(
         'datePoll',
         poll.id,
-        {
-          dateRangeIds: latestRangeIds(poll).filter((id) => id !== dateRangeId),
-        },
-        { name: 'datePoll.removeDateRange', args: { dateRangeId } },
+        overlay.changes,
+        overlay.intent,
         pendingId
       )
     })
@@ -181,6 +196,7 @@ export const useDatePollsStore = defineStore('datePolls', () => {
             objectType: 'datePoll',
             objectId: poll.id,
             pendingId,
+            overlay,
           },
         ],
         { onStored: show.run }

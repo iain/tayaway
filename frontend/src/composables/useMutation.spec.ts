@@ -472,9 +472,34 @@ describe('useMutation', () => {
         'POST',
         '/api/events',
         { name: 'X' },
-        { kind: 'create', objectType: 'event', objectId: 'temp-1' },
+        {
+          kind: 'create',
+          objectType: 'event',
+          objectId: 'temp-1',
+          object: temp,
+        },
         { onStored: expect.any(Function) }
       )
+    })
+
+    it('[SYNC-G-101] stores what it created and where with the command, so the queue can show it again', async () => {
+      enqueueMock.mockRejectedValueOnce(new CommandQueuedError())
+      const { create } = useMutation()
+      const scopes = [Scope.workspace('ws-1'), Scope.personal()]
+
+      await create(
+        'fail',
+        makeEvent({ id: 'temp-1', name: 'Made offline' }),
+        (q) => q.enqueue('POST', '/api/events', { name: 'Made offline' }),
+        { scopes }
+      )
+
+      const ref = enqueueMock.mock.calls[0]![3]
+      expect(ref).toMatchObject({
+        object: { id: 'temp-1', name: 'Made offline' },
+        scopes,
+      })
+      expect(() => structuredClone(ref)).not.toThrow()
     })
 
     it('threads one create linkage per temp object when given an array', async () => {
@@ -491,8 +516,18 @@ describe('useMutation', () => {
         '/api/events',
         { name: 'X' },
         [
-          { kind: 'create', objectType: 'event', objectId: 'temp-1' },
-          { kind: 'create', objectType: 'event', objectId: 'temp-2' },
+          {
+            kind: 'create',
+            objectType: 'event',
+            objectId: 'temp-1',
+            object: temps[0],
+          },
+          {
+            kind: 'create',
+            objectType: 'event',
+            objectId: 'temp-2',
+            object: temps[1],
+          },
         ],
         { onStored: expect.any(Function) }
       )
@@ -547,6 +582,23 @@ describe('useMutation', () => {
         base: { name: 'Original' },
       })
       expect(() => structuredClone(enqueueMock.mock.calls[0]![3])).not.toThrow()
+    })
+
+    it('[SYNC-G-101] stores the overlay with the command, so the queue can show it again', async () => {
+      enqueueMock.mockRejectedValueOnce(new CommandQueuedError())
+      const pool = useObjectPoolStore()
+      pool.importObjects([makeEvent({ name: 'Original' })], {
+        scope: Scope.workspace('test'),
+      })
+      const { update } = useMutation()
+
+      await update('fail', 'event', 'evt-1', { name: 'Renamed' }, (q) =>
+        q.enqueue('PUT', '/api/events/evt-1', { name: 'Renamed' })
+      )
+
+      expect(enqueueMock.mock.calls[0]![3]).toMatchObject({
+        overlay: { changes: { name: 'Renamed' } },
+      })
     })
 
     it('threads destroy rollback linkage that survives structured clone', async () => {

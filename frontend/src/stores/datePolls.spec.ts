@@ -455,12 +455,26 @@ describe('datePolls store', () => {
         '/events/evt-1/poll/date-ranges',
         expect.anything(),
         [
-          expect.objectContaining({ kind: 'create', objectType: 'dateRange' }),
+          expect.objectContaining({
+            kind: 'create',
+            objectType: 'dateRange',
+            object: expect.objectContaining({
+              objectType: 'dateRange',
+              startDate: '2026-06-01',
+            }),
+          }),
           expect.objectContaining({
             kind: 'update',
             objectType: 'datePoll',
             objectId: 'poll-1',
             pendingId: expect.any(String),
+            overlay: {
+              changes: { dateRangeIds: [expect.any(String)] },
+              intent: {
+                name: 'datePoll.addDateRange',
+                args: { dateRangeId: expect.any(String) },
+              },
+            },
           }),
         ],
         { onStored: expect.any(Function) }
@@ -494,6 +508,13 @@ describe('datePolls store', () => {
             kind: 'update',
             objectType: 'datePoll',
             pendingId: expect.any(String),
+            overlay: {
+              changes: { dateRangeIds: [] },
+              intent: {
+                name: 'datePoll.removeDateRange',
+                args: { dateRangeId: 'dr-1' },
+              },
+            },
           }),
         ],
         { onStored: expect.any(Function) }
