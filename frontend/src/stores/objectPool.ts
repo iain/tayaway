@@ -1050,9 +1050,13 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
       tempObjectIds.delete(id)
     }
     const idsInScope = new Set(idsIn(scope))
-    const tempObjectsToPreserve = [...tempObjectIds]
-      .filter((id) => idsInScope.has(id))
-      .map((id) => findAnywhere(id)!)
+    const tempIdsToPreserve = [...tempObjectIds].filter((id) =>
+      idsInScope.has(id)
+    )
+    const tempObjectsToPreserve = tempIdsToPreserve.map((id) =>
+      findAnywhere(id)!
+    )
+    const returningIds = new Set([...serverIds, ...tempIdsToPreserve])
 
     // Remove `scope` from every object that carries it. Multi-scope objects
     // (e.g. own member row in both `personal` and `workspace:A`) stay; only
@@ -1067,10 +1071,10 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
       if (dropped) {
         changedTypes.add(dropped)
         // Only drop pending overlays for objects that aren't coming back
-        // in this replay — objects that will be re-inserted below keep
-        // their (newer-than-server) pending updates from the reconcile
-        // pass above.
-        if (!serverIds.has(id)) clearPendingFor(dropped, id)
+        // in this replay: server objects and preserved temps are
+        // re-inserted below and keep their (newer-than-server) pending
+        // updates from the reconcile pass above.
+        if (!returningIds.has(id)) clearPendingFor(dropped, id)
       }
     }
 

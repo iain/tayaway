@@ -57,6 +57,7 @@ Findings go in [findings.md](findings.md); this list only points at the ones fro
 - A session expiry with a create queued left the app offline on the next start (S-022 scenario).
 - A Sync-Base header that wasn't a JSON object answered 500.
 - The queue kept sending after a 401 or a 426, in two ways (found by the new queue model).
+- A full load dropped the queued edits of a create still waiting to be sent (found by the history simulation).
 - The upgrade simulation ran nothing once `MIN_SUPPORTED_VERSION` reached 3: it only replays fixtures of supported older versions. Step 4 gives the protocol 2 fixture a new job.
 
 ## Open questions for the owner

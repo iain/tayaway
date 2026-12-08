@@ -683,6 +683,17 @@ describe('objectPool store', () => {
       expect(pool.get('event', 'evt-2')?.name).toBe('Server Event')
     })
 
+    it('[SYNC-G-402] keeps the queued changes on a temp object it preserves', () => {
+      const pool = useObjectPoolStore()
+      const tempEvent = makeEvent({ id: 'temp-1', name: 'Temp Event' })
+      pool.set(tempEvent, { scope: Scope.workspace('test'), isTemp: true })
+      pool.addPending('event', 'temp-1', { name: 'Renamed' })
+
+      pool.replaceScope(Scope.workspace('test'), [makeEvent({ id: 'evt-2' })])
+
+      expect(pool.get('event', 'temp-1')?.name).toBe('Renamed')
+    })
+
     it('removes server-imported objects that are absent from the server payload', () => {
       const pool = useObjectPoolStore()
       // Object confirmed by server (imported normally, not a temp)
