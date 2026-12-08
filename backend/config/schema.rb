@@ -24,8 +24,6 @@ APP_CONFIG = Config.define do |c|
              description: "Falcon bind URL"
   c.optional :static_dir, type: :path,
              description: "Override for the frontend dist directory"
-  c.optional :idempotency_key_ttl_hours, type: :int, default: 24, min: 1,
-             description: "Idempotency key TTL (hours)"
   c.optional :audit_log_retention_days, type: :int, default: 365, min: 1,
              description: "Audit log retention (days)"
   c.optional :personal_sync_notification_limit, type: :int, default: 50, min: 1,

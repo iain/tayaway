@@ -141,7 +141,7 @@ describe('Retry-After', () => {
     })
 
     await rawApi
-      .post('/invites', {}, { idempotencyKey: 'cmd-1' })
+      .post('/invites', {}, { syncMutation: { clientId: 'c', mutationId: 1 } })
       .catch(() => {})
 
     expect(mockShowError).not.toHaveBeenCalled()
@@ -472,16 +472,6 @@ describe('rawApi requests and failures', () => {
     }
   )
 
-  it('sends the idempotency key of a queued command, and none otherwise', async () => {
-    mockFetchResponse(200, {})
-    await rawApi.post('/x', {}, { idempotencyKey: 'cmd-1' })
-    expect(sentHeaders()['Idempotency-Key']).toBe('cmd-1')
-
-    mockFetchResponse(200, {})
-    await rawApi.post('/x', {})
-    expect(sentHeaders()).not.toHaveProperty('Idempotency-Key')
-  })
-
   it('leaves out the acknowledged mutation when there is none', async () => {
     mockFetchResponse(200, {})
 
@@ -597,24 +587,22 @@ describe('rawApi requests and failures', () => {
     expect(mockHandleSessionExpired).toHaveBeenCalledOnce()
   })
 
-  it.each([
-    ['an idempotency key', { idempotencyKey: 'cmd-1' }],
-    ['mutation numbers', { syncMutation: { clientId: 'c', mutationId: 1 } }],
-  ])(
-    'does not toast a command queued with %s that the server asked to retry',
-    async (_label, options) => {
-      mockFetchResponse(503, {}, false, { 'Retry-After': '5' })
+  it('does not toast a queued command that the server asked to retry', async () => {
+    mockFetchResponse(503, {}, false, { 'Retry-After': '5' })
 
-      await failure(rawApi.post('/x', {}, options))
+    await failure(
+      rawApi.post('/x', {}, { syncMutation: { clientId: 'c', mutationId: 1 } })
+    )
 
-      expect(mockShowError).not.toHaveBeenCalled()
-    }
-  )
+    expect(mockShowError).not.toHaveBeenCalled()
+  })
 
   it('toasts a queued command that failed for good', async () => {
     mockFetchResponse(422, { error: 'Nope' }, false)
 
-    await failure(rawApi.post('/x', {}, { idempotencyKey: 'cmd-1' }))
+    await failure(
+      rawApi.post('/x', {}, { syncMutation: { clientId: 'c', mutationId: 1 } })
+    )
 
     expect(mockShowError).toHaveBeenCalledWith('Nope')
   })

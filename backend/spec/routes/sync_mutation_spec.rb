@@ -467,7 +467,7 @@ RSpec.describe "Sync mutation numbers" do
     expect(last_response.status).to eq(404)
   end
 
-  it "leaves requests without the headers to Idempotency" do
+  it "runs requests without the headers as they are" do
     put "/api/events/#{event[:id]}", { name: "Plain" }.to_json, headers
 
     expect(last_response.headers).not_to have_key("Sync-Mutation-Outcome")

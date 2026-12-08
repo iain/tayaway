@@ -54,16 +54,6 @@ RSpec.describe Maintenance::PruneExpired do
       expect(DB[:workspace_invites].select_map(:id)).to eq([pending[:id]])
     end
 
-    it "deletes idempotency_keys older than the 24h retention window" do
-      user = TestFactories.user
-      insert_idempotency_key(user, "fresh", created_at: Time.now - 3600)
-      insert_idempotency_key(user, "stale", created_at: Time.now - (25 * 3600))
-
-      described_class.call
-
-      expect(DB[:idempotency_keys].select_map(:request_fingerprint)).to eq(["fresh"])
-    end
-
     it "deletes csp_reports not seen within the retention window" do
       recent = insert_csp_report("https://recent.example", last_seen_at: Time.now - 3600)
       stale = insert_csp_report("https://stale.example", last_seen_at: Time.now - described_class::CSP_REPORT_TTL - 3600)
@@ -176,17 +166,6 @@ RSpec.describe Maintenance::PruneExpired do
 
   def pending_jobs
     DB[Jobs::Queue::TABLE].where(job_class: described_class::JOB_CLASS, dead_at: nil)
-  end
-
-  def insert_idempotency_key(user, fingerprint, created_at:)
-    DB[:idempotency_keys].insert(
-      user_id: user[:id],
-      idempotency_key_hash: Digest::SHA256.hexdigest(fingerprint),
-      request_fingerprint: fingerprint,
-      response_status: 200,
-      response_body: "{}",
-      created_at: created_at
-    )
   end
 
   def insert_csp_report(blocked_uri, last_seen_at:)

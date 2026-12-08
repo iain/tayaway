@@ -97,7 +97,7 @@ Once a mutation has been applied locally, it survives a reload, a crash, closing
 
 #### SYNC-G-102: Each mutation takes effect at most once
 
-Retrying a command, for example after a lost response or a reload mid-request, never applies it twice on the server. A mutation applies entirely or not at all. A retry of a duplicate that is still being processed gets a retryable answer, never a rejection. A retry after the server's idempotency retention window (`OQ-14`) is still applied at most once: it is recognised as a duplicate or rejected, never applied a second time.
+Retrying a command, for example after a lost response or a reload mid-request, never applies it twice on the server. A mutation applies entirely or not at all. A retry of a duplicate that is still being processed gets a retryable answer, never a rejection. A retry after any length of time (`OQ-14`) is still applied at most once: it is recognised as a duplicate or rejected, never applied a second time.
 
 #### SYNC-G-103: A mutation is never discarded without being reported
 
@@ -141,7 +141,7 @@ No single request fails because the queue is large. A long-offline client with m
 
 #### SYNC-G-113: A queued command is self-contained
 
-Each stored command carries its issuer, client ID, mutation ID, idempotency key and protocol version, independent of the session or connection that eventually sends it. (Keeps relaying and multi-user safety possible; see [Out of scope](#out-of-scope).)
+Each stored command carries its issuer, client ID, mutation ID and protocol version, independent of the session or connection that eventually sends it. (Keeps relaying and multi-user safety possible; see [Out of scope](#out-of-scope).)
 
 #### SYNC-G-114: Every valid mutation fits the transport
 
@@ -499,7 +499,7 @@ Operators can see clients whose queue doesn't drain while connected, and clients
 
 #### SYNC-G-1104: A mutation can be traced end to end
 
-A mutation's ID and idempotency key appear in the client's diagnostics, the server's request log, the stored change and the broadcast. An operator can follow one mutation from the device that issued it to every device that received it, or find where it stopped.
+A mutation's client and mutation ID appear in the client's diagnostics, the server's request log and audit row, the stored change and the sync message that confirms it. An operator can follow one mutation from the device that issued it to every device that received it, or find where it stopped.
 
 #### SYNC-G-1105: A user report links to diagnostics, with consent
 
@@ -772,7 +772,7 @@ Decisions the spec needs before the guarantees above can be final. Each lists th
 - **OQ-11: Initial sync priority.** What decides what arrives first: the screen the user opened (Zero's query-driven sync), recency, object type, or a combination. How dependencies (`SYNC-G-306`) pull related data along. Whether the rest arrives in one pass or in pages. (Prior art: Linear's partial bootstrap, PowerSync's sync priorities.) Affects `SYNC-G-204`, `SYNC-G-205`.
 - **OQ-12: Measuring connection quality.** Which signals define degraded and stalled: heartbeat round-trip time, time since the last server message, time for a command to be acknowledged. With which thresholds, hold periods and maximums. Affects `SYNC-G-1002`, `SYNC-G-1006`, `SYNC-G-1010`.
 - **OQ-13: What a manual repair does with unsynced work.** Replay it against the fresh state, keep it aside for the user to review (keeping the pre-reset pending set until the user has seen the report, as Realm's reset hooks allow), offer to copy or export it (Todoist), or offer to discard it after confirmation. Whether the repair is offered only when something looks wrong or always. Affects `SYNC-G-804`.
-- **OQ-14: Retention windows.** How long deletion records and idempotency keys are kept, and what happens to a client beyond them. Today: 7 days for deletions, effectively 24–48 hours for idempotency keys, which conflicts with `SYNC-G-102` and `SYNC-G-803`. Shortening a window is irreversible for clients already beyond it (Realm). Affects `SYNC-G-102`, `SYNC-G-303`, `SYNC-G-309`.
+- **OQ-14: Retention windows.** How long deletion records and duplicate checks are kept, and what happens to a client beyond them. Before the redesign: 7 days for deletions, effectively 24–48 hours for idempotency keys, which conflicted with `SYNC-G-102` and `SYNC-G-803`. Shortening a window is irreversible for clients already beyond it (Realm). Affects `SYNC-G-102`, `SYNC-G-303`, `SYNC-G-309`.
 - **OQ-15: Losing access through your own change.** When a user's own valid mutation removes their access to an object, is that reported as a rejection, as a reported disappearance, or as normal confirmation? Affects `SYNC-S-028`, `SYNC-G-701`.
 
 ### Answers

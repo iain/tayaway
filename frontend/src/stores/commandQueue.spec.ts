@@ -356,8 +356,8 @@ describe('commandQueue store', () => {
 
     // AbortSignal.timeout rejects fetch with a DOMException, not a
     // TypeError. The request may have reached the server, so the command
-    // must stay queued — replays carry an Idempotency-Key, so retrying is
-    // safe either way. Dropping it here silently loses the change.
+    // must stay queued — a resend carries the same mutation number, so
+    // retrying is safe either way. Dropping it here silently loses the change.
     it('keeps command queued and throws CommandQueuedError on a fetch timeout', async () => {
       const store = useCommandQueueStore()
       const timeoutError = new DOMException('signal timed out', 'TimeoutError')
@@ -2005,8 +2005,8 @@ describe('commandQueue store — retryable answers', () => {
     return pool
   }
 
-  // The server answers 409 while it is still processing the same
-  // idempotency key; the change may well be applied.
+  // A 409 with Retry-After is "not yet", not a conflict; the change may
+  // well be applied.
   it('[SYNC-G-102] keeps a change when its retry hits the same request still in flight', async () => {
     const pool = await replayRenameAnswered({ status: 409, retryAfterMs: 1000 })
 
@@ -2572,93 +2572,6 @@ describe('commandQueue store — mutation numbers', () => {
     await store.processQueue()
 
     expect(websocketMocks.setClientId).toHaveBeenCalledWith('client-1')
-  })
-
-  it('[SYNC-G-807] clears the description of an event update queued by an older version without the /api prefix', async () => {
-    const store = useCommandQueueStore()
-    vi.mocked(getPendingCommands).mockResolvedValueOnce([
-      queued('legacy', { protocolVersion: 2, path: '/events/legacy' }),
-    ])
-    mockedApi.put.mockResolvedValueOnce(okResponse(null))
-
-    await store.processQueue()
-
-    expect(mockedApi.put.mock.calls[0]![1]).toEqual({
-      name: 'legacy',
-      description: null,
-    })
-  })
-
-  it('[SYNC-G-807] keeps the description an older version did send', async () => {
-    const store = useCommandQueueStore()
-    vi.mocked(getPendingCommands).mockResolvedValueOnce([
-      queued('legacy', {
-        protocolVersion: 2,
-        body: { name: 'legacy', description: 'Bring snacks' },
-      }),
-    ])
-    mockedApi.put.mockResolvedValueOnce(okResponse(null))
-
-    await store.processQueue()
-
-    expect(mockedApi.put.mock.calls[0]![1]).toEqual({
-      name: 'legacy',
-      description: 'Bring snacks',
-    })
-  })
-
-  // Only an update of the event itself sent every field
-  it.each([
-    ['another resource', 'PUT', '/api/task-lists/legacy'],
-    ['something under an event', 'PUT', '/api/events/e1/attendances/legacy'],
-    ['a path that ends in an event', 'PUT', '/api/workspaces/w1/events/legacy'],
-    ['a create', 'POST', '/api/events/legacy'],
-  ])(
-    '[SYNC-G-807] sends an older version’s command to %s as it was queued',
-    async (_case, method, path) => {
-      const store = useCommandQueueStore()
-      vi.mocked(getPendingCommands).mockResolvedValueOnce([
-        queued('legacy', { protocolVersion: 2, method, path }),
-      ])
-      mockedApi.put.mockResolvedValueOnce(okResponse(null))
-      mockedApi.post.mockResolvedValueOnce(okResponse(null))
-
-      await store.processQueue()
-
-      const sent = [...mockedApi.put.mock.calls, ...mockedApi.post.mock.calls]
-      expect(sent[0]![1]).toEqual({ name: 'legacy' })
-    }
-  )
-
-  it('[SYNC-G-807] also sends the old idempotency key for a command queued by an older version', async () => {
-    const store = useCommandQueueStore()
-    vi.mocked(getPendingCommands).mockResolvedValueOnce([
-      queued('legacy', { protocolVersion: 2 }),
-    ])
-    mockedApi.put.mockResolvedValueOnce(okResponse(null))
-
-    await store.processQueue()
-
-    expect(mockedApi.put.mock.calls[0]![2]).toMatchObject({
-      idempotencyKey: 'legacy',
-    })
-  })
-
-  // Older versions sent every event field and left out an emptied
-  // description; the server now reads a missing field as "keep it"
-  it('[SYNC-G-807] clears the description of an event update queued by an older version', async () => {
-    const store = useCommandQueueStore()
-    vi.mocked(getPendingCommands).mockResolvedValueOnce([
-      queued('legacy', { protocolVersion: 2 }),
-    ])
-    mockedApi.put.mockResolvedValueOnce(okResponse(null))
-
-    await store.processQueue()
-
-    expect(mockedApi.put.mock.calls[0]![1]).toEqual({
-      name: 'legacy',
-      description: null,
-    })
   })
 })
 

@@ -15,8 +15,8 @@
 #   rolls back entirely, so a retry runs it again.
 #
 # A client belongs to the user who first used it; another user's request
-# with it is refused (SYNC-G-106). Requests without the headers fall
-# through to Idempotency.
+# with it is refused (SYNC-G-106). Requests without the headers run as
+# they are.
 module SyncMutation
   CLIENT_HEADER = "HTTP_SYNC_CLIENT_ID"
   MUTATION_HEADER = "HTTP_SYNC_MUTATION_ID"
@@ -161,13 +161,21 @@ module SyncMutation
       # evilution:equivalent: scopes are strings, so flat_map gives the same list
       changed = changes.map(&:last)
       scopes = changed.to_set.sort.join(",")
-      body = with_object_scopes(Idempotency.serialise_body(body_parts), changes)
+      body = with_object_scopes(body_of(body_parts), changes)
       DB[:sync_clients].where(client_id: client_id)
                        .update(last_mutation_id: mutation_id, updated_at: Sequel::CURRENT_TIMESTAMP)
       DB[:sync_mutation_outcomes].insert(client_id: client_id, mutation_id: mutation_id, response_status: status,
                                          response_body: body, scopes: scopes
       )
       [status, { **outcome_headers(status, scopes), **extra_headers }, [body]]
+    end
+
+    # Reads every chunk and closes the body, so callbacks it registered fire
+    def body_of(body_parts)
+      parts = []
+      body_parts.each { |chunk| parts << chunk }
+      body_parts.close if body_parts.respond_to?(:close)
+      parts.join
     end
 
     # The mutation's change-log entries, as [object_id, scope] pairs. Fires

@@ -181,7 +181,7 @@ Local state is recomputed when server state or the queue changes (`SYNC-G-404`).
 | Log upsert entries | The latest per object; a periodic job deletes superseded ones | Never expire |
 | Superseded entries carrying a client's mutation | 30 days, unless a newer entry for the object carries the same mutation; a pull confirms mutations from the entries in its range (`SYNC-G-403`) | As for delete entries: the `horizon` moves past them, and the reset an older cursor gets confirms every mutation |
 | Log delete entries | 30 days | The scope's `horizon` records the highest removed number; an older cursor gets a reset, and pending intents replay on the fresh state |
-| `idempotency_keys` | As today, for requests without sync headers (sign-in and similar) | Not applicable |
+| `idempotency_keys` | Dropped at launch: nothing sends the header once queued commands carry mutation numbers | Not applicable |
 
 Compaction is safe: a compacted range is delivered as a whole in one snapshot, so the client lands on a real server state and only skips states in between.
 

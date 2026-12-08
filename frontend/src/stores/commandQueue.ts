@@ -39,9 +39,9 @@ export class CommandQueuedError extends Error {
   }
 }
 
-// Failures where the command should stay queued for a later retry. Replays
-// carry an Idempotency-Key, so retrying is safe even when the original
-// request reached the server.
+// Failures where the command should stay queued for a later retry. A resend
+// carries the same mutation number, so retrying is safe even when the
+// original request reached the server (SYNC-G-102).
 function isRetryableError(e: unknown): boolean {
   // fetch() rejects with TypeError only for network failures per the fetch
   // spec, so instanceof alone is a complete and robust check. The previous
@@ -63,9 +63,8 @@ function isRetryableError(e: unknown): boolean {
   if ([429, 502, 503, 504].includes(statusOf(e) as number)) {
     return true
   }
-  // Any other answer carrying Retry-After is the server saying "not yet",
-  // such as a 409 for the same idempotency key still being processed
-  // (SYNC-G-102). A 409 without it is a real conflict.
+  // Any other answer carrying Retry-After is the server saying "not yet".
+  // A 409 without it is a real conflict.
   return retryAfterMsOf(e) !== undefined
 }
 
@@ -848,7 +847,6 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     try {
       options = await sendOptionsFor({
         id: commandId,
-        protocolVersion: PROTOCOL_VERSION,
         optimistic,
       })
       const response = await executeRequest<T>(
@@ -916,11 +914,8 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
 
   // Numbers the command on its first send (assignMutationId keeps them
   // for every resend) and acknowledges the latest outcome this client has.
-  // Commands queued by a build from before mutation numbers also carry
-  // their old idempotency key, which the server still honours.
   async function sendOptionsFor(command: {
     id: string
-    protocolVersion?: number
     clientId?: string
     mutationId?: number
     optimistic?: OptimisticRef | OptimisticRef[]
@@ -933,9 +928,6 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     useWebSocketStore().setClientId(numbers.clientId)
     const options: SendOptions = {
       syncMutation: { ...numbers, ackedMutationId: lastOutcomeMutationId },
-    }
-    if ((command.protocolVersion ?? 0) < MUTATION_NUMBERS_PROTOCOL_VERSION) {
-      options.idempotencyKey = command.id
     }
     const seen = optimisticRefs(command.optimistic).find(
       // Stryker disable next-line ConditionalExpression: only an update has a base
@@ -1038,7 +1030,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
             const response = await executeRequest(
               command.method,
               command.path,
-              currentBody(command),
+              command.body,
               options,
               command.workspaceId
             )
@@ -1216,9 +1208,6 @@ function queueOwner(): string | null {
   return localStorage.getItem(QUEUE_OWNER_KEY)
 }
 
-// The protocol version from which queued commands carry mutation numbers
-const MUTATION_NUMBERS_PROTOCOL_VERSION = 3
-
 // The base travels in a header, whose line the server caps at 8 KB, so a
 // long value goes as its digest (SyncOverwrites on the server)
 const LONGEST_BASE_VALUE = 64
@@ -1243,23 +1232,6 @@ async function sha256Hex(text: string): Promise<string> {
   return Array.from(new Uint8Array(digest), (byte) =>
     byte.toString(16).padStart(2, '0')
   ).join('')
-}
-
-// The protocol version from which event updates send only changed fields
-const PARTIAL_EVENT_UPDATE_PROTOCOL_VERSION = 3
-
-// Older versions sent every event field and left out an emptied
-// description, which the server now reads as "keep it"
-function currentBody(command: StoredCommand): unknown {
-  const legacy =
-    (command.protocolVersion ?? 0) < PARTIAL_EVENT_UPDATE_PROTOCOL_VERSION
-  const eventUpdate =
-    command.method === 'PUT' && /^\/(api\/)?events\/[^/]+$/.test(command.path)
-  const body = command.body as Record<string, unknown> | undefined
-  if (legacy && eventUpdate && body && !('description' in body)) {
-    return { ...body, description: null }
-  }
-  return command.body
 }
 
 async function executeRequest<T>(

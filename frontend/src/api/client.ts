@@ -43,10 +43,6 @@ function parseRetryAfter(value: string | null): number | undefined {
 export interface MutationOptions {
   silent?: boolean
   signal?: AbortSignal
-  // Sent as the `Idempotency-Key` header. Only the offline command queue
-  // sets this today; the server uses it to dedupe retries of the same
-  // logical mutation.
-  idempotencyKey?: string
   // Queued commands (doc/sync/protocol-redesign.md, section 3): the same
   // numbers on every resend, so the server recognises it (SYNC-G-107).
   syncMutation?: SyncMutationHeaders
@@ -158,9 +154,6 @@ class RawApiClient {
       // The server 426s versions below its minimum; see protocolVersion.ts.
       'X-Client-Version': String(PROTOCOL_VERSION),
     }
-    if (options?.idempotencyKey) {
-      headers['Idempotency-Key'] = options.idempotencyKey
-    }
     if (options?.syncBase) {
       // URI-encoded: header values must be ASCII
       headers['Sync-Base'] = encodeURIComponent(
@@ -241,9 +234,7 @@ class RawApiClient {
       // A queued command the server asked to retry stays queued, so a
       // failure toast would be wrong too.
       const alreadyDeleted = method === 'DELETE' && response.status === 404
-      const queued =
-        options?.idempotencyKey !== undefined ||
-        options?.syncMutation !== undefined
+      const queued = options?.syncMutation !== undefined
       const queuedForRetry = queued && retryAfterMs !== undefined
       if (
         !options?.silent &&

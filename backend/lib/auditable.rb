@@ -116,7 +116,7 @@ module Auditable
         error_code: error_code,
         error_message: error_message,
         action_params: context,
-        idempotency_key_hash: RequestContext.idempotency_key_hash,
+        sync_mutation: RequestContext.sync_mutation,
         request_id: RequestContext.request_id
       )
     rescue StandardError => e

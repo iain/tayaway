@@ -53,15 +53,6 @@ RSpec.describe "Responses built outside Roda's response object" do
     expect(last_response.status).to eq(403)
   end
 
-  it "conform for an idempotent request and its replay" do
-    key = { "HTTP_IDEMPOTENCY_KEY" => SecureRandom.uuid }
-
-    rename(key)
-    rename(key)
-
-    expect(last_response.status).to eq(200)
-  end
-
   it "conform for a client too old to serve" do
     rename("HTTP_X_CLIENT_VERSION" => "0")
 

@@ -145,9 +145,8 @@ RSpec.describe Auditable do
   describe "RequestContext stamping" do
     after { RequestContext.reset! }
 
-    it "stamps the audit row with the request_id and idempotency_key_hash from the surrounding context" do
-      hash = Digest::SHA256.hexdigest("client-key")
-      RequestContext.with(request_id: "req-123", idempotency_key_hash: hash) do
+    it "stamps the audit row with the request_id and sync_mutation from the surrounding context" do
+      RequestContext.with(request_id: "req-123", sync_mutation: "client-1:7") do
         Events::Create.call(
           workspace_id: workspace[:id], membership: membership, name: "Stamped", description: nil
         )
@@ -155,7 +154,7 @@ RSpec.describe Auditable do
 
       row = DB[:audit_log_entries].where(service: "Events::Create").first
       expect(row[:request_id]).to eq("req-123")
-      expect(row[:idempotency_key_hash]).to eq(hash)
+      expect(row[:sync_mutation]).to eq("client-1:7")
     end
   end
 

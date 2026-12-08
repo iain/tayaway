@@ -47,17 +47,22 @@ RSpec.describe "Request context wiring" do
       }.merge(extra)
     end
 
-    it "stamps the audit row with the request_id from X-Request-ID and the idempotency_key_hash from Idempotency-Key" do
+    it "stamps the audit row with the request_id from X-Request-ID and the queued command's mutation" do
+      client_id = SecureRandom.uuid
       post "/api/events",
            { workspace_id: workspace[:id], name: "Stamped" }.to_json,
-           auth_env("HTTP_X_REQUEST_ID" => "trace-abcdef", "HTTP_IDEMPOTENCY_KEY" => "client-key-123")
+           auth_env(
+             "HTTP_X_REQUEST_ID" => "trace-abcdef",
+             "HTTP_SYNC_CLIENT_ID" => client_id,
+             "HTTP_SYNC_MUTATION_ID" => "4"
+           )
 
       expect(last_response.status).to eq(201)
 
       row = DB[:audit_log_entries].where(service: "Events::Create").first
       expect(row).not_to be_nil
       expect(row[:request_id]).to eq("trace-abcdef")
-      expect(row[:idempotency_key_hash]).to eq(Digest::SHA256.hexdigest("client-key-123"))
+      expect(row[:sync_mutation]).to eq("#{client_id}:4")
     end
 
     it "generates a request_id when no X-Request-ID header is sent" do
@@ -68,7 +73,7 @@ RSpec.describe "Request context wiring" do
       row = DB[:audit_log_entries].where(service: "Events::Create").first
       expect(row).not_to be_nil
       expect(row[:request_id]).to match(/\A[0-9a-f-]{36}\z/)
-      expect(row[:idempotency_key_hash]).to be_nil
+      expect(row[:sync_mutation]).to be_nil
     end
 
     it "echoes the resolved request id back in the response header" do
@@ -85,40 +90,6 @@ RSpec.describe "Request context wiring" do
            auth_env
 
       expect(last_response.headers["X-Request-ID"]).to match(/\A[0-9a-f-]{36}\z/)
-    end
-  end
-
-  describe "Idempotency.wrap context unwinds cleanly" do
-    after { RequestContext.reset! }
-
-    let(:user) { TestFactories.user }
-    let(:request) do
-      env = {
-        "REQUEST_METHOD" => "POST",
-        "PATH_INFO" => "/api/things",
-        "HTTP_IDEMPOTENCY_KEY" => "client-key-abc"
-      }
-      instance_double(Rack::Request).tap do |r|
-        allow(r).to receive_messages(
-          env: env,
-          request_method: "POST",
-          path_info: "/api/things",
-          params: {}
-        )
-      end
-    end
-
-    it "exposes the key hash inside the block but not after it returns" do
-      seen_inside = nil
-      catch(:halt) do
-        Idempotency.wrap(request: request, user: Struct.new(:id).new(user[:id])) do
-          seen_inside = RequestContext.idempotency_key_hash
-          throw :halt, [201, { "Content-Type" => "application/json" }, ['{"ok":true}']]
-        end
-      end
-
-      expect(seen_inside).to eq(Digest::SHA256.hexdigest("client-key-abc"))
-      expect(RequestContext.idempotency_key_hash).to be_nil
     end
   end
 end

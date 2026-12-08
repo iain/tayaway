@@ -23,12 +23,6 @@ module Maintenance
     # seconds past this — fine for a maintenance sweep.
     INTERVAL = 24 * 60 * 60
 
-    # Retries beyond this window re-execute rather than replay their cached
-    # response; Stripe uses the same 24h horizon. Runtime never expires these
-    # rows (`Idempotency.lookup` has no time filter), so this is the only thing
-    # that bounds the table.
-    IDEMPOTENCY_TTL = 24 * 60 * 60
-
     # How long a violation stays on the admin CSP page after its last hit.
     # Long enough that a weekly glance still sees everything, short enough
     # that a violation fixed by a deploy stops nagging on its own.
@@ -63,7 +57,6 @@ module Maintenance
           login_link_tokens: delete_consumed_or_expired(:login_link_tokens, :used_at, now),
           email_change_tokens: delete_consumed_or_expired(:email_change_tokens, :used_at, now),
           workspace_invites: delete_consumed_or_expired(:workspace_invites, :accepted_at, now),
-          idempotency_keys: DB[:idempotency_keys].where { created_at < now - IDEMPOTENCY_TTL }.delete,
           # Aggregate rows, so this expires a *violation*, not a report: one
           # that has kept firing keeps its whole history.
           csp_reports: DB[:csp_reports].where { last_seen_at < now - CSP_REPORT_TTL }.delete,
