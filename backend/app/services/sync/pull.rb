@@ -66,14 +66,14 @@ module Sync
                     else
                       full(scope, cursor, state, membership, now).merge(resetCause: cause)
                     end
-          message[:checksum] = Checksum.of(snapshot(scope, membership).fetch(:objects)) if verify
+          message[:checksum] = Checksum.of(snapshot(scope, membership)) if verify
           message
         end
       end
 
       def snapshot(scope, membership)
         if membership
-          WorkspaceSync.call(workspace_id: membership.workspace_id, membership: membership)
+          WorkspaceSync.call(membership: membership)
         else
           PersonalSync.call(user_id: scope.delete_prefix("user:"))
         end
@@ -131,7 +131,7 @@ module Sync
         message(
           scope: scope, from: cursor, reset: true, now: now,
           to: Cursor.encode(scope: scope, epoch: state.fetch(:epoch), seq: state.fetch(:seq), full_due_at: full_due_at),
-          objects: snapshot(scope, membership).fetch(:objects), deleted: [], confirmed: [], changed_by: {}
+          objects: snapshot(scope, membership), deleted: [], confirmed: [], changed_by: {}
         )
       end
 
