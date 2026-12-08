@@ -4589,6 +4589,67 @@ describe('commandQueue store — more of the queue', () => {
     expect(done).toBe(true)
   })
 
+  it.each([401, 426])(
+    '[SYNC-G-108] sends nothing more once a drain is answered %i, though another drain was asked for meanwhile',
+    async (status) => {
+      vi.useFakeTimers()
+      const store = useCommandQueueStore()
+      let refuse: ((error: unknown) => void) | undefined
+      mockedApi.put.mockImplementation(
+        () => new Promise((_resolve, reject) => (refuse = reject))
+      )
+      vi.mocked(getPendingCommands).mockResolvedValue([
+        {
+          id: 'cmd-0',
+          method: 'PUT',
+          path: '/api/events/a',
+          body: {},
+          createdAt: 1,
+          protocolVersion: 3,
+        },
+      ])
+      void store.processQueue()
+      await vi.advanceTimersByTimeAsync(10)
+      void store.processQueue()
+
+      refuse!({ status })
+      await vi.advanceTimersByTimeAsync(500)
+
+      expect(mockedApi.put).toHaveBeenCalledTimes(1)
+    }
+  )
+
+  it.each([401, 426])(
+    '[SYNC-G-108] sends nothing more once a direct send is answered %i, though a drain was asked for meanwhile',
+    async (status) => {
+      vi.useFakeTimers()
+      const store = useCommandQueueStore()
+      let refuse: ((error: unknown) => void) | undefined
+      mockedApi.put.mockImplementation(
+        () => new Promise((_resolve, reject) => (refuse = reject))
+      )
+      const direct = store.enqueue('PUT', '/api/events/a', {})
+      direct.catch(() => undefined)
+      await vi.advanceTimersByTimeAsync(10)
+      vi.mocked(getPendingCommands).mockResolvedValue([
+        {
+          id: 'cmd-0',
+          method: 'PUT',
+          path: '/api/events/a',
+          body: {},
+          createdAt: 1,
+          protocolVersion: 3,
+        },
+      ])
+      void store.processQueue()
+
+      refuse!({ status })
+      await vi.advanceTimersByTimeAsync(500)
+
+      expect(mockedApi.put).toHaveBeenCalledTimes(1)
+    }
+  )
+
   it('tells its client id and what storage holds, whether or not it started', async () => {
     vi.mocked(currentClientId).mockResolvedValueOnce('client-9')
     vi.mocked(dbCount).mockResolvedValueOnce(4)

@@ -885,6 +885,9 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     const sentIn = session
 
     let options: SendOptions | undefined
+    // After a 401 or a 426 nothing more goes until the user signs in again
+    // or the app reloads (SYNC-G-108)
+    let stopped = false
     try {
       options = await sendOptionsFor({
         id: commandId,
@@ -918,11 +921,13 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       }
       if (isAuthError(e)) {
         // Session expired — keep command in queue for replay after re-auth
+        stopped = true
         await handleAuthError()
         throw new CommandQueuedError()
       }
       if (isUpdateRequiredError(e)) {
         // Kept queued for replay after the forced update's reload
+        stopped = true
         throw new CommandQueuedError()
       }
       // Server error — remove from queue and rethrow; the caller rolls the
@@ -948,7 +953,9 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       inFlightCommandIds.delete(commandId)
       if (drainAfterInFlight) {
         drainAfterInFlight = false
-        void processQueue()
+        if (!stopped) {
+          void processQueue()
+        }
       }
     }
   }
@@ -1140,7 +1147,12 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
             }
           }
         }
-      } while (retryRequested.value && drainedIn === session)
+      } while (
+        retryRequested.value &&
+        drainedIn === session &&
+        !authFailed &&
+        !updateRequiredFailed
+      )
     } catch {
       // Unexpected error escaped the inner loop — resync to avoid drift
     } finally {
