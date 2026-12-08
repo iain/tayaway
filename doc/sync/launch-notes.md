@@ -8,7 +8,7 @@ Nothing of this PR has been deployed. It ships as one deploy: maintenance mode, 
 
 ## Now
 
-Steps 1–4 are done; step 5, the coverage sweep, is under way. Done in it so far: the reporting guarantees (`SYNC-G-1001` to `SYNC-G-1108`) have the code and tests they lacked, and evilution maps every sync file. `SYNC-S-022` has its Playwright scenario, which found a start that hung after a session expiry (fixed). The full evilution run over all 22 mapped files gave 205 survivors and 304 uncovered. Killed or explained since, each file rerun under evilution to 0 survivors: message_handler, keepalive, compact_change_log (now one SQL statement per expiry), checksum (which also fixed integers past 2^53 hashing unlike the client). connection_manager, sync_overwrites, listener, sync_poker, sync_mutation, personal_sync and workspace_sync are at 0 too. On the way: revoked sessions were closed as "idle timeout"; a Sync-Base header that wasn't a JSON object failed the request; snapshots now return just their objects. A fast-check model of the command queue (`commandQueue.property.spec.ts`) states ten queue guarantees as properties against a fake server that keeps mutation numbers, and found the queue sending again after a 401. Then: a full evilution run, the data-safety IDs that lack points 2 and 3, the other Playwright scenarios.
+Steps 1–4 are done; step 5, the coverage sweep, is under way. Since the last full evilution run every sync file has been rerun to 0 survivors, and the frontend's last Stryker survivors are killed (a full Stryker run is still to come). The personal scope is now verified too (`SYNC-G-313`). Raising the history simulation's runs found a real bug (a full load dropped the queued edits of a create still waiting to be sent) and a harness race (edits checked before the app had stored them); both fixed. The `SYNC-G-320` question is answered: the flush-cursor fix guards a real window that random histories rarely reach, now targeted by a property of its own. Now: a full e2e run to refresh `playwright.json`, then the guarantees and scenarios with no tagged test (see Left).
 
 ## Plan
 
@@ -67,6 +67,8 @@ Findings go in [findings.md](findings.md); this list only points at the ones fro
 
 ## Left
 
+- Guarantees with no tagged test at all, which the report lists as Believed met from the inventory alone: G-109, G-111, G-112, G-201, G-203, G-301, G-304, G-306, G-307, G-310, G-311, G-314, G-503, G-505, G-506, G-507, G-602, G-703, G-803, G-808, G-902, G-1012, G-1103, G-1106. Several have tests that only need a tag (G-301 is the history simulation's final check); a tag makes them Probed until all their points are in.
+- Scenarios: only a Playwright test counts for one. S-001, S-020 and S-022 have one; the other 25 rest on their guarantees' tests.
 - Point 2 for the Probed IDs that no property states yet: G-105, G-110, G-204 to G-206, G-317, G-318, G-405 to G-408, G-502, G-508, G-601, G-604, G-702, G-706, G-801 to G-807, G-901. Points 1, 3 and 5 for the rest, per the inventory.
 - `SYNC-G-407` as a property: the history simulation's heal phase restarts the app, which empties its in-memory waits for confirmation, so a check that nothing still waits after healing passed with confirmation from sync messages disabled. It needs a check before that restart, or waits that survive it.
 - The full no-cache evilution run (all 22 files) left 69 survivors in `prioritize.rb`, `pull_delivery.rb`, `findable.rb` and `pull.rb`; each file has since been rerun to 0. A final full run before launch, then a full Stryker run.

@@ -127,6 +127,8 @@ const stepArb: fc.Arbitrary<Step> = fc.oneof(
 
 type Request = {
   edit: number
+  // Which start of the app sent it
+  start: number
   clientId: string
   mutationId: number
   answer: Answer
@@ -143,6 +145,7 @@ class World {
   // The app was told its session ended, and shows the sign-in page
   signedOut = false
   started = false
+  starts = 0
   queue = useCommandQueueStore()
 
   edits = 0
@@ -154,6 +157,8 @@ class World {
   rejected = new Set<number>()
   discarded = new Set<number>()
   numbers = new Map<number, string>()
+  // Edits whose outcome reached the running app
+  told = new Set<number>()
   violations: string[] = []
 
   constructor() {
@@ -168,6 +173,9 @@ class World {
     const numbers = `${clientId}:${mutationId}`
     if (this.signedOut) {
       this.violations.push(`G-108: edit ${edit} sent while signed out`)
+    }
+    if (this.told.has(edit)) {
+      this.violations.push(`G-111: edit ${edit} sent again after its outcome`)
     }
     if (this.issuer.get(edit) !== this.user) {
       this.violations.push(
@@ -197,6 +205,7 @@ class World {
     return new Promise((resolve, reject) => {
       this.held.push({
         edit,
+        start: this.starts,
         clientId,
         mutationId,
         answer: (outcome) => {
@@ -236,23 +245,39 @@ class World {
     if (!request) return
     await this.checkStored(request)
     if (this.revoked) {
-      this.signedOut = true
-      request.answer(failure(401))
+      this.reply(request, failure(401), 'signedOut')
     } else if (fate === 'network') {
-      request.answer(new TypeError('Failed to fetch'))
+      this.reply(request, new TypeError('Failed to fetch'))
     } else if (fate === 'busy') {
-      request.answer(failure(503))
+      this.reply(request, failure(503))
     } else if (fate === 'limited') {
-      request.answer(failure(429, { retryAfterMs: 1 }))
+      this.reply(request, failure(429, { retryAfterMs: 1 }))
     } else {
       const outcome = this.process(request, fate === 'reject')
       if (fate === 'lost') {
-        request.answer(new TypeError('Failed to fetch'))
+        this.reply(request, new TypeError('Failed to fetch'))
       } else if (outcome === 'rejected') {
-        request.answer(failure(422))
+        this.reply(request, failure(422), 'outcome')
       } else {
-        request.answer({ data: null, status: 200 })
+        this.reply(request, { data: null, status: 200 }, 'outcome')
       }
+    }
+  }
+
+  // The server still processes what a dead start of the app sent, but its
+  // page is gone, so the answer reaches nobody
+  private reply(
+    request: Request,
+    answer: Parameters<Answer>[0],
+    tells: 'outcome' | 'signedOut' | 'nothing' = 'nothing'
+  ): void {
+    if (request.start === this.starts) {
+      if (tells === 'outcome') {
+        this.told.add(request.edit)
+      } else if (tells === 'signedOut') {
+        this.signedOut = true
+      }
+      request.answer(answer)
     }
   }
 
@@ -293,6 +318,7 @@ class World {
   }
 
   async restart(): Promise<void> {
+    this.starts += 1
     this.queue.$reset()
     setActivePinia(createPinia())
     this.queue = useCommandQueueStore()
@@ -395,7 +421,7 @@ describe('the command queue over generated histories', () => {
     setTabCoordinatorForTests(null)
   })
 
-  it('[SYNC-G-102 property] [SYNC-G-103 property] [SYNC-G-104 property] [SYNC-G-106 property] [SYNC-G-107 property] [SYNC-G-108 property] [SYNC-G-113 property] [SYNC-G-115 property] [SYNC-G-401 property] [SYNC-G-603 property] applies every change once and in order, or reports it, however its requests are answered and whoever signs in', async () => {
+  it('[SYNC-G-102 property] [SYNC-G-103 property] [SYNC-G-104 property] [SYNC-G-106 property] [SYNC-G-107 property] [SYNC-G-108 property] [SYNC-G-111 property] [SYNC-G-113 property] [SYNC-G-115 property] [SYNC-G-401 property] [SYNC-G-603 property] applies every change once and in order, or reports it, however its requests are answered and whoever signs in', async () => {
     await fc.assert(
       fc.asyncProperty(fc.array(stepArb, { maxLength: 30 }), async (steps) => {
         await clearAll()

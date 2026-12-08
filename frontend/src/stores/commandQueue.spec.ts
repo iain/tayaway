@@ -2481,7 +2481,7 @@ describe('commandQueue store — confirmation', () => {
     expect(pool.hasPending('event', 'evt-1')).toBe(false)
   })
 
-  it('drops pending changes whose command is gone, on start', async () => {
+  it('[SYNC-G-111] drops pending changes whose command is gone, on start', async () => {
     const pool = useObjectPoolStore()
     pool.importObjects([makeEvent({ name: 'Original' })], {
       scope: Scope.workspace('ws-1'),
