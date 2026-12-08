@@ -2,7 +2,9 @@
 # `mise run '//backend:mutation'` mutates every file mapped below.
 schema_version: 1
 example_targeting_strategy: coverage
-incremental: true
+# The verdict cache kept stale verdicts for methods whose specs had
+# changed (doc/sync/findings.md), so every run mutates everything
+incremental: false
 
 # Each sync file's specs. Listing the whole suite instead makes a central
 # file like sync_mutation.rb take over 25 minutes rather than two.

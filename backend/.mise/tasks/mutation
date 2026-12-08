@@ -16,7 +16,7 @@ mise exec -- bundle exec ruby -e '
 '
 
 # Every mapped file, every time: the report reads one result for all sync
-# code, and the verdict cache keeps unchanged methods from rerunning
+# code
 files=$(mise exec -- ruby -ryaml -e 'puts YAML.load_file(".evilution.yml").fetch("spec_mappings").keys')
 
 mkdir -p ../tmp/sync-coverage
