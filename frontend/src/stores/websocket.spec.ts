@@ -1523,9 +1523,29 @@ describe('useWebSocketStore — pulling scopes', () => {
     expect(reporter.reportSyncEvent).toHaveBeenCalledWith('unhandled', {
       messageType: 'sync',
     })
-    expect(store.possiblyStale).toBe(true)
+    expect(store.syncProblems).toEqual([
+      {
+        scope: 'workspace:ws-1',
+        objectType: 'message',
+        id: '',
+        error: expect.stringContaining('TypeError'),
+      },
+    ])
     receive({ type: 'pong' })
     expect(store.state).toBe('authenticated')
+  })
+
+  it('[SYNC-G-1102] reports any other message it failed to handle, without blaming a data set', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await store.connect()
+    authenticate()
+
+    receive({ type: 'authenticated', userId: 'u1', workspaceIds: null })
+
+    expect(reporter.reportSyncEvent).toHaveBeenCalledWith('unhandled', {
+      messageType: 'authenticated',
+    })
+    expect(store.syncProblems).toEqual([])
   })
 
   it('[SYNC-G-1102] [SYNC-G-1101] sends its reports on the ping tick, at most once a minute, with the backlog first', async () => {
@@ -2542,7 +2562,16 @@ describe('useWebSocketStore — while connected', () => {
     expect(store.caughtUpScopes).toEqual([])
   })
 
+  it('[SYNC-G-1005] never counts a scope it does not know as caught up', async () => {
+    await connected()
+
+    receive(pull({ scope: 'bogus:x', to: 'c2' }))
+
+    expect(store.caughtUpScopes).toEqual([])
+  })
+
   it('starts out with nothing', () => {
+    expect(store.caughtUpScopes).toEqual([])
     expect(store.workspaceIds).toEqual([])
     expect(store.hasCachedData).toBe(false)
     expect(store.isComplete('workspace:ws-1')).toBe(false)

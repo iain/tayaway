@@ -251,10 +251,9 @@ class RawApiClient {
       throw error
     }
 
-    let data: T
-    if (response.status === NO_CONTENT) {
-      data = undefined as T
-    } else {
+    // An answer with no content has no body to parse
+    let data = undefined as T
+    if (response.status !== NO_CONTENT) {
       try {
         data = (await response.json()) as T
       } catch (parseError) {

@@ -399,6 +399,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     } catch (error) {
       // A bug, not the server's doing: reported, and what it was applying
       // counts as possibly out of date (SYNC-G-1102)
+      // Stryker disable next-line StringLiteral: log text
       console.error('[WebSocket] Failed to handle a message', error)
       reportSyncEvent('unhandled', { messageType: message.type })
       if (message.type === 'sync') {

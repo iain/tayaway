@@ -306,6 +306,7 @@ describe('syncStatus store', () => {
       const status = useSyncStatusStore()
       useWebSocketStore().syncProblems = [
         { scope: 'personal', objectType: 'notification', id: 'n-1' },
+        { scope: 'workspace:ws-3', objectType: 'event', id: 'e-1' },
       ]
       await nextTick()
 
