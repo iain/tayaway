@@ -15,6 +15,7 @@ export interface ApiResponse<T> {
 }
 
 const DEFAULT_TIMEOUT_MS = 15_000
+const NO_CONTENT = 204
 
 export interface ApiError {
   message: string
@@ -251,11 +252,15 @@ class RawApiClient {
     }
 
     let data: T
-    try {
-      data = (await response.json()) as T
-    } catch (parseError) {
-      console.error(`API ${method} ${url} response parse failed:`, parseError)
-      throw parseError
+    if (response.status === NO_CONTENT) {
+      data = undefined as T
+    } else {
+      try {
+        data = (await response.json()) as T
+      } catch (parseError) {
+        console.error(`API ${method} ${url} response parse failed:`, parseError)
+        throw parseError
+      }
     }
     const scopes = response.headers.get('Sync-Mutation-Scopes')
     if (scopes) {

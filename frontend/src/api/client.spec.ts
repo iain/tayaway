@@ -642,3 +642,72 @@ describe('rawApi requests and failures', () => {
     expect(await failure(rawApi.get('/x'))).not.toHaveProperty('retryAfterMs')
   })
 })
+
+describe('an answer without a body', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  // The sync reports route answers 204: treating that as a failure made the
+  // reporter resend every batch it had already delivered
+  it('[SYNC-G-1102] takes a 204 as success, with nothing to read', async () => {
+    const json = vi.fn().mockRejectedValue(new SyntaxError('Unexpected end'))
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 204,
+        json,
+        headers: new Headers(),
+      })
+    )
+
+    const response = await rawApi.post('/sync/reports', {})
+
+    expect(response).toEqual({ data: undefined, status: 204 })
+    expect(json).not.toHaveBeenCalled()
+  })
+})
+
+describe('request time limit', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  // A request on a connection that has stopped delivering would otherwise
+  // hold the queue until the browser gives up
+  it('[SYNC-G-1006] gives up on a request that gets no answer within 15 seconds', async () => {
+    const limit = new AbortController()
+    const timeout = vi
+      .spyOn(AbortSignal, 'timeout')
+      .mockReturnValue(limit.signal)
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        (_url: string, init: RequestInit) =>
+          new Promise((_resolve, reject) => {
+            init.signal!.addEventListener('abort', () =>
+              reject(init.signal!.reason)
+            )
+          })
+      )
+    )
+
+    const request = rawApi.get('/x').catch((e: unknown) => e)
+    limit.abort(new DOMException('timed out', 'TimeoutError'))
+
+    expect(timeout).toHaveBeenCalledWith(15_000)
+    expect(await request).toMatchObject({ name: 'TimeoutError' })
+  })
+})
