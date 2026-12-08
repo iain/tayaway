@@ -92,7 +92,7 @@ RSpec.describe Maintenance::PruneExpired do
 
       result = described_class.call
 
-      expect(result[:sync_changes]).to eq(superseded: 1, expired_deletions: 0)
+      expect(result[:sync_changes]).to eq(superseded: 1, expired_confirmations: 0, expired_deletions: 0)
     end
 
     it "deletes field authors older than the retention window" do

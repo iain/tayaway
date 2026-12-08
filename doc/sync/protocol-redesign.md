@@ -9,7 +9,7 @@
 3. **Mutation numbers.** Each client numbers its mutations and sends them one at a time, in order. The server records the last one it processed per client and recognises every resend, however late.
 4. **Confirmation by tag.** Log entries carry the mutation that caused them. A mutation is confirmed when the client receives its tagged changes, or an outcome saying it changed nothing or was rejected.
 5. **Intents and replay.** Queued commands are stored as named intents with absolute arguments and base values. Local state is server state with pending intents replayed on top.
-6. **Retention.** Mutation numbers live as long as the client is signed in. The log keeps the latest entry per object; deletion entries are kept 30 days.
+6. **Retention.** Mutation numbers live as long as the client is signed in. The log keeps the latest entry per object; deletion entries, and superseded entries that confirm a client's mutation, are kept 30 days.
 7. **Five phases.** The first is additive and invisible to clients; the stored command format, the hardest door, comes last.
 
 The decisions are connected: confirmation needs the log (to tag changes), replay needs confirmation (to know when to drop a pending intent), and retention follows from both (mutation numbers replace idempotency keys; the log replaces `deleted_items`).
@@ -179,6 +179,7 @@ Local state is recomputed when server state or the queue changes (`SYNC-G-404`).
 | `sync_clients` (mutation numbers) | While the client is signed in; removed at sign-out once its queue is empty, and with the account | Nothing expires by time, so a retry after any offline period is recognised (bug #6, `SYNC-G-803`) |
 | `sync_mutation_outcomes` | Until the client acknowledges them | Not applicable |
 | Log upsert entries | The latest per object; a periodic job deletes superseded ones | Never expire |
+| Superseded entries carrying a client's mutation | 30 days, unless a newer entry for the object carries the same mutation; a pull confirms mutations from the entries in its range (`SYNC-G-403`) | As for delete entries: the `horizon` moves past them, and the reset an older cursor gets confirms every mutation |
 | Log delete entries | 30 days | The scope's `horizon` records the highest removed number; an older cursor gets a reset, and pending intents replay on the fresh state |
 | `idempotency_keys` | As today, for requests without sync headers (sign-in and similar) | Not applicable |
 

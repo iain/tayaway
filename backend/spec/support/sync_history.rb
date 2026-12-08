@@ -179,10 +179,11 @@ class SyncHistory
     Users::UpdateProfile.call(user_id: user_id, current_user_id: user_id, name: "Renamed #{index}").value!
   end
 
-  # As the nightly job runs it once every deletion so far is past its
-  # retention, so all of them go and the horizons move past them
+  # As the nightly job runs it once every entry so far is past its
+  # retention, so every deletion and superseded confirmation goes and the
+  # horizons move past them
   def compact
-    Sync::CompactChangeLog.call(now: Time.now + Sync::CompactChangeLog::DELETION_RETENTION + 1)
+    Sync::CompactChangeLog.call(now: Time.now + Sync::CompactChangeLog::RETENTION + 1)
   end
 
   def rotate_epoch(target)

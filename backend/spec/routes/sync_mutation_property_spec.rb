@@ -16,7 +16,8 @@ RSpec.describe "Sync mutation numbers over generated histories", :committed do
       Pbt.tuple(Pbt.constant(:send), command, Pbt.constant_from(:answers, :raises, :fails)),
       Pbt.tuple(Pbt.constant(:resend), Pbt.nat(max: 20)),
       Pbt.tuple(Pbt.constant(:retention_passes)),
-      Pbt.tuple(Pbt.constant(:someone_else_renames), Pbt.nat(max: 20), Pbt.nat(max: 3))
+      Pbt.tuple(Pbt.constant(:someone_else_renames), Pbt.nat(max: 20), Pbt.nat(max: 3)),
+      Pbt.tuple(Pbt.constant(:client_syncs))
     )
   end
 
@@ -112,6 +113,31 @@ RSpec.describe "Sync mutation numbers over generated histories", :committed do
     }
   end
 
+  def workspace_scope(world)
+    "workspace:#{world[:workspace][:id]}"
+  end
+
+  def pull(world, cursor)
+    Sync::Pull.call(scope: workspace_scope(world), cursor: cursor, user_id: world[:user][:id],
+                    client_id: world[:client_id], verify: false
+    ).value!
+  end
+
+  # Every pull from a cursor confirms exactly the mutations applied since
+  # it, each once and in order, unless it is a reset, which the client
+  # takes as confirming everything. A rejected one changed nothing, so
+  # nothing confirms it: the client ends it on the rejection.
+  def expect_confirmations(world, syncs, sent)
+    applied = sent.select { |command| command[:answer][:status].between?(200, 299) }
+    syncs.each do |sync|
+      since = applied.select { |command| command[:mutation_id] > sync[:sent] }
+      message = pull(world, sync[:cursor])
+      if !message[:reset]
+        expect(message[:confirmedMutations]).to eq(since.map { |command| command[:mutation_id] })
+      end
+    end
+  end
+
   def someone_else_renames(world, index, name)
     id = pick(list_ids(world), index)
     if id
@@ -119,10 +145,11 @@ RSpec.describe "Sync mutation numbers over generated histories", :committed do
     end
   end
 
-  it "[SYNC-G-102 property] [SYNC-G-109 property] applies each mutation once and entirely, its side effects included, however often, late or after a crash it is resent" do
+  it "[SYNC-G-102 property] [SYNC-G-109 property] [SYNC-G-403 property] applies each mutation once and entirely, its side effects included, however often, late or after a crash it is resent, and confirms it once" do
     SyncProperty.assert(Pbt.array(step, max: 12), num_runs: 30, committed: true) do |steps|
       world = new_world
       sent = []
+      syncs = [{ cursor: pull(world, nil)[:to], sent: 0 }]
       steps.each do |step|
         action = step[0]
         if action == :send
@@ -149,10 +176,14 @@ RSpec.describe "Sync mutation numbers over generated histories", :committed do
           Maintenance::PruneExpired.call(now: Time.now + (365 * 86_400))
           # Its session went with everything else, so the user signs in again
           world[:session] = TestFactories.session(user: world[:user])
-        else
+        elsif action == :someone_else_renames
           someone_else_renames(world, step[1], step[2])
+        else
+          syncs << { cursor: pull(world, nil)[:to], sent: sent.size }
         end
       end
+
+      expect_confirmations(world, syncs, sent)
     end
   end
 end
