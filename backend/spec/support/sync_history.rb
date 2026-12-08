@@ -44,12 +44,28 @@ class SyncHistory
   }.freeze
 
   class << self
-    def steps(max: 15)
-      Pbt.array(step, max: max)
+    # maintenance: also compact the log and rotate epochs, which make some
+    # earlier cursors reset
+    def steps(max: 15, maintenance: false)
+      Pbt.array(step(maintenance: maintenance), max: max)
     end
 
-    def step
-      Pbt.one_of(write, Pbt.tuple(Pbt.constant(:client_syncs)))
+    def step(maintenance: false)
+      if maintenance
+        Pbt.one_of(write, Pbt.tuple(Pbt.constant(:client_syncs)), self.maintenance)
+      else
+        Pbt.one_of(write, Pbt.tuple(Pbt.constant(:client_syncs)))
+      end
+    end
+
+    # :full_sync_due is the property's to act on: it moves the clock pulls
+    # are made at past every cursor's periodic full sync
+    def maintenance
+      Pbt.one_of(
+        Pbt.tuple(Pbt.constant(:compact)),
+        Pbt.tuple(Pbt.constant(:rotate_epoch), Pbt.constant_from(:workspace, :user)),
+        Pbt.tuple(Pbt.constant(:full_sync_due))
+      )
     end
 
     def write
@@ -104,6 +120,10 @@ class SyncHistory
       leave_scope(step[1], step[2])
     elsif action == :rename_person
       rename_person(step[1])
+    elsif action == :compact
+      compact
+    elsif action == :rotate_epoch
+      rotate_epoch(step[1])
     end
   end
 
@@ -157,6 +177,20 @@ class SyncHistory
   def rename_person(index)
     user_id = person(index)[:id].to_s
     Users::UpdateProfile.call(user_id: user_id, current_user_id: user_id, name: "Renamed #{index}").value!
+  end
+
+  # As the nightly job runs it once every deletion so far is past its
+  # retention, so all of them go and the horizons move past them
+  def compact
+    Sync::CompactChangeLog.call(now: Time.now + Sync::CompactChangeLog::DELETION_RETENTION + 1)
+  end
+
+  def rotate_epoch(target)
+    if target == :workspace
+      Sync::ForceReset.workspace(@workspace[:id])
+    else
+      Sync::ForceReset.user(@viewer[:id])
+    end
   end
 
   # A write the schema refuses does nothing; any other error still fails
