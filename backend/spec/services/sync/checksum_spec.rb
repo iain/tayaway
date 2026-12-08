@@ -19,6 +19,19 @@ RSpec.describe Sync::Checksum do
     expect(described_class.of([list])).not_to eq(described_class.of([list.merge(name: "Groceries (corrupted)")]))
   end
 
+  it "leaves the objects it is given as they were" do
+    objects = [{ objectType: "taskList", id: "a1", name: "Groceries" }]
+
+    described_class.of(objects)
+
+    expect(objects).to eq([{ objectType: "taskList", id: "a1", name: "Groceries" }])
+  end
+
+  it "keeps its steps private" do
+    expect(described_class).not_to respond_to(:canonical)
+    expect(Sync::Checksum::JavaScriptNumber).not_to respond_to(:float)
+  end
+
   it "hashes the objects whatever their order" do
     a = { objectType: "taskList", id: "1", name: "A" }
     b = { objectType: "event", id: "2", name: "B" }

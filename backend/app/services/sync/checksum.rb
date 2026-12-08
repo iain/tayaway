@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "bigdecimal"
 require "digest"
 require "json"
 
@@ -14,50 +15,64 @@ module Sync
   module Checksum
     class << self
       def of(objects)
-        lines = objects.map { |object| line(JSON.parse(JSON.generate(object))) }
-        Digest::SHA256.hexdigest(lines.sort.join("\n"))
+        # evilution:equivalent: each line is a fresh string, so flat_map is map (map! is caught: it changes the caller's array)
+        lines = objects.map { |object| line(object) }
+        # evilution:equivalent: lines is a fresh array, so sort! is sort
+        sorted = lines.sort
+        Digest::SHA256.hexdigest(sorted.join("\n"))
       end
 
       private
 
       def line(object)
-        "#{object['objectType']}:#{object['id']}\t#{canonical(object)}"
+        received = JSON.parse(JSON.generate(object))
+        "#{received.fetch('objectType')}:#{received.fetch('id')}\t#{canonical(received)}"
       end
 
       def canonical(value)
         case value
         when Hash
-          pairs = value.keys.sort.map { |key| "#{string(key)}:#{canonical(value[key])}" }
+          sorted = value.sort
+          # evilution:equivalent: sorted is a fresh array, and each pair becomes a string, so map! and flat_map are map
+          pairs = sorted.map { |key, item| pair(key, item) }
           "{#{pairs.join(',')}}"
         when Array
-          "[#{value.map { |item| canonical(item) }.join(',')}]"
+          # evilution:equivalent: value is a fresh parsed copy, and each item becomes a string, so map! and flat_map are map
+          items = value.map { |item| canonical(item) }
+          "[#{items.join(',')}]"
         when String
           string(value)
         when Numeric
           JavaScriptNumber.format(value)
         when nil
           "null"
-        else
-          value.to_s
+        when true
+          "true"
+        when false
+          "false"
         end
       end
 
+      def pair(key, item)
+        "#{string(key)}:#{canonical(item)}"
+      end
+
       def string(value)
-        escaped = value.gsub("\\") { "\\\\" }.gsub('"') { '\\"' }
-        "\"#{escaped}\""
+        "\"#{value.gsub(/[\\"]/) { |character| "\\#{character}" }}\""
       end
     end
 
     # A number as JavaScript's String(number) writes it (ECMA-262,
-    # Number::toString). Ruby and JavaScript both print a float's shortest
-    # round-trip digits; only where the point goes and when to use an
-    # exponent differ.
+    # Number::toString), once JSON has made it a double. Ruby and JavaScript
+    # both print a float's shortest round-trip digits; only where the point
+    # goes and when to use an exponent differ.
     module JavaScriptNumber
+      # Where the point can go for JavaScript to write it without an exponent
+      PLAIN = (-5..21)
+
       class << self
         def format(number)
-          if number.is_a?(Integer)
-            number.to_s
-          elsif number.zero?
+          if number.zero?
             "0"
           else
             float(number.to_f)
@@ -66,49 +81,44 @@ module Sync
 
         private
 
-        def float(number)
-          digits, point = digits_and_point(number.abs)
-          sign = ""
-          if number.negative?
-            sign = "-"
-          end
-          "#{sign}#{place(digits, point)}"
-        end
-
         # The shortest digits, and where the point goes: the number is
         # 0.digits times ten to the point
-        def digits_and_point(number)
-          mantissa, exponent = number.to_s.split("e")
-          whole, fraction = mantissa.split(".")
-          digits = "#{whole}#{fraction}"
-          point = whole.length + exponent.to_i
-          leading = digits.length - digits.sub(/\A0+/, "").length
-          [digits.sub(/\A0+/, "").sub(/0+\z/, ""), point - leading]
+        def float(number)
+          sign, digits, _base, point = BigDecimal(number.to_s).split
+          if sign.negative?
+            "-#{place(digits, point)}"
+          else
+            place(digits, point)
+          end
         end
 
         def place(digits, point)
-          count = digits.length
-          if count <= point && point <= 21
-            digits + ("0" * (point - count))
-          elsif point.positive? && point <= 21
-            "#{digits[0, point]}.#{digits[point..]}"
-          elsif point > -6 && point <= 0
-            "0.#{'0' * -point}#{digits}"
+          if PLAIN.cover?(point)
+            plain(digits, point)
           else
             exponential(digits, point - 1)
           end
         end
 
+        def plain(digits, point)
+          if digits.length <= point
+            digits.ljust(point, "0")
+          elsif point.positive?
+            digits.insert(point, ".")
+          else
+            "0.#{'0' * -point}#{digits}"
+          end
+        end
+
         def exponential(digits, exponent)
-          sign = "+"
-          if exponent.negative?
-            sign = "-"
-          end
-          mantissa = digits
           if digits.length > 1
-            mantissa = "#{digits[0]}.#{digits[1..]}"
+            digits.insert(1, ".")
           end
-          "#{mantissa}e#{sign}#{exponent.abs}"
+          if exponent.negative?
+            "#{digits}e-#{-exponent}"
+          else
+            "#{digits}e+#{exponent}"
+          end
         end
       end
     end
