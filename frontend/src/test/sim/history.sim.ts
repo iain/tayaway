@@ -423,9 +423,10 @@ async function checkHistory(steps: Step[]): Promise<void> {
     await settle(client, workspaceId, null)
   }
 
-  // SYNC-G-315: from the same server state and the same pending
-  // edits, catching up from the stored cursor and loading everything
-  // show the same thing. Writes are blocked so the server state holds.
+  // SYNC-G-304, SYNC-G-315: from the same server state and the same
+  // pending edits, catching up from what the live messages left and
+  // loading everything show the same thing. Writes are blocked so the
+  // server state holds.
   debug('phase: catch up')
   await client.crash({ blockWrites: true })
   const caughtUp = byKey(client.localState())
@@ -433,8 +434,8 @@ async function checkHistory(steps: Step[]): Promise<void> {
   await client.crash({ blockWrites: true, forget: [POOL_CACHE] })
   expect(byKey(client.localState())).toEqual(caughtUp)
 
-  // SYNC-G-101: once the network heals, every accepted edit is on the
-  // server, and the client holds what the server holds
+  // SYNC-G-101, SYNC-G-301: once the network heals, every accepted edit is
+  // on the server, and the client holds what the server holds
   debug('phase: heal')
   await client.crash()
   await client.transport.deliverAll()
@@ -478,7 +479,7 @@ const leaveAfterCreateArb: fc.Arbitrary<Step[]> = fc
 
 describe('generated histories against the real server', () => {
   it(
-    '[SYNC-G-101 property] [SYNC-G-114 property] [SYNC-G-202 property] [SYNC-G-305 property] [SYNC-G-315 property] [SYNC-G-316 property] [SYNC-G-319 property] [SYNC-G-402 property] [SYNC-G-404 property] [SYNC-G-408 property] keeps every accepted edit and shows it throughout, whatever its size, wherever the app crashes and however its requests overlap, and loads the same state however it syncs',
+    '[SYNC-G-101 property] [SYNC-G-114 property] [SYNC-G-202 property] [SYNC-G-203 property] [SYNC-G-301 property] [SYNC-G-304 property] [SYNC-G-305 property] [SYNC-G-315 property] [SYNC-G-316 property] [SYNC-G-319 property] [SYNC-G-402 property] [SYNC-G-404 property] [SYNC-G-408 property] keeps every accepted edit and shows it throughout, whatever its size, wherever the app crashes and however its requests overlap, and loads the same state however it syncs',
     async () => {
       await fc.assert(
         fc.asyncProperty(fc.array(stepArb, { maxLength: 25 }), checkHistory),
