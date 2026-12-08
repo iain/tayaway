@@ -54,13 +54,13 @@ What happened in each, and why it sometimes differs from the plan, is in [findin
 
 ### Still open
 
-- **Phase E, retiring the timestamp path:** done, folded into PR #644, since Sync Engine v2 ships as one deploy with a maintenance window (launch-notes.md). Protocol 3 is the minimum; the timestamp catch-up, `OVERLAP`, broadcasts and topics and the new-member bootstrap are gone.
-- **`SYNC-G-508` and `SYNC-S-014`:** no feature enforces a limit yet; a contested state is needed when one does.
-- **`SYNC-G-406`:** only task items mark server-assigned values as provisional.
-- **`SYNC-S-016`:** a deep link's event isn't loaded first.
-- **`SYNC-G-506`, `SYNC-G-509`:** not yet checked for write skew or interleaved insertions.
-- **`SYNC-G-114`, `SYNC-G-115`, `SYNC-G-319`, `SYNC-G-320`, `SYNC-G-707`:** added 2026-12-06 after a code review found 15 bugs, all under IDs this report marked covered, five of them in areas no guarantee named. The tests written for those fixes are deliberately left untagged: one example each is what let the bugs through, so these stay open until a property test or the deterministic simulation in [Testing methods](spec.md#testing-methods) checks them.
-- **Infra repository:** the restore runbook must rotate epochs (`UPDATE sync_scopes SET epoch = gen_random_uuid()`), and the admin site's read-only user needs `SELECT` on `sync_clients` and `sync_client_reports`.
+The coverage sweep before launch tracks what is left in [launch-notes.md](launch-notes.md) ("Left"); `mise run sync:coverage` gives the current state. Beyond that sweep:
+
+- **Phase E, retiring the timestamp path:** done, folded into PR #644, since Sync Engine v2 ships as one deploy with a maintenance window. Protocol 3 is the minimum.
+- **`SYNC-G-509` and `SYNC-S-014`:** Not met by decision. Interleaved insertions need a sequence CRDT, which `OQ-5` defers until a feature needs ordered insertion; no feature has a limited spot to contest yet. When one does, its claim is queued as contested (`SYNC-G-508`).
+- **`SYNC-G-406`:** the only server-assigned values screens show for objects the user creates are task items' times, which say "not saved yet". A new screen that shows another server-assigned value must do the same.
+- **The 2026-12-06 review's IDs** (`SYNC-G-114`, `SYNC-G-115`, `SYNC-G-319`, `SYNC-G-320`, `SYNC-G-707`): each now has a property test or simulation that checks it; their example tests are still untagged.
+- **Infra repository:** the restore runbook must rotate epochs (`UPDATE sync_scopes SET epoch = gen_random_uuid()`), and the admin site's read-only user needs `SELECT` on `sync_clients` and `sync_client_reports`. Both are on the launch's "Needs the owner" list.
 
 The order follows priority: data loss (`SYNC-P-3`) first, then silent incorrectness, then transparency, then operations. Within that, the protocol redesign comes early because later workstreams build on it.
 

@@ -68,7 +68,7 @@ Findings go in [findings.md](findings.md); this list only points at the ones fro
 - `SYNC-G-407` as a property: the history simulation's heal phase restarts the app, which empties its in-memory waits for confirmation, so a check that nothing still waits after healing passed with confirmation from sync messages disabled. It needs a check before that restart, or waits that survive it.
 - The full no-cache evilution run (all 22 files) left 69 survivors in `prioritize.rb`, `pull_delivery.rb`, `findable.rb` and `pull.rb`; each file has since been rerun to 0. A final full run before launch, then a full Stryker run.
 - The other Playwright scenarios, and a full e2e run to refresh `playwright.json` (S-022 shows Failing from a run before its fix).
-- The personal scope's checksum (G-313), the G-320 question, the roadmap tidy-up.
+- The personal scope's checksum (G-313), the G-320 question.
 - Full `mise run ci`, `mise run sync:coverage`, and the PR description from `git diff main...HEAD`.
 
 ## Deploy runbook
@@ -117,7 +117,7 @@ Sync Engine v2 goes out in one deploy behind a maintenance window. Nothing of it
 
 - **Review and merge PR #644.** Squash-merge: the PR title is the commit subject. Close PR #645 unmerged: its work is folded into #644 (decision of 2026-12-08).
 - **Push to `main` and deploy**, following the runbook above, in an announced maintenance window.
-- **Infra repo:** a maintenance page at the proxy for the window; remove `DELETED_ITEMS_RETENTION_DAYS` and `IDEMPOTENCY_KEY_TTL_HOURS` from `vps/env/`.
+- **Infra repo:** a maintenance page at the proxy for the window; remove `DELETED_ITEMS_RETENTION_DAYS` and `IDEMPOTENCY_KEY_TTL_HOURS` from `vps/env/`; make the restore runbook rotate epochs after a restore (`UPDATE sync_scopes SET epoch = gen_random_uuid()`), so clients reset instead of trusting cursors from after the backup; grant the admin site's read-only user `SELECT` on `sync_clients` and `sync_client_reports`.
 - **Production data:** rehearse and time migrations `055` to `064` on a copy; take and keep the backup.
 - **Announcement:** fill in the window and send it a day ahead.
 - **Spot-check the Meets ratings** in `inventory.md`: they are agents' judgement against spec.md's bar, and nobody else has checked them.
