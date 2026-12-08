@@ -108,6 +108,54 @@ RSpec.describe Sync::Pull do
     end
   end
 
+  # The viewer's home world, and a second workspace whose members write in
+  # it while the viewer joins it through an invite, leaves it and changes
+  # role in it. Its history's own member steps can remove the viewer too.
+  def access_world(role, member_at_start)
+    world = world(role)
+    other = TestFactories.workspace
+    owner = TestFactories.user
+    TestFactories.workspace_membership(workspace: other, user: owner, role: "owner")
+    if member_at_start
+      TestFactories.workspace_membership(workspace: other, user: world[:viewer], role: role)
+    end
+    history = SyncHistory.new(workspace: other, viewer: owner)
+    history.seed
+    world.merge(other: other, owner: owner, other_history: history,
+                other_scope: "workspace:#{other[:id]}", user_scope: "user:#{world[:viewer][:id]}"
+    )
+  end
+
+  def access_step
+    Pbt.one_of(
+      SyncHistory.write,
+      Pbt.tuple(Pbt.constant(:client_syncs)),
+      Pbt.tuple(Pbt.constant(:viewer_joins)),
+      Pbt.tuple(Pbt.constant(:viewer_leaves)),
+      Pbt.tuple(Pbt.constant(:viewer_role_changes), roles)
+    )
+  end
+
+  def viewer_membership(world)
+    WorkspaceMembership.find_by_workspace_and_user(world[:other][:id], world[:viewer][:id])
+  end
+
+  def change_access(world, step)
+    action = step[0]
+    membership = viewer_membership(world)
+    if action == :viewer_joins && membership.nil?
+      token = SecureRandom.hex(32)
+      email = world[:viewer][:email].to_s
+      TestFactories.workspace_invite(workspace: world[:other], invited_by: world[:owner], email: email, token: token)
+      Invites::Accept.call(token_jwt: Auth::Token.encode_invite(token: token, email: email)).value!
+    elsif action == :viewer_leaves && membership
+      DB[:workspace_memberships].where(id: membership.id.to_s).delete
+    elsif action == :viewer_role_changes && membership
+      owner = WorkspaceMembership.find_by_workspace_and_user(world[:other][:id], world[:owner][:id])
+      Members::UpdateRole.call(acting_membership: owner, membership_id: membership.id.to_s, new_role: step[1]).value!
+    end
+  end
+
   def new_client(world, now)
     { held: reset_client(world, now: now), must_reset: [], may_reset: [] }
   end
@@ -169,6 +217,39 @@ RSpec.describe Sync::Pull do
       end
 
       expect_resets_as_modelled(world, clients, clock, ahead_by)
+    end
+  end
+
+  it "[SYNC-G-701 property] [SYNC-G-704 property] [SYNC-G-705 property] the user's own scope catches up to who they can see, however they gain and lose access, and only a member may sync a workspace" do
+    SyncProperty.assert(Pbt.tuple(roles, Pbt.boolean, Pbt.array(access_step, max: 15))) do |role, member_at_start, steps|
+      world = access_world(role, member_at_start)
+      user_scope = world[:user_scope]
+      clients = [{ cursor: nil, objects: {} }]
+      steps.each do |step|
+        action = step[0]
+        if action == :client_syncs
+          message = pull(user_scope, nil, world[:viewer])
+          clients << { cursor: message[:to], objects: keyed(message[:objects]) }
+        elsif %i[viewer_joins viewer_leaves viewer_role_changes].include?(action)
+          change_access(world, step)
+        else
+          world[:other_history].run(step)
+        end
+      end
+
+      fresh = keyed(pull(user_scope, nil, world[:viewer])[:objects])
+      clients.drop(1).each do |client|
+        message = pull(user_scope, client[:cursor], world[:viewer], verify: true)
+        expect(message[:reset]).to be(false)
+        state = caught_up(client[:objects], message)
+        expect(state).to eq(fresh)
+        expect(Sync::Checksum.of(state.values)).to eq(message[:checksum])
+      end
+
+      member = !viewer_membership(world).nil?
+      expect(fresh.key?(["workspace", world[:other][:id]])).to be(member)
+      other_pull = described_class.call(scope: world[:other_scope], cursor: nil, user_id: world[:viewer][:id], client_id: nil, verify: false)
+      expect(other_pull.success?).to be(member)
     end
   end
 
