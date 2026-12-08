@@ -3,19 +3,33 @@
 require "spec_helper"
 
 RSpec.describe Sync::Checksum do
-  it "hashes each object's type, id and version, whatever their order" do
-    a = { objectType: "taskList", id: "1", updatedAt: "2026-01-01T00:00:00.000Z", name: "A" }
-    b = { objectType: "event", id: "2", updatedAt: "2026-01-02T00:00:00.000Z" }
+  vectors = JSON.parse(File.read(File.expand_path("../../fixtures/sync_checksum.json", __dir__)))
 
-    expect(described_class.of([a, b])).to eq(described_class.of([b, a]))
-    expect(described_class.of([a, b])).to eq(
-      Digest::SHA256.hexdigest("event:2:2026-01-02T00:00:00.000Z\ntaskList:1:2026-01-01T00:00:00.000Z")
-    )
+  vectors.fetch("cases").each do |vector|
+    it "[SYNC-G-313] hashes #{vector.fetch('name')} as the client does" do
+      expected = Digest::SHA256.hexdigest(vector.fetch("lines").sort.join("\n"))
+
+      expect(described_class.of(vector.fetch("objects"))).to eq(expected)
+    end
   end
 
-  it "changes when a version changes" do
-    a = { objectType: "taskList", id: "1", updatedAt: "2026-01-01T00:00:00.000Z" }
+  it "[SYNC-G-313] hashes an object's content, so a copy of the same version that differs is caught" do
+    list = { objectType: "taskList", id: "1", updatedAt: "2026-01-01T00:00:00.000Z", name: "Groceries" }
 
-    expect(described_class.of([a])).not_to eq(described_class.of([a.merge(updatedAt: "2026-01-03T00:00:00.000Z")]))
+    expect(described_class.of([list])).not_to eq(described_class.of([list.merge(name: "Groceries (corrupted)")]))
+  end
+
+  it "hashes the objects whatever their order" do
+    a = { objectType: "taskList", id: "1", name: "A" }
+    b = { objectType: "event", id: "2", name: "B" }
+
+    expect(described_class.of([a, b])).to eq(described_class.of([b, a]))
+  end
+
+  it "hashes values as the client receives them in JSON" do
+    time = Time.utc(2026, 1, 1, 12, 30)
+    serialized = { objectType: "event", id: "1", startsAt: time, amount: BigDecimal("12.50") }
+
+    expect(described_class.of([serialized])).to eq(described_class.of([JSON.parse(serialized.to_json)]))
   end
 end

@@ -4,7 +4,9 @@
 // reconnects, and crashes that start the app again from what it stored.
 // After every step the server state the device holds never goes back to
 // before a change it held (SYNC-G-308), whatever is delivered again; in the
-// end it holds the server's state (SYNC-G-312). See doc/sync/test-framework.md.
+// end it holds the server's state (SYNC-G-312). With the device's copy
+// corrupted besides, a check against the server repairs it (SYNC-G-313).
+// See doc/sync/test-framework.md.
 import { describe, expect, it } from 'vitest'
 import fc from 'fast-check'
 import { Scope } from '@/api/scope'
@@ -17,6 +19,13 @@ import { hideAndShow } from './setup'
 
 const RUNS = Number(process.env.SIM_RUNS ?? 15)
 const RUN_TIMEOUT_MS = 20_000
+const RUN_OPTIONS = {
+  numRuns: RUNS,
+  timeout: RUN_TIMEOUT_MS,
+  seed: process.env.SIM_SEED ? Number(process.env.SIM_SEED) : undefined,
+  path: process.env.SIM_PATH,
+  endOnFailure: process.env.SIM_SHRINK === '0',
+}
 
 type Event =
   | { kind: 'deliver'; pick: number }
@@ -123,6 +132,43 @@ const STALE_REPLAY: Step[] = [
   { kind: 'replay', pick: 3 },
 ]
 
+// What can make the device's copy differ from the server's without the
+// server knowing: a list altered, lost or made up in its pool, as a bug, a
+// storage fault or a botched migration might
+const CORRUPTIONS = ['alter', 'lose', 'invent'] as const
+type Corruption = { kind: (typeof CORRUPTIONS)[number]; pick: number }
+
+type DivergentStep = Step | { kind: 'corrupt'; corruption: Corruption }
+
+const divergentStepArb: fc.Arbitrary<DivergentStep> = fc.oneof(
+  { weight: 6, arbitrary: stepArb },
+  {
+    weight: 2,
+    arbitrary: fc.record({
+      kind: fc.constant('corrupt' as const),
+      corruption: fc.record({
+        kind: fc.constantFrom(...CORRUPTIONS),
+        pick: pickArb,
+      }),
+    }),
+  }
+)
+
+// A later version of a list replaces an altered copy, and a later message
+// brings back a lost one, so in generated histories a corruption often
+// mends itself before any check. Every run starts with each kind done once
+// everything has arrived.
+function settledThenCorrupted(kind: Corruption['kind']): DivergentStep[] {
+  return [
+    { kind: 'write', write: { kind: 'create' } },
+    { kind: 'deliver', pick: 0 },
+    { kind: 'deliver', pick: 0 },
+    { kind: 'deliver', pick: 0 },
+    { kind: 'deliver', pick: 0 },
+    { kind: 'corrupt', corruption: { kind, pick: 0 } },
+  ]
+}
+
 function picked<T>(items: T[], pick: number): T | undefined {
   if (items.length === 0) {
     return undefined
@@ -206,6 +252,56 @@ function happen(client: SimClient, workspaceId: string, event: Event): void {
   }
 }
 
+async function runStep(
+  client: SimClient,
+  workspaceId: string,
+  history: ServerHistory,
+  step: Step
+): Promise<void> {
+  if (step.kind === 'together') {
+    for (const event of step.events) {
+      happen(client, workspaceId, event)
+    }
+  } else if (step.kind === 'write') {
+    await write(client, workspaceId, history, step.write)
+  } else if (step.kind === 'crash') {
+    await client.crash()
+  } else if (step.kind === 'crashSoon') {
+    client.armCrash(step.after)
+  } else {
+    happen(client, workspaceId, step)
+  }
+  await client.transport.quiet()
+  if (client.struck) {
+    await client.finishCrash()
+    await client.transport.quiet()
+  }
+}
+
+// Changes the device's server copy of a list behind the sync engine's back
+function corrupt(
+  client: SimClient,
+  scope: Scope,
+  corruption: Corruption
+): void {
+  const list = picked(listsHeld(client, scope), corruption.pick)
+  if (list) {
+    client.run(() => {
+      const pool = client.app.pool
+      if (corruption.kind === 'alter') {
+        pool.set({ ...list, name: `${list.name} (corrupted)` }, { scope })
+      } else if (corruption.kind === 'lose') {
+        pool.remove('taskList', list.id)
+      } else {
+        pool.set(
+          { ...list, id: crypto.randomUUID(), name: 'Made up' },
+          { scope }
+        )
+      }
+    })
+  }
+}
+
 function listsHeld(client: SimClient, scope: Scope): PoolTaskList[] {
   return client.app.pool
     .serverObjectsIn(scope)
@@ -265,6 +361,15 @@ async function settleNetwork(client: SimClient): Promise<void> {
   }
 }
 
+// The user comes back to the app once the network has settled, with any
+// crash still armed disarmed, so it can't strike in the middle of the checks
+async function comeBack(client: SimClient): Promise<void> {
+  await settleNetwork(client)
+  client.disarm()
+  hideAndShow()
+  await settleNetwork(client)
+}
+
 function byKey(objects: PoolObject[]): string[] {
   return objects.map((object) => JSON.stringify(object)).sort()
 }
@@ -294,34 +399,13 @@ describe('generated reads against the real server', () => {
 
             for (const step of steps) {
               debug(`step ${JSON.stringify(step)}`)
-              if (step.kind === 'together') {
-                for (const event of step.events) {
-                  happen(client, workspaceId, event)
-                }
-              } else if (step.kind === 'write') {
-                await write(client, workspaceId, history, step.write)
-              } else if (step.kind === 'crash') {
-                await client.crash()
-              } else if (step.kind === 'crashSoon') {
-                client.armCrash(step.after)
-              } else {
-                happen(client, workspaceId, step)
-              }
-              await client.transport.quiet()
-              if (client.struck) {
-                await client.finishCrash()
-                await client.transport.quiet()
-              }
+              await runStep(client, workspaceId, history, step)
               expectForward(client, scope, history, held)
             }
 
             // Coming back to the app catches up on whatever was lost
             debug('phase: catch up')
-            await settleNetwork(client)
-            // A crash still armed would strike in the middle of the checks
-            client.disarm()
-            hideAndShow()
-            await settleNetwork(client)
+            await comeBack(client)
             expectForward(client, scope, history, held)
             await expectServerState(client, user, scope)
 
@@ -334,13 +418,50 @@ describe('generated reads against the real server', () => {
             await expectServerState(client, user, scope)
           }
         ),
+        { ...RUN_OPTIONS, examples: [[STALE_REPLAY]] }
+      )
+    },
+    RUNS * RUN_TIMEOUT_MS * 2
+  )
+
+  it(
+    "[SYNC-G-313 property] [SYNC-G-319 property] finds any way its copy came to differ from the server's and repairs it, and finds none where there is none",
+    async () => {
+      await fc.assert(
+        fc.asyncProperty(
+          fc.array(divergentStepArb, { maxLength: 25 }),
+          async (steps) => {
+            const { user, workspaceId } = await signUp()
+            const scope = Scope.workspace(workspaceId)
+            const client = await SimClient.start(user)
+            const history = new ServerHistory()
+
+            for (const step of steps) {
+              debug(`step ${JSON.stringify(step)}`)
+              if (step.kind === 'corrupt') {
+                corrupt(client, scope, step.corruption)
+              } else {
+                await runStep(client, workspaceId, history, step)
+              }
+            }
+
+            debug('phase: check')
+            await comeBack(client)
+            client.run(() => client.app.websocket.verifyWorkspace())
+            await settleNetwork(client)
+            await expectServerState(client, user, scope)
+            if (!steps.some((step) => step.kind === 'corrupt')) {
+              expect(
+                client
+                  .reports()
+                  .filter((report) => report.kind === 'divergence')
+              ).toEqual([])
+            }
+          }
+        ),
         {
-          numRuns: RUNS,
-          examples: [[STALE_REPLAY]],
-          timeout: RUN_TIMEOUT_MS,
-          seed: process.env.SIM_SEED ? Number(process.env.SIM_SEED) : undefined,
-          path: process.env.SIM_PATH,
-          endOnFailure: process.env.SIM_SHRINK === '0',
+          ...RUN_OPTIONS,
+          examples: CORRUPTIONS.map((kind) => [settledThenCorrupted(kind)]),
         }
       )
     },
