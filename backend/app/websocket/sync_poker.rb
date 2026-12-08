@@ -10,27 +10,25 @@ module Websocket
     CHANNEL = "sync_changes"
     DEBOUNCE = 0.05
 
+    # Scopes poked within the current debounce
+    @pending = Set.new
+
     class << self
-      def poke(scope, connections = ConnectionManager.instance)
-        if pending.add?(scope)
+      def poke(scope, connections)
+        if @pending.add?(scope)
           Async do |task|
             task.sleep(DEBOUNCE)
-            pending.delete(scope)
+            @pending.delete(scope)
             deliver(scope, connections)
           end
         end
       end
 
-      def deliver(scope, connections = ConnectionManager.instance)
+      def deliver(scope, connections)
+        # evilution:equivalent: each connection pulls on its own, in any order
         connections.pullers_for(scope).each do |connection_id|
           PullDelivery.poke(connections, connection_id, scope)
         end
-      end
-
-      private
-
-      def pending
-        @_pending ||= Set.new
       end
     end
   end

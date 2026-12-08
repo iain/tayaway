@@ -25,7 +25,7 @@ module Websocket
         loop do
           listen_once(connections)
         rescue StandardError => e
-          APP_LOGGER.error { "[Listener] Error: #{e.class}: #{e.message}\n#{e.backtrace&.first(5)&.join("\n")}" }
+          APP_LOGGER.error { "[Listener] Error: #{e.class}: #{e}\n#{e.backtrace&.first(5)&.join("\n")}" }
           APP_LOGGER.info { "[Listener] Retrying in #{RETRY_DELAY}s" }
           Async::Task.current.sleep(RETRY_DELAY)
         end

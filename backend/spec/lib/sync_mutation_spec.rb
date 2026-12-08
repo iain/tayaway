@@ -41,6 +41,19 @@ RSpec.describe SyncMutation do
     DB[:sync_clients].where(client_id: client_id).get(:last_mutation_id)
   end
 
+  # Rack bodies register callbacks on close, such as releasing a
+  # connection; reading the body to store it must not skip them
+  it "closes the route's body once it has read it" do
+    body = ["{", "}"]
+    closed = false
+    body.define_singleton_method(:close) { closed = true }
+
+    answer([200, {}, body])
+
+    expect(closed).to be(true)
+    expect(DB[:sync_mutation_outcomes].where(client_id: client_id).get(:response_body)).to eq("{}")
+  end
+
   describe "which answers settle a mutation" do
     [[200, "applied"], [299, "applied"], [400, "rejected"], [499, "rejected"]].each do |status, outcome|
       it "records #{status} as #{outcome}" do

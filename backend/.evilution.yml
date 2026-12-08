@@ -58,6 +58,7 @@ spec_mappings:
   lib/findable.rb:
     - spec/lib/findable_spec.rb
   app/websocket/sync_poker.rb:
+    - spec/websocket/sync_poker_spec.rb
     - spec/websocket/listener_spec.rb
     - spec/websocket/pull_delivery_spec.rb
   app/websocket/listener.rb:
@@ -66,6 +67,7 @@ spec_mappings:
     - spec/websocket/message_handler_spec.rb
   app/websocket/connection_manager.rb:
     - spec/websocket/connection_manager_spec.rb
+    - spec/websocket/pull_delivery_spec.rb
   app/websocket/keepalive.rb:
     - spec/websocket/keepalive_spec.rb
 # Not mapped: app/websocket/shutdown.rb is a signal-handling hook with no
