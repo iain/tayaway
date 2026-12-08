@@ -193,6 +193,8 @@ type Edit = {
   shownIn(lists: PoolTaskList[]): boolean
   carriedBy(commands: StoredCommand[]): boolean
   accept(): void
+  // Checks how the stored command records the edit
+  recordedIn?(commands: StoredCommand[]): void
 }
 
 // User actions run as a tap does: the app takes them at once and settles
@@ -217,6 +219,7 @@ function act(
   } else if (step.kind === 'rename') {
     const list = picked(taskLists(client, workspaceId), step.pick)
     if (list) {
+      const seen = list.name
       void app.taskLists.updateTaskList(list.id, step.name)
       return {
         shownIn: (lists) =>
@@ -229,6 +232,19 @@ function act(
               bodyOf(command).name === step.name
           ),
         accept: () => model.set(list.id, stored(step.name)),
+        // SYNC-G-408: as a named intent, with the name the user saw
+        recordedIn: (commands) => {
+          const command = commands.find(
+            (candidate) =>
+              candidate.path === `/task-lists/${list.id}` &&
+              bodyOf(candidate).name === step.name
+          )
+          expect(command?.optimistic).toMatchObject({
+            kind: 'update',
+            intent: { name: 'taskList.update', args: { name: step.name } },
+            base: { name: seen },
+          })
+        },
       }
     }
   } else if (step.kind === 'delete') {
@@ -305,6 +321,9 @@ async function run(
     edit = client.run(() => act(client, model, workspaceId, step))
   }
   await client.transport.quiet()
+  if (edit?.recordedIn && !client.struck) {
+    edit.recordedIn(await client.storedCommands())
+  }
   await settle(client, workspaceId, edit)
 }
 
@@ -340,7 +359,7 @@ function shown(client: SimClient, workspaceId: string): Model {
 
 describe('generated histories against the real server', () => {
   it(
-    '[SYNC-G-101 property] [SYNC-G-114 property] [SYNC-G-202 property] [SYNC-G-305 property] [SYNC-G-315 property] [SYNC-G-316 property] [SYNC-G-319 property] [SYNC-G-320 property] [SYNC-G-402 property] [SYNC-G-404 property] keeps every accepted edit and shows it throughout, whatever its size, wherever the app crashes and however its requests overlap, and loads the same state however it syncs',
+    '[SYNC-G-101 property] [SYNC-G-114 property] [SYNC-G-202 property] [SYNC-G-305 property] [SYNC-G-315 property] [SYNC-G-316 property] [SYNC-G-319 property] [SYNC-G-320 property] [SYNC-G-402 property] [SYNC-G-404 property] [SYNC-G-408 property] keeps every accepted edit and shows it throughout, whatever its size, wherever the app crashes and however its requests overlap, and loads the same state however it syncs',
     async () => {
       await fc.assert(
         fc.asyncProperty(

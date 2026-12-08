@@ -222,6 +222,14 @@ export class SimClient {
     return [...this.reportsSent, ...(JSON.parse(stored) as SentReport[])]
   }
 
+  // The commands this start of the app has stored
+  async storedCommands(): Promise<StoredCommand[]> {
+    return this.run(async () => {
+      const { getPendingCommands } = await import('@/api/commandDb')
+      return getPendingCommands()
+    })
+  }
+
   // What the user sees: every object with its pending changes applied
   localState(): PoolObject[] {
     const pool = this.app.pool

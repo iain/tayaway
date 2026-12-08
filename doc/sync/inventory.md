@@ -62,7 +62,7 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-G-405 | Believed met | Mutation model | 5 | Intent `apply` functions are pure; IDs come from their arguments |
 | SYNC-G-406 | Believed met | Mutation model | 5 | The only server-assigned values screens show for objects the user can create are task items' added and completed times, which say "not saved yet" until confirmed; other optimistic creates show only values the user chose |
 | SYNC-G-407 | Believed met | Cursor and confirmation | 1, 5 | A late confirmation pulls the scope again; a second wait ends the pending state with a warning |
-| SYNC-G-408 | Believed met | Mutation model | 1, 5 | Updates record an intent name, arguments and the touched fields as the user saw them, stored with the command |
+| SYNC-G-408 | Believed met | Mutation model | 1, 3, 5 | Updates record an intent name, arguments and the touched fields as the user saw them, stored with the command. The history simulation checks every stored rename for its intent and the name the user saw, through crashes and overlapping requests. |
 | SYNC-G-501 | Believed met | Concurrency | 3, 5 | Every registry entry declares its merge rules by name (`MergeRules`): last writer wins per field, deletion wins, and field groups; a spec checks them all |
 | SYNC-G-502 | Believed met | Concurrency | 1 | Event edits send only changed fields and the server leaves the rest; other forms send what their callers set. A property sends two members' edits of random field subsets in random order through the events route, and every field ends with the value last sent for it |
 | SYNC-G-503 | Believed met | Concurrency | none | Collection members are separate objects with client IDs |
