@@ -192,6 +192,10 @@ export class SimClient {
     })
   }
 
+  disarm(): void {
+    this.crashPoints.disarm()
+  }
+
   get armed(): boolean {
     return this.crashPoints.armed
   }

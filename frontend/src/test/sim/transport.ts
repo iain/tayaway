@@ -21,8 +21,8 @@ export type Delivery = {
 // Real time with nothing new from the server before the transport counts as
 // quiet: the push a write causes follows its response by a few milliseconds
 const QUIET_MS = 40
-// Longest the transport waits for the answer to a pull before calling it
-// quiet anyway
+// Longest the transport waits for the answer to a pull, or the push a write
+// that bypassed it causes, before calling it quiet anyway
 const PULL_ANSWER_MS = 3_000
 
 const NEVER = new Promise<never>(() => {})
@@ -43,6 +43,7 @@ export class Transport {
   private inFlight = 0
   private pullsUnanswered = 0
   private lastPull = 0
+  private pushExpectedAt = 0
   private lastArrival = Date.now()
   private dead = false
   private writesBlocked: boolean
@@ -67,6 +68,12 @@ export class Transport {
   get pending(): Delivery[] {
     const socketHeads = this.sockets.flatMap((socket) => socket.head ?? [])
     return [...this.responses, ...socketHeads]
+  }
+
+  // Every sync message but a reset that an open socket has delivered, to
+  // deliver again, as a server that sends a change twice, or late, would
+  get replayable(): Delivery[] {
+    return this.sockets.flatMap((socket) => socket.replayable)
   }
 
   // Stops all traffic for good, as a crash or reload does: nothing more is
@@ -94,6 +101,7 @@ export class Transport {
     } while (
       this.inFlight > 0 ||
       this.awaitingPull() ||
+      this.awaitingPush() ||
       Date.now() - this.lastArrival < QUIET_MS
     )
   }
@@ -114,6 +122,19 @@ export class Transport {
 
   answered(): void {
     this.pullsUnanswered = Math.max(0, this.pullsUnanswered - 1)
+    this.pushExpectedAt = 0
+  }
+
+  // A write made past this transport, by another device: its push is on
+  // its way to any socket that is open
+  expectPush(): void {
+    if (this.sockets.some((socket) => socket.open)) {
+      this.pushExpectedAt = Date.now()
+    }
+  }
+
+  private awaitingPush(): boolean {
+    return Date.now() - this.pushExpectedAt < PULL_ANSWER_MS
   }
 
   private awaitingPull(): boolean {
@@ -269,6 +290,7 @@ export class SimSocket {
   private transport: Transport
   private real: WebSocket
   private events: Delivery[] = []
+  private delivered: Delivery[] = []
   private closed = false
 
   constructor(transport: Transport, url: string) {
@@ -297,15 +319,51 @@ export class SimSocket {
     this.real.onerror = () => {}
     this.real.onmessage = (event: MessageEvent) => {
       const data = String(event.data)
-      if (data.startsWith('{"type":"sync"')) {
+      const sync = data.startsWith('{"type":"sync"')
+      if (sync) {
         this.transport.answered()
       }
-      this.hold(`message ${data.slice(0, 60)}`, () => {
-        this.onmessage?.(new MessageEvent('message', { data }))
+      const label = `message ${data.slice(0, 60)}`
+      // Browsers drop a message that arrives once the page closed the socket
+      const dispatch = () => {
+        if (this.readyState === SimSocket.OPEN) {
+          this.onmessage?.(new MessageEvent('message', { data }))
+        }
+      }
+      this.hold(label, () => {
+        dispatch()
+        // A reset answers a pull from a cursor the server can't serve, and
+        // this server never sends one again: it sends each connection's
+        // messages in order and only once, so a reset can't come late
+        if (sync && !data.includes('"reset":true')) {
+          this.delivered.push(this.replayOf(label, dispatch))
+        }
       })
     }
     this.real.onclose = (event: CloseEvent) => {
       this.hold('close', () => this.deliverClose(event.code, event.reason))
+    }
+  }
+
+  get open(): boolean {
+    return !this.closed && this.real.readyState === RealWebSocket.OPEN
+  }
+
+  get replayable(): Delivery[] {
+    if (this.readyState === SimSocket.OPEN) {
+      return this.delivered
+    }
+    return []
+  }
+
+  private replayOf(label: string, dispatch: () => void): Delivery {
+    return {
+      label: `socket replay ${label}`,
+      deliver: () => {
+        debug(`replay socket ${label}`)
+        this.transport.within(dispatch)
+      },
+      drop: () => {},
     }
   }
 
