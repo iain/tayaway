@@ -17,6 +17,8 @@ const RUNS = Number(process.env.SIM_RUNS ?? 15)
 // A run taking longer has hung; fast-check counts that as a failure
 const RUN_TIMEOUT_MS = 20_000
 const POOL_CACHE = 'tayaway-pool-cache'
+// How long an edit may take to show once the network is quiet
+const EDIT_SHOWN_MS = 1_000
 
 // What the network and the app's own triggers do, which may happen at once
 type Event =
@@ -321,10 +323,31 @@ async function run(
     edit = client.run(() => act(client, model, workspaceId, step))
   }
   await client.transport.quiet()
+  if (edit) {
+    await taken(client, workspaceId, edit)
+  }
   if (edit?.recordedIn && !client.struck) {
     edit.recordedIn(await client.storedCommands())
   }
   await settle(client, workspaceId, edit)
+}
+
+// The network going quiet doesn't mean the app has stored the edit: under
+// load that can take a few milliseconds more. Waits until it shows or an
+// armed crash strikes, or long enough that the check after the step fails.
+async function taken(
+  client: SimClient,
+  workspaceId: string,
+  edit: Edit
+): Promise<void> {
+  const started = Date.now()
+  while (
+    !client.struck &&
+    !edit.shownIn(taskLists(client, workspaceId)) &&
+    Date.now() - started < EDIT_SHOWN_MS
+  ) {
+    await new Promise((resolve) => setTimeout(resolve, 5))
+  }
 }
 
 // Restarts the app if an armed crash struck, and takes in the step's edit
