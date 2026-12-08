@@ -54,7 +54,7 @@ What happened in each, and why it sometimes differs from the plan, is in [findin
 
 ### Still open
 
-- **Phase E, retiring the timestamp path.** Needs a separate deploy once the fleet runs protocol 3 (doc/protocol-versioning.md): raise `ClientProtocol::MIN_SUPPORTED_VERSION` to 3, then remove `WorkspaceSync`'s timestamp catch-up, `OVERLAP`, broadcasts, the new-member bootstrap, `deleted_items` and `Idempotency` for queued routes. The `SYNC-G-302` known-gap test describes that old path and goes with it.
+- **Phase E, retiring the timestamp path:** done, folded into PR #644, since Sync Engine v2 ships as one deploy with a maintenance window (launch-notes.md). Protocol 3 is the minimum; the timestamp catch-up, `OVERLAP`, broadcasts and topics and the new-member bootstrap are gone.
 - **`SYNC-G-508` and `SYNC-S-014`:** no feature enforces a limit yet; a contested state is needed when one does.
 - **`SYNC-G-406`:** only task items mark server-assigned values as provisional.
 - **`SYNC-S-016`:** a deep link's event isn't loaded first.
