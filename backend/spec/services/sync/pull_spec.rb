@@ -310,12 +310,15 @@ RSpec.describe Sync::Pull do
     expect(pull(cursor, now: due - 1)[:reset]).to be(false)
   end
 
-  it "[SYNC-G-313] checksums the user's own scope too" do
+  it "[SYNC-G-313] checksums the user's own scope too, all but its notifications" do
     own = "user:#{user[:id]}"
+    TestFactories.notification(user: user, workspace: workspace)
+    objects = pull(nil, own)[:objects]
 
     message = call(scope: own, verify: true).value!
 
-    expect(message[:checksum]).to eq(Sync::Checksum.of(pull(nil, own)[:objects]))
+    expect(objects.map { |object| object[:objectType] }).to include("notification", "workspace", "member")
+    expect(message[:checksum]).to eq(Sync::Checksum.of(objects.reject { |object| object[:objectType] == "notification" }))
   end
 
   describe "[SYNC-G-403] the mutations a partial pull confirms" do

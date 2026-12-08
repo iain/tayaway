@@ -24,7 +24,9 @@ import {
   makeVote,
   makeWorkspace,
   makeMember,
+  makeNotification,
 } from '@/test/factories'
+import { checksumOf } from '@/api/checksum'
 
 // ---- WebSocket mock --------------------------------------------------------
 
@@ -1513,6 +1515,51 @@ describe('useWebSocketStore — pulling scopes', () => {
     })
   })
 
+  it("[SYNC-G-313] checks the user's own scope by all but its notifications, which the server sends only the newest of", async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await store.connect()
+    authenticate()
+    const workspace = makeWorkspace({ id: 'ws-1' })
+    const notification = makeNotification({ id: 'n-1' })
+    receive(
+      syncMessage({
+        scope: 'user:u1',
+        objects: [workspace, notification],
+        checksum: await checksumOf([workspace]),
+      })
+    )
+    await vi.waitFor(() => expect(store.getCursor('user:u1')).toBe('c1'))
+    // The check hashes with crypto.subtle, which settles on a later task
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(
+      useObjectPoolStore()
+        .serverObjectsIn(Scope.personal())
+        .map((object) => object.id)
+        .sort()
+    ).toEqual(['n-1', 'ws-1'])
+
+    expect(reporter.reportSyncEvent).not.toHaveBeenCalledWith(
+      'divergence',
+      expect.anything()
+    )
+
+    receive(
+      syncMessage({
+        scope: 'user:u1',
+        from: 'c1',
+        to: 'c2',
+        reset: false,
+        objects: [],
+        checksum: await checksumOf([workspace, notification]),
+      })
+    )
+    await vi.waitFor(() =>
+      expect(reporter.reportSyncEvent).toHaveBeenCalledWith('divergence', {
+        scopeKind: 'user',
+      })
+    )
+  })
+
   it('[SYNC-G-1102] reports a sync message it failed to handle, and keeps going', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     await store.connect()
@@ -2842,7 +2889,7 @@ describe('useWebSocketStore — while connected', () => {
     })
   })
 
-  it('[SYNC-G-313] verifies only the workspace, six hours after it last did', async () => {
+  it('[SYNC-G-313] verifies every scope it follows, six hours after it last did', async () => {
     const socket = await connected()
     const verified = () =>
       sentBy(socket, 'pull').filter((p) => p.verify === true)
@@ -2854,9 +2901,13 @@ describe('useWebSocketStore — while connected', () => {
       await vi.advanceTimersByTimeAsync(1_000)
     }
 
-    expect(verified().map((p) => p.scope)).toEqual(['workspace:ws-1'])
+    expect(
+      verified()
+        .map((p) => p.scope)
+        .sort()
+    ).toEqual(['user:u1', 'workspace:ws-1'])
     await vi.advanceTimersByTimeAsync(60_000)
-    expect(verified()).toHaveLength(1)
+    expect(verified()).toHaveLength(2)
   })
 
   it('[SYNC-G-313] does not move the verification on when it authenticates again', async () => {

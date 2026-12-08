@@ -67,8 +67,20 @@ module Sync
                       # evilution:equivalent: the message is a fresh hash
                       full(scope, cursor, state, membership, now).merge(resetCause: cause)
                     end
-          message[:checksum] = Checksum.of(snapshot(scope, membership)) if verify
+          message[:checksum] = Checksum.of(verified(scope, membership)) if verify
           message
+        end
+      end
+
+      # A scope's objects as the divergence check compares them (SYNC-G-313).
+      # The user's own scope leaves out its notifications: its snapshot has
+      # only the newest, and the inbox loads older ones into the client's
+      # copy, so the two never match on them.
+      def verified(scope, membership)
+        if membership
+          snapshot(scope, membership)
+        else
+          snapshot(scope, membership).reject { |object| object[:objectType] == "notification" }
         end
       end
 

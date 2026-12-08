@@ -61,6 +61,16 @@ RSpec.describe Sync::Pull do
     ]
   end
 
+  # What the divergence check covers: all of a scope, but the user's own
+  # scope's notifications
+  def verified_checksum(scope, objects)
+    if scope.start_with?("user:")
+      Sync::Checksum.of(objects.reject { |object| object[:objectType] == "notification" })
+    else
+      Sync::Checksum.of(objects)
+    end
+  end
+
   def expect_catch_up_to_match_reset(world, clients)
     fresh = reset_client(world)
     clients.each do |client|
@@ -70,7 +80,7 @@ RSpec.describe Sync::Pull do
         state = client[scope][:objects].merge(keyed(message[:objects]))
         message[:deleted].each { |deletion| state.delete([deletion[:objectType], deletion[:id]]) }
         expect(state).to eq(fresh[scope][:objects])
-        expect(Sync::Checksum.of(state.values)).to eq(message[:checksum])
+        expect(verified_checksum(scope, state.values)).to eq(message[:checksum])
       end
     end
   end
@@ -96,7 +106,7 @@ RSpec.describe Sync::Pull do
                   caught_up(held[:objects], message)
                 end
         expect(state).to eq(fresh[scope][:objects])
-        expect(Sync::Checksum.of(state.values)).to eq(message[:checksum])
+        expect(verified_checksum(scope, state.values)).to eq(message[:checksum])
       end
     end
 
@@ -243,7 +253,7 @@ RSpec.describe Sync::Pull do
         expect(message[:reset]).to be(false)
         state = caught_up(client[:objects], message)
         expect(state).to eq(fresh)
-        expect(Sync::Checksum.of(state.values)).to eq(message[:checksum])
+        expect(verified_checksum(user_scope, state.values)).to eq(message[:checksum])
       end
 
       member = !viewer_membership(world).nil?

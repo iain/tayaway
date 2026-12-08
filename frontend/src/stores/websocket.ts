@@ -173,7 +173,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
   ): Promise<void> {
     const pool = useObjectPoolStore()
     if (pool.hasUnconfirmedWork()) return
-    const local = await checksumOf(pool.serverObjectsIn(scope))
+    const local = await checksumOf(verifiedObjectsIn(scope))
     if (local !== checksum) {
       // Stryker disable next-line CallExpression: logging only
       console.warn(
@@ -183,6 +183,18 @@ export const useWebSocketStore = defineStore('websocket', () => {
       reportSyncEvent('divergence', { scopeKind: serverScope.split(':')[0]! })
       cursors.delete(serverScope)
       pull(serverScope)
+    }
+  }
+
+  // The scope's objects as the server's checksum covers them. The personal
+  // scope's checksum leaves notifications out: the pool keeps older ones
+  // the inbox loaded, beyond the window a sync message holds (SYNC-G-313).
+  function verifiedObjectsIn(scope: Scope): PoolObject[] {
+    const objects = useObjectPoolStore().serverObjectsIn(scope)
+    if (Scope.isPersonal(scope)) {
+      return objects.filter((object) => object.objectType !== 'notification')
+    } else {
+      return objects
     }
   }
 
@@ -223,7 +235,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     const verify = Date.now() - lastVerifyAt >= VERIFY_INTERVAL_MS
     if (verify) lastVerifyAt = Date.now()
     for (const scope of followedScopes()) {
-      pull(scope, verify && scope.startsWith('workspace:'))
+      pull(scope, verify)
     }
   }
 
