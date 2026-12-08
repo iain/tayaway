@@ -36,6 +36,17 @@ RSpec.describe Sync::ForceReset do
     expect(cursors.map { |scope, cursor| reset?(scope, cursor) }).to eq([true, true])
   end
 
+  it "[SYNC-G-1108] resets a client once: the cursor its reset gave pulls normally" do
+    scope = "workspace:#{workspace[:id]}"
+    cursor = cursor_for(scope)
+    described_class.everyone
+
+    reset = Sync::Pull.call(scope: scope, cursor: cursor, user_id: user[:id], client_id: nil, verify: false).value!
+
+    expect(reset[:reset]).to be(true)
+    expect(reset?(scope, reset[:to])).to be(false)
+  end
+
   it "makes every client reset" do
     scope = "workspace:#{workspace[:id]}"
     cursor = cursor_for(scope)

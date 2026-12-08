@@ -40,3 +40,34 @@ spec_mappings:
   app/services/attendances/upsert.rb:
     - spec/services/attendances/upsert_spec.rb
     - spec/routes/attendances_spec.rb
+  app/services/sync/checksum.rb:
+    - spec/services/sync/checksum_spec.rb
+    - spec/services/sync/pull_spec.rb
+  app/services/sync/compact_change_log.rb:
+    - spec/services/sync/compact_change_log_spec.rb
+    - spec/services/maintenance/prune_expired_spec.rb
+  app/services/sync/personal_sync.rb:
+    - spec/services/sync/personal_sync_spec.rb
+  app/services/sync/workspace_sync.rb:
+    - spec/services/sync/workspace_sync_spec.rb
+  app/services/sync/prioritize.rb:
+    - spec/websocket/pull_delivery_spec.rb
+  lib/sync_overwrites.rb:
+    - spec/lib/sync_overwrites_spec.rb
+    - spec/routes/sync_overwrites_property_spec.rb
+  lib/findable.rb:
+    - spec/lib/findable_spec.rb
+  app/websocket/sync_poker.rb:
+    - spec/websocket/listener_spec.rb
+    - spec/websocket/pull_delivery_spec.rb
+  app/websocket/listener.rb:
+    - spec/websocket/listener_spec.rb
+  app/websocket/message_handler.rb:
+    - spec/websocket/message_handler_spec.rb
+  app/websocket/connection_manager.rb:
+    - spec/websocket/connection_manager_spec.rb
+  app/websocket/keepalive.rb:
+    - spec/websocket/keepalive_spec.rb
+# Not mapped: app/websocket/shutdown.rb is a signal-handling hook with no
+# sync logic; lib/many_findable.rb has no spec of its own and is exercised
+# through the routes.

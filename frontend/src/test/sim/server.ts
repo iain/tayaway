@@ -27,11 +27,12 @@ export async function api<T>(
   user: SimUser,
   method: string,
   path: string,
-  body?: unknown
+  body?: unknown,
+  headers: Record<string, string> = {}
 ): Promise<T> {
   const response = await realFetch(`${SIM_SERVER}/api${path}`, {
     method,
-    headers: { ...API_HEADERS, Cookie: user.cookie },
+    headers: { ...API_HEADERS, Cookie: user.cookie, ...headers },
     body: body === undefined ? undefined : JSON.stringify(body),
   })
   if (!response.ok) {
