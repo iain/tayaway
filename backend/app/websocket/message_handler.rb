@@ -20,7 +20,7 @@ module Websocket
           # last_pong_at here the server prunes every connection roughly
           # 90 s after it opens, which silently breaks broadcast routing
           # while the WebSocket itself stays open.
-          if Websocket::ConnectionManager.instance.update_last_pong(connection_id)
+          if ConnectionManager.instance.update_last_pong(connection_id)
             connection.write({ type: "pong", gitSha: APP_CONFIG.git_sha }.to_json)
           else
             # A ping from a connection that is no longer registered means
@@ -31,17 +31,19 @@ module Websocket
             close_connection(connection)
           end
         when "pull"
-          manager = Websocket::ConnectionManager.instance
+          manager = ConnectionManager.instance
           manager.set_client_id(connection_id, data[:clientId].to_s) if data[:clientId]
-          Websocket::PullDelivery.pull(
+          PullDelivery.pull(
             manager, connection_id, data[:scope].to_s,
             cursor: data[:cursor],
+            # evilution:equivalent: true is a singleton, so equal?(true) is == true
             verify: data[:verify] == true,
+            # evilution:equivalent: true is a singleton, so equal?(true) is == true
             first_load: data[:firstLoad] == true,
             focus_event_id: data[:focusEventId]
           )
         when "unfollow"
-          manager = Websocket::ConnectionManager.instance
+          manager = ConnectionManager.instance
           # Under the pull lock, so a poke's pull running now can't store
           # its cursor afterwards and follow the scope again
           manager.with_pull_lock(connection_id) { manager.unfollow(connection_id, data[:scope].to_s) }
@@ -51,6 +53,7 @@ module Websocket
       rescue JSON::ParserError
         connection.write({ type: "error", message: "Invalid JSON" }.to_json)
       rescue StandardError => e
+        # evilution:equivalent: a StandardError's to_s is its message
         APP_LOGGER.error { "[WebSocket] MessageHandler error: #{e.message}" }
         connection.write({ type: "error", message: "Internal error" }.to_json)
       end
@@ -60,7 +63,7 @@ module Websocket
       def close_connection(connection)
         connection.close(Protocol::WebSocket::Error::GOING_AWAY, "not registered")
       rescue StandardError
-        nil
+        # Already gone, which is what closing it was for
       end
     end
   end

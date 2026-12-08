@@ -38,12 +38,13 @@ RSpec.describe Websocket::MessageHandler do
 
   describe ".handle" do
     context "when message type is ping" do
-      it "writes a pong response" do
+      it "writes a pong response, with the server's version" do
         allow(Websocket::ConnectionManager.instance).to receive(:update_last_pong).and_return(true)
+        allow(APP_CONFIG).to receive(:git_sha).and_return("abc123")
 
         described_class.handle(connection, connection_id, user_id, { type: "ping" }.to_json)
 
-        expect(answers).to eq([{ type: "pong", gitSha: APP_CONFIG.git_sha }])
+        expect(answers).to eq([{ type: "pong", gitSha: "abc123" }])
       end
 
       it "treats the inbound ping as the liveness signal and bumps last_pong_at" do
@@ -110,6 +111,20 @@ RSpec.describe Websocket::MessageHandler do
         )
       end
 
+      it "tells verifying apart from a first load" do
+        described_class.handle(connection, connection_id, user_id, { type: "pull", scope: "personal", verify: true }.to_json)
+
+        expect(Websocket::PullDelivery).to have_received(:pull).with(
+          anything, anything, anything, hash_including(verify: true, first_load: false)
+        )
+      end
+
+      it "hands a pull without a scope on, for the delivery to refuse" do
+        described_class.handle(connection, connection_id, user_id, { type: "pull" }.to_json)
+
+        expect(Websocket::PullDelivery).to have_received(:pull).with(anything, anything, "", anything)
+      end
+
       it "pulls a scope given as something other than a string by its text" do
         described_class.handle(connection, connection_id, user_id, { type: "pull", scope: 42 }.to_json)
 
@@ -126,11 +141,21 @@ RSpec.describe Websocket::MessageHandler do
         expect(manager).to have_received(:set_client_id).with(connection_id, client)
       end
 
+      it "remembers a client given as something other than a string by its text" do
+        manager = Websocket::ConnectionManager.instance
+        allow(manager).to receive(:set_client_id)
+
+        described_class.handle(connection, connection_id, user_id, { type: "pull", scope: "personal", clientId: 42 }.to_json)
+
+        expect(manager).to have_received(:set_client_id).with(connection_id, "42")
+      end
+
       it "leaves the client alone when the pull names none" do
         manager = Websocket::ConnectionManager.instance
         allow(manager).to receive(:set_client_id)
 
         described_class.handle(connection, connection_id, user_id, { type: "pull", scope: "personal" }.to_json)
+        described_class.handle(connection, connection_id, user_id, { type: "pull", scope: "personal", clientId: nil }.to_json)
 
         expect(manager).not_to have_received(:set_client_id)
       end
@@ -173,12 +198,55 @@ RSpec.describe Websocket::MessageHandler do
       end
     end
 
+    it "unfollows a scope given as something other than a string by its text" do
+      manager = Websocket::ConnectionManager.instance
+      registered = manager.register(connection, user_id, nil, protocol_version: 3)
+      allow(manager).to receive(:unfollow)
+
+      described_class.handle(connection, registered, user_id, { type: "unfollow", scope: 42 }.to_json)
+      described_class.handle(connection, registered, user_id, { type: "unfollow" }.to_json)
+
+      expect(manager).to have_received(:unfollow).with(registered, "42")
+      expect(manager).to have_received(:unfollow).with(registered, "")
+      expect(connection.written).to be_empty
+    ensure
+      manager.unregister(registered)
+    end
+
+    it "answers a message without a type as unknown" do
+      described_class.handle(connection, connection_id, user_id, {}.to_json)
+
+      expect(answers).to eq([{ type: "error", message: "Unknown message type" }])
+    end
+
     context "when message type is unknown" do
       it "writes an error response" do
         described_class.handle(connection, connection_id, user_id, { type: "unknown" }.to_json)
 
         expect(answers).to eq([{ type: "error", message: "Unknown message type" }])
       end
+    end
+
+    # Async::Stop is how a fiber is cancelled; swallowing it would keep a
+    # closing connection's handler running
+    it "lets an exception that isn't an error through" do
+      allow(Websocket::PullDelivery).to receive(:pull).and_raise(Async::Stop)
+
+      expect do
+        described_class.handle(connection, connection_id, user_id, { type: "pull", scope: "personal" }.to_json)
+      end.to raise_error(Async::Stop)
+    end
+
+    it "lets an exception that isn't an error through while closing" do
+      allow(connection).to receive(:close).and_raise(Async::Stop)
+
+      expect do
+        described_class.handle(connection, connection_id, user_id, { type: "ping" }.to_json)
+      end.to raise_error(Async::Stop)
+    end
+
+    it "keeps its helpers private" do
+      expect(described_class).not_to respond_to(:close_connection)
     end
 
     it "answers a message that isn't JSON with an error" do

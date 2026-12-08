@@ -29,7 +29,100 @@ RSpec.describe Websocket::Keepalive do
       allow(APP_LOGGER).to receive(:error)
 
       expect { described_class.tick(manager) }.not_to raise_error
-      expect(APP_LOGGER).to have_received(:error)
+      expect(APP_LOGGER).to have_received(:error) do |&block|
+        expect(block.call).to eq("[Keepalive] Error during ping: boom")
+      end
+    end
+
+    # Async::Stop is how the worker cancels this fiber on shutdown
+    it "lets an exception that isn't an error through" do
+      allow(manager).to receive(:ping_all).and_raise(Async::Stop)
+
+      expect { described_class.tick(manager) }.to raise_error(Async::Stop)
+    end
+
+    it "logs how many connections it pruned" do
+      allow(manager).to receive(:ping_all).and_return(1)
+      allow(APP_LOGGER).to receive(:debug)
+
+      described_class.tick(manager)
+
+      expect(APP_LOGGER).to have_received(:debug) do |&block|
+        expect(block.call).to eq("[Keepalive] Pruned 1 stale connections")
+      end
+    end
+
+    it "logs nothing when it pruned none" do
+      allow(manager).to receive(:ping_all).and_return(0)
+      allow(APP_LOGGER).to receive(:debug)
+
+      described_class.tick(manager)
+
+      expect(APP_LOGGER).not_to have_received(:debug)
+    end
+
+    it "pings the worker's connections by default" do
+      allow(Websocket::ConnectionManager.instance).to receive(:ping_all).and_return(0)
+
+      described_class.tick
+
+      expect(Websocket::ConnectionManager.instance).to have_received(:ping_all)
+    end
+  end
+
+  describe ".run" do
+    let(:manager) { instance_double(Websocket::ConnectionManager, ping_all: 0) }
+    let(:task) { instance_double(Async::Task) }
+
+    # Lets the loop sleep `times` times, then ends it: `loop` stops on
+    # StopIteration
+    def sleep_times(times)
+      slept = 0
+      allow(Async::Task).to receive(:current).and_return(task)
+      allow(task).to receive(:sleep) do
+        slept += 1
+        raise StopIteration if slept > times
+      end
+    end
+
+    it "pings once per interval, after sleeping through it" do
+      steps = []
+      allow(Async::Task).to receive(:current).and_return(task)
+      # Each ends the loop after a few turns, so a loop missing the other
+      # fails instead of running forever
+      allow(task).to receive(:sleep) do |seconds|
+        steps << [:sleep, seconds]
+        raise StopIteration if steps.length > 4
+      end
+      allow(described_class).to receive(:tick) do |connections|
+        steps << [:tick, connections]
+        raise StopIteration if steps.length >= 4
+      end
+
+      described_class.run(connections: manager)
+
+      interval = described_class::PING_INTERVAL
+      expect(steps).to eq([[:sleep, interval], [:tick, manager], [:sleep, interval], [:tick, manager]])
+    end
+
+    it "says when it starts, with its timings" do
+      sleep_times(0)
+      allow(APP_LOGGER).to receive(:info)
+
+      described_class.run(connections: manager)
+
+      expect(APP_LOGGER).to have_received(:info) do |&block|
+        expect(block.call).to eq("[Keepalive] Started (interval=30s, idle_timeout=90s)")
+      end
+    end
+
+    it "pings the worker's connections by default" do
+      sleep_times(1)
+      allow(described_class).to receive(:tick)
+
+      described_class.run
+
+      expect(described_class).to have_received(:tick).with(Websocket::ConnectionManager.instance)
     end
   end
 end

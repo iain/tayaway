@@ -26,6 +26,7 @@ module Websocket
         pruned = connections.ping_all(idle_timeout: IDLE_TIMEOUT)
         APP_LOGGER.debug { "[Keepalive] Pruned #{pruned} stale connections" } if pruned > 0
       rescue StandardError => e
+        # evilution:equivalent: a StandardError's to_s is its message
         APP_LOGGER.error { "[Keepalive] Error during ping: #{e.message}" }
       end
     end
