@@ -21,7 +21,7 @@ Steps 1–4 are done; step 5, the coverage sweep, is under way. Done in it so fa
    - reviewer points 1, 3 and 5 per ID in the inventory's Meets column;
    - Playwright scenario tests, ~~S-022 first~~;
    - ~~check the personal scope's checksum too~~ (G-313 says per scope; only the workspace was checked);
-   - the open G-320 question (the simulation doesn't catch a reverted flush-cursor fix);
+   - ~~the open G-320 question~~ (the simulation reached the flush-cursor fix's window too rarely; a `leaveAndCrash` step reaches it);
    - ~~put `compact_change_log.rb` under evilution~~ (and thirteen other unmapped sync files).
 6. Roadmap tidy-up.
 7. Before launch: full `mise run ci`, full Stryker and evilution runs, `mise run sync:coverage`, PR description from `git diff main...HEAD`, runbook, announcement.
@@ -42,6 +42,7 @@ Steps 1–4 are done; step 5, the coverage sweep, is under way. Done in it so fa
 - **2026-12-08, equivalent mutants are written out of the code where possible, marked where not.** Per `test-framework.md`: idiomatic forms that leave no equivalent (`#{e}`, `single_value`, `cover?` on a named range, BigDecimal for digits), and a `# evilution:equivalent:` marker on a statement of its own otherwise. A timeout counts as killed in the report, but tests bound their loops so mutants fail fast.
 - **2026-12-08, the queue's guarantees get a model of their own.** The history simulation runs the real server but drives the queue only through task-list edits, and can't end a session, switch users or answer a request with a 401. A fast-check model of the queue with its real IndexedDB storage and a fake server that keeps mutation numbers as the real one does covers those, cheaply enough for the unit suite. The fake server is a second implementation of the numbering rule; `sync_mutation_property_spec.rb` checks the real one. Alternative: extend the simulation's transport with sessions and user switches, which would check both halves at once but at seconds per history.
 - **2026-12-08, the personal scope is verified without its notifications.** `SYNC-G-313` asks for a check per scope, but only workspaces were checked. A personal snapshot holds a window of the newest notifications, while the pool also keeps older ones the inbox loaded, so a checksum over everything would report divergence on every check after the inbox opened. Server and client both leave notifications out of the personal checksum; the user's own record and workspaces are still compared. Alternatives: send the snapshot's notification window with the checksum so the client can hash the same set (more protocol for objects that are append-only and read-state only), or keep verifying workspaces only (leaves the guarantee unmet for the personal scope).
+- **2026-12-08, `SYNC-G-320`'s flush window gets a narrow property, not a deterministic one.** Reverting the flush-cursor fix passed 200 random histories: the window needs a confirming message applied while a flush writes, then a crash before the next flush, and random steps rarely line up. A property built around it (a create, a few events, then leave-and-crash) catches the revert about once in 45 histories, so a default simulation run of 15 catches it about one time in three. The fix is pinned deterministically by its unit test in `poolPersistence.spec.ts`. Alternatives: a scripted simulation that holds the flush's transaction open while a message lands (needs a hook into fake-indexeddb's scheduling, and tests one interleaving only), or raising the property's runs (about 2s each).
 - **2026-12-08, full messages say why they reset (`resetCause`).** An extra field, so clients that ignore it are unaffected; the sync panel's diagnostics and the server log show it. Alternative: log the cause only on the server, which leaves a user's diagnostics unable to say why their device reloaded everything.
 
 ## Findings
@@ -70,7 +71,6 @@ Findings go in [findings.md](findings.md); this list only points at the ones fro
 - `SYNC-G-407` as a property: the history simulation's heal phase restarts the app, which empties its in-memory waits for confirmation, so a check that nothing still waits after healing passed with confirmation from sync messages disabled. It needs a check before that restart, or waits that survive it.
 - The full no-cache evilution run (all 22 files) left 69 survivors in `prioritize.rb`, `pull_delivery.rb`, `findable.rb` and `pull.rb`; each file has since been rerun to 0. A final full run before launch, then a full Stryker run.
 - The other Playwright scenarios, and a full e2e run to refresh `playwright.json` (S-022 shows Failing from a run before its fix).
-- The G-320 question.
 - Full `mise run ci`, `mise run sync:coverage`, and the PR description from `git diff main...HEAD`.
 
 ## Deploy runbook

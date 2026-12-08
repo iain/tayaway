@@ -41,6 +41,10 @@ type Step =
   // (a flush, a pull) is still running when the next comes
   | { kind: 'together'; events: Event[] }
   | { kind: 'crash' }
+  // SYNC-G-320: the user leaves while the sync messages on their way are
+  // applied, so the cache flush overlaps them, and the app dies once that
+  // flush is done but before the next
+  | { kind: 'leaveAndCrash' }
   // Arms a crash that strikes just before the app's next IndexedDB
   // transaction but `after`, in whatever step that comes
   | { kind: 'crashSoon'; after: number }
@@ -88,7 +92,7 @@ const eventArb: fc.Arbitrary<Event> = fc.oneof(
   { weight: 1, arbitrary: fc.constant({ kind: 'hide' as const }) }
 )
 
-const stepArb: fc.Arbitrary<Step> = fc.oneof(
+const editArb: fc.Arbitrary<Step> = fc.oneof(
   {
     weight: 3,
     arbitrary: fc.record({
@@ -110,7 +114,11 @@ const stepArb: fc.Arbitrary<Step> = fc.oneof(
       kind: fc.constant('delete' as const),
       pick: pickArb,
     }),
-  },
+  }
+)
+
+const stepArb: fc.Arbitrary<Step> = fc.oneof(
+  { weight: 6, arbitrary: editArb },
   { weight: 9, arbitrary: eventArb },
   {
     weight: 2,
@@ -315,6 +323,17 @@ async function run(
     if (converged) {
       expect(byKey(client.localState())).toEqual(before)
     }
+  } else if (step.kind === 'leaveAndCrash') {
+    hideAndShow()
+    const messages = client.transport.pending.filter((delivery) =>
+      delivery.label.startsWith('socket message')
+    )
+    for (const delivery of messages) {
+      delivery.deliver()
+    }
+    // Long enough for the flush to finish, not for the next one to start
+    await client.transport.quiet()
+    await client.crash()
   } else if (step.kind === 'crashSoon') {
     client.armCrash(step.after)
   } else if (step.kind === 'crashWhileStarting') {
@@ -380,76 +399,101 @@ function shown(client: SimClient, workspaceId: string): Model {
   )
 }
 
+// Runs the steps, checking after each, then checks that catching up and
+// loading everything agree and that the healed client holds what the
+// server holds
+async function checkHistory(steps: Step[]): Promise<void> {
+  const { user, workspaceId } = await signUp()
+  const scope = Scope.workspace(workspaceId)
+  const client = await SimClient.start(user)
+  const model: Model = new Map()
+
+  for (const step of steps) {
+    debug(`step ${JSON.stringify(step)}`)
+    await run(client, workspaceId, model, step)
+    // SYNC-G-202, SYNC-G-402, SYNC-G-404: whenever it is quiet,
+    // the app shows every edit the user made, whether or not
+    // its request has been answered or confirmed
+    expect(shown(client, workspaceId)).toEqual(model)
+  }
+  // A crash still armed strikes while the app catches up
+  if (client.armed) {
+    debug('phase: settle armed crash')
+    await client.transport.deliverAll()
+    await settle(client, workspaceId, null)
+  }
+
+  // SYNC-G-315: from the same server state and the same pending
+  // edits, catching up from the stored cursor and loading everything
+  // show the same thing. Writes are blocked so the server state holds.
+  debug('phase: catch up')
+  await client.crash({ blockWrites: true })
+  const caughtUp = byKey(client.localState())
+  debug('phase: load everything')
+  await client.crash({ blockWrites: true, forget: [POOL_CACHE] })
+  expect(byKey(client.localState())).toEqual(caughtUp)
+
+  // SYNC-G-101: once the network heals, every accepted edit is on the
+  // server, and the client holds what the server holds
+  debug('phase: heal')
+  await client.crash()
+  await client.transport.deliverAll()
+  expect(client.app.commandQueue.pendingCount).toBe(0)
+  // SYNC-G-114: every edit was valid, whatever its size or encoding
+  expect(client.app.commandQueue.rejections).toEqual([])
+  const server = await scopeState(user, scope)
+  const serverLists = new Map(
+    server
+      .filter((object) => object.objectType === 'taskList')
+      .map((list) => [list.id, (list as PoolTaskList).name])
+  )
+  expect(serverLists).toEqual(model)
+  expect(byKey(client.app.pool.serverObjectsIn(scope))).toEqual(byKey(server))
+  // SYNC-G-319: nothing in the history made the client's copy
+  // really differ from the server's, so no check found it did
+  expect(
+    client.reports().filter((report) => report.kind === 'divergence')
+  ).toEqual([])
+}
+
+const PROPERTY_OPTIONS = {
+  numRuns: RUNS,
+  timeout: RUN_TIMEOUT_MS,
+  seed: process.env.SIM_SEED ? Number(process.env.SIM_SEED) : undefined,
+  path: process.env.SIM_PATH,
+  endOnFailure: process.env.SIM_SHRINK === '0',
+}
+
+// SYNC-G-320: a create, so its temp copy waits to be flushed and its
+// confirmation is on its way, when the user leaves and the app dies after
+// the flush. Whether the confirmation lands during the flush depends on
+// timing: about one history in 45 reaches the window
+const leaveAfterCreateArb: fc.Arbitrary<Step[]> = fc
+  .tuple(nameArb, fc.array(eventArb, { maxLength: 3 }))
+  .map(([name, events]) => [
+    { kind: 'create' as const, name },
+    ...events,
+    { kind: 'leaveAndCrash' as const },
+  ])
+
 describe('generated histories against the real server', () => {
   it(
-    '[SYNC-G-101 property] [SYNC-G-114 property] [SYNC-G-202 property] [SYNC-G-305 property] [SYNC-G-315 property] [SYNC-G-316 property] [SYNC-G-319 property] [SYNC-G-320 property] [SYNC-G-402 property] [SYNC-G-404 property] [SYNC-G-408 property] keeps every accepted edit and shows it throughout, whatever its size, wherever the app crashes and however its requests overlap, and loads the same state however it syncs',
+    '[SYNC-G-101 property] [SYNC-G-114 property] [SYNC-G-202 property] [SYNC-G-305 property] [SYNC-G-315 property] [SYNC-G-316 property] [SYNC-G-319 property] [SYNC-G-402 property] [SYNC-G-404 property] [SYNC-G-408 property] keeps every accepted edit and shows it throughout, whatever its size, wherever the app crashes and however its requests overlap, and loads the same state however it syncs',
     async () => {
       await fc.assert(
-        fc.asyncProperty(
-          fc.array(stepArb, { maxLength: 25 }),
-          async (steps) => {
-            const { user, workspaceId } = await signUp()
-            const scope = Scope.workspace(workspaceId)
-            const client = await SimClient.start(user)
-            const model: Model = new Map()
+        fc.asyncProperty(fc.array(stepArb, { maxLength: 25 }), checkHistory),
+        PROPERTY_OPTIONS
+      )
+    },
+    RUNS * RUN_TIMEOUT_MS * 2
+  )
 
-            for (const step of steps) {
-              debug(`step ${JSON.stringify(step)}`)
-              await run(client, workspaceId, model, step)
-              // SYNC-G-202, SYNC-G-402, SYNC-G-404: whenever it is quiet,
-              // the app shows every edit the user made, whether or not
-              // its request has been answered or confirmed
-              expect(shown(client, workspaceId)).toEqual(model)
-            }
-            // A crash still armed strikes while the app catches up
-            if (client.armed) {
-              debug('phase: settle armed crash')
-              await client.transport.deliverAll()
-              await settle(client, workspaceId, null)
-            }
-
-            // SYNC-G-315: from the same server state and the same pending
-            // edits, catching up from the stored cursor and loading everything
-            // show the same thing. Writes are blocked so the server state holds.
-            debug('phase: catch up')
-            await client.crash({ blockWrites: true })
-            const caughtUp = byKey(client.localState())
-            debug('phase: load everything')
-            await client.crash({ blockWrites: true, forget: [POOL_CACHE] })
-            expect(byKey(client.localState())).toEqual(caughtUp)
-
-            // SYNC-G-101: once the network heals, every accepted edit is on the
-            // server, and the client holds what the server holds
-            debug('phase: heal')
-            await client.crash()
-            await client.transport.deliverAll()
-            expect(client.app.commandQueue.pendingCount).toBe(0)
-            // SYNC-G-114: every edit was valid, whatever its size or encoding
-            expect(client.app.commandQueue.rejections).toEqual([])
-            const server = await scopeState(user, scope)
-            const serverLists = new Map(
-              server
-                .filter((object) => object.objectType === 'taskList')
-                .map((list) => [list.id, (list as PoolTaskList).name])
-            )
-            expect(serverLists).toEqual(model)
-            expect(byKey(client.app.pool.serverObjectsIn(scope))).toEqual(
-              byKey(server)
-            )
-            // SYNC-G-319: nothing in the history made the client's copy
-            // really differ from the server's, so no check found it did
-            expect(
-              client.reports().filter((report) => report.kind === 'divergence')
-            ).toEqual([])
-          }
-        ),
-        {
-          numRuns: RUNS,
-          timeout: RUN_TIMEOUT_MS,
-          seed: process.env.SIM_SEED ? Number(process.env.SIM_SEED) : undefined,
-          path: process.env.SIM_PATH,
-          endOnFailure: process.env.SIM_SHRINK === '0',
-        }
+  it(
+    '[SYNC-G-320 property] keeps a cache it can catch up from when the app dies after a flush that overlapped sync messages',
+    async () => {
+      await fc.assert(
+        fc.asyncProperty(leaveAfterCreateArb, checkHistory),
+        PROPERTY_OPTIONS
       )
     },
     RUNS * RUN_TIMEOUT_MS * 2
