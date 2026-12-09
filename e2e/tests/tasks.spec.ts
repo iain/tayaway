@@ -447,7 +447,10 @@ test.describe('Tasks Feature', () => {
       await renameInput.fill(newName)
       await renameInput.press('Enter')
 
-      await expect(page.getByText(newName)).toBeVisible()
+      // The card, not the sync status, which names the change while it waits
+      await expect(
+        page.getByTestId('task-list-card').filter({ hasText: newName })
+      ).toBeVisible()
 
       // Delete — via the list's three-dots menu
       const deleteCard = page

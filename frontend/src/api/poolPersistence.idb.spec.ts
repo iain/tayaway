@@ -309,7 +309,7 @@ describe('poolPersistence against IndexedDB', () => {
       expect((await poolDb.loadMeta()).syncedAt.size).toBe(0)
     })
 
-    it('[SYNC-S-007] shows a workspace cache however long ago it synced', async () => {
+    it('[SYNC-G-201] shows a workspace cache however long ago it synced', async () => {
       const { personalMember } = await seed()
       const monthAgo = new Date(
         Date.now() - 30 * 24 * 60 * 60 * 1000

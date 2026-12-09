@@ -814,7 +814,7 @@ describe('poolPersistence — progressive cache loading', () => {
   // A cursor that can no longer catch up is reset by the server
   // (SYNC-G-309), so an old cache is still the best thing to show while
   // the app catches up, and offline the only thing (SYNC-S-007)
-  it('[SYNC-S-007] loads a workspace cached a month ago', async () => {
+  it('[SYNC-G-201] loads a workspace cached a month ago', async () => {
     const monthAgo = new Date(
       Date.now() - 1000 * 60 * 60 * 24 * 30
     ).toISOString()

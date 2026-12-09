@@ -3052,7 +3052,7 @@ describe('commandQueue store — rejections', () => {
     expect(store.rejections).toEqual([rejection])
   })
 
-  it('[SYNC-S-009] names the object a rejected change was for', async () => {
+  it('[SYNC-G-1003] names the object a rejected change was for', async () => {
     useObjectPoolStore().set(makeEvent({ id: 'evt-1', name: 'Weekend away' }), {
       scope: Scope.workspace('ws-1'),
     })
@@ -3065,7 +3065,7 @@ describe('commandQueue store — rejections', () => {
     expect(store.rejections[0]!.label).toBe('event “Weekend away”')
   })
 
-  it('[SYNC-S-009] names a rejected delete by what it removed', async () => {
+  it('[SYNC-G-1003] names a rejected delete by what it removed', async () => {
     vi.mocked(getPendingCommands).mockResolvedValueOnce([
       {
         id: 'cmd-d',
@@ -3092,7 +3092,7 @@ describe('commandQueue store — rejections', () => {
     expect(store.rejections[0]!.label).toBe('task item “Tent”')
   })
 
-  it('[SYNC-S-009] names a waiting change by its object, skipping a blank name', async () => {
+  it('[SYNC-G-1003] names a waiting change by its object, skipping a blank name', async () => {
     const pool = useObjectPoolStore()
     pool.set(makeEvent({ id: 'evt-1', name: ' ', description: 'Dinner' }), {
       scope: Scope.workspace('ws-1'),
@@ -3105,7 +3105,7 @@ describe('commandQueue store — rejections', () => {
     expect(store.pendingList[0]!.label).toBe('event “Dinner”')
   })
 
-  it('[SYNC-S-009] names a change of several objects by the first that has a name', async () => {
+  it('[SYNC-G-1003] names a change of several objects by the first that has a name', async () => {
     const pool = useObjectPoolStore()
     pool.set(makeEvent({ id: 'evt-1', name: 'Dinner' }), {
       scope: Scope.workspace('ws-1'),
@@ -3129,7 +3129,7 @@ describe('commandQueue store — rejections', () => {
     expect(store.pendingList[0]!.label).toBe('event “Dinner”')
   })
 
-  it('[SYNC-S-009] gives no name to a delete that recorded nothing it removed, rather than failing', async () => {
+  it('[SYNC-G-1003] gives no name to a delete that recorded nothing it removed, rather than failing', async () => {
     vi.mocked(getPendingCommands).mockResolvedValueOnce([
       {
         id: 'cmd-d',

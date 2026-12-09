@@ -33,7 +33,7 @@ for (const [wrong, offset] of [
 ] as const) {
   test(
     `[SYNC-S-011] phone clock an hour ${wrong}: changes sync in the order they were made and pending markers clear`,
-    { tag: ['@SYNC-G-318', '@SYNC-G-403', '@SYNC-P-7'] },
+    { tag: ['@SYNC-G-318', '@SYNC-G-403'] },
     async ({ twoClients }) => {
       test.slow()
       const { alice, bob, workspaceId } = twoClients
