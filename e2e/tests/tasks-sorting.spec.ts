@@ -164,7 +164,7 @@ test.describe('Task Sorting', () => {
         expect(item?.position).toBe(77.5)
       })
 
-      test('PUT task item with task_list_id moves item to target list', async () => {
+      test('PUT task item with task_list_id and no position is refused', async () => {
         const sourceListId = await createTaskList(
           apiContext,
           workspaceId,
@@ -181,11 +181,10 @@ test.describe('Task Sorting', () => {
           `${API_BASE}/api/task-lists/${sourceListId}/items/${itemId}`,
           { data: { task_list_id: targetListId } }
         )
-        expect(response.ok()).toBeTruthy()
-        const body = await response.json()
-        const item = getObjectByType(body.objects, 'taskItem')
-        expect(item?.id).toBe(itemId)
-        expect((item as { taskListId: string })?.taskListId).toBe(targetListId)
+        expect(response.status()).toBe(400)
+        expect((await response.json()).error).toBe(
+          'A moved item needs a position in its new list'
+        )
       })
 
       test('PUT task item with position and task_list_id moves and repositions', async () => {
