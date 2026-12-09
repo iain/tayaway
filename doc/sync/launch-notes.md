@@ -86,6 +86,7 @@ Findings go in [findings.md](findings.md); this list only points at the ones fro
 - Pages said "none" before their data had arrived (the every-page property for G-205).
 - A notification marked read offline turned unread again (reviewing direct requests for G-706).
 - Online-only screens let the user start offline and then failed; the invite page called a good invite invalid (G-706 property).
+- A list two members deleted came back on the second, whose delete was answered 410 (tracing the S-004 note).
 - The upgrade simulation ran nothing once `MIN_SUPPORTED_VERSION` reached 3: it only replays fixtures of supported older versions. Step 4 gives the protocol 2 fixture a new job.
 
 ## Open questions for the owner
@@ -97,7 +98,6 @@ Findings go in [findings.md](findings.md); this list only points at the ones fro
 - Guarantees with no tagged test at all, which the report lists as Believed met from the inventory alone: G-109, G-112, G-201, G-306, G-307, G-310, G-311, G-314, G-503, G-505, G-506, G-507, G-602, G-703, G-803, G-808, G-902, G-1012, G-1103, G-1106. G-111, G-203, G-301 and G-304 have since been tagged and are Probed until all their points are in. G-201 doesn't fit a property short of rendering every screen from the cache with the network off.
 - Point 2 for the Probed IDs that no property states yet: G-105, G-110, G-204 to G-206, G-317, G-318, G-405 to G-408, G-502, G-508, G-601, G-604, G-702, G-801 to G-807, G-901. Points 1, 3 and 5 for the rest, per the inventory.
 - Mutation testing: the full evilution run of 2026-12-09 (8,766 mutants) left 0 survivors. Its one timeout is `WRITE_CONCURRENCY = 0`, which hangs every socket write, so it was caught; its 7 unparseable mutants are evilution cutting the heredoc arguments in `compact_change_log.rb` into Ruby that doesn't parse, which no test can run. The full Stryker run without its incremental report left 1, killed. Both need rerunning on the files changed since (sign-out, task item move).
-- Unexplained: with the queue's 404-on-DELETE rule widened to every method (a deliberate break), the S-004 scenario still reported its rejected edit, though the queue's unit test of that rule failed as expected. Some other path reports it; trace which before relying on either.
 - Full `mise run ci`, `mise run sync:coverage`, and the PR description from `git diff main...HEAD`.
 
 ## Deploy runbook
