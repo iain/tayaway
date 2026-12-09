@@ -68,6 +68,8 @@ Done since the last note (2026-12-09): the full evilution run without its cache 
 
 - **2026-12-09, online-only actions go by the browser's network, not the sync connection.** They are plain requests. The sync status shows a recovery only after a 10-second hold (SYNC-G-1010), and the socket may still be opening, so gating on it refused work that would have succeeded for the first seconds of every page load; full CI caught the passkey and session lists not loading. Alternatives: the unheld socket measurement (still waits for the socket on pages that work without it), or trying the request and explaining a failure after (what G-706 rules out). The cost: on a network that the browser calls online but that reaches nothing, the action fails with an error instead of being disabled first.
 
+- **2026-12-09, a create with a taken id is refused.** The services' "idempotent replay" shortcuts (return the row already under the id) predate mutation numbers: a resend now gets its stored outcome before it reaches a service, so a taken id is never a replay. `ClientId.unused` refuses it with a 409, which the queue shows as a rejection. Alternatives: keep the shortcut but check the row is in the requester's workspace (keeps dead code that hides bugs), or give the new row another id (breaks the client's references to its own id).
+
 ## Findings
 
 Findings go in [findings.md](findings.md); this list only points at the ones from the launch work.
@@ -101,6 +103,8 @@ Findings go in [findings.md](findings.md); this list only points at the ones fro
 - A reset brought back a list deleted elsewhere while the device's create of it waited for an answer (delete-elsewhere step in the history simulation).
 - A reset dropped a queued rename whose phone timestamp wasn't later than the server copy's (history simulation, comparing a catch-up with a full load).
 - The upgrade simulation ran nothing once `MIN_SUPPORTED_VERSION` reached 3: it only replays fixtures of supported older versions. Step 4 gives the protocol 2 fixture a new job.
+- List values went in `Sync-Base` whole, and the digest cut-off counted characters rather than encoded bytes: a large expense, a long event, or a few fields of accented text could pass the 8 KB header cap and have every edit refused (`SYNC-G-114`, 2026-12-09).
+- Creating a task list, task item, chore or chore assignment with an id that already existed returned that row to the requester, from any workspace: anyone who knew an id (a former member, say) could read the object by "creating" it. A chore roster with a taken id was silently given another, so the client never saw its own id confirmed (`SYNC-G-203`, `SYNC-G-701`, 2026-12-09).
 
 ## Open questions for the owner
 

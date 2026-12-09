@@ -16,7 +16,8 @@ module ChoreRosters
             .bind { find_event(event_id) }
             .bind { |event| EventPolicy.enforce(:create_chore_roster, event, membership: membership) }
             .bind { |event| check_event_dates(event) }
-            .bind { |event| check_no_existing_roster(event, id) }
+            .bind { |event| ClientId.unused(ChoreRoster, id).fmap { event } }
+            .bind { |event| check_no_existing_roster(event) }
             .bind { |event| create_roster(event, membership, workspace_id, id) }
         end
       end
@@ -35,14 +36,7 @@ module ChoreRosters
         end
       end
 
-      def check_no_existing_roster(event, id)
-        # Idempotent replay: if client provided an ID and it already exists, that's fine
-        # but only if the event matches
-        if id
-          existing = ChoreRoster.find(id)
-          return Success(event) if existing && existing.event_id.to_s == event.id.to_s
-        end
-
+      def check_no_existing_roster(event)
         existing = ChoreRoster.find_by_event(event.id)
         if existing
           Failure(ServiceError.validation("A chore roster already exists for this event"))
@@ -52,18 +46,7 @@ module ChoreRosters
       end
 
       def create_roster(event, membership, workspace_id, id)
-        # Idempotent replay — only skip creation if the existing roster matches this event
-        if id
-          existing = ChoreRoster.find(id)
-          if existing && existing.event_id.to_s == event.id.to_s
-            pool = PoolSerializer.new(membership: membership)
-            pool.add(:chore_roster, [existing])
-            return Success({ objects: pool.to_a })
-          end
-        end
-
-        # If the provided ID already exists (different event), generate a new one
-        roster_id = id && !ChoreRoster.find(id) ? id : SecureRandom.uuid
+        roster_id = id || SecureRandom.uuid
         now = Time.now
 
         DB.transaction do

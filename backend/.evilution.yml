@@ -55,6 +55,12 @@ spec_mappings:
   app/services/sync/prioritize.rb:
     - spec/services/sync/prioritize_spec.rb
     - spec/websocket/pull_delivery_spec.rb
+  app/services/client_id.rb:
+    - spec/services/task_lists/create_spec.rb
+    - spec/services/task_lists/add_item_spec.rb
+    - spec/services/chore_rosters/add_chore_spec.rb
+    - spec/services/chore_rosters/create_assignment_spec.rb
+    - spec/services/chore_rosters/create_spec.rb
   lib/sync_overwrites.rb:
     - spec/lib/sync_overwrites_spec.rb
     - spec/routes/sync_overwrites_property_spec.rb

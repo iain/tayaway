@@ -57,18 +57,17 @@ RSpec.describe TaskLists::AddItem do
     expect(item[:completedAt]).to be_nil
   end
 
-  it "is idempotent with client-provided id" do
+  it "[SYNC-G-203] refuses an id another item has, and shows nothing of it" do
     workspace = TestFactories.workspace
     user = TestFactories.user
     membership_row = TestFactories.workspace_membership(workspace: workspace, user: user)
     membership = WorkspaceMembership.find(membership_row[:id])
     list = TestFactories.task_list(workspace: workspace, user: user)
-    item_id = SecureRandom.uuid
+    theirs = TestFactories.task_item(task_list: TestFactories.task_list(workspace: TestFactories.workspace), content: "Their secret")
 
-    described_class.call(task_list_id: list[:id], membership: membership, content: "Buy milk", id: item_id)
-    result2 = described_class.call(task_list_id: list[:id], membership: membership, content: "Buy milk", id: item_id)
+    result = described_class.call(task_list_id: list[:id], membership: membership, content: "Buy milk", id: theirs[:id])
 
-    expect(result2.success?).to be true
-    expect(DB[:task_items].where(id: item_id).count).to eq(1)
+    expect(result.failure.code).to eq(:conflict)
+    expect(DB[:task_items].where(id: theirs[:id]).get(:content)).to eq("Their secret")
   end
 end

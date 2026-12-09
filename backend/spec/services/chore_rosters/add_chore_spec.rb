@@ -74,15 +74,14 @@ RSpec.describe ChoreRosters::AddChore do
     expect(result.failure.message).to include("time")
   end
 
-  it "is idempotent with client ID" do
-    chore_id = SecureRandom.uuid
+  it "[SYNC-G-203] refuses an id another chore has, and shows nothing of it" do
+    theirs = TestFactories.chore(chore_roster: TestFactories.chore_roster, name: "Their secret")
 
-    membership = membership_for(user)
-    result1 = described_class.call(roster_id: roster[:id], workspace_id: workspace[:id], membership: membership, name: "Test", people_per_day: 1, id: chore_id)
-    result2 = described_class.call(roster_id: roster[:id], workspace_id: workspace[:id], membership: membership, name: "Test", people_per_day: 1, id: chore_id)
+    result = described_class.call(roster_id: roster[:id], workspace_id: workspace[:id], membership: membership_for(user),
+                                  name: "Test", people_per_day: 1, id: theirs[:id]
+    )
 
-    expect(result1.success?).to be true
-    expect(result2.success?).to be true
-    expect(DB[:chores].where(id: chore_id).count).to eq(1)
+    expect(result.failure.code).to eq(:conflict)
+    expect(DB[:chores].where(id: theirs[:id]).get(:name)).to eq("Their secret")
   end
 end

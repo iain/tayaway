@@ -255,4 +255,22 @@ RSpec.describe ChoreRosters::CreateAssignment do
     expect(result.failure?).to be true
     expect(result.failure.message).to include("not found")
   end
+
+  it "[SYNC-G-203] refuses an id another assignment has, and shows nothing of it" do
+    membership_for(assignee)
+    theirs = TestFactories.chore_assignment(chore: TestFactories.chore(chore_roster: TestFactories.chore_roster), note: "Their secret")
+
+    result = described_class.call(
+      roster_id: roster[:id],
+      workspace_id: workspace[:id],
+      membership: membership_for(user),
+      chore_id: chore[:id].to_s,
+      user_id: assignee[:id].to_s,
+      date: "2026-03-02",
+      id: theirs[:id]
+    )
+
+    expect(result.failure.code).to eq(:conflict)
+    expect(DB[:chore_assignments].where(id: theirs[:id]).get(:note)).to eq("Their secret")
+  end
 end

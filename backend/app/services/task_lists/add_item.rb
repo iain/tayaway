@@ -16,6 +16,7 @@ module TaskLists
           Success()
             .bind { TaskList.find_result(task_list_id) }
             .bind { |task_list| TaskListPolicy.enforce(:create_task_item, task_list, membership: membership) }
+            .bind { |task_list| ClientId.unused(TaskItem, id).fmap { task_list } }
             .bind { |task_list| validate_content(content).fmap { |valid_content| [task_list, valid_content] } }
             .bind { |(task_list, valid_content)| add_item(task_list, membership, valid_content, id) }
         end
@@ -28,16 +29,6 @@ module TaskLists
       end
 
       def add_item(task_list, membership, content, id)
-        # Idempotent replay: if client provided an ID and it already exists, return the item
-        if id
-          existing = TaskItem.find(id)
-          if existing
-            pool = PoolSerializer.new(membership: membership)
-            pool.add(:task_item, [existing])
-            return Success({ objects: pool.to_a })
-          end
-        end
-
         item_id = id || SecureRandom.uuid
 
         DB.transaction do
