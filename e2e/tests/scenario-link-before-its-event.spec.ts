@@ -1,5 +1,5 @@
-import { test, expect } from '../fixtures'
-import { API_BASE, PAGE_LOAD_TIMEOUT, createDatedEvent, offsetDate } from '../helpers'
+import { test, expect, pageLoadTimeout } from '../fixtures'
+import { API_BASE, createDatedEvent, offsetDate } from '../helpers'
 
 test(
   '[SYNC-S-017] a link to an expense whose event this device lacks: it waits for the event instead of showing the expense without it or saying it is not there',
@@ -8,7 +8,7 @@ test(
     test.slow()
     const { alice, bob } = twoClients
     const phone = await bob.open('/events')
-    await expect(phone.getByTestId('page-title')).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
+    await expect(phone.getByTestId('page-title')).toBeVisible({ timeout: pageLoadTimeout() })
 
     // From here, live updates about the new event wait on the socket
     let release: () => void = () => {}
@@ -27,7 +27,7 @@ test(
       })
     })
     await phone.reload()
-    await expect(phone.getByTestId('page-title')).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
+    await expect(phone.getByTestId('page-title')).toBeVisible({ timeout: pageLoadTimeout() })
 
     const eventId = await createDatedEvent(alice.api, 'Lake weekend', offsetDate(10), offsetDate(12))
     const expense = await alice.api.post(`${API_BASE}/api/expenses`, {

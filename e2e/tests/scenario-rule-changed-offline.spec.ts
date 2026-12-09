@@ -1,5 +1,5 @@
-import { test, expect } from '../fixtures'
-import { PAGE_LOAD_TIMEOUT, createBareEvent } from '../helpers'
+import { test, expect, pageLoadTimeout } from '../fixtures'
+import { createBareEvent } from '../helpers'
 import { openSyncPanel, renameEvent, setRole } from '../scenarios'
 
 test(
@@ -12,7 +12,7 @@ test(
     await setRole(alice.api, workspaceId, bob.userId, 'admin')
 
     const phone = await bob.open(`/events/${eventId}`)
-    await expect(phone.getByTestId('event-name')).toHaveText('Weekend away', { timeout: PAGE_LOAD_TIMEOUT })
+    await expect(phone.getByTestId('event-name')).toHaveText('Weekend away', { timeout: pageLoadTimeout() })
     // Bob's app has heard he is an admin before he goes offline
     await expect(phone.getByLabel('1 unread')).toBeVisible({ timeout: 30_000 })
     await bob.goOffline()
@@ -33,6 +33,6 @@ test(
 
     // Nobody else ever sees the rejected change
     const laptop = await alice.open(`/events/${eventId}`)
-    await expect(laptop.getByTestId('event-name')).toHaveText('Weekend away', { timeout: PAGE_LOAD_TIMEOUT })
+    await expect(laptop.getByTestId('event-name')).toHaveText('Weekend away', { timeout: pageLoadTimeout() })
   }
 )

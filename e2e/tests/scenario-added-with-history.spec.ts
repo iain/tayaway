@@ -1,8 +1,8 @@
 import type { Browser, Page } from '@playwright/test'
-import { type Impairment, impair, test, expect } from '../fixtures'
+import { type Impairment, impair, test, expect, pageLoadTimeout } from '../fixtures'
 import {
   API_BASE,
-  PAGE_LOAD_TIMEOUT,
+  pageLoadTimeout(),
   addMemberToWorkspace,
   addTaskItem,
   createDatedEvent,
@@ -22,7 +22,7 @@ async function device(browser: Browser, token: string, impairment: Impairment | 
   const page = await context.newPage()
   await setupAuthenticatedPage(page, token)
   await page.goto('/')
-  await expect(page.getByTestId('page-title')).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
+  await expect(page.getByTestId('page-title')).toBeVisible({ timeout: pageLoadTimeout() })
   return page
 }
 
@@ -37,10 +37,10 @@ async function seesTheHistory(page: Page, workspaceId: string, eventId: string):
   // Synced to the device, not only fetched by the pages that show it
   await expect.poll(() => storedText(page), { timeout: 30_000 }).toContain('Firewood')
   await page.goto('/tasks')
-  await expect(listItem(page, 'Camping', 'Tent')).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
+  await expect(listItem(page, 'Camping', 'Tent')).toBeVisible({ timeout: pageLoadTimeout() })
   await page.goto(`/events/${eventId}/expenses`)
   await expect(page.getByTestId('expense-row').filter({ hasText: 'Firewood' })).toBeVisible({
-    timeout: PAGE_LOAD_TIMEOUT,
+    timeout: pageLoadTimeout(),
   })
 }
 

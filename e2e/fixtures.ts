@@ -4,7 +4,7 @@
 // impairment profile, set through the `impairment` option.
 import { test as base, expect } from '@playwright/test'
 import type { APIRequestContext, Browser, BrowserContext, Page, Route, WebSocketRoute } from '@playwright/test'
-import { addMemberToWorkspace, getTestSession, getWorkspaceId, newApiContext, setupAuthenticatedPage } from './helpers'
+import { PAGE_LOAD_TIMEOUT, addMemberToWorkspace, getTestSession, getWorkspaceId, newApiContext, setupAuthenticatedPage } from './helpers'
 
 // A network that is slow and loses things, constantly
 export type Impairment = {
@@ -209,3 +209,13 @@ export const test = base.extend<Fixtures & Options>({
 })
 
 export { expect }
+
+// A first load on the standing profile can lose two requests and wait out
+// two stalls, about 9 s on top of an ordinary load
+export function pageLoadTimeout(): number {
+  const { impairment } = test.info().project.use as Partial<Options>
+  if (impairment) {
+    return PAGE_LOAD_TIMEOUT * 2
+  }
+  return PAGE_LOAD_TIMEOUT
+}

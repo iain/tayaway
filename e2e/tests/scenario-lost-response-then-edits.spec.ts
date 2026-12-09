@@ -1,5 +1,5 @@
-import { test, expect } from '../fixtures'
-import { API_BASE, PAGE_LOAD_TIMEOUT, createTaskList, getObjectsByType } from '../helpers'
+import { test, expect, pageLoadTimeout } from '../fixtures'
+import { API_BASE, createTaskList, getObjectsByType } from '../helpers'
 import type { APIRequestContext } from '@playwright/test'
 import { addListItem, listItem, renameListItem } from '../scenarios'
 
@@ -18,11 +18,11 @@ test(
     await createTaskList(alice.api, workspaceId, 'Groceries')
     const phone = await alice.open('/tasks')
     await expect(phone.getByTestId('task-list-card').filter({ hasText: 'Groceries' })).toBeVisible({
-      timeout: PAGE_LOAD_TIMEOUT,
+      timeout: pageLoadTimeout(),
     })
     const home = await bob.open('/tasks')
     await expect(home.getByTestId('task-list-card').filter({ hasText: 'Groceries' })).toBeVisible({
-      timeout: PAGE_LOAD_TIMEOUT,
+      timeout: pageLoadTimeout(),
     })
 
     // The create reaches the server, but its answer never reaches the phone
@@ -53,7 +53,7 @@ test(
       await expect(page.getByText('Bread')).toHaveCount(0)
       await page.reload()
       await expect(page.getByTestId('task-list-card').filter({ hasText: 'Groceries' })).toBeVisible({
-        timeout: PAGE_LOAD_TIMEOUT,
+        timeout: pageLoadTimeout(),
       })
       await expect(page.getByText('Bread')).toHaveCount(0)
     }

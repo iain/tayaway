@@ -1,5 +1,5 @@
-import { test, expect } from '../fixtures'
-import { PAGE_LOAD_TIMEOUT, addTaskItem, createTaskList } from '../helpers'
+import { test, expect, pageLoadTimeout } from '../fixtures'
+import { addTaskItem, createTaskList } from '../helpers'
 import { addListItem, corruptStored, listItem, openSyncPanel } from '../scenarios'
 
 test(
@@ -12,10 +12,10 @@ test(
     await addTaskItem(alice.api, listId, 'Tent')
 
     const phone = await bob.open('/tasks')
-    await expect(listItem(phone, 'Camping', 'Tent')).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
+    await expect(listItem(phone, 'Camping', 'Tent')).toBeVisible({ timeout: pageLoadTimeout() })
     await expect.poll(() => corruptStored(phone, 'taskItem', 'content', 'Tent', 'Wrong tent')).toBe(1)
     await phone.reload()
-    await expect(listItem(phone, 'Camping', 'Wrong tent')).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
+    await expect(listItem(phone, 'Camping', 'Wrong tent')).toBeVisible({ timeout: pageLoadTimeout() })
 
     // A change of Bob's that can't get through yet
     await phone.route('**/api/task-lists/*/items', (route) => route.abort('internetdisconnected'))
@@ -35,7 +35,7 @@ test(
     await phone.unrouteAll()
     await expect(phone.getByTestId('pending-changes-pill')).toHaveCount(0, { timeout: 30_000 })
     const home = await alice.open('/tasks')
-    await expect(listItem(home, 'Camping', 'Pegs')).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
+    await expect(listItem(home, 'Camping', 'Pegs')).toBeVisible({ timeout: pageLoadTimeout() })
     await expect(listItem(home, 'Camping', 'Tent')).toBeVisible()
   }
 )

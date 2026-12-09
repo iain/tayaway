@@ -1,6 +1,6 @@
 import type { Route } from '@playwright/test'
-import { test, expect } from '../fixtures'
-import { API_BASE, PAGE_LOAD_TIMEOUT, createTaskList, getObjectsByType } from '../helpers'
+import { test, expect, pageLoadTimeout } from '../fixtures'
+import { API_BASE, createTaskList, getObjectsByType } from '../helpers'
 import { addListItem, listItem } from '../scenarios'
 
 test('[SYNC-S-006] response lost mid-request: the client sends the change again later, and it is applied once', async ({
@@ -14,7 +14,7 @@ test('[SYNC-S-006] response lost mid-request: the client sends the change again 
     return items.map((item) => item.content)
   }
   const phone = await alice.open('/tasks')
-  await expect(phone.getByTestId('page-title')).toContainText('Tasks', { timeout: PAGE_LOAD_TIMEOUT })
+  await expect(phone.getByTestId('page-title')).toContainText('Tasks', { timeout: pageLoadTimeout() })
 
   // The first add reaches the server; its answer is lost in the tunnel
   let sent = 0
@@ -39,5 +39,5 @@ test('[SYNC-S-006] response lost mid-request: the client sends the change again 
   await expect(listItem(phone, 'Train snacks', 'Crisps')).toHaveCount(1)
 
   const home = await bob.open('/tasks')
-  await expect(listItem(home, 'Train snacks', 'Crisps')).toHaveCount(1, { timeout: PAGE_LOAD_TIMEOUT })
+  await expect(listItem(home, 'Train snacks', 'Crisps')).toHaveCount(1, { timeout: pageLoadTimeout() })
 })

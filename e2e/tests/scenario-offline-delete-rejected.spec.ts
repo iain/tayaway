@@ -1,5 +1,5 @@
-import { test, expect } from '../fixtures'
-import { API_BASE, PAGE_LOAD_TIMEOUT, createDatedEvent, offsetDate } from '../helpers'
+import { test, expect, pageLoadTimeout } from '../fixtures'
+import { API_BASE, createDatedEvent, offsetDate } from '../helpers'
 import { openSyncPanel } from '../scenarios'
 
 test('[SYNC-S-026] offline delete rejected: the event comes back, with an explanation', async ({ twoClients }) => {
@@ -10,8 +10,8 @@ test('[SYNC-S-026] offline delete rejected: the event comes back, with an explan
   // build's precache would, so the events page is opened once first
   const phone = await alice.open('/events')
   await phone.getByRole('main').getByText('Lake weekend').click()
-  await expect(phone).toHaveURL(new RegExp(`/events/${eventId}$`), { timeout: PAGE_LOAD_TIMEOUT })
-  await expect(phone.getByRole('heading', { name: 'Lake weekend' })).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
+  await expect(phone).toHaveURL(new RegExp(`/events/${eventId}$`), { timeout: pageLoadTimeout() })
+  await expect(phone.getByRole('heading', { name: 'Lake weekend' })).toBeVisible({ timeout: pageLoadTimeout() })
   await alice.goOffline()
   await phone.getByRole('button', { name: 'Delete event' }).click()
   await phone.getByRole('dialog').getByRole('button', { name: 'Delete event' }).click()

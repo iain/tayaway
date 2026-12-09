@@ -1,8 +1,8 @@
 import type { APIRequestContext, Page } from '@playwright/test'
-import { test, expect } from '../fixtures'
+import { test, expect, pageLoadTimeout } from '../fixtures'
 import {
   API_BASE,
-  PAGE_LOAD_TIMEOUT,
+  pageLoadTimeout(),
   addTaskItem,
   createTaskList,
   getObjectsByType,
@@ -94,7 +94,7 @@ test(
 
     await setupAuthenticatedPage(page, alice.token)
     await page.goto('/tasks')
-    await expect(item(page, 'Milk')).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
+    await expect(item(page, 'Milk')).toBeVisible({ timeout: pageLoadTimeout() })
     await page.context().setOffline(true)
     await item(page, 'Milk').getByRole('checkbox').check()
     await addItem(page, 'Avocados')
@@ -153,7 +153,7 @@ test(
     await setupAuthenticatedPage(page, partner.token)
     await page.goto('/tasks')
     await expect(page.getByTestId('page-title')).toBeVisible({
-      timeout: PAGE_LOAD_TIMEOUT,
+      timeout: pageLoadTimeout(),
     })
     await expect(
       page.getByTestId('task-list-card').filter({ hasText: 'Shopping' })
@@ -165,7 +165,7 @@ test(
     // Nothing of Alice's reached her list, under any account
     await page.reload()
     await expect(page.getByTestId('page-title')).toBeVisible({
-      timeout: PAGE_LOAD_TIMEOUT,
+      timeout: pageLoadTimeout(),
     })
     // The phone's sign-out ended the session Alice's API context shared
     const laptop = await newApiContext(playwright)

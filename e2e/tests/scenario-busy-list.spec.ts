@@ -1,8 +1,8 @@
 import type { APIRequestContext } from '@playwright/test'
-import { test, expect } from '../fixtures'
+import { test, expect, pageLoadTimeout } from '../fixtures'
 import {
   API_BASE,
-  PAGE_LOAD_TIMEOUT,
+  pageLoadTimeout(),
   addMemberToWorkspace,
   addTaskItem,
   createTaskList,
@@ -41,7 +41,7 @@ test(
     const laptop = await alice.open('/tasks')
     const phone = await bob.open('/tasks')
     for (const page of [laptop, phone]) {
-      await expect(listItem(page, 'Party', 'Snacks')).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
+      await expect(listItem(page, 'Party', 'Snacks')).toBeVisible({ timeout: pageLoadTimeout() })
     }
 
     // Everyone at once: an item each, and the shared one renamed by all

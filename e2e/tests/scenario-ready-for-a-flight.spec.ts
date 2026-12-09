@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test'
-import { test, expect } from '../fixtures'
-import { PAGE_LOAD_TIMEOUT, addTaskItem, createTaskList } from '../helpers'
+import { test, expect, pageLoadTimeout } from '../fixtures'
+import { addTaskItem, createTaskList } from '../helpers'
 import { addListItem, listItem } from '../scenarios'
 
 const READY = 'All changes are saved, and everything is downloaded.'
@@ -29,7 +29,7 @@ test(
     await addTaskItem(alice.api, listId, 'Tent')
 
     const phone = await bob.open('/tasks')
-    await expect(listItem(phone, 'Camping', 'Tent')).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
+    await expect(listItem(phone, 'Camping', 'Tent')).toBeVisible({ timeout: pageLoadTimeout() })
     await expect(await openSyncStatus(phone)).toContainText(READY, { timeout: 30_000 })
     await closeSyncStatus(phone)
 

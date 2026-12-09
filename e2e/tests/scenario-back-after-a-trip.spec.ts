@@ -1,8 +1,8 @@
 import type { APIRequestContext } from '@playwright/test'
-import { test, expect } from '../fixtures'
+import { test, expect, pageLoadTimeout } from '../fixtures'
 import {
   API_BASE,
-  PAGE_LOAD_TIMEOUT,
+  pageLoadTimeout(),
   addTaskItem,
   createTaskList,
   getObjectsByType,
@@ -40,7 +40,7 @@ for (const days of [21, 35]) {
 
       const phone = await bob.open('/tasks')
       await expect(listItem(phone, 'Camping', 'Stove')).toBeVisible({
-        timeout: PAGE_LOAD_TIMEOUT,
+        timeout: pageLoadTimeout(),
       })
       await bob.goOffline()
       await addListItem(phone, 'Camping', 'Pegs')
@@ -81,7 +81,7 @@ for (const days of [21, 35]) {
       await bob.goOnline()
       const back = await bob.open('/tasks')
       await expect(listItem(back, 'Camping', 'Stove')).toBeVisible({
-        timeout: PAGE_LOAD_TIMEOUT,
+        timeout: pageLoadTimeout(),
       })
       await expect(listItem(back, 'Camping', 'Pegs')).toBeVisible()
       await expect(back.getByText(`You've been offline for ${days} days`)).toBeVisible()

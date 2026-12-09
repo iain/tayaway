@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
-import { test, expect } from '../fixtures'
-import { API_BASE, PAGE_LOAD_TIMEOUT, addTaskItem, createTaskList, getTestSession, newApiContext, setupAuthenticatedPage } from '../helpers'
+import { test, expect, pageLoadTimeout } from '../fixtures'
+import { API_BASE, addTaskItem, createTaskList, getTestSession, newApiContext, setupAuthenticatedPage } from '../helpers'
 
 function shoppingList(page: Page) {
   return page.getByTestId('task-list-card').filter({ hasText: 'Shopping' })
@@ -33,7 +33,7 @@ test('[SYNC-S-022] session expires with changes queued: they wait for the next s
   await addTaskItem(alice.api, listId, 'Milk')
 
   const phone = await alice.open('/tasks')
-  await expect(item(phone, 'Milk')).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
+  await expect(item(phone, 'Milk')).toBeVisible({ timeout: pageLoadTimeout() })
   await alice.goOffline()
   await item(phone, 'Milk').getByRole('checkbox').check()
   await addItem(phone, 'Apples')

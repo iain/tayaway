@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
-import { test, expect } from '../fixtures'
-import { API_BASE, PAGE_LOAD_TIMEOUT, createTaskList, getObjectsByType } from '../helpers'
+import { test, expect, pageLoadTimeout } from '../fixtures'
+import { API_BASE, createTaskList, getObjectsByType } from '../helpers'
 import { addListItem, listCard } from '../scenarios'
 
 async function shownItems(page: Page): Promise<string[]> {
@@ -29,7 +29,7 @@ test('[SYNC-S-010] two tabs open: changes made in both while offline are each ap
   const second = await alice.context.newPage()
   await second.goto('/tasks')
   for (const tab of [first, second]) {
-    await expect(listCard(tab, 'Groceries')).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
+    await expect(listCard(tab, 'Groceries')).toBeVisible({ timeout: pageLoadTimeout() })
   }
 
   await alice.goOffline()

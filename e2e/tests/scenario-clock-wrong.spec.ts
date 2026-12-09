@@ -1,7 +1,7 @@
-import { test, expect } from '../fixtures'
+import { test, expect, pageLoadTimeout } from '../fixtures'
 import {
   API_BASE,
-  PAGE_LOAD_TIMEOUT,
+  pageLoadTimeout(),
   addTaskItem,
   createTaskList,
   getObjectsByType,
@@ -52,7 +52,7 @@ for (const [wrong, offset] of [
       const skew = (await phone.evaluate(() => Date.now())) - Date.now()
       expect(Math.abs(skew - offset)).toBeLessThan(HOUR / 2)
       await expect(listItem(phone, 'Camping', 'Tent')).toBeVisible({
-        timeout: PAGE_LOAD_TIMEOUT,
+        timeout: pageLoadTimeout(),
       })
 
       // A change made after Bob's clock says it is still shows

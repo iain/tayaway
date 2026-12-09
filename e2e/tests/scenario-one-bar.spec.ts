@@ -1,6 +1,6 @@
 import type { APIRequestContext } from '@playwright/test'
-import { impair, test, expect } from '../fixtures'
-import { API_BASE, PAGE_LOAD_TIMEOUT, addTaskItem, createTaskList, getObjectsByType } from '../helpers'
+import { impair, test, expect, pageLoadTimeout } from '../fixtures'
+import { API_BASE, addTaskItem, createTaskList, getObjectsByType } from '../helpers'
 import { addListItem, listItem, storedText } from '../scenarios'
 
 // Most requests are lost, the rest slow, and the socket keeps stalling
@@ -22,13 +22,13 @@ test(
     await addTaskItem(alice.api, listId, 'Tent')
 
     const phone = await bob.open('/tasks')
-    await expect(listItem(phone, 'Camping', 'Tent')).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
+    await expect(listItem(phone, 'Camping', 'Tent')).toBeVisible({ timeout: pageLoadTimeout() })
     await expect.poll(() => storedText(phone)).toContain('Tent')
     await impair(bob.context, ONE_BAR, testInfo.retry + 7)
 
     // Opened again on the bad connection, it shows what it has, not a spinner
     await phone.reload()
-    await expect(listItem(phone, 'Camping', 'Tent')).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
+    await expect(listItem(phone, 'Camping', 'Tent')).toBeVisible({ timeout: pageLoadTimeout() })
     await expect(phone.getByText('Loading...')).toBeHidden()
 
     for (const item of ['Pegs', 'Rope']) {

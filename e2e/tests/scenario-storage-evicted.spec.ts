@@ -1,5 +1,5 @@
-import { test, expect } from '../fixtures'
-import { PAGE_LOAD_TIMEOUT, addTaskItem, createTaskList } from '../helpers'
+import { test, expect, pageLoadTimeout } from '../fixtures'
+import { addTaskItem, createTaskList } from '../helpers'
 import { listItem } from '../scenarios'
 
 test(
@@ -11,7 +11,7 @@ test(
     await addTaskItem(alice.api, listId, 'Tent')
 
     const phone = await bob.open('/tasks')
-    await expect(listItem(phone, 'Camping', 'Tent')).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
+    await expect(listItem(phone, 'Camping', 'Tent')).toBeVisible({ timeout: pageLoadTimeout() })
     await expect.poll(() => phone.evaluate(() => localStorage.getItem('tayaway_storage_marker'))).not.toBeNull()
 
     // The browser deletes the databases while the app isn't running,
@@ -24,7 +24,7 @@ test(
 
     await phone.goto('/tasks')
     await expect(phone.getByText("This device deleted the app's stored data")).toBeVisible({
-      timeout: PAGE_LOAD_TIMEOUT,
+      timeout: pageLoadTimeout(),
     })
     await expect(listItem(phone, 'Camping', 'Tent')).toBeVisible({ timeout: 30_000 })
   }

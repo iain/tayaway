@@ -1,6 +1,6 @@
 import type { APIRequestContext } from '@playwright/test'
-import { test, expect } from '../fixtures'
-import { API_BASE, PAGE_LOAD_TIMEOUT, addTaskItem, createTaskList, getObjectsByType } from '../helpers'
+import { test, expect, pageLoadTimeout } from '../fixtures'
+import { API_BASE, addTaskItem, createTaskList, getObjectsByType } from '../helpers'
 import { addListItem, listItem } from '../scenarios'
 
 async function itemsOnServer(api: APIRequestContext, workspaceId: string): Promise<string[]> {
@@ -19,7 +19,7 @@ test(
     await addTaskItem(alice.api, listId, 'Tent')
 
     const phone = await bob.open('/tasks')
-    await expect(listItem(phone, 'Camping', 'Tent')).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
+    await expect(listItem(phone, 'Camping', 'Tent')).toBeVisible({ timeout: pageLoadTimeout() })
     // Made after the backup the server will be restored from
     const lampId = await addTaskItem(alice.api, listId, 'Lamp')
     await expect(listItem(phone, 'Camping', 'Lamp')).toBeVisible({ timeout: 30_000 })

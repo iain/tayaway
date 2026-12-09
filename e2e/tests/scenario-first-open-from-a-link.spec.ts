@@ -1,5 +1,5 @@
-import { test, expect } from '../fixtures'
-import { API_BASE, PAGE_LOAD_TIMEOUT, addTaskItem, createDatedEvent, createTaskList, offsetDate } from '../helpers'
+import { test, expect, pageLoadTimeout } from '../fixtures'
+import { API_BASE, addTaskItem, createDatedEvent, createTaskList, offsetDate } from '../helpers'
 import { storedText } from '../scenarios'
 
 test(
@@ -43,7 +43,7 @@ test(
 
     // A new phone: nothing stored, opened from the link
     const phone = await bob.open(`/events/${eventId}`)
-    await expect(phone.getByRole('heading', { name: 'Lake weekend' })).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
+    await expect(phone.getByRole('heading', { name: 'Lake weekend' })).toBeVisible({ timeout: pageLoadTimeout() })
     await expect.poll(() => held).toBeGreaterThan(0)
     // What the event needs came with it
     await expect.poll(() => storedText(phone)).toContain('Firewood')

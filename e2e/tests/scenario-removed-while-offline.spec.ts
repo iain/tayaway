@@ -1,5 +1,5 @@
-import { test, expect } from '../fixtures'
-import { API_BASE, PAGE_LOAD_TIMEOUT, addTaskItem, createTaskList } from '../helpers'
+import { test, expect, pageLoadTimeout } from '../fixtures'
+import { API_BASE, addTaskItem, createTaskList } from '../helpers'
 import { addListItem, listCard, listItem, renameListItem, storedText } from '../scenarios'
 
 test('[SYNC-S-005] removed while offline: the workspace leaves the device, and the queued changes are reported as not applied', { tag: ['@SYNC-G-701', '@SYNC-G-703'] }, async ({
@@ -10,7 +10,7 @@ test('[SYNC-S-005] removed while offline: the workspace leaves the device, and t
   await addTaskItem(alice.api, listId, 'Shin pads')
 
   const phone = await bob.open('/tasks')
-  await expect(listItem(phone, 'Club kit', 'Shin pads')).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
+  await expect(listItem(phone, 'Club kit', 'Shin pads')).toBeVisible({ timeout: pageLoadTimeout() })
   await bob.goOffline()
   await renameListItem(phone, 'Club kit', 'Shin pads', 'Shin guards')
   await addListItem(phone, 'Club kit', 'Water bottle')

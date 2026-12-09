@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
-import { test, expect } from '../fixtures'
-import { PAGE_LOAD_TIMEOUT, addTaskItem, createTaskList } from '../helpers'
+import { test, expect, pageLoadTimeout } from '../fixtures'
+import { addTaskItem, createTaskList } from '../helpers'
 
 function shoppingList(page: Page) {
   return page.getByTestId('task-list-card').filter({ hasText: 'Shopping' })
@@ -42,7 +42,7 @@ test('[SYNC-S-001] shopping without signal: both members see the combined list o
 
   // Alice opens the list at home, then walks into the supermarket
   const phone = await alice.open('/tasks')
-  await expect(item(phone, 'Eggs')).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
+  await expect(item(phone, 'Eggs')).toBeVisible({ timeout: pageLoadTimeout() })
   await alice.goOffline()
 
   await item(phone, 'Milk').getByRole('checkbox').check()
@@ -53,7 +53,7 @@ test('[SYNC-S-001] shopping without signal: both members see the combined list o
 
   // Meanwhile Bob adds an item at home
   const home = await bob.open('/tasks')
-  await expect(item(home, 'Eggs')).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
+  await expect(item(home, 'Eggs')).toBeVisible({ timeout: pageLoadTimeout() })
   await addItem(home, 'Butter')
 
   // Alice's phone gets signal again

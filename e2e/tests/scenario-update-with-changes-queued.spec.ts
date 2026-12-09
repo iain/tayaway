@@ -1,5 +1,5 @@
-import { test, expect } from '../fixtures'
-import { API_BASE, PAGE_LOAD_TIMEOUT, addTaskItem, createTaskList, getObjectsByType } from '../helpers'
+import { test, expect, pageLoadTimeout } from '../fixtures'
+import { API_BASE, addTaskItem, createTaskList, getObjectsByType } from '../helpers'
 import type { APIRequestContext, Page } from '@playwright/test'
 import { addListItem, listItem } from '../scenarios'
 
@@ -33,7 +33,7 @@ test(
     const listId = await createTaskList(alice.api, workspaceId, 'Camping')
     await addTaskItem(alice.api, listId, 'Tent')
     const phone = await bob.open('/tasks')
-    await expect(listItem(phone, 'Camping', 'Tent')).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
+    await expect(listItem(phone, 'Camping', 'Tent')).toBeVisible({ timeout: pageLoadTimeout() })
 
     await bob.goOffline()
     await addListItem(phone, 'Camping', 'Pegs')

@@ -1,5 +1,5 @@
-import { test, expect } from '../fixtures'
-import { API_BASE, PAGE_LOAD_TIMEOUT, addTaskItem, createTaskList } from '../helpers'
+import { test, expect, pageLoadTimeout } from '../fixtures'
+import { API_BASE, addTaskItem, createTaskList } from '../helpers'
 import { listCard, listItem, openSyncPanel, renameListItem } from '../scenarios'
 
 test('[SYNC-S-004] parent deleted while I edit a child: the list is gone for both, and the editor is told why their edit failed', async ({
@@ -10,7 +10,7 @@ test('[SYNC-S-004] parent deleted while I edit a child: the list is gone for bot
   await addTaskItem(alice.api, listId, 'Tent')
 
   const phone = await alice.open('/tasks')
-  await expect(listItem(phone, 'Camping', 'Tent')).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
+  await expect(listItem(phone, 'Camping', 'Tent')).toBeVisible({ timeout: pageLoadTimeout() })
   await alice.goOffline()
   await renameListItem(phone, 'Camping', 'Tent', 'Big tent')
 
@@ -27,6 +27,6 @@ test('[SYNC-S-004] parent deleted while I edit a child: the list is gone for bot
   await expect(panel).toContainText(/not found/i)
 
   const home = await bob.open('/tasks')
-  await expect(home.getByTestId('page-title')).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
+  await expect(home.getByTestId('page-title')).toBeVisible({ timeout: pageLoadTimeout() })
   await expect(listCard(home, 'Camping')).toHaveCount(0)
 })

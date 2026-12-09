@@ -66,8 +66,9 @@ test(
     await page.getByTestId('log-out-button').click()
     await expect(page).toHaveURL(/\/login/, { timeout: 10_000 })
 
-    // The partner signs in with the passkey, in the same document
-    await page.getByTestId('passkey-login-button').click()
+    // The partner signs in with the passkey, in the same document: Chrome's
+    // virtual authenticator answers the login page's passkey autofill
+    // without a click, so clicking the button raced it
     await expect(page).not.toHaveURL(/\/login/, { timeout: 15_000 })
     await page.getByRole('link', { name: 'Tasks' }).first().click()
     await expect(listCard(page, 'Partner chores')).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })

@@ -1,5 +1,5 @@
-import { test, expect } from '../fixtures'
-import { PAGE_LOAD_TIMEOUT, createBareEvent, futureCalendarDate } from '../helpers'
+import { test, expect, pageLoadTimeout } from '../fixtures'
+import { createBareEvent, futureCalendarDate } from '../helpers'
 import { renameEvent, setEventDates, setRole } from '../scenarios'
 
 test(
@@ -15,8 +15,8 @@ test(
 
     const alicePage = await alice.open(`/events/${eventId}`)
     const bobPage = await bob.open(`/events/${eventId}`)
-    await expect(alicePage.getByTestId('event-name')).toHaveText('Weekend away', { timeout: PAGE_LOAD_TIMEOUT })
-    await expect(bobPage.getByTestId('event-name')).toHaveText('Weekend away', { timeout: PAGE_LOAD_TIMEOUT })
+    await expect(alicePage.getByTestId('event-name')).toHaveText('Weekend away', { timeout: pageLoadTimeout() })
+    await expect(bobPage.getByTestId('event-name')).toHaveText('Weekend away', { timeout: pageLoadTimeout() })
     // Bob's app has heard he is an admin before he goes offline
     await expect(bobPage.getByLabel('1 unread')).toBeVisible({ timeout: 30_000 })
     await alice.goOffline()
