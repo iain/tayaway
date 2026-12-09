@@ -116,14 +116,14 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-G-1108 | Believed met | Queue and durability | 1, 5 | Full jitter on command retries and reconnects (bug #7 fixed); periodic full syncs jittered; a reset gives a cursor that then pulls normally, so mass resets don't loop |
 | SYNC-S-001 | Believed met | Transparency API | 1, 4 | Relies on `SYNC-G-1001` and `SYNC-G-101`. Its end-to-end test failed for the right reasons before two fixes on 2026-12-06: an item added offline was lost when the app closed at once, and a first launch whose `/api/auth/me` answer was lost never started syncing |
 | SYNC-S-002 | Believed met | Concurrency | none | Relies on `SYNC-G-501`, `SYNC-G-502`, `SYNC-G-504`, `SYNC-G-1004` |
-| SYNC-S-003 | Believed met | Mutation model | none | Relies on `SYNC-G-102`, `SYNC-G-303`, `SYNC-G-401` |
-| SYNC-S-004 | Believed met | Concurrency | none | Deletion wins: an edit to a deleted object is rejected by the server and reported with its reason |
+| SYNC-S-003 | Believed met | Mutation model | 1, 4 | Relies on `SYNC-G-203`, `SYNC-G-401`, `SYNC-G-303`, `SYNC-G-102`. `scenario-offline-create-edit-delete.spec.ts`: create, rename, add an item and delete offline; afterwards the server and both members have no list and nothing failed. It failed with the queue sending in reverse order |
+| SYNC-S-004 | Believed met | Concurrency | 1, 4 | Relies on `SYNC-G-303`, `SYNC-G-601`, `SYNC-G-602`. `scenario-parent-deleted.spec.ts`: an item renamed offline while another member deletes the list; the list goes for both and the panel names the change and the server's reason. It failed with rejections not listed |
 | SYNC-S-005 | Believed met | Visibility | none | Relies on `SYNC-G-701`, `SYNC-G-703` |
-| SYNC-S-006 | Believed met | Cursor and confirmation | none | Relies on `SYNC-G-102`, `SYNC-G-403` |
+| SYNC-S-006 | Believed met | Cursor and confirmation | 1, 4 | Relies on `SYNC-G-102`, `SYNC-G-403`. `scenario-response-lost.spec.ts`: the first add reaches the server and its answer is lost; the client sends it again and the server holds one item. It failed with the server not recognising the resend |
 | SYNC-S-007 | Believed met | Cursor and confirmation | none | Relies on `SYNC-G-309`, `SYNC-G-803`, `SYNC-G-1005` |
 | SYNC-S-008 | Believed met | Reset and versioning | none | Relies on `SYNC-G-101`, `SYNC-G-807` |
 | SYNC-S-009 | Believed met | Rejections | none | Relies on `SYNC-G-601`, `SYNC-G-1003` |
-| SYNC-S-010 | Believed met | Multiple tabs | none | Relies on `SYNC-G-901`; a Playwright test edits from two tabs at once |
+| SYNC-S-010 | Believed met | Multiple tabs | 1, 4 | Relies on `SYNC-G-901`, `SYNC-G-102`. `scenario-two-tabs.spec.ts`: both tabs add items offline; each reaches the server once and both tabs show the same list. It failed with each tab draining only its own commands |
 | SYNC-S-011 | Believed met | Cursor and confirmation | none | Relies on `SYNC-G-318`, `SYNC-G-403` |
 | SYNC-S-012 | Believed met | Cursor and confirmation | none | Relies on `SYNC-G-302`, `SYNC-G-311` |
 | SYNC-S-013 | Believed met | Mutation model | none | Relies on `SYNC-G-101`, `SYNC-G-102` |

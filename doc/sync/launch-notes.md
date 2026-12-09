@@ -80,6 +80,7 @@ Findings go in [findings.md](findings.md); this list only points at the ones fro
 - Point 2 for the Probed IDs that no property states yet: G-105, G-110, G-204 to G-206, G-317, G-318, G-405 to G-408, G-502, G-508, G-601, G-604, G-702, G-706, G-801 to G-807, G-901. Points 1, 3 and 5 for the rest, per the inventory.
 - Mutation testing: the full evilution run of 2026-12-09 (8,766 mutants) left 0 survivors. Its one timeout is `WRITE_CONCURRENCY = 0`, which hangs every socket write, so it was caught; its 7 unparseable mutants are evilution cutting the heredoc arguments in `compact_change_log.rb` into Ruby that doesn't parse, which no test can run. The full Stryker run without its incremental report left 1, killed. Both need rerunning on the files changed since (sign-out, task item move).
 - The other Playwright scenarios. S-020's tests (`sync-lost-responses.spec.ts`) carry the scenario only as a tag and intercept routes themselves, so the impaired project skips them; porting them to `e2e/fixtures.ts` would earn point 3.
+- Unexplained: with the queue's 404-on-DELETE rule widened to every method (a deliberate break), the S-004 scenario still reported its rejected edit, though the queue's unit test of that rule failed as expected. Some other path reports it; trace which before relying on either.
 - Full `mise run ci`, `mise run sync:coverage`, and the PR description from `git diff main...HEAD`.
 
 ## Deploy runbook
