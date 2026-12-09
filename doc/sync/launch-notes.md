@@ -58,6 +58,8 @@ Step 5, the coverage sweep. State on 2026-12-09: every scenario has a Playwright
 - **2026-12-09, "Mark all read" names the notifications it marks.** `PUT /notifications/read-all` takes `ids`. Sent from the queue it can arrive long after the user saw their inbox, and marking everything unread then would mark what came in since. No older client sends it. Alternative: a `before` timestamp, which depends on the device's clock (`SYNC-G-318`'s concern) where ids don't.
 - **2026-12-08, full messages say why they reset (`resetCause`).** An extra field, so clients that ignore it are unaffected; the sync panel's diagnostics and the server log show it. Alternative: log the cause only on the server, which leaves a user's diagnostics unable to say why their device reloaded everything.
 
+- **2026-12-09, online-only actions go by the browser's network, not the sync connection.** They are plain requests. The sync status shows a recovery only after a 10-second hold (SYNC-G-1010), and the socket may still be opening, so gating on it refused work that would have succeeded for the first seconds of every page load; full CI caught the passkey and session lists not loading. Alternatives: the unheld socket measurement (still waits for the socket on pages that work without it), or trying the request and explaining a failure after (what G-706 rules out). The cost: on a network that the browser calls online but that reaches nothing, the action fails with an error instead of being disabled first.
+
 ## Findings
 
 Findings go in [findings.md](findings.md); this list only points at the ones from the launch work.
