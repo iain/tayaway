@@ -1656,7 +1656,7 @@ describe('useWebSocketStore — pulling scopes', () => {
 
     // Tab switches and a first mutation can each send a pull before the
     // first answer arrives; the second answer must arrive whole too
-    it('applies both parts of a second first load', async () => {
+    it('[SYNC-G-320] applies both parts of a second first load', async () => {
       await store.connect()
       authenticate()
       const firstPart = {

@@ -550,7 +550,7 @@ describe('poolPersistence — multi-workspace scope routing', () => {
 
   // A message applied while the writes run moves the cursor, but its
   // objects wait for the next flush
-  it('[SYNC-G-316] persists the cursor the flushed objects came with', async () => {
+  it('[SYNC-G-316] [SYNC-G-320] persists the cursor the flushed objects came with', async () => {
     let cursor = 'cursor-7'
     vi.mocked(useWebSocketStore).mockReturnValue({
       hasSynced: false,
