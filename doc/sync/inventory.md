@@ -131,7 +131,7 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-S-015 | Believed met | Transparency API | none | Relies on `SYNC-G-104`, `SYNC-G-1002`, `SYNC-G-1007`, `SYNC-G-1010` |
 | SYNC-S-016 | Believed met | Initial sync | none | A first load from a link to an event sends that event and its children with the core; lists say when they are still loading |
 | SYNC-S-017 | Believed met | Initial sync | none | Relies on `SYNC-G-205`, `SYNC-G-306`, `SYNC-G-307`, `SYNC-G-1009` |
-| SYNC-S-018 | Believed met | Reset and versioning | none | Relies on `SYNC-G-804`, `SYNC-G-806` |
+| SYNC-S-018 | Believed met | Reset and versioning | 1, 4 | Relies on `SYNC-G-804`, `SYNC-G-806`, `SYNC-G-1105`. `scenario-app-looks-wrong.spec.ts`: a corrupted cache shows a wrong name; the sync panel says unsent changes are kept, its diagnostics hold no content, and "Reload from the server" shows the server's name while the held-back add survives and reaches the other member. Seen failing with the repair not reloading, and with it dropping the queue (2026-12-09) |
 | SYNC-S-019 | Believed met | Visibility | none | Relies on `SYNC-G-704`, `SYNC-G-705`, `SYNC-G-302`, `SYNC-G-205` |
 | SYNC-S-020 | Believed met | Mutation model | 4 | Relies on `SYNC-G-102`, `SYNC-G-107`, `SYNC-G-303`; covered by the lost-response Playwright tests |
 | SYNC-S-021 | Believed met | Local storage and users | 1, 4 | Relies on `SYNC-G-106`, `SYNC-G-103`. `scenario-handing-over-the-phone.spec.ts`: warned, kept, refused offline, signed out on a connection that drops the list changes, and the partner sees nothing and sends nothing; it failed against sign-out that tore down without the server |
