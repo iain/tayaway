@@ -638,21 +638,6 @@ describe('objectPool store', () => {
       expect(pool.get('event', 'evt-3')?.name).toBe('New')
     })
 
-    it('clears pending updates older than server data', () => {
-      const pool = useObjectPoolStore()
-      pool.importObjects([makeEvent()], { scope: Scope.workspace('test') })
-      pool.addPending('event', 'evt-1', { name: 'Pending' })
-
-      // Replace with a server object whose updatedAt is in the future,
-      // so the pending update (created at Date.now()) is older
-      const futureDate = new Date(Date.now() + 60_000).toISOString()
-      pool.replaceScope(Scope.workspace('test'), [
-        makeEvent({ updatedAt: futureDate }),
-      ])
-
-      expect(pool.hasPending('event', 'evt-1')).toBe(false)
-    })
-
     it('preserves pending updates newer than server data', () => {
       const pool = useObjectPoolStore()
       pool.importObjects([makeEvent()], { scope: Scope.workspace('test') })
@@ -1086,7 +1071,6 @@ describe('objectPool store', () => {
               objectType: 'event' as const,
               objectId: 'evt-1',
               changes: { name: 'Cached Pending' },
-              timestamp: Date.now(),
             },
           ],
         ],
@@ -2394,7 +2378,6 @@ describe('objectPool store — what it tells and keeps', () => {
               objectType: 'event',
               objectId: 'evt-1',
               changes: { name: 'Cached' },
-              timestamp: 1,
             },
           ],
         ],
@@ -2486,36 +2469,20 @@ describe('objectPool store — what it tells and keeps', () => {
   describe('replacing a scope', () => {
     const at = (iso: string) => new Date(iso).getTime()
 
-    it('[SYNC-G-403] keeps pending changes made after the server copy, and drops the rest', () => {
+    it('[SYNC-G-403] keeps a pending change however the phone clock compares with the server copy', () => {
       vi.useFakeTimers({
         now: at('2026-01-01T00:00:00.000Z'),
         toFake: ['Date'],
       })
       const pool = useObjectPoolStore()
       pool.importObjects([makeEvent({ name: 'Old' })], { scope: ws1 })
-      const before = pool.addPending('event', 'evt-1', { name: 'Before' })
-      vi.setSystemTime(at('2026-01-02T00:00:00.000Z'))
-      const same = pool.addPending('event', 'evt-1', {
-        description: 'Same time',
-      })
-      vi.setSystemTime(at('2026-01-03T00:00:00.000Z'))
-      const after = pool.addPending('event', 'evt-1', { locationName: 'After' })
+      pool.addPending('event', 'evt-1', { name: 'Mine' })
 
       void pool.replaceScope(ws1, [
         makeEvent({ name: 'Server', updatedAt: '2026-01-02T00:00:00.000Z' }),
       ])
 
-      expect(pool.get('event', 'evt-1')).toMatchObject({
-        name: 'Server',
-        locationName: 'After',
-      })
-      expect(pool.get('event', 'evt-1')!.description).not.toBe('Same time')
-      const version = pool.getVersion('event')
-      pool.removePending(before)
-      pool.removePending(same)
-      expect(pool.getVersion('event')).toBe(version)
-      pool.removePending(after)
-      expect(pool.get('event', 'evt-1')!.locationName).not.toBe('After')
+      expect(pool.get('event', 'evt-1')?.name).toBe('Mine')
     })
 
     it('[SYNC-G-403] drops every pending change to an object the server no longer has', () => {

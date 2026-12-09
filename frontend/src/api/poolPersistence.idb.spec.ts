@@ -170,7 +170,6 @@ describe('poolPersistence against IndexedDB', () => {
               objectType: 'event',
               objectId,
               changes: { name: 'offline' },
-              timestamp: 1,
             },
           ],
         ],

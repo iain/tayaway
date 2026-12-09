@@ -639,7 +639,6 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
       objectType,
       objectId,
       changes,
-      timestamp: Date.now(),
       ...(intent ? { intent } : {}),
     }
 
@@ -1038,27 +1037,10 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
       serverIds.add(obj.id)
     }
 
-    // Build index of incoming server timestamps for pending-update comparison
-    const serverTimestamps = new Map<string, number>()
-    for (const obj of poolObjects) {
-      serverTimestamps.set(
-        `${obj.objectType}:${obj.id}`,
-        new Date(obj.updatedAt).getTime()
-      )
-    }
-
-    // Preserve pending updates that postdate the server data
-    for (const [key, updates] of pendingUpdates.value) {
-      const serverMs = serverTimestamps.get(key) ?? 0
-      const newer = updates.filter((u) => u.timestamp > serverMs)
-      const stale = updates.filter((u) => u.timestamp <= serverMs)
-      for (const u of stale) pendingIdToKey.delete(u.id)
-      if (newer.length === 0) {
-        pendingUpdates.value.delete(key)
-      } else {
-        pendingUpdates.value.set(key, newer)
-      }
-    }
+    // Pending updates stay, as they do for any server state (see
+    // importObjects): only their command's confirmation ends them. The
+    // phone's clock says nothing about whether the server copy includes
+    // them (SYNC-P-7, SYNC-G-403).
 
     // Snapshot temp objects in this scope that aren't in the server payload —
     // their create commands are still queued and the object must survive.

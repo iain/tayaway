@@ -66,7 +66,6 @@ const pendingArb = fc
             objectType,
             objectId,
             changes: {},
-            timestamp: 1,
           }
           return [key, [update]]
         })
