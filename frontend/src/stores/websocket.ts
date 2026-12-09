@@ -762,7 +762,9 @@ export const useWebSocketStore = defineStore('websocket', () => {
     try {
       pool.applyUpdate(scope, update)
     } catch {
+      // Stryker disable next-line ConditionalExpression: a reset deletes nothing
       if (update.kind === 'merge') {
+        // Stryker disable next-line StringLiteral: the pool merges any update that isn't a replace
         pool.applyUpdate(scope, { kind: 'merge', deleted: update.deleted })
       }
       const applied = update.objects.filter((object) => {
