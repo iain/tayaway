@@ -9,6 +9,7 @@ class App < Roda
   # triplets every auth / CSRF / protocol-version refusal returns. See
   # lib/security_headers.rb for why these moved out of the edge's vhost.
   use SecurityHeaders
+  use ApiCacheControl
 
   plugin :json
   plugin :json_parser, content_type_regexp: /\Aapplication\/json\b/i
@@ -198,12 +199,6 @@ class App < Roda
       if r.path_info.start_with?("/api") && !VERSION_EXEMPT_PATHS.include?(r.path_info)
         verify_client_version!
       end
-      # No cache may answer for the server, a mutation's confirmation
-      # included (SYNC-G-1012). A route can still set a stricter rule.
-      if r.path_info.start_with?("/api")
-        response.headers["Cache-Control"] = "no-store"
-      end
-
       r.hash_routes
 
       if STATIC_DIR.directory?

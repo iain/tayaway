@@ -81,6 +81,9 @@ spec_mappings:
     - spec/websocket/pull_delivery_spec.rb
   app/websocket/keepalive.rb:
     - spec/websocket/keepalive_spec.rb
+  lib/api_cache_control.rb:
+    - spec/lib/api_cache_control_spec.rb
+    - spec/routes/api_caching_spec.rb
 # Not mapped: app/websocket/shutdown.rb is a signal-handling hook with no
 # sync logic; lib/many_findable.rb has no spec of its own and is exercised
 # through the routes.

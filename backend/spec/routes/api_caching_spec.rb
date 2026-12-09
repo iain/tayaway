@@ -30,4 +30,11 @@ RSpec.describe "[SYNC-G-1012] API answers and caches" do
     expect(last_response.status).to eq(201)
     expect(last_response.headers["Cache-Control"]).to eq("no-store")
   end
+
+  it "tells every cache not to keep a refusal, which a retry must not meet again" do
+    post "/api/events", { workspace_id: workspace[:id], name: "Refused" }.to_json, auth_env.except("HTTP_COOKIE")
+
+    expect(last_response.status).to eq(401)
+    expect(last_response.headers["Cache-Control"]).to eq("no-store")
+  end
 end
