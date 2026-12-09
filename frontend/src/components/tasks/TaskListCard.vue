@@ -309,7 +309,13 @@ async function handleAddItem(): Promise<void> {
   } finally {
     isAddingItem.value = false
     await nextTick()
-    newItemInput.value?.focus()
+    // Disabled while adding, the input may have lost focus to the page; a
+    // user who moved on meanwhile, such as to edit another item, keeps
+    // their place
+    const focused = document.activeElement
+    if (focused === document.body || focused === newItemInput.value) {
+      newItemInput.value?.focus()
+    }
   }
 }
 
