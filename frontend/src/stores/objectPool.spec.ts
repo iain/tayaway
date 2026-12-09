@@ -1935,6 +1935,22 @@ describe('[SYNC-G-404] pending intents are recomputed', () => {
 
     expect(pool.get('datePoll', 'poll-1')?.dateRangeIds).toEqual(['a', 'x'])
   })
+
+  it('[SYNC-G-405] keeps a change pending, as recorded, when recomputing it fails here', () => {
+    const pool = useObjectPoolStore()
+    pool.importObjects([makeDatePoll({ id: 'poll-1', dateRangeIds: ['a'] })], {
+      scope,
+    })
+    pool.addPending(
+      'datePoll',
+      'poll-1',
+      { dateRangeIds: ['a', 'x'] },
+      { name: 'datePoll.addDateRange', args: null }
+    )
+
+    expect(pool.get('datePoll', 'poll-1')?.dateRangeIds).toEqual(['a', 'x'])
+    expect(pool.hasPending('datePoll', 'poll-1')).toBe(true)
+  })
 })
 
 describe('[SYNC-G-801] a reset keeps unsynced work', () => {

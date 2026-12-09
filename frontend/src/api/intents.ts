@@ -24,13 +24,19 @@ function register<A>(
 }
 
 // The intent's effect on `current`, or undefined when this build doesn't
-// know the intent (the recorded changes stand in for it then)
+// know the intent or can't recompute it (the recorded changes stand in for
+// it then, and the change stays pending until the server decides)
 export function applyIntent(
   intent: IntentRef,
   current: PoolObject
 ): Partial<PoolObject> | undefined {
   const apply = registry.get(intent.name)
-  return apply ? apply(current, intent.args as never) : undefined
+  if (!apply) return undefined
+  try {
+    return apply(current, intent.args as never)
+  } catch {
+    return undefined
+  }
 }
 
 function dateRangeIds(current: PoolObject): string[] {
@@ -54,3 +60,8 @@ register<{ dateRangeId: string }>(
       dateRangeIds: dateRangeIds(current).filter((id) => id !== dateRangeId),
     }) as Partial<PoolObject>
 )
+
+// Every intent this build knows, for tests that cover them all
+export function knownIntents(): string[] {
+  return [...registry.keys()]
+}
