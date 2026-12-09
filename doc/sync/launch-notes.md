@@ -150,7 +150,7 @@ Sync Engine v2 goes out in one deploy behind a maintenance window. Nothing of it
 
 1. Put the maintenance page up at the proxy (infra repo), so no request reaches the old app while the schema changes.
 2. Take a database backup (`pg_dump`) and keep it until the new version has run for a few days. It is the only way back after migration `064`.
-3. Deploy the merged `main`. Migrations `055` to `065` run before the app restarts, as usual. `064` is destructive: it drops `idempotency_keys` and `deleted_items` and the audit log's idempotency hash. That is allowed in this window only.
+3. Deploy the merged `main`. Migrations `055` to `066` run before the app restarts, as usual. `064` is destructive: it drops `idempotency_keys` and `deleted_items` and the audit log's idempotency hash. That is allowed in this window only.
 4. Check that the app starts and `/health` answers, then sign in through the maintenance bypass, if the proxy has one, and make one change on two devices to see it sync.
 5. Take the maintenance page down.
 
@@ -184,7 +184,7 @@ Sync Engine v2 goes out in one deploy behind a maintenance window. Nothing of it
 - **Push to `main` and deploy**, following the runbook above, in an announced maintenance window.
 - **Infra repo:** a maintenance page at the proxy for the window; remove `DELETED_ITEMS_RETENTION_DAYS` and `IDEMPOTENCY_KEY_TTL_HOURS` from `vps/env/`; make the restore runbook rotate epochs after a restore (`UPDATE sync_scopes SET epoch = gen_random_uuid()`), so clients reset instead of trusting cursors from after the backup; grant the admin site's read-only user `SELECT` on `sync_clients` and `sync_client_reports`.
 - **Infra repo, request size:** check the proxy allows request bodies of at least 64 KB and header lines of 8 KB. The largest valid body is about 25 KB (a 5,000-character text in four-byte characters); the app itself sets no body limit (`SYNC-G-114`).
-- **Production data:** rehearse and time migrations `055` to `065` on a copy; take and keep the backup.
+- **Production data:** rehearse and time migrations `055` to `066` on a copy; take and keep the backup.
 - **Announcement:** fill in the window and send it a day ahead.
 - **Spot-check the Meets ratings** in `inventory.md`: they are agents' judgement against spec.md's bar, and nobody else has checked them.
 - **Decide on a rollback build**, if fix-forward after the window seems too risky (see Rollback).
