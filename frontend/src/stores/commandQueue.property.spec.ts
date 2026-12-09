@@ -91,7 +91,14 @@ const USERS = ['alice', 'bob']
 type Fate = 'ok' | 'lost' | 'network' | 'busy' | 'limited' | 'reject'
 
 type Step =
-  | { kind: 'edit'; item?: number }
+  | { kind: 'edit'; item?: number; contested?: boolean }
+  // Creates a new item, which later edits may change
+  | { kind: 'create'; contested: boolean }
+  // Many edits at once, as a long time offline leaves
+  | { kind: 'burst'; size: number; item: number }
+  // Another user changes an item: the server refuses this user's next
+  // change to it, naming them as the cause
+  | { kind: 'othersChange'; item: number }
   | { kind: 'answer'; pick: number; fate: Fate }
   | { kind: 'drain' }
   | { kind: 'restart' }
@@ -186,6 +193,60 @@ const accessStepArb: fc.Arbitrary<Step> = fc.oneof(
   { weight: 1, arbitrary: fc.constant({ kind: 'signInAgain' as const }) }
 )
 
+// Items the server holds from the start; created ones are numbered from
+// FIRST_CREATED, and exist on the server once their create is applied
+const EXISTING_ITEMS = 3
+const FIRST_CREATED = 100
+const OTHER_USER = 'Carol'
+
+// Histories of creates, edits that depend on them, contested changes,
+// other users' changes and backlogs of any size
+const dependentStepArb: fc.Arbitrary<Step> = fc.oneof(
+  {
+    weight: 4,
+    arbitrary: fc.record({
+      kind: fc.constant('edit' as const),
+      item: fc.nat({ max: 5 }),
+      contested: fc.boolean(),
+    }),
+  },
+  {
+    weight: 2,
+    arbitrary: fc.record({
+      kind: fc.constant('create' as const),
+      contested: fc.boolean(),
+    }),
+  },
+  {
+    weight: 1,
+    arbitrary: fc.record({
+      kind: fc.constant('burst' as const),
+      size: fc.integer({ min: 5, max: 60 }),
+      item: fc.nat({ max: 5 }),
+    }),
+  },
+  {
+    weight: 2,
+    arbitrary: fc.record({
+      kind: fc.constant('othersChange' as const),
+      item: fc.nat({ max: 5 }),
+    }),
+  },
+  {
+    weight: 6,
+    arbitrary: fc.record({
+      kind: fc.constant('answer' as const),
+      pick: fc.nat({ max: 5 }),
+      fate: fc.constantFrom<Fate>('ok', 'ok', 'lost', 'network', 'reject'),
+    }),
+  },
+  { weight: 2, arbitrary: fc.constant({ kind: 'drain' as const }) },
+  { weight: 1, arbitrary: fc.constant({ kind: 'restart' as const }) },
+  { weight: 1, arbitrary: fc.constant({ kind: 'revoke' as const }) },
+  { weight: 1, arbitrary: fc.constant({ kind: 'signInAgain' as const }) },
+  { weight: 1, arbitrary: fc.constant({ kind: 'switchUser' as const }) }
+)
+
 type Request = {
   edit: number
   // Which start of the app sent it
@@ -214,6 +275,16 @@ class World {
   itemOf = new Map<number, number>()
   // Items the user lost access to, and what the server answers for them
   lostItems = new Map<number, number>()
+  bodies = new Map<number, unknown>()
+  contested = new Set<number>()
+  // Created items, by the edit that creates them
+  createdBy = new Map<number, number>()
+  // Items the server holds
+  created = new Set<number>()
+  // Who else changed each item, and which refusals named them
+  changedBy = new Map<number, string>()
+  conflictOf = new Map<string, string>()
+  attributed = new Set<number>()
   held: Request[] = []
   lastProcessed = new Map<string, number>()
   outcomes = new Map<string, 'applied' | 'rejected'>()
@@ -262,6 +333,21 @@ class World {
       }
     }
     this.numbers.set(edit, numbers)
+    // SYNC-G-112: a request carries one change, however many are queued,
+    // and one goes at a time
+    if (JSON.stringify(body) !== JSON.stringify(this.bodies.get(edit))) {
+      this.violations.push(
+        `G-112: edit ${edit} sent as ${JSON.stringify(body)}`
+      )
+    }
+    const inFlight = this.held.filter(
+      (request) => request.start === this.starts
+    ).length
+    if (inFlight > 0) {
+      this.violations.push(
+        `G-112: edit ${edit} sent with ${inFlight} requests in flight`
+      )
+    }
     const settled = this.lastProcessed.get(clientId) ?? 0
     if (ackedMutationId !== undefined && ackedMutationId > settled) {
       this.violations.push(
@@ -293,10 +379,28 @@ class World {
       return this.outcomes.get(key) ?? 'applied'
     }
     this.lastProcessed.set(request.clientId, request.mutationId)
-    if (reject) {
+    const item = this.itemOf.get(request.edit)!
+    // SYNC-G-602: a change to an item whose create the server hasn't
+    // applied finds nothing to change, and is refused on its own
+    const missing =
+      this.createdBy.get(item) !== undefined &&
+      this.createdBy.get(item) !== request.edit &&
+      !this.created.has(item)
+    // SYNC-G-604: the first change to an item since someone else changed
+    // it is refused, as made without seeing theirs
+    const conflictBy = this.changedBy.get(item)
+    if (reject || missing || conflictBy !== undefined) {
       this.outcomes.set(key, 'rejected')
       this.rejected.add(request.edit)
+      if (conflictBy !== undefined) {
+        this.conflictOf.set(key, conflictBy)
+        this.attributed.add(request.edit)
+        this.changedBy.delete(item)
+      }
       return 'rejected'
+    }
+    if (this.createdBy.get(item) === request.edit) {
+      this.created.add(item)
     }
     if (this.applied.some((change) => change.edit === request.edit)) {
       this.violations.push(`G-102: edit ${request.edit} applied twice`)
@@ -328,7 +432,13 @@ class World {
       if (fate === 'lost') {
         this.reply(request, new TypeError('Failed to fetch'))
       } else if (outcome === 'rejected') {
-        this.reply(request, failure(lostWith ?? 422), 'outcome')
+        // A resend gets the stored outcome, its attribution included
+        const conflictBy = this.conflictOf.get(
+          `${request.clientId}:${request.mutationId}`
+        )
+        const extra: { conflictBy?: string } = {}
+        if (conflictBy !== undefined) extra.conflictBy = conflictBy
+        this.reply(request, failure(lostWith ?? 422, extra), 'outcome')
       } else {
         this.reply(request, { data: null, status: 200 }, 'outcome')
       }
@@ -417,14 +527,66 @@ class World {
     }
   }
 
-  edit(item: number): void {
+  edit(
+    item: number,
+    options: { contested?: boolean; creates?: boolean } = {}
+  ): void {
     this.edits += 1
     const edit = this.edits
     this.issuer.set(edit, this.user)
     this.itemOf.set(edit, item)
+    let body: object = { edit }
+    if (options.creates) {
+      this.createdBy.set(item, edit)
+      body = { edit, item, creates: true }
+    } else if (item !== 0) {
+      body = { edit, item }
+    }
+    this.bodies.set(edit, body)
+    const queueOptions: { contested?: boolean } = {}
+    if (options.contested) {
+      this.contested.add(edit)
+      queueOptions.contested = true
+    }
     void this.queue
-      .enqueue('PUT', `/items/${edit}`, { edit })
+      .enqueue(
+        'PUT',
+        `/items/${edit}`,
+        body,
+        {
+          kind: 'update',
+          objectType: 'taskItem',
+          objectId: `item-${item}`,
+          pendingId: `pending-${edit}`,
+        },
+        queueOptions
+      )
       .catch(() => undefined)
+  }
+
+  // An item the history names: one the server holds from the start, or
+  // one this history created
+  itemAt(pick: number): number {
+    const items = [...Array(EXISTING_ITEMS).keys(), ...this.createdBy.keys()]
+    return items[pick % items.length]!
+  }
+
+  // SYNC-G-508: a contested change is shown as not certain for as long
+  // as it is queued, and no other change is
+  async checkContested(): Promise<void> {
+    for (const command of await getPendingCommands()) {
+      const edit = (command.body as { edit: number }).edit
+      const shown = this.queue.pendingList.find(
+        (summary) => summary.id === command.id
+      )
+      if (this.contested.has(edit) && shown?.contested !== true) {
+        this.violations.push(
+          `G-508: contested edit ${edit} queued but not shown as contested`
+        )
+      } else if (!this.contested.has(edit) && shown?.contested === true) {
+        this.violations.push(`G-508: edit ${edit} shown as contested`)
+      }
+    }
   }
 
   async restart(): Promise<void> {
@@ -474,7 +636,16 @@ class World {
 
   async step(step: Step): Promise<void> {
     if (step.kind === 'edit' && !this.signedOut) {
-      this.edit(step.item ?? 0)
+      this.edit(this.itemAt(step.item ?? 0), { contested: step.contested })
+    } else if (step.kind === 'create' && !this.signedOut) {
+      const item = FIRST_CREATED + this.createdBy.size
+      this.edit(item, { creates: true, contested: step.contested })
+    } else if (step.kind === 'burst' && !this.signedOut) {
+      for (let i = 0; i < step.size; i++) {
+        this.edit(this.itemAt(step.item))
+      }
+    } else if (step.kind === 'othersChange') {
+      this.changedBy.set(this.itemAt(step.item), OTHER_USER)
     } else if (step.kind === 'answer') {
       await this.answer(step.pick, step.fate)
     } else if (step.kind === 'drain' && !this.signedOut) {
@@ -664,4 +835,76 @@ describe('the command queue over generated histories', () => {
       { numRuns: RUNS }
     )
   }, 120_000)
+
+  it('[SYNC-G-112 property] [SYNC-G-508 property] [SYNC-G-602 property] [SYNC-G-604 property] sends a backlog of any size one change at a time, shows a contested change as uncertain while queued, refuses changes built on a refused create on their own, and names whoever else caused a refusal', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.array(dependentStepArb, { maxLength: 30 }),
+        async (steps) => {
+          await clearAll()
+          localStorage.clear()
+          localStorage.setItem(QUEUE_OWNER_KEY, USERS[0]!)
+          app.toasts = []
+          setActivePinia(createPinia())
+          const world = new World()
+          await world.start()
+          try {
+            for (const step of steps) {
+              await world.step(step)
+              await world.checkContested()
+            }
+            await world.heal()
+
+            expect(world.violations).toEqual([])
+            expect(await getPendingCommands()).toEqual([])
+            const reported = world.queue.rejections.map(
+              (rejection) => (rejection.body as { edit: number }).edit
+            )
+            for (let edit = 1; edit <= world.edits; edit++) {
+              const applied = world.applied.some(
+                (change) => change.edit === edit
+              )
+              const told = reported.includes(edit) || world.discarded.has(edit)
+              expect({ edit, accountedFor: applied || told }).toEqual({
+                edit,
+                accountedFor: true,
+              })
+            }
+            // SYNC-G-602: skip and continue. A change to an item whose
+            // create was refused is still sent as itself, refused, and
+            // reported; it is never applied
+            for (const [item, create] of world.createdBy) {
+              if (world.rejected.has(create)) {
+                for (const [edit, itemOfEdit] of world.itemOf) {
+                  if (itemOfEdit === item && edit > create) {
+                    const settled =
+                      world.rejected.has(edit) || world.discarded.has(edit)
+                    expect({ edit, refusedOrDiscarded: settled }).toEqual({
+                      edit,
+                      refusedOrDiscarded: true,
+                    })
+                  }
+                }
+              }
+            }
+            // SYNC-G-604: a refusal another user's change caused names
+            // them, through lost answers and restarts; no other does
+            for (const rejection of world.queue.rejections) {
+              const edit = (rejection.body as { edit: number }).edit
+              const named = rejection.reason.includes(
+                `${OTHER_USER} changed it first`
+              )
+              expect({ edit, named }).toEqual({
+                edit,
+                named: world.attributed.has(edit),
+              })
+            }
+          } finally {
+            world.queue.$reset()
+          }
+        }
+      ),
+      { numRuns: RUNS }
+    )
+  }, 240_000)
 })

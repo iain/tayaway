@@ -1042,6 +1042,185 @@ describe('useWebSocketStore — pulling scopes', () => {
     )
   })
 
+  it("[SYNC-G-314 property] takes in others' changes as each message arrives, through lost, repeated and overtaken messages and resets, whatever of its own waits or is refused", async () => {
+    const IDS = ['evt-1', 'evt-2', 'evt-3']
+    const actionArb = fc.oneof(
+      fc.record({
+        kind: fc.constant('theirs' as const),
+        id: fc.constantFrom(...IDS),
+        field: fc.constantFrom('name' as const, 'description' as const),
+      }),
+      // A change of this client's that the queue holds, stuck or failing
+      fc.record({
+        kind: fc.constant('mine' as const),
+        id: fc.constantFrom(...IDS),
+      }),
+      // The server refuses one, so it is rolled back
+      fc.record({ kind: fc.constant('refused' as const), pick: fc.nat() }),
+      // The server forgets old cursors, so catching up from one is a reset
+      fc.record({ kind: fc.constant('compact' as const) }),
+      fc.record({
+        kind: fc.constant('deliver' as const),
+        pick: fc.nat(),
+        repeat: fc.boolean(),
+      }),
+      fc.record({ kind: fc.constant('lose' as const), pick: fc.nat() })
+    )
+    await fc.assert(
+      fc.asyncProperty(
+        fc.array(actionArb, { maxLength: 30 }),
+        async (actions) => {
+          setActivePinia(createPinia())
+          const { useWebSocketStore } = await import('./websocket')
+          const socket = useWebSocketStore()
+          const pool = useObjectPoolStore()
+          await socket.connect()
+
+          let version = 0
+          type Event = ReturnType<typeof makeEvent>
+          function stamped(id: string, fields: Partial<Event>) {
+            version++
+            return makeEvent({
+              id,
+              workspaceId: 'ws-1',
+              name: 'Before',
+              description: 'Before',
+              ...fields,
+              updatedAt: new Date(
+                Date.UTC(2026, 0, 1, 0, 0, version)
+              ).toISOString(),
+            })
+          }
+          const held = new Map(IDS.map((id) => [id, stamped(id, {})]))
+          const changes: string[] = []
+          let oldest = 0
+          let lastSent: string | null = null
+          let inFlight: Record<string, unknown>[] = []
+          let pullsAnswered = 0
+          // This client's waiting changes, oldest first
+          const mine: { id: string; pendingId: string; name: string }[] = []
+
+          function catchUpFrom(cursor: string | null) {
+            const head = `c${changes.length}`
+            const since = Number(cursor?.slice(1))
+            if (cursor === null || since < oldest) {
+              return syncMessage({
+                from: cursor,
+                to: head,
+                objects: [...held.values()],
+              })
+            } else {
+              const touched = [...new Set(changes.slice(since))]
+              return syncMessage({
+                reset: false,
+                from: cursor,
+                to: head,
+                objects: touched.map((id) => held.get(id)!),
+              })
+            }
+          }
+
+          function send(cursor: string | null): void {
+            inFlight.push(catchUpFrom(cursor))
+            lastSent = `c${changes.length}`
+          }
+
+          function answerPulls(): void {
+            const pulls = sent('pull').filter(
+              (pull) => pull.scope === 'workspace:ws-1'
+            )
+            for (const pull of pulls.slice(pullsAnswered)) {
+              send(pull.cursor as string | null)
+            }
+            pullsAnswered = pulls.length
+          }
+
+          // Others' values for every field, and this client's own on top
+          // where it has one waiting
+          function expectShown(object: Event): void {
+            const waiting = mine.filter((change) => change.id === object.id)
+            let name = object.name
+            if (waiting.length > 0) {
+              name = waiting[waiting.length - 1]!.name
+            }
+            const shown = pool.get('event', object.id)
+            expect({
+              id: object.id,
+              name: shown?.name,
+              description: shown?.description,
+            }).toEqual({
+              id: object.id,
+              name,
+              description: object.description,
+            })
+          }
+
+          // A message the client takes in shows every change it carries
+          // at once
+          function deliver(message: Record<string, unknown>): void {
+            receive(message)
+            if (socket.getCursor('workspace:ws-1') === message.to) {
+              for (const object of message.objects as Event[]) {
+                expectShown(object)
+              }
+            }
+          }
+
+          authenticate()
+          for (const action of actions) {
+            answerPulls()
+            if (action.kind === 'theirs') {
+              held.set(
+                action.id,
+                stamped(action.id, {
+                  ...held.get(action.id)!,
+                  [action.field]: `theirs-${version + 1}`,
+                })
+              )
+              changes.push(action.id)
+              send(lastSent)
+            } else if (action.kind === 'mine') {
+              const name = `mine-${mine.length + 1}`
+              const pendingId = pool.addPending('event', action.id, { name })
+              mine.push({ id: action.id, pendingId, name })
+            } else if (action.kind === 'refused') {
+              if (mine.length > 0) {
+                const [change] = mine.splice(action.pick % mine.length, 1)
+                pool.removePending(change!.pendingId)
+              }
+            } else if (action.kind === 'compact') {
+              oldest = changes.length
+            } else if (inFlight.length > 0) {
+              const index = action.pick % inFlight.length
+              const message = inFlight[index]!
+              if (action.kind === 'lose' || !action.repeat) {
+                inFlight = inFlight.filter((_, i) => i !== index)
+              }
+              if (action.kind === 'deliver') {
+                deliver(message)
+              }
+            }
+          }
+          answerPulls()
+          socket.pullScope('workspace:ws-1')
+          let delivered = 0
+          answerPulls()
+          while (inFlight.length > 0) {
+            deliver(inFlight.shift()!)
+            answerPulls()
+            delivered++
+            expect(delivered).toBeLessThan(500)
+          }
+
+          for (const object of held.values()) {
+            expectShown(object)
+          }
+        }
+      ),
+      { numRuns: 300 }
+    )
+  })
+
   it('[SYNC-G-317 property] applies whatever it can of any run of messages, keeps its own pending change, records the rest until a clean reset, and keeps its cursor moving', async () => {
     const IDS = ['evt-1', 'evt-2', 'evt-bad']
     const messageArb = fc.record({
