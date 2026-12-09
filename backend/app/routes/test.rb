@@ -83,6 +83,18 @@ class App
       end
     end
 
+    # POST /api/test/compact-change-log - Compact the change log as the
+    # nightly prune would `days_later` days from now, so a scenario can
+    # come back after a long time away (SYNC-S-007)
+    r.is "compact-change-log" do
+      r.post do
+        days_later = Integer(r.params["days_later"])
+        Sync::CompactChangeLog.call(now: Time.now + (days_later * 24 * 60 * 60))
+        response.status = 204
+        nil
+      end
+    end
+
     # PUT /api/test/workspace - Rename a workspace. Lets e2e tests give
     # workspaces distinguishable names when they need to assert on the
     # workspace selector UI.
