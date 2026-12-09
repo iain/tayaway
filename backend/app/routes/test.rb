@@ -110,6 +110,16 @@ class App
       end
     end
 
+    # POST /api/test/force-reset - What an operator's console reset of one
+    # user does (SYNC-G-805): every scope of theirs resets on its next sync
+    r.is "force-reset" do
+      r.post do
+        Sync::ForceReset.user(r.params["user_id"])
+        response.status = 204
+        nil
+      end
+    end
+
     # PUT /api/test/workspace - Rename a workspace. Lets e2e tests give
     # workspaces distinguishable names when they need to assert on the
     # workspace selector UI.

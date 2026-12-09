@@ -11,7 +11,14 @@ import type { StoredCommand } from '@/api/commandDb'
 import { SimClient } from './client'
 import { debug } from './transport'
 import type { Delivery } from './transport'
-import { api, scopeState, signIn, signUp, type SimUser } from './server'
+import {
+  api,
+  forceReset,
+  scopeState,
+  signIn,
+  signUp,
+  type SimUser,
+} from './server'
 import { hideAndShow } from './setup'
 
 const RUNS = Number(process.env.SIM_RUNS ?? 15)
@@ -58,6 +65,12 @@ type Step =
   | { kind: 'crashSoon'; after: number }
   // Crashes, and arms a crash for the start that follows, while it starts
   | { kind: 'crashWhileStarting'; after: number }
+  // SYNC-G-801, SYNC-G-804: the user reloads everything from the server,
+  // whatever is queued or on its way
+  | { kind: 'repair' }
+  // SYNC-G-801, SYNC-G-805: an operator makes every client of the user
+  // reset on its next sync
+  | { kind: 'forceReset' }
 
 // SYNC-G-114: characters that take one to four bytes in UTF-8 and two
 // UTF-16 units (the emoji), and a combining mark, so encodings grow
@@ -160,7 +173,9 @@ const stepArb: fc.Arbitrary<Step> = fc.oneof(
       kind: fc.constant('crashWhileStarting' as const),
       after: fc.nat({ max: 12 }),
     }),
-  }
+  },
+  { weight: 2, arbitrary: fc.constant({ kind: 'repair' as const }) },
+  { weight: 2, arbitrary: fc.constant({ kind: 'forceReset' as const }) }
 )
 
 // The name the server keeps: its routes strip what the user typed
@@ -274,6 +289,12 @@ type Edit = {
   recordedIn?(commands: StoredCommand[]): void
 }
 
+// A tap's promise, which the app's components catch: the store shows a
+// refusal itself
+function tap(action: () => Promise<unknown>): void {
+  action().catch(() => {})
+}
+
 // User actions run as a tap does: the app takes them at once and settles
 // with the server in its own time
 function act(
@@ -284,7 +305,9 @@ function act(
 ): Edit | null {
   const app = client.app
   if (step.kind === 'create') {
-    const id = idDrawnBy(() => void app.taskLists.createTaskList(step.name))
+    const id = idDrawnBy(() =>
+      tap(() => app.taskLists.createTaskList(step.name))
+    )
     return {
       shownIn: (lists) => lists.some((list) => list.id === id),
       carriedBy: (commands) =>
@@ -297,7 +320,7 @@ function act(
     const list = picked(taskLists(client, workspaceId), step.pick)
     if (list) {
       const seen = list.name
-      void app.taskLists.updateTaskList(list.id, step.name)
+      tap(() => app.taskLists.updateTaskList(list.id, step.name))
       return {
         shownIn: (lists) =>
           lists.find((shown) => shown.id === list.id)?.name === step.name,
@@ -327,7 +350,7 @@ function act(
   } else if (step.kind === 'delete') {
     const list = picked(taskLists(client, workspaceId), step.pick)
     if (list) {
-      void app.taskLists.deleteTaskList(list.id)
+      tap(() => app.taskLists.deleteTaskList(list.id))
       return {
         shownIn: (lists) => !lists.some((shown) => shown.id === list.id),
         carriedBy: (commands) =>
@@ -416,6 +439,12 @@ async function run(
     client.armCrash(step.after)
   } else if (step.kind === 'crashWhileStarting') {
     await client.crash({ crashAfter: step.after })
+  } else if (step.kind === 'forceReset') {
+    await forceReset(elsewhere.user)
+  } else if (step.kind === 'repair') {
+    if (client.app.auth.isAuthenticated) {
+      void client.run(() => client.app.syncStatus.repair())
+    }
   } else if (client.app.auth.isAuthenticated) {
     // Until the app finds the session ended, the user edits on; once it
     // has, they are on the login page and edit nothing
@@ -626,7 +655,7 @@ const leaveAfterCreateArb: fc.Arbitrary<Step[]> = fc
 
 describe('generated histories against the real server', () => {
   it(
-    '[SYNC-G-101 property] [SYNC-G-111 property] [SYNC-G-114 property] [SYNC-G-202 property] [SYNC-G-203 property] [SYNC-G-301 property] [SYNC-G-303 property] [SYNC-G-304 property] [SYNC-G-305 property] [SYNC-G-315 property] [SYNC-G-316 property] [SYNC-G-319 property] [SYNC-G-402 property] [SYNC-G-404 property] [SYNC-G-407 property] [SYNC-G-408 property] keeps every accepted edit and shows it throughout, whatever its size, wherever the app crashes and however its requests overlap, and loads the same state however it syncs',
+    '[SYNC-G-101 property] [SYNC-G-111 property] [SYNC-G-801 property] [SYNC-G-804 property] [SYNC-G-805 property] [SYNC-G-114 property] [SYNC-G-202 property] [SYNC-G-203 property] [SYNC-G-301 property] [SYNC-G-303 property] [SYNC-G-304 property] [SYNC-G-305 property] [SYNC-G-315 property] [SYNC-G-316 property] [SYNC-G-319 property] [SYNC-G-402 property] [SYNC-G-404 property] [SYNC-G-407 property] [SYNC-G-408 property] keeps every accepted edit and shows it throughout, whatever its size, wherever the app crashes, however its requests overlap and whenever the user or an operator reloads from the server, and loads the same state however it syncs',
     async () => {
       await fc.assert(
         fc.asyncProperty(fc.array(stepArb, { maxLength: 25 }), checkHistory),

@@ -45,6 +45,7 @@ async function loadApp() {
     websocket,
     workspace,
     taskLists,
+    syncStatus,
     startSync,
   ] = await Promise.all([
     import('pinia'),
@@ -54,6 +55,7 @@ async function loadApp() {
     import('@/stores/websocket'),
     import('@/stores/workspace'),
     import('@/stores/taskLists'),
+    import('@/stores/syncStatus'),
     import('@/api/startSync'),
   ])
   pinia.setActivePinia(pinia.createPinia())
@@ -64,6 +66,7 @@ async function loadApp() {
     websocket: websocket.useWebSocketStore(),
     workspace: workspace.useWorkspaceStore(),
     taskLists: taskLists.useTaskListsStore(),
+    syncStatus: syncStatus.useSyncStatusStore(),
     startSync: startSync.startSync,
   }
 }

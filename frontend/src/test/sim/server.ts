@@ -114,3 +114,15 @@ export async function scopeState(
     socket.close()
   }
 }
+
+// SYNC-G-805: an operator resets every scope of this user from the console
+export async function forceReset(user: SimUser): Promise<void> {
+  const response = await realFetch(`${SIM_SERVER}/api/test/force-reset`, {
+    method: 'POST',
+    headers: API_HEADERS,
+    body: JSON.stringify({ user_id: user.id }),
+  })
+  if (!response.ok) {
+    throw new Error(`force-reset: ${response.status} ${await response.text()}`)
+  }
+}
