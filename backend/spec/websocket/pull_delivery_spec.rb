@@ -19,9 +19,9 @@ RSpec.describe Websocket::PullDelivery do
 
   after { manager.unregister(connection_id) }
 
-  def pull(scope, cursor: nil, verify: false, first_load: false, focus_event_id: nil)
+  def pull(scope, cursor: nil, verify: false, first_load: false, focus_event_id: nil, request_id: nil)
     described_class.pull(manager, connection_id, scope, cursor: cursor, verify: verify, first_load: first_load,
-                                                        focus_event_id: focus_event_id
+                                                        focus_event_id: focus_event_id, request_id: request_id
     )
   end
 
@@ -42,6 +42,28 @@ RSpec.describe Websocket::PullDelivery do
     message = socket.written.last
     expect(message).to include(type: "sync", scope: scope, reset: true)
     expect(manager.cursor_for(connection_id, scope)).to eq(message[:to])
+  end
+
+  describe "[SYNC-G-1009] a pull the client wants to know the answer to" do
+    it "names it on the message that completes the answer" do
+      pull(scope, request_id: "r-1")
+
+      expect(socket.written.last).to include(requestId: "r-1")
+    end
+
+    it "names it only on the last part of a first load" do
+      pull(scope, first_load: true, request_id: "r-1")
+
+      first, second = socket.written.last(2)
+      expect(first).not_to have_key(:requestId)
+      expect(second).to include(requestId: "r-1")
+    end
+
+    it "names nothing when the pull didn't ask" do
+      pull(scope)
+
+      expect(socket.written.last).not_to have_key(:requestId)
+    end
   end
 
   describe "[SYNC-G-204] a first load" do

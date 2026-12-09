@@ -88,13 +88,14 @@ RSpec.describe Websocket::MessageHandler do
         focus = SecureRandom.uuid
 
         described_class.handle(connection, connection_id, user_id, {
-          type: "pull", scope: scope, cursor: "abc", verify: true, firstLoad: true, focusEventId: focus
+          type: "pull", scope: scope, cursor: "abc", verify: true, firstLoad: true, focusEventId: focus,
+          requestId: "r-1"
         }.to_json
         )
 
         expect(Websocket::PullDelivery).to have_received(:pull).with(
           Websocket::ConnectionManager.instance, connection_id, scope,
-          cursor: "abc", verify: true, first_load: true, focus_event_id: focus
+          cursor: "abc", verify: true, first_load: true, focus_event_id: focus, request_id: "r-1"
         )
         expect(connection.written).to be_empty
       end
@@ -107,7 +108,7 @@ RSpec.describe Websocket::MessageHandler do
 
         expect(Websocket::PullDelivery).to have_received(:pull).with(
           anything, connection_id, "personal",
-          cursor: nil, verify: false, first_load: false, focus_event_id: nil
+          cursor: nil, verify: false, first_load: false, focus_event_id: nil, request_id: nil
         )
       end
 

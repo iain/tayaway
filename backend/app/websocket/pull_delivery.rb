@@ -9,12 +9,16 @@ module Websocket
     class << self
       # first_load: the client holds nothing for this scope, so a full
       # answer is sent core first (Sync::Prioritize)
-      def pull(connections, connection_id, scope, cursor:, verify:, first_load:, focus_event_id:)
+      # request_id: the client's name for this pull, given back on the
+      # message that completes its answer, so the client knows when it has
+      # caught up as of asking (SYNC-G-1009)
+      def pull(connections, connection_id, scope, cursor:, verify:, first_load:, focus_event_id:, request_id:)
         connections.follow(connection_id, scope)
         locked(connections, connection_id, scope) do
           # evilution:equivalent: poke: nil is as false
           deliver(connections, connection_id, scope, cursor: cursor, poke: false, verify: verify,
-                                                     first_load: first_load, focus_event_id: focus_event_id
+                                                     first_load: first_load, focus_event_id: focus_event_id,
+                                                     request_id: request_id
           )
         end
       end
@@ -23,7 +27,7 @@ module Websocket
         locked(connections, connection_id, scope) do
           cursor = connections.cursor_for(connection_id, scope)
           deliver(connections, connection_id, scope, # evilution:equivalent: nil is as false; focus needs a first load
-                  cursor:, poke: true, verify: false, first_load: false, focus_event_id: nil
+                  cursor:, poke: true, verify: false, first_load: false, focus_event_id: nil, request_id: nil
           )
         end
       end
@@ -38,7 +42,7 @@ module Websocket
         end
       end
 
-      def deliver(connections, connection_id, scope, cursor:, poke:, verify:, first_load:, focus_event_id:)
+      def deliver(connections, connection_id, scope, cursor:, poke:, verify:, first_load:, focus_event_id:, request_id:)
         started = Process.clock_gettime(Process::CLOCK_MONOTONIC, :millisecond)
         result = Sync::Pull.call(scope: scope, cursor: cursor, user_id: connections.user_id_for(connection_id),
                                  client_id: connections.client_id_for(connection_id), verify: verify,
@@ -49,7 +53,7 @@ module Websocket
           # A poke for changes this connection can't see, or already has
           # evilution:equivalent: cursors are strings or nil, and these are booleans
           if !poke || message.fetch(:to) != cursor
-            send_parts(connections, connection_id, message, first_load, focus_event_id)
+            send_parts(connections, connection_id, message, first_load, focus_event_id, request_id)
             connections.set_cursor(connection_id, scope, message.fetch(:to))
             elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC, :millisecond) - started
             log_metrics(scope, message, cursor, poke, connections.protocol_version_for(connection_id), elapsed)
@@ -60,13 +64,16 @@ module Websocket
         end
       end
 
-      def send_parts(connections, connection_id, message, first_load, focus_event_id)
+      def send_parts(connections, connection_id, message, first_load, focus_event_id, request_id)
         # evilution:equivalent: & and && agree on booleans
         parts = if message.fetch(:reset) && first_load
                   Sync::Prioritize.split(message, focus_event_id: focus_event_id)
                 else
                   [Sync::Prioritize.complete(message)]
                 end
+        if request_id
+          parts[-1] = parts.last.merge(requestId: request_id)
+        end
         # evilution:equivalent: the block's value is unused, so map does the same
         parts.each do |part|
           connections.write_to(connection_id, part)

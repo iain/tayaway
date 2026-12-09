@@ -40,7 +40,8 @@ module Websocket
             verify: data[:verify] == true,
             # evilution:equivalent: true is a singleton, so equal?(true) is == true
             first_load: data[:firstLoad] == true,
-            focus_event_id: data[:focusEventId]
+            focus_event_id: data[:focusEventId],
+            request_id: data[:requestId]
           )
         when "unfollow"
           manager = ConnectionManager.instance
