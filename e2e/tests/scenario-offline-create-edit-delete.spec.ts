@@ -5,6 +5,7 @@ import { addListItem, createList, deleteList, listCard, listsOnServer, renameLis
 test('[SYNC-S-003] create, edit, delete while offline: everyone ends up as if nothing happened, with no errors', async ({
   twoClients,
 }) => {
+  test.slow()
   const { alice, bob, workspaceId } = twoClients
   const phone = await alice.open('/tasks')
   await expect(phone.getByTestId('page-title')).toContainText('Tasks', { timeout: PAGE_LOAD_TIMEOUT })

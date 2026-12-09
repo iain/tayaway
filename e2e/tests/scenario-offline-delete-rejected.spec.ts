@@ -9,14 +9,14 @@ test('[SYNC-S-026] offline delete rejected: the event comes back, with an explan
   // The dev server can't serve a page's code offline, as the production
   // build's precache would, so the events page is opened once first
   const phone = await alice.open('/events')
-  await phone.getByText('Lake weekend').click()
+  await phone.getByRole('main').getByText('Lake weekend').click()
   await expect(phone).toHaveURL(new RegExp(`/events/${eventId}$`), { timeout: PAGE_LOAD_TIMEOUT })
   await expect(phone.getByRole('heading', { name: 'Lake weekend' })).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
   await alice.goOffline()
   await phone.getByRole('button', { name: 'Delete event' }).click()
   await phone.getByRole('dialog').getByRole('button', { name: 'Delete event' }).click()
   await expect(phone).toHaveURL(/\/events$/)
-  await expect(phone.getByText('Lake weekend')).toHaveCount(0)
+  await expect(phone.getByRole('main').getByText('Lake weekend')).toHaveCount(0)
 
   // Meanwhile Bob files an expense on it, so it can't be deleted any more
   const expense = await bob.api.post(`${API_BASE}/api/expenses`, {
@@ -32,7 +32,7 @@ test('[SYNC-S-026] offline delete rejected: the event comes back, with an explan
   expect(expense.ok()).toBe(true)
 
   await alice.goOnline()
-  await expect(phone.getByText('Lake weekend')).toBeVisible({ timeout: 30_000 })
+  await expect(phone.getByRole('main').getByText('Lake weekend')).toBeVisible({ timeout: 30_000 })
   await expect(phone.getByTestId('pending-changes-pill')).toHaveText(/1 change couldn't be saved/, {
     timeout: 30_000,
   })

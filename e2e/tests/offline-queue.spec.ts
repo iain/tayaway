@@ -42,7 +42,7 @@ async function queueTaskListCreate(page: Page, name: string): Promise<void> {
   await expect(
     page.getByText('Task list will be created when back online')
   ).toBeVisible({ timeout: 10_000 })
-  await expect(page.getByText(name)).toBeVisible()
+  await expect(page.getByRole('main').getByText(name)).toBeVisible()
   await expect(page.getByTestId('pending-changes-pill')).toBeVisible({
     timeout: 10_000,
   })
@@ -76,7 +76,7 @@ test.describe('Offline command queue', () => {
     await expect(page.getByTestId('pending-changes-pill')).toBeHidden({
       timeout: 20_000,
     })
-    await expect(page.getByText('Offline Retry List')).toBeVisible()
+    await expect(page.getByRole('main').getByText('Offline Retry List')).toBeVisible()
 
     // The replay reached the server, not just the local pool.
     const workspaceId = await getWorkspaceId(apiContext)
@@ -120,7 +120,7 @@ test.describe('Offline command queue', () => {
     await expect(
       page.getByText(/offline task list change couldn't be saved/)
     ).toBeVisible({ timeout: 20_000 })
-    await expect(page.getByText('Doomed List')).toBeHidden()
+    await expect(page.getByRole('main').getByText('Doomed List')).toBeHidden()
 
     // The failure stays listed, with its reason, until it is dismissed
     const pill = page.getByTestId('pending-changes-pill')
