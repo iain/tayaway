@@ -46,7 +46,7 @@ describe('TaskListCard', () => {
     expect(document.activeElement).toBe(addInput.element)
   })
 
-  it('[SYNC-S-020] leaves an item being edited open when an earlier add settles late', async () => {
+  it('leaves an item being edited open when an earlier add settles late', async () => {
     const taskList = makeTaskList()
     seedPool(
       useObjectPoolStore(),
