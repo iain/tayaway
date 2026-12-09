@@ -2426,8 +2426,9 @@ describe('commandQueue store — held commands', () => {
   })
 })
 
-// A queued change stays pending until its own command is confirmed
-// (SYNC-G-403): the replay's success, not server state arriving.
+// A change ends its pending state once every followed scope it changed has
+// confirmed it (SYNC-G-403); one that changed no followed scope has nothing
+// to wait for, so its success ends it.
 describe('commandQueue store — confirmation', () => {
   beforeEach(() => {
     vi.useRealTimers()
@@ -2436,7 +2437,7 @@ describe('commandQueue store — confirmation', () => {
     websocketMocks.state = 'disconnected'
   })
 
-  it("[SYNC-G-403] ends a replayed change's pending state when the replay succeeds", async () => {
+  it("[SYNC-G-403] ends a replayed change's pending state when it changed no scope this client follows", async () => {
     const store = useCommandQueueStore()
     const pool = useObjectPoolStore()
     pool.importObjects([makeEvent({ name: 'Original' })], {
@@ -2465,7 +2466,7 @@ describe('commandQueue store — confirmation', () => {
     expect(pool.hasPending('event', 'evt-1')).toBe(false)
   })
 
-  it("[SYNC-G-403] ends a direct change's pending state when its request succeeds", async () => {
+  it("[SYNC-G-403] ends a direct change's pending state when it changed no scope this client follows", async () => {
     const store = useCommandQueueStore()
     const pool = useObjectPoolStore()
     pool.importObjects([makeEvent({ name: 'Original' })], {

@@ -27,6 +27,7 @@ import {
   makeNotification,
 } from '@/test/factories'
 import { checksumOf } from '@/api/checksum'
+import fc from 'fast-check'
 
 // ---- WebSocket mock --------------------------------------------------------
 
@@ -610,6 +611,54 @@ describe('useWebSocketStore — pulling scopes', () => {
       ...overrides,
     }
   }
+
+  // Cursors that look like a number, a time or JSON, so code that read one
+  // would act on it
+  const cursorArb = fc.oneof(
+    fc.string({ minLength: 1 }),
+    fc.integer().map(String),
+    fc.date({ noInvalidDate: true }).map((date) => date.toISOString()),
+    fc.json().filter((json) => json.length > 0)
+  )
+
+  it('[SYNC-G-318 property] sends back any cursor unchanged, and applies a message only when it follows on from the cursor held', async () => {
+    await store.connect()
+    authenticate()
+    await fc.assert(
+      fc.asyncProperty(
+        cursorArb,
+        fc.option(cursorArb),
+        cursorArb,
+        async (held, otherFrom, next) => {
+          const from = otherFrom ?? held
+          receive(syncMessage({ reset: true, to: held, objects: [] }))
+          lastSocket.send.mockClear()
+
+          receive(
+            syncMessage({
+              reset: false,
+              from,
+              to: next,
+              objects: [makeEvent({ id: 'evt-1', workspaceId: 'ws-1' })],
+            })
+          )
+          store.pullScope('workspace:ws-1')
+
+          const applied =
+            useObjectPoolStore().get('event', 'evt-1') !== undefined
+          const pulls = sent('pull').map((pull) => pull.cursor)
+          if (from === held) {
+            expect(applied).toBe(true)
+            expect(pulls.at(-1)).toBe(next)
+          } else {
+            expect(applied).toBe(false)
+            expect(pulls.every((cursor) => cursor === held)).toBe(true)
+          }
+        }
+      ),
+      { numRuns: 200 }
+    )
+  })
 
   it('pulls its own scope and the current workspace once authenticated', async () => {
     await store.connect()
