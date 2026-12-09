@@ -18,6 +18,7 @@ import type { SimUser } from './server'
 import { hideAndShow } from './setup'
 
 const RUNS = Number(process.env.SIM_RUNS ?? 15)
+const POOL_CACHE = 'tayaway-pool-cache'
 const RUN_TIMEOUT_MS = 20_000
 const RUN_OPTIONS = {
   numRuns: RUNS,
@@ -46,6 +47,9 @@ type Step =
   | { kind: 'write'; write: Write }
   | { kind: 'crash' }
   | { kind: 'crashSoon'; after: number }
+  // Starts again from nothing stored, leaving the parts of its first load
+  // to arrive among the other device's writes
+  | { kind: 'reload' }
 
 const pickArb = fc.nat({ max: 20 })
 
@@ -108,6 +112,7 @@ const stepArb: fc.Arbitrary<Step> = fc.oneof(
     }),
   },
   { weight: 1, arbitrary: fc.constant({ kind: 'crash' as const }) },
+  { weight: 1, arbitrary: fc.constant({ kind: 'reload' as const }) },
   {
     weight: 2,
     arbitrary: fc.record({
@@ -272,6 +277,8 @@ async function runStep(
     await write(client, workspaceId, history, step.write)
   } else if (step.kind === 'crash') {
     await client.crash()
+  } else if (step.kind === 'reload') {
+    await client.crash({ forget: [POOL_CACHE], settle: false })
   } else if (step.kind === 'crashSoon') {
     client.armCrash(step.after)
   } else {
@@ -406,6 +413,9 @@ describe('generated reads against the real server', () => {
             for (const step of steps) {
               debug(`step ${JSON.stringify(step)}`)
               await runStep(client, workspaceId, history, step)
+              if (step.kind === 'reload') {
+                held.clear()
+              }
               expectForward(client, scope, history, held)
             }
 

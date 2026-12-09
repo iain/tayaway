@@ -11,10 +11,10 @@ Nothing of this PR has been deployed. It ships as one deploy: maintenance mode, 
 Step 5, the coverage sweep. State on 2026-12-09, evening: full `mise run ci` green (backend, 1,890 frontend tests, 326 e2e); the simulation suite passes, the history simulation 60 runs with its new session-expiry steps; incremental Stryker has no survivors. `sync:coverage`: 66 Covered, 11 Believed met, 3 Not met by decision, 48 Probed, no errors. Running: a full evilution run without its cache, to refresh the point-4 input (the last one predates the afternoon's kills).
 
 Next, in order:
-1. After evilution: a test that two identical resends arriving at once run side effects once (`SYNC-G-109` "runs concurrently", untested).
-2. `SYNC-G-114`: base values that aren't strings (an attendance's `days`) go in `Sync-Base` whole; an event over about 420 days with nearly every day chosen would pass the 8 KB header cap. Digest any long value, not only strings, on both sides.
-3. `SYNC-G-308` point 1: a simulation step that makes a split first load mid-history, so writes land between its parts.
-4. The rest of the Probed list (Left), one guarantee at a time, then the PR description.
+1. A test that two identical resends arriving at once run side effects once (`SYNC-G-109` "runs concurrently"; `SYNC-G-102` has one for the route itself).
+2. The rest of the Probed list (Left), one guarantee at a time, then the PR description.
+
+Done since the last note (2026-12-09): the full evilution run without its cache has no survivors (7,393 killed, 6 timed out, 1,686 marked equivalent). `SYNC-G-114`: list values in `Sync-Base` (an expense's `participantIds`, an attendance's `days`) now go as the digest of their JSON past 64 characters, on both sides; before, about 210 participants or 420 days passed the 8 KB header cap and every edit was refused. `SYNC-G-308` point 1: the read simulation's `reload` step. Note for the coverage report: a targeted rspec, vitest or Playwright run overwrites its results file in `tmp/sync-coverage/`, so rerun the full suite before `sync:coverage`.
 
 ## Plan
 

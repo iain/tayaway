@@ -112,10 +112,12 @@ export class SimClient {
   }
 
   // Starts the app as a page load does, delivering everything until
-  // started, or until a crash armed with `crashAfter` strikes (see armCrash)
+  // started, or until a crash armed with `crashAfter` strikes (see armCrash).
+  // Without `settle`, what arrives after the start stays pending
   async boot({
     blockWrites = false,
     crashAfter = null as number | null,
+    settle = true,
   } = {}): Promise<void> {
     vi.resetModules()
     this.transport = new Transport(this.user.cookie, {
@@ -158,7 +160,9 @@ export class SimClient {
       return
     }
     await starting
-    await this.transport.deliverAll()
+    if (settle) {
+      await this.transport.deliverAll()
+    }
   }
 
   // Runs code as this start of the app, as a user's tap does
@@ -173,6 +177,7 @@ export class SimClient {
     forget = [] as string[],
     blockWrites = false,
     crashAfter = null as number | null,
+    settle = true,
   } = {}): Promise<void> {
     this.crashPoints.disarm()
     this.transport.kill()
@@ -180,7 +185,7 @@ export class SimClient {
     this.storage = memoryStorage(storageEntries(this.storage))
     // The server finishes what it was sent, whether the client lives or not
     await this.transport.drained()
-    await this.boot({ blockWrites, crashAfter })
+    await this.boot({ blockWrites, crashAfter, settle })
   }
 
   // Signs in again with a new session after the last one ended, as the
