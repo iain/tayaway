@@ -77,6 +77,9 @@ Done before that (2026-12-09): the full evilution run without its cache has no s
 
 - **2026-12-09, attendance changes that others can refuse are queued as contested.** A guest going is refused if their host has declined meanwhile, and a member's decline is refused if a guest of theirs goes or they have expenses (`SYNC-G-506`), so both show as "not certain yet" until confirmed (`SYNC-G-508`). A member going and a guest's decline can't be refused by anyone else's change, so they stay plain. Alternative: mark every attendance change contested, which would make the label meaningless.
 
+- **2026-12-10, a reset applies in one step, however large.** The `SYNC-G-307`/`G-311` property of the pool found that `replaceScope` inserted more than 200 objects in chunks a task apart, so the app could show part of a reset, and a delete landing between chunks needed its own tracking not to be undone. Now it runs in one synchronous step, as merges already did; a 5,000-object reset took 7 ms in node. Alternatives: build the new state off to the side in chunks and swap it in at once (keeps the main thread free, but a merge arriving meanwhile has to be applied to both copies: more code for a cost not seen); keep chunking and mark the scope incomplete until the last chunk (pages would still see a mix of old and new). The connectivity guidelines now say so.
+- **2026-12-10, Probed guarantees are brought to Covered.** The done criterion's "covered or believed met with tests" is read strictly: each of the 28 Probed IDs gets the property, injected failures, boundary test or mutation coverage it lacks, one sub-agent per group, one after another (they share the test database, simulation server and e2e ports).
+
 ## Findings
 
 Findings go in [findings.md](findings.md); this list only points at the ones from the launch work.
