@@ -395,7 +395,9 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   // Pending work in words (SYNC-G-1003), refreshed as the queue changes
   const pendingList = ref<PendingSummary[]>([])
   async function refreshPending(): Promise<void> {
-    const rows = await getPendingCommands()
+    showPending(await getPendingCommands())
+  }
+  function showPending(rows: StoredCommand[]): void {
     pendingList.value = rows.map((row) => {
       const state = states.value[row.id] ?? (row.mutationId ? 'sent' : 'queued')
       setState(row.id, state)
@@ -802,6 +804,8 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
         }
       }
     }
+    // Listed before the drain that follows ends (SYNC-G-508)
+    showPending(commands)
 
     if (pendingCount.value > 0) {
       processQueue()
@@ -925,6 +929,9 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
 
     inFlightCommandIds.add(commandId)
     setState(commandId, 'sent')
+    // Listed while in flight too, so a contested change shows as not
+    // certain until its outcome (SYNC-G-508)
+    void refreshPending()
     const sentIn = session
 
     let options: SendOptions | undefined
