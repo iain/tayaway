@@ -2570,6 +2570,31 @@ describe('commandQueue store — mutation numbers', () => {
       ])
     })
 
+    it('keeps the number of its create when a later change to it is sent', async () => {
+      useObjectPoolStore().set(makeEvent({ id: 'evt-new' }), {
+        scope,
+        isTemp: true,
+      })
+      vi.mocked(getPendingCommands).mockResolvedValueOnce([
+        create(),
+        queued('b', {
+          optimistic: {
+            kind: 'update' as const,
+            objectType: 'event' as const,
+            objectId: 'evt-new',
+            pendingId: 'p-1',
+          },
+        }),
+      ])
+      mockedApi.post.mockReset().mockResolvedValueOnce(okResponse(null))
+      mockedApi.put.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      useObjectPoolStore().markTemp('evt-new')
+      await useCommandQueueStore().processQueue()
+      const [, , options] = mockedApi.post.mock.calls[0]!
+
+      expect(shownAfterReset(options.syncMutation.mutationId)).toBe(false)
+    })
+
     it('goes after a restart too, by the number stored with it', async () => {
       useObjectPoolStore().importObjects([makeEvent({ id: 'evt-new' })], {
         scope,

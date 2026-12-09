@@ -148,9 +148,9 @@ module Sync
       # back about, and that is missing from the reset, was deleted since
       # (SYNC-G-304)
       def processed_up_to(client_id:, user_id:)
-        return 0 unless UUID::REGEX.match?(client_id.to_s)
+        return 0 unless UUID::REGEX.match?(client_id)
 
-        DB[:sync_clients].where(client_id: client_id.to_s, user_id: user_id).get(:last_mutation_id) || 0
+        DB[:sync_clients].where(client_id: client_id, user_id: user_id).get(:last_mutation_id) || 0
       end
 
       def full(scope, cursor, state, membership, now)

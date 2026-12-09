@@ -1101,10 +1101,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
         // in this replay: server objects and preserved temps are
         // re-inserted below and keep their (newer-than-server) pending
         // updates from the reconcile pass above.
-        if (!returningIds.has(id)) {
-          clearPendingFor(dropped, id)
-          tempObjectIds.delete(id)
-        }
+        if (!returningIds.has(id)) clearPendingFor(dropped, id)
       }
     }
 

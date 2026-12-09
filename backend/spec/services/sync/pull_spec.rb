@@ -287,16 +287,18 @@ RSpec.describe Sync::Pull do
   describe "[SYNC-G-304] how far a reset includes the requesting client's mutations" do
     it "is every mutation up to the last the server processed from it" do
       client_id = SecureRandom.uuid
+      DB[:sync_clients].insert(client_id: SecureRandom.uuid, user_id: user[:id], last_mutation_id: 9)
       DB[:sync_clients].insert(client_id: client_id, user_id: user[:id], last_mutation_id: 7)
 
       expect(call(client_id: client_id).value![:confirmedUpTo]).to eq(7)
     end
 
-    it "is none for a client the server never heard from, or another user's" do
+    it "is none for a client the server never heard from, another user's, or an id that isn't one" do
       theirs = SecureRandom.uuid
       DB[:sync_clients].insert(client_id: theirs, user_id: TestFactories.user[:id], last_mutation_id: 7)
 
-      expect([nil, SecureRandom.uuid, theirs].map { |id| call(client_id: id).value![:confirmedUpTo] }).to eq([0, 0, 0])
+      expect([nil, SecureRandom.uuid, theirs, "not-a-uuid"].map { |id| call(client_id: id).value![:confirmedUpTo] })
+        .to eq([0, 0, 0, 0])
     end
 
     it "isn't said by a partial pull, which includes only the mutations it names" do

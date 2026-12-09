@@ -661,8 +661,8 @@ export const useWebSocketStore = defineStore('websocket', () => {
 
     // A whole load, its last part included, says how far it includes this
     // client's mutations
-    if (message.complete !== false && message.confirmedUpTo !== undefined) {
-      pool.forgetProcessedCreates(scope, message.confirmedUpTo)
+    if (message.complete !== false) {
+      pool.forgetProcessedCreates(scope, message.confirmedUpTo ?? 0)
     }
     if (wsId) {
       hasSynced.value = true

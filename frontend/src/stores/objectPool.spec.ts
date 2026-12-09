@@ -713,6 +713,29 @@ describe('objectPool store', () => {
       expect(pool.hasUnconfirmedWork()).toBe(false)
     })
 
+    it('[SYNC-G-304] tells what shows the objects when it forgets one', () => {
+      const pool = useObjectPoolStore()
+      const scope = Scope.workspace('test')
+      pool.set(makeEvent({ id: 'processed' }), { scope, isTemp: true })
+      pool.markTempSent('processed', 4)
+      const version = pool.getVersion('event')
+
+      pool.forgetProcessedCreates(scope, 4)
+
+      expect(pool.getVersion('event')).not.toBe(version)
+    })
+
+    it('[SYNC-G-304] numbering an object that is no temp leaves no unconfirmed work', () => {
+      const pool = useObjectPoolStore()
+      pool.importObjects([makeEvent({ id: 'answered' })], {
+        scope: Scope.workspace('test'),
+      })
+
+      pool.markTempSent('answered', 4)
+
+      expect(pool.hasUnconfirmedWork()).toBe(false)
+    })
+
     it('[SYNC-G-304] numbers only a temp mark it has: a create the server answered is no temp', async () => {
       const pool = useObjectPoolStore()
       const scope = Scope.workspace('test')
