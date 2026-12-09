@@ -48,6 +48,7 @@ Steps 1–4 are done; step 5, the coverage sweep, is under way. State on 2026-12
 - **2026-12-09, a lost sign-out finishes on the next 401.** If the sign-out's answer is lost, the app remembers the queued commands the user agreed to lose; a later 401 finishes the sign-out if the queue holds nothing else, and otherwise takes the usual expiry path, which keeps and reports. Alternatives: ask the server at once (still unknown offline), or finish on any later 401 (would drop changes made after the failed attempt, against `SYNC-G-103`).
 - **2026-12-09, the simulation counts a mutation as succeeded once the app went quiet after its answer.** A crash between the answer and the queue's delete makes a resend correct, so a resend counts against `SYNC-G-111` only after the app that got the answer went quiet without crashing. Alternative: allow a resend of anything still on disk at the next start, which misses a command wrongly left on disk (that break passed it).
 - **2026-12-09, the server refuses a task item move without a position.** It enforces the declared `task_list_id`/`position` group instead of trusting the client. No client sends such a move, and there are no older clients to break. Alternative: put the item at the end of its new list, a second way to say where it goes.
+- **2026-12-09, policy refusals are worded on the server.** Every other refusal already carries the server's sentence, so policies do too, from one table in `Policy`, with the code beside it as `reason` (additive in the API). Alternative: map codes to sentences in the client, as it does for permissions it shows before acting; that leaves every other client and the server's own logs with codes, and two places to keep in step.
 - **2026-12-08, full messages say why they reset (`resetCause`).** An extra field, so clients that ignore it are unaffected; the sync panel's diagnostics and the server log show it. Alternative: log the cause only on the server, which leaves a user's diagnostics unable to say why their device reloaded everything.
 
 ## Findings
@@ -67,6 +68,8 @@ Findings go in [findings.md](findings.md); this list only points at the ones fro
 - Signing out offline tore down local data but left the session alive, and a lost sign-out answer looked like a revoked session that kept the discarded changes (S-021 scenario).
 - The impaired Playwright profile let an offline device's requests reach the server.
 - A task item moved without a position kept its old list's position.
+- A policy refusal reached the user as a code (S-026 scenario).
+- A member could send another host's guest while that host declined (RSVP property).
 - The upgrade simulation ran nothing once `MIN_SUPPORTED_VERSION` reached 3: it only replays fixtures of supported older versions. Step 4 gives the protocol 2 fixture a new job.
 
 ## Open questions for the owner
