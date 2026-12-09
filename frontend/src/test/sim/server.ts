@@ -57,7 +57,7 @@ export async function signIn(user: SimUser): Promise<SimUser> {
 }
 
 // A new user, signed in, and the workspace they start with
-export async function signUp(): Promise<{
+export async function signUp(name = 'Sim User'): Promise<{
   user: SimUser
   workspaceId: string
 }> {
@@ -65,7 +65,7 @@ export async function signUp(): Promise<{
   const response = await realFetch(`${SIM_SERVER}/api/test/session`, {
     method: 'POST',
     headers: API_HEADERS,
-    body: JSON.stringify({ email, name: 'Sim User' }),
+    body: JSON.stringify({ email, name }),
   })
   if (!response.ok) {
     throw new Error(`sign-up: ${response.status} ${await response.text()}`)

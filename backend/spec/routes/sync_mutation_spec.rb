@@ -269,11 +269,11 @@ RSpec.describe "Sync mutation numbers" do
 
     before { TestFactories.workspace_membership(workspace: workspace, user: other, role: "admin") }
 
-    def rename_as_other(name, seen:)
+    def rename_as_other(name, seen:, client: SecureRandom.uuid)
       base = URI.encode_www_form_component({ objectType: "event", objectId: event[:id], values: { name: seen } }.to_json)
       put "/api/events/#{event[:id]}", { name: name }.to_json,
           headers.merge("HTTP_COOKIE" => "session_token=#{other_session[:token]}",
-                        "HTTP_SYNC_CLIENT_ID" => SecureRandom.uuid, "HTTP_SYNC_MUTATION_ID" => "1",
+                        "HTTP_SYNC_CLIENT_ID" => client, "HTTP_SYNC_MUTATION_ID" => "1",
                         "HTTP_SYNC_BASE" => base
           )
     end
@@ -342,6 +342,27 @@ RSpec.describe "Sync mutation numbers" do
 
       expect(last_response.status).to eq(400)
       expect(URI.decode_www_form_component(last_response.headers["Sync-Conflict-By"].to_s)).to eq(user_row[:name])
+    end
+
+    it "[SYNC-G-604] names nobody when the change is applied" do
+      rename_as_me("Mine")
+
+      rename_as_other("Theirs", seen: "Original")
+
+      expect(last_response.status).to eq(200)
+      expect(last_response.headers["Sync-Conflict-By"]).to be_nil
+    end
+
+    it "[SYNC-G-604] still names who changed it first when the rejection is sent again for a resend" do
+      rename_as_me("Mine")
+      other_client = SecureRandom.uuid
+      rename_as_other("", seen: "Original", client: other_client)
+      user_name = DB[:users].where(id: user[:id]).get(:name)
+
+      rename_as_other("", seen: "Original", client: other_client)
+
+      expect(last_response.headers["Sync-Mutation-Outcome"]).to eq("rejected")
+      expect(URI.decode_www_form_component(last_response.headers["Sync-Conflict-By"].to_s)).to eq(user_name)
     end
 
     # Clients decode it with decodeURIComponent, which leaves a "+" as is

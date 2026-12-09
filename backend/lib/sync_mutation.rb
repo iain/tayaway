@@ -110,7 +110,7 @@ module SyncMutation
       stored = DB[:sync_mutation_outcomes].where(client_id: client_id, mutation_id: mutation_id).first
       if stored
         status = stored.fetch(:response_status)
-        [status, outcome_headers(status, stored.fetch(:scopes)), [stored.fetch(:response_body)]]
+        [status, outcome_headers(status, stored.fetch(:scopes), stored.fetch(:conflict_by)), [stored.fetch(:response_body)]]
       else
         # Acknowledged and forgotten: the client already had the outcome
         [200, JSON_HEADERS.merge(OUTCOME_HEADER => "duplicate"), ["{}"]]
@@ -127,7 +127,7 @@ module SyncMutation
         nil
       end
       if response && settled?(response.first)
-        record(client_id, mutation_id, response, overwrite_headers(seen, response.first, user))
+        record(client_id, mutation_id, response, conflict_author(seen, response.first, user))
       else
         response
       end
@@ -143,20 +143,18 @@ module SyncMutation
       status / 100 == 2
     end
 
-    def overwrite_headers(seen, status, user)
+    # Reports what an applied mutation overwrote; for a rejected one, who
+    # changed what it touched first, if anyone
+    def conflict_author(seen, status, user)
       if applied?(status)
         SyncOverwrites.report(seen, user)
-        # evilution:equivalent: **nil adds no headers either
-        {}
+        nil
       else
-        conflict_by = SyncOverwrites.conflict_author_name(seen, user)
-        headers = {}
-        headers[CONFLICT_HEADER] = URI.encode_uri_component(conflict_by) if conflict_by
-        headers
+        SyncOverwrites.conflict_author_name(seen, user)
       end
     end
 
-    def record(client_id, mutation_id, response, extra_headers)
+    def record(client_id, mutation_id, response, conflict_by)
       status, _headers, body_parts = response
       changes = changes_of(client_id, mutation_id)
       # evilution:equivalent: scopes are strings, so flat_map gives the same list
@@ -166,9 +164,9 @@ module SyncMutation
       DB[:sync_clients].where(client_id: client_id)
                        .update(last_mutation_id: mutation_id, updated_at: Sequel::CURRENT_TIMESTAMP)
       DB[:sync_mutation_outcomes].insert(client_id: client_id, mutation_id: mutation_id, response_status: status,
-                                         response_body: body, scopes: scopes
+                                         response_body: body, scopes: scopes, conflict_by: conflict_by
       )
-      [status, { **outcome_headers(status, scopes), **extra_headers }, [body]]
+      [status, outcome_headers(status, scopes, conflict_by), [body]]
     end
 
     # Reads every chunk and closes the body, so callbacks it registered fire
@@ -209,7 +207,7 @@ module SyncMutation
       body
     end
 
-    def outcome_headers(status, scopes)
+    def outcome_headers(status, scopes, conflict_by)
       outcome = if applied?(status)
                   "applied"
                 else
@@ -217,6 +215,7 @@ module SyncMutation
                 end
       headers = JSON_HEADERS.merge(OUTCOME_HEADER => outcome)
       headers[SCOPES_HEADER] = scopes unless scopes.empty?
+      headers[CONFLICT_HEADER] = URI.encode_uri_component(conflict_by) if conflict_by
       headers
     end
   end
