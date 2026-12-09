@@ -11,7 +11,7 @@ import type { StoredCommand } from '@/api/commandDb'
 import { SimClient } from './client'
 import { debug } from './transport'
 import type { Delivery } from './transport'
-import { scopeState, signUp } from './server'
+import { api, scopeState, signUp, type SimUser } from './server'
 import { hideAndShow } from './setup'
 
 const RUNS = Number(process.env.SIM_RUNS ?? 15)
@@ -37,6 +37,9 @@ type Step =
   | { kind: 'create'; name: string }
   | { kind: 'rename'; pick: number; name: string }
   | { kind: 'delete'; pick: number }
+  // SYNC-G-303: another device deletes a list the server has, straight
+  // away, whatever this one has queued for it
+  | { kind: 'deleteElsewhere'; pick: number }
   | Event
   // SYNC-G-320: events with no time between them, so the work one starts
   // (a flush, a pull) is still running when the next comes
@@ -128,6 +131,13 @@ const stepArb: fc.Arbitrary<Step> = fc.oneof(
       events: fc.array(eventArb, { minLength: 2, maxLength: 3 }),
     }),
   },
+  {
+    weight: 1,
+    arbitrary: fc.record({
+      kind: fc.constant('deleteElsewhere' as const),
+      pick: pickArb,
+    }),
+  },
   { weight: 1, arbitrary: fc.constant({ kind: 'crash' as const }) },
   {
     weight: 3,
@@ -153,6 +163,28 @@ function stored(name: string): string {
 
 // The task lists the user accepted, by id, with the name they last gave
 type Model = Map<string, string>
+
+// The user's other device, and the lists it deleted
+type Elsewhere = { user: SimUser; workspaceId: string; gone: Set<string> }
+
+// A state without the lists deleted elsewhere: until this device pulls,
+// it rightly still shows them, and an edit of one may be refused
+function withoutGone(model: Model, elsewhere: Elsewhere): Model {
+  return new Map([...model].filter(([id]) => !elsewhere.gone.has(id)))
+}
+
+async function deleteElsewhere(elsewhere: Elsewhere, pick: number) {
+  const { user, workspaceId, gone } = elsewhere
+  const onServer = listsIn(
+    await scopeState(user, Scope.workspace(workspaceId)),
+    workspaceId
+  )
+  const list = picked(onServer, pick)
+  if (list) {
+    await api(user, 'DELETE', `/task-lists/${list.id}`)
+    gone.add(list.id)
+  }
+}
 
 function listsIn(objects: PoolObject[], workspaceId: string): PoolTaskList[] {
   return objects
@@ -303,12 +335,15 @@ function happen(client: SimClient, workspaceId: string, event: Event): void {
 // stored; the final check holds the app to whatever was accepted.
 async function run(
   client: SimClient,
-  workspaceId: string,
+  elsewhere: Elsewhere,
   model: Model,
   step: Step
 ): Promise<void> {
+  const workspaceId = elsewhere.workspaceId
   let edit: Edit | null = null
-  if (step.kind === 'together') {
+  if (step.kind === 'deleteElsewhere') {
+    await deleteElsewhere(elsewhere, step.pick)
+  } else if (step.kind === 'together') {
     for (const event of step.events) {
       happen(client, workspaceId, event)
     }
@@ -421,14 +456,17 @@ async function checkHistory(steps: Step[]): Promise<void> {
   const scope = Scope.workspace(workspaceId)
   const client = await SimClient.start(user)
   const model: Model = new Map()
+  const elsewhere: Elsewhere = { user, workspaceId, gone: new Set() }
 
   for (const step of steps) {
     debug(`step ${JSON.stringify(step)}`)
-    await run(client, workspaceId, model, step)
+    await run(client, elsewhere, model, step)
     // SYNC-G-202, SYNC-G-402, SYNC-G-404: whenever it is quiet,
     // the app shows every edit the user made, whether or not
     // its request has been answered or confirmed
-    expect(shown(client, workspaceId)).toEqual(model)
+    expect(withoutGone(shown(client, workspaceId), elsewhere)).toEqual(
+      withoutGone(model, elsewhere)
+    )
   }
   // A crash still armed strikes while the app catches up
   if (client.armed) {
@@ -454,15 +492,32 @@ async function checkHistory(steps: Step[]): Promise<void> {
   await client.crash()
   await client.transport.deliverAll()
   expect(client.app.commandQueue.pendingCount).toBe(0)
-  // SYNC-G-114: every edit was valid, whatever its size or encoding
-  expect(client.app.commandQueue.rejections).toEqual([])
+  // SYNC-G-114: every edit was valid, whatever its size or encoding. Only
+  // a rename of a list deleted elsewhere may be refused; a delete of one
+  // did what it wanted
+  expect(
+    client.app.commandQueue.rejections.filter(
+      (rejection) =>
+        !(
+          rejection.method === 'PUT' &&
+          [...elsewhere.gone].some((id) => rejection.path.endsWith(id))
+        )
+    )
+  ).toEqual([])
+  // SYNC-G-303: a list deleted elsewhere is gone here too, whatever this
+  // device had queued for it
+  expect(
+    [...shown(client, workspaceId).keys()].filter((id) =>
+      elsewhere.gone.has(id)
+    )
+  ).toEqual([])
   const server = await scopeState(user, scope)
   const serverLists = new Map(
     server
       .filter((object) => object.objectType === 'taskList')
       .map((list) => [list.id, (list as PoolTaskList).name])
   )
-  expect(serverLists).toEqual(model)
+  expect(serverLists).toEqual(withoutGone(model, elsewhere))
   expect(byKey(client.app.pool.serverObjectsIn(scope))).toEqual(byKey(server))
   // SYNC-G-319: nothing in the history made the client's copy
   // really differ from the server's, so no check found it did
@@ -514,7 +569,7 @@ const leaveAfterCreateArb: fc.Arbitrary<Step[]> = fc
 
 describe('generated histories against the real server', () => {
   it(
-    '[SYNC-G-101 property] [SYNC-G-111 property] [SYNC-G-114 property] [SYNC-G-202 property] [SYNC-G-203 property] [SYNC-G-301 property] [SYNC-G-304 property] [SYNC-G-305 property] [SYNC-G-315 property] [SYNC-G-316 property] [SYNC-G-319 property] [SYNC-G-402 property] [SYNC-G-404 property] [SYNC-G-407 property] [SYNC-G-408 property] keeps every accepted edit and shows it throughout, whatever its size, wherever the app crashes and however its requests overlap, and loads the same state however it syncs',
+    '[SYNC-G-101 property] [SYNC-G-111 property] [SYNC-G-114 property] [SYNC-G-202 property] [SYNC-G-203 property] [SYNC-G-301 property] [SYNC-G-303 property] [SYNC-G-304 property] [SYNC-G-305 property] [SYNC-G-315 property] [SYNC-G-316 property] [SYNC-G-319 property] [SYNC-G-402 property] [SYNC-G-404 property] [SYNC-G-407 property] [SYNC-G-408 property] keeps every accepted edit and shows it throughout, whatever its size, wherever the app crashes and however its requests overlap, and loads the same state however it syncs',
     async () => {
       await fc.assert(
         fc.asyncProperty(fc.array(stepArb, { maxLength: 25 }), checkHistory),
