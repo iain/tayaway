@@ -2,7 +2,6 @@ import type { APIRequestContext } from '@playwright/test'
 import { test, expect, pageLoadTimeout } from '../fixtures'
 import {
   API_BASE,
-  pageLoadTimeout(),
   addTaskItem,
   createTaskList,
   getObjectsByType,

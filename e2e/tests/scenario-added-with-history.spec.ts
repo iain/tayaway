@@ -2,7 +2,6 @@ import type { Browser, Page } from '@playwright/test'
 import { type Impairment, impair, test, expect, pageLoadTimeout } from '../fixtures'
 import {
   API_BASE,
-  pageLoadTimeout(),
   addMemberToWorkspace,
   addTaskItem,
   createDatedEvent,

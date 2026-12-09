@@ -1,7 +1,6 @@
 import { test, expect, pageLoadTimeout } from '../fixtures'
 import {
   API_BASE,
-  pageLoadTimeout(),
   addTaskItem,
   createTaskList,
   getObjectsByType,
