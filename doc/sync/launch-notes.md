@@ -55,6 +55,7 @@ Step 5, the coverage sweep. State on 2026-12-09: every scenario has a Playwright
 - **2026-12-09, a test route compacts the change log as of a later day.** S-007 needs the server's view of a phone gone for weeks. `POST /api/test/compact-change-log` runs the nightly compaction with `now` moved forward; the phone's clock moves with Playwright's clock. Alternative: backdate rows in the database, which tests a past the server never had.
 - **2026-12-09, a test route stands in for restoring a backup.** S-024 needs the server to lose rows the clients have, with nothing in the change log about it. `POST /api/test/restore-backup` deletes the given task items with triggers off and rotates every epoch, as the restore runbook does. It doesn't roll back the change log's counter as a real restore would, so the "cursor ahead of the server" check (`SYNC-G-309`) stays with its property test. Alternative: dump and restore the e2e database mid-test, which would stop the servers under the other tests.
 - **2026-12-09, redundant announcements stay.** Many services call `Broadcaster.object_changed` for a row the same transaction just wrote (69 call sites; `TaskLists::AddItem` after its insert), so the change log gets two entries for it in one commit. Harmless, as `Broadcaster` says, and it is why an off-by-one break of `ChangeLog.changes_since` that skips the head entry still converged in the S-012 scenario: the object's first entry carried it. The change log specs catch that break. Alternative: audit the 69 calls and drop the ones for rows already written, saving an UPDATE and a log row per write, at the risk of dropping one a permission change needs; no behaviour would change.
+- **2026-12-09, "Mark all read" names the notifications it marks.** `PUT /notifications/read-all` takes `ids`. Sent from the queue it can arrive long after the user saw their inbox, and marking everything unread then would mark what came in since. No older client sends it. Alternative: a `before` timestamp, which depends on the device's clock (`SYNC-G-318`'s concern) where ids don't.
 - **2026-12-08, full messages say why they reset (`resetCause`).** An extra field, so clients that ignore it are unaffected; the sync panel's diagnostics and the server log show it. Alternative: log the cause only on the server, which leaves a user's diagnostics unable to say why their device reloaded everything.
 
 ## Findings
@@ -83,6 +84,7 @@ Findings go in [findings.md](findings.md); this list only points at the ones fro
 - A cache more than a week old, by the device's clock, was wiped at start (S-007 scenario).
 - A link to an event the device hadn't caught up with said "Event not found" (S-017 scenario).
 - Pages said "none" before their data had arrived (the every-page property for G-205).
+- A notification marked read offline turned unread again (reviewing direct requests for G-706).
 - The upgrade simulation ran nothing once `MIN_SUPPORTED_VERSION` reached 3: it only replays fixtures of supported older versions. Step 4 gives the protocol 2 fixture a new job.
 
 ## Open questions for the owner
