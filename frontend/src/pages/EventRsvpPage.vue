@@ -29,7 +29,7 @@ const { currentUserId } = storeToRefs(authStore)
 
 const eventId = computed(() => route.params.id as string)
 
-const { event } = useHydratedEvent(eventId)
+const { event, isLoading } = useHydratedEvent(eventId)
 
 const canEditEvent = computed(() => can(event.value?.permissions, 'edit'))
 
@@ -90,7 +90,8 @@ function handleDownloadIcs(): void {
 
 <template>
   <div>
-    <div v-if="!event" class="text-ink-muted">Event not found</div>
+    <div v-if="!event && isLoading" class="text-ink-muted">Loading…</div>
+    <div v-else-if="!event" class="text-ink-muted">Event not found</div>
 
     <div v-else>
       <PageHeader title="RSVP" size="sm" :icon="UserGroupIcon" />

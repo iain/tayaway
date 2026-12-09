@@ -621,6 +621,66 @@ describe('useWebSocketStore — pulling scopes', () => {
     ])
   })
 
+  describe('[SYNC-G-1009] catching up as of now', () => {
+    async function synced(): Promise<void> {
+      await store.connect()
+      authenticate()
+      receive(syncMessage({ to: 'c1' }))
+    }
+
+    function tick(): Promise<void> {
+      return new Promise((resolve) => setTimeout(resolve, 0))
+    }
+
+    function settled(promise: Promise<void>): () => boolean {
+      let done = false
+      void promise.then(() => (done = true))
+      return () => done
+    }
+
+    it('waits for the answer to its own pull, not for any message', async () => {
+      await synced()
+      const done = settled(store.catchUp('workspace:ws-1'))
+      const asked = sent('pull').at(-1)!
+      expect(asked).toMatchObject({ scope: 'workspace:ws-1', cursor: 'c1' })
+      expect(asked.requestId).toEqual(expect.any(String))
+
+      receive(syncMessage({ from: 'c1', to: 'c2', reset: false }))
+      await tick()
+      expect(done()).toBe(false)
+
+      receive(
+        syncMessage({
+          from: 'c2',
+          to: 'c3',
+          reset: false,
+          requestId: asked.requestId,
+        })
+      )
+      await tick()
+      expect(done()).toBe(true)
+    })
+
+    it('goes on waiting when its answer was dropped, asking again under the same name', async () => {
+      await synced()
+      const done = settled(store.catchUp('workspace:ws-1'))
+      const { requestId } = sent('pull').at(-1)!
+
+      receive(syncMessage({ from: 'other', to: 'c9', reset: false, requestId }))
+      await tick()
+      expect(done()).toBe(false)
+      expect(sent('pull').at(-1)).toMatchObject({ cursor: 'c1', requestId })
+
+      receive(syncMessage({ from: 'c1', to: 'c9', reset: false, requestId }))
+      await tick()
+      expect(done()).toBe(true)
+    })
+
+    it('waits for nothing without a connection', async () => {
+      await expect(store.catchUp('workspace:ws-1')).resolves.toBeUndefined()
+    })
+  })
+
   it('pulls from the cursor restored from the cache', async () => {
     store.restoreCursor('workspace:ws-1', 'cached-cursor')
     await store.connect()

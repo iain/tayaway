@@ -36,6 +36,8 @@ interface PullMessage {
   // no cursor; completeTypes then lists the collections it completes
   complete?: boolean
   completeTypes?: string[] | null
+  // On the message completing the answer to a pull that named itself
+  requestId?: string
 }
 
 interface AuthenticatedMessage {
@@ -104,7 +106,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
   // until told otherwise
   const pulledWorkspaceScopes = new Set<string>()
 
-  function pull(scope: string, verify = false): void {
+  function pull(scope: string, verify = false, requestId?: string): void {
     if (scope.startsWith('workspace:')) pulledWorkspaceScopes.add(scope)
     const message: Record<string, unknown> = {
       type: 'pull',
@@ -113,6 +115,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     }
     if (clientId) message.clientId = clientId
     if (verify) message.verify = true
+    if (requestId) message.requestId = requestId
     if (!cursors.has(scope) && holdsNothingFor(scope)) {
       message.firstLoad = true
       // What the user opened comes first (SYNC-S-016)
@@ -120,6 +123,21 @@ export const useWebSocketStore = defineStore('websocket', () => {
       if (focus && scope.startsWith('workspace:')) message.focusEventId = focus
     }
     send(message)
+  }
+
+  // Pulls waiting for their answer to apply, by the name they gave
+  const catchingUp = new Map<string, () => void>()
+
+  // Resolves once this client has caught up with the server as it was
+  // when asked, for example before saying a deep link's object doesn't
+  // exist (SYNC-G-1009). Without a connection there is nothing to wait for.
+  function catchUp(scope: string): Promise<void> {
+    if (state.value !== 'authenticated') return Promise.resolve()
+    return new Promise((resolve) => {
+      const requestId = crypto.randomUUID()
+      catchingUp.set(requestId, resolve)
+      pull(scope, false, requestId)
+    })
   }
 
   function deepLinkedEventId(): string | null {
@@ -545,7 +563,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     lastSyncMessageAt = Date.now()
     const held = cursors.get(message.scope) ?? null
     if (!message.reset && message.from !== held) {
-      pull(message.scope)
+      pull(message.scope, false, message.requestId)
       return
     }
 
@@ -638,6 +656,10 @@ export const useWebSocketStore = defineStore('websocket', () => {
         learned[id] = { userId: user, at }
       }
       changedBy.value = learned
+    }
+    if (message.requestId) {
+      catchingUp.get(message.requestId)?.()
+      catchingUp.delete(message.requestId)
     }
     // A first load confirms once it has all arrived
     if (message.complete !== false) {
@@ -965,6 +987,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     syncProblems,
     possiblyStale,
     caughtUpScopes,
+    catchUp,
     lastContactAt,
     roundTripMs,
     changedBy,

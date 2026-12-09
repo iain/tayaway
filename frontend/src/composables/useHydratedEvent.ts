@@ -1,5 +1,7 @@
-import { computed, type ComputedRef } from 'vue'
+import { computed, ref, watch, type ComputedRef } from 'vue'
 import { useObjectPoolStore } from '@/stores/objectPool'
+import { useWebSocketStore } from '@/stores/websocket'
+import { useWorkspaceStore } from '@/stores/workspace'
 import type {
   PoolAttendance,
   PoolDatePoll,
@@ -111,8 +113,27 @@ export function useHydratedEvent(eventId: ComputedRef<string> | string): {
     return hydrateEvent(poolEvent, pool)
   })
 
+  // An event this device lacks may exist and not have arrived yet, as
+  // when a link to a new one is followed: it is loading until the client
+  // has caught up with the server as of opening it (SYNC-G-1009, SYNC-S-017)
+  const catchingUp = ref(false)
+  watch(
+    resolvedId,
+    (id) => {
+      const ws = useWebSocketStore()
+      const workspaceId = useWorkspaceStore().currentWorkspaceId
+      if (pool.get('event', id) === undefined && workspaceId) {
+        catchingUp.value = true
+        void ws.catchUp(`workspace:${workspaceId}`).then(() => {
+          catchingUp.value = false
+        })
+      }
+    },
+    { immediate: true }
+  )
+
   const isLoading = computed(() => {
-    return pool.get('event', resolvedId.value) === undefined
+    return pool.get('event', resolvedId.value) === undefined && catchingUp.value
   })
 
   return {

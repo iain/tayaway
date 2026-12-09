@@ -1,8 +1,11 @@
 import { Scope } from '@/api/scope'
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { computed } from 'vue'
 import { useObjectPoolStore } from '@/stores/objectPool'
+import { useWebSocketStore } from '@/stores/websocket'
+import { useWorkspaceStore } from '@/stores/workspace'
 import { useHydratedEvent } from './useHydratedEvent'
 import {
   makeEvent,
@@ -27,10 +30,29 @@ describe('useHydratedEvent', () => {
       expect(event.value).toBeUndefined()
     })
 
-    it('reports isLoading when the event is not in the pool', () => {
+    // SYNC-S-017: an event that exists but hasn't arrived isn't "not found"
+    it('[SYNC-G-1009] is loading an event it lacks until it has caught up with the server', async () => {
+      const ws = useWebSocketStore()
+      ws.state = 'authenticated'
+      useWorkspaceStore().currentWorkspaceId = 'ws-1'
+      let caughtUp: () => void = () => {}
+      const catchUp = vi
+        .spyOn(ws, 'catchUp')
+        .mockReturnValue(new Promise<void>((resolve) => (caughtUp = resolve)))
+
       const { isLoading } = useHydratedEvent('nonexistent')
 
       expect(isLoading.value).toBe(true)
+      expect(catchUp).toHaveBeenCalledWith('workspace:ws-1')
+      caughtUp()
+      await flushPromises()
+      expect(isLoading.value).toBe(false)
+    })
+
+    it('without a connection, an event it lacks is just missing', () => {
+      const { isLoading } = useHydratedEvent('nonexistent')
+
+      expect(isLoading.value).toBe(false)
     })
 
     it('hydrates a basic event from the pool', () => {
@@ -662,7 +684,6 @@ describe('useHydratedEvent', () => {
       const { event, isLoading } = useHydratedEvent('evt-1')
 
       expect(event.value).toBeUndefined()
-      expect(isLoading.value).toBe(true)
 
       pool.importObjects([makeEvent()], { scope: Scope.workspace('test') })
 

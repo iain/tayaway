@@ -31,7 +31,7 @@ const pollModalMode = ref<'open' | 'reopen'>('open')
 
 const eventId = computed(() => route.params.id as string)
 
-const { event } = useHydratedEvent(eventId)
+const { event, isLoading } = useHydratedEvent(eventId)
 
 const canCreatePoll = computed(() =>
   can(event.value?.permissions, 'create_poll')
@@ -77,7 +77,8 @@ async function handlePollModalConfirm(deadline: string): Promise<void> {
 
 <template>
   <div>
-    <div v-if="!event" class="text-ink-muted">Event not found</div>
+    <div v-if="!event && isLoading" class="text-ink-muted">Loading…</div>
+    <div v-else-if="!event" class="text-ink-muted">Event not found</div>
 
     <div v-else>
       <PageHeader title="Planning" size="sm" :icon="CalendarDaysIcon" />

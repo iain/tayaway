@@ -63,7 +63,7 @@ function closeModal() {
 const eventId = computed(() => route.params.id as string)
 
 // Hydrated so SettlementSection gets attendances with resolved attendees.
-const { event } = useHydratedEvent(eventId)
+const { event, isLoading } = useHydratedEvent(eventId)
 
 const expenses = computed(() =>
   pool
@@ -93,7 +93,8 @@ onMounted(async () => {
 
 <template>
   <div>
-    <div v-if="!event" class="text-ink-muted">Event not found</div>
+    <div v-if="!event && isLoading" class="text-ink-muted">Loading…</div>
+    <div v-else-if="!event" class="text-ink-muted">Event not found</div>
 
     <div v-else>
       <PageHeader title="Expenses" size="sm" :icon="BanknotesIcon">

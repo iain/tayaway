@@ -36,7 +36,7 @@ import { TEXT_LIMITS } from '@/constants/limits'
 const route = useRoute()
 const router = useRouter()
 const eventId = computed(() => route.params.id as string)
-const { event } = useHydratedEvent(eventId)
+const { event, isLoading } = useHydratedEvent(eventId)
 
 const canEdit = computed(() => can(event.value?.permissions, 'edit'))
 const canDelete = computed(() => can(event.value?.permissions, 'delete'))
@@ -348,7 +348,8 @@ function handleDownloadIcs(): void {
 </script>
 
 <template>
-  <div v-if="!event" class="text-ink-muted">Event not found</div>
+  <div v-if="!event && isLoading" class="text-ink-muted">Loading…</div>
+  <div v-else-if="!event" class="text-ink-muted">Event not found</div>
 
   <div v-else class="flex flex-col lg:flex-row lg:gap-8">
     <!-- Left column: event details -->

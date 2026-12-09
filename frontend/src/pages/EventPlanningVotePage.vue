@@ -28,7 +28,7 @@ const { currentUserId } = storeToRefs(authStore)
 const eventId = computed(() => route.params.id as string)
 
 // Use hydrated event from pool for reactive updates
-const { event } = useHydratedEvent(eventId)
+const { event, isLoading } = useHydratedEvent(eventId)
 
 const pollOpen = computed(() => isPollOpen(event.value?.datePoll))
 const canManagePoll = computed(() =>
@@ -53,7 +53,8 @@ async function handleReopenConfirm(deadline: string): Promise<void> {
 
 <template>
   <div>
-    <div v-if="!event" class="text-ink-muted">Event not found</div>
+    <div v-if="!event && isLoading" class="text-ink-muted">Loading…</div>
+    <div v-else-if="!event" class="text-ink-muted">Event not found</div>
 
     <div v-else>
       <PageHeader title="Vote on dates" size="sm" :icon="HandRaisedIcon">
