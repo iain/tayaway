@@ -1,0 +1,66 @@
+// Steps the sync scenario tests (`[SYNC-S-nnn]`) share: a shopping list as a
+// member sees it, and the sync panel that reports what couldn't be saved
+import type { APIRequestContext, Locator, Page } from '@playwright/test'
+import { expect } from './fixtures'
+import { API_BASE } from './helpers'
+
+export function listCard(page: Page, name: string): Locator {
+  return page.getByTestId('task-list-card').filter({ hasText: name })
+}
+
+export function listItem(page: Page, list: string, content: string): Locator {
+  return listCard(page, list).getByTestId('task-item-row').filter({ hasText: content })
+}
+
+export async function addListItem(page: Page, list: string, content: string): Promise<void> {
+  const input = listCard(page, list).getByPlaceholder('Add an item...')
+  await input.fill(content)
+  await input.press('Enter')
+  await expect(listItem(page, list, content)).toBeVisible()
+}
+
+export async function renameListItem(page: Page, list: string, from: string, to: string): Promise<void> {
+  await listItem(page, list, from).getByTestId('task-item-content').click()
+  const input = listCard(page, list).getByTestId('task-item-edit-input')
+  await input.fill(to)
+  await input.press('Enter')
+  await expect(listItem(page, list, to)).toBeVisible()
+}
+
+// Opens the sync panel from the pending-changes pill
+export async function openSyncPanel(page: Page): Promise<Locator> {
+  await page.getByTestId('pending-changes-pill').click()
+  const panel = page.getByTestId('sync-status-panel')
+  await expect(panel).toBeVisible()
+  return panel
+}
+
+export async function createList(page: Page, name: string): Promise<void> {
+  await page.getByTestId('add-task-list-button').click()
+  await page.getByTestId('new-list-name-input').fill(name)
+  await page.getByTestId('submit-button').click()
+  await expect(listCard(page, name)).toBeVisible()
+}
+
+export async function renameList(page: Page, from: string, to: string): Promise<void> {
+  await listCard(page, from).getByTestId('list-menu-button').click()
+  await listCard(page, from).getByTestId('rename-list-button').click()
+  const input = page.getByTestId('rename-list-input')
+  await input.fill(to)
+  await input.press('Enter')
+  await expect(listCard(page, to)).toBeVisible()
+}
+
+export async function deleteList(page: Page, name: string): Promise<void> {
+  await listCard(page, name).getByTestId('list-menu-button').click()
+  await listCard(page, name).getByTestId('delete-list-button').click()
+  await expect(listCard(page, name)).toHaveCount(0)
+}
+
+// The names of the workspace's lists on the server
+export async function listsOnServer(api: APIRequestContext, workspaceId: string): Promise<string[]> {
+  const response = await api.get(`${API_BASE}/api/task-lists?workspace_id=${workspaceId}`)
+  expect(response.ok()).toBe(true)
+  const body = (await response.json()) as { objects: { objectType: string; name?: string }[] }
+  return body.objects.filter((object) => object.objectType === 'taskList').map((list) => list.name ?? '')
+}
