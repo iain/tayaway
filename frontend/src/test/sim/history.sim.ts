@@ -469,6 +469,9 @@ async function checkHistory(steps: Step[]): Promise<void> {
   expect(
     client.reports().filter((report) => report.kind === 'divergence')
   ).toEqual([])
+  // SYNC-G-111: no start of the app sent a mutation again after its success
+  // reached it, unless a crash left the command queued
+  expect(client.ledger.resent).toEqual([])
 
   // SYNC-G-407: after any history, a change the server applied waits for a
   // sync message that includes it, whatever its answer said, and is
@@ -511,7 +514,7 @@ const leaveAfterCreateArb: fc.Arbitrary<Step[]> = fc
 
 describe('generated histories against the real server', () => {
   it(
-    '[SYNC-G-101 property] [SYNC-G-114 property] [SYNC-G-202 property] [SYNC-G-203 property] [SYNC-G-301 property] [SYNC-G-304 property] [SYNC-G-305 property] [SYNC-G-315 property] [SYNC-G-316 property] [SYNC-G-319 property] [SYNC-G-402 property] [SYNC-G-404 property] [SYNC-G-407 property] [SYNC-G-408 property] keeps every accepted edit and shows it throughout, whatever its size, wherever the app crashes and however its requests overlap, and loads the same state however it syncs',
+    '[SYNC-G-101 property] [SYNC-G-111 property] [SYNC-G-114 property] [SYNC-G-202 property] [SYNC-G-203 property] [SYNC-G-301 property] [SYNC-G-304 property] [SYNC-G-305 property] [SYNC-G-315 property] [SYNC-G-316 property] [SYNC-G-319 property] [SYNC-G-402 property] [SYNC-G-404 property] [SYNC-G-407 property] [SYNC-G-408 property] keeps every accepted edit and shows it throughout, whatever its size, wherever the app crashes and however its requests overlap, and loads the same state however it syncs',
     async () => {
       await fc.assert(
         fc.asyncProperty(fc.array(stepArb, { maxLength: 25 }), checkHistory),

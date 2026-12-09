@@ -36,6 +36,39 @@ export function debug(line: string): void {
 
 export type SentReport = { kind: string }
 
+// SYNC-G-111: every mutation whose success reached the app, and every one
+// sent again after that. A crash can strike between the answer and the
+// queue forgetting the command, so a success counts once the app that got
+// it has gone quiet.
+export class MutationLedger {
+  private delivered = new Set<string>()
+  private settled = new Set<string>()
+  readonly resent: string[] = []
+
+  sent(mutation: string): void {
+    if (this.settled.has(mutation)) {
+      this.resent.push(mutation)
+    }
+  }
+
+  answered(mutation: string, status: number): void {
+    if (status >= 200 && status < 300) {
+      this.delivered.add(mutation)
+    }
+  }
+
+  settle(): void {
+    for (const mutation of this.delivered) {
+      this.settled.add(mutation)
+    }
+    this.delivered.clear()
+  }
+}
+
+export function mutationKey(clientId: string, mutationId: number): string {
+  return `${clientId}#${mutationId}`
+}
+
 export class Transport {
   private cookie: string
   private responses: Delivery[] = []
@@ -48,6 +81,7 @@ export class Transport {
   private dead = false
   private writesBlocked: boolean
   private reports: SentReport[]
+  private ledger: MutationLedger
   // The start of the app this transport serves; deliveries run as it
   device?: Device
 
@@ -56,11 +90,16 @@ export class Transport {
   // reports the server accepts go into `reports`.
   constructor(
     cookie: string,
-    { blockWrites = false, reports = [] as SentReport[] } = {}
+    {
+      blockWrites = false,
+      reports = [] as SentReport[],
+      ledger = new MutationLedger(),
+    } = {}
   ) {
     this.cookie = cookie
     this.writesBlocked = blockWrites
     this.reports = reports
+    this.ledger = ledger
   }
 
   // Everything the history can deliver or drop now: every held response and
@@ -104,6 +143,9 @@ export class Transport {
       this.awaitingPush() ||
       Date.now() - this.lastArrival < QUIET_MS
     )
+    if (!this.dead) {
+      this.ledger.settle()
+    }
   }
 
   // A request or a socket connecting: the server's answer is on its way
@@ -179,6 +221,10 @@ export class Transport {
     }
     const headers = new Headers(init.headers)
     headers.set('Cookie', this.cookie)
+    const mutation = mutationOf(headers)
+    if (mutation) {
+      this.ledger.sent(mutation)
+    }
     this.inFlight += 1
     // A write's push can arrive before its response; under load it can
     // also come well after it. Health reports change no synced data.
@@ -228,6 +274,9 @@ export class Transport {
           if (answer instanceof Error) {
             reject(answer)
           } else {
+            if (mutation && !this.dead) {
+              this.ledger.answered(mutation, answer.status)
+            }
             resolve(
               new Response(answer.body || null, {
                 status: answer.status,
@@ -270,6 +319,15 @@ export class Transport {
 // A request that changes server state; signing in and socket tickets don't
 function isWrite(method = 'GET', path: string): boolean {
   return method !== 'GET' && !path.startsWith('/api/auth/')
+}
+
+function mutationOf(headers: Headers): string | null {
+  const clientId = headers.get('Sync-Client-ID')
+  const mutationId = headers.get('Sync-Mutation-ID')
+  if (clientId && mutationId) {
+    return mutationKey(clientId, Number(mutationId))
+  }
+  return null
 }
 
 function socketClass(transport: Transport): typeof WebSocket {

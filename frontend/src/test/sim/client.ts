@@ -4,7 +4,7 @@
 // again from what the device had stored.
 import { vi } from 'vitest'
 import { IDBFactory } from 'fake-indexeddb'
-import { Transport } from './transport'
+import { MutationLedger, Transport } from './transport'
 import type { SentReport } from './transport'
 import {
   copyIndexedDb,
@@ -82,6 +82,9 @@ export class SimClient {
   } | null = null
   // Every sync report the server accepted from any start of the app
   readonly reportsSent: SentReport[] = []
+  // Every mutation any start of the app sent again after its success
+  // reached it (SYNC-G-111)
+  readonly ledger = new MutationLedger()
   private indexedDb: IDBFactory = new IDBFactory()
   private storage: Storage = memoryStorage()
 
@@ -118,6 +121,7 @@ export class SimClient {
     this.transport = new Transport(this.user.cookie, {
       blockWrites,
       reports: this.reportsSent,
+      ledger: this.ledger,
     })
     this.crashPoints = new CrashPoints(this.indexedDb)
     if (crashAfter !== null) {
