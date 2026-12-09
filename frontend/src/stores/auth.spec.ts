@@ -438,8 +438,9 @@ describe('auth store – logout()', () => {
     const { useAuthStore } = await import('./auth')
     await useAuthStore().logout()
 
-    const init = vi.mocked(fetch).mock.calls[0]![1]!
-    expect(init.headers).toMatchObject({ 'Sync-Client-ID': 'client-9' })
+    const [url, init] = vi.mocked(fetch).mock.calls[0]!
+    expect(String(url)).toMatch(/\/auth\/logout$/)
+    expect(init!.headers).toMatchObject({ 'Sync-Client-ID': 'client-9' })
   })
 
   it('[SYNC-G-106] refuses to sign out while changes are still unsent', async () => {

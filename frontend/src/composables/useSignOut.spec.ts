@@ -29,6 +29,7 @@ describe('useSignOut', () => {
   beforeEach(() => {
     push.mockReset()
     logout.mockReset()
+    showError.mockReset()
     vi.restoreAllMocks()
   })
 
@@ -69,11 +70,25 @@ describe('useSignOut', () => {
 
   it('[SYNC-G-106] stays signed in when the user keeps their changes', async () => {
     logout.mockRejectedValueOnce(new UnsentChangesError(1))
-    vi.spyOn(window, 'confirm').mockReturnValue(false)
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
 
     await useSignOut().signOut()
 
+    expect(confirm).toHaveBeenCalledWith(
+      "1 change hasn't been sent yet. If you sign out now, they will be lost. Sign out anyway?"
+    )
     expect(logout).toHaveBeenCalledOnce()
+    expect(push).not.toHaveBeenCalled()
+  })
+
+  it('lets any other failure through, without asking or saying anything', async () => {
+    const failure = new Error('boom')
+    logout.mockRejectedValueOnce(failure)
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+
+    await expect(useSignOut().signOut()).rejects.toBe(failure)
+    expect(confirm).not.toHaveBeenCalled()
+    expect(showError).not.toHaveBeenCalled()
     expect(push).not.toHaveBeenCalled()
   })
 })
