@@ -1312,7 +1312,8 @@ export const OLDER_VERSION_REASON =
   'Saved by an older version of the app and not sent. Send it again if you still want this change.'
 
 // The base travels in a header, whose line the server caps at 8 KB, so a
-// long value goes as its digest (SyncOverwrites on the server)
+// long value goes as its digest: of the text itself, or of the JSON of any
+// other value, such as a list (SyncOverwrites on the server)
 const LONGEST_BASE_VALUE = 64
 
 async function shortenedBase(
@@ -1320,8 +1321,14 @@ async function shortenedBase(
 ): Promise<Record<string, unknown>> {
   const shortened: Record<string, unknown> = {}
   for (const [field, value] of Object.entries(base)) {
-    if (typeof value === 'string' && value.length > LONGEST_BASE_VALUE) {
-      shortened[field] = { sha256: await sha256Hex(value) }
+    let text: string
+    if (typeof value === 'string') {
+      text = value
+    } else {
+      text = JSON.stringify(value) ?? ''
+    }
+    if (text.length > LONGEST_BASE_VALUE) {
+      shortened[field] = { sha256: await sha256Hex(text) }
     } else {
       shortened[field] = value
     }

@@ -3776,25 +3776,68 @@ describe('commandQueue store — base values', () => {
     })
   })
 
-  it('[SYNC-G-114] sends a list the user saw as it is, however long', async () => {
+  it('[SYNC-G-114] sends a short list the user saw as it is', async () => {
     mockedApi.put.mockResolvedValueOnce(okResponse(null))
-    const ids = Array.from({ length: 65 }, (_, i) => `id-${i}`)
+    const ids = ['id-1', 'id-2']
 
     await useCommandQueueStore().enqueue(
       'PUT',
-      '/api/task-lists/l1',
-      { itemIds: [] },
+      '/api/expenses/exp-1',
+      { participantIds: [] },
       {
         kind: 'update',
-        objectType: 'taskList',
-        objectId: 'l1',
+        objectType: 'expense',
+        objectId: 'exp-1',
         pendingId: 'p-1',
-        base: { itemIds: ids },
+        base: { participantIds: ids },
       }
     )
 
     expect(mockedApi.put.mock.calls[0]![2].syncBase.values).toEqual({
-      itemIds: ids,
+      participantIds: ids,
+    })
+  })
+
+  it('[SYNC-G-114] sends a field the user saw unset', async () => {
+    mockedApi.put.mockResolvedValueOnce(okResponse(null))
+
+    await useCommandQueueStore().enqueue(
+      'PUT',
+      '/api/events/evt-1',
+      { description: 'New' },
+      {
+        kind: 'update',
+        objectType: 'event',
+        objectId: 'evt-1',
+        pendingId: 'p-1',
+        base: { name: 'Old', description: undefined },
+      }
+    )
+
+    expect(mockedApi.put.mock.calls[0]![2].syncBase.values).toEqual({
+      name: 'Old',
+    })
+  })
+
+  it('[SYNC-G-114] sends a long list the user saw as the digest of its JSON', async () => {
+    mockedApi.put.mockResolvedValueOnce(okResponse(null))
+    const ids = Array.from({ length: 300 }, () => crypto.randomUUID())
+
+    await useCommandQueueStore().enqueue(
+      'PUT',
+      '/api/expenses/exp-1',
+      { participantIds: [] },
+      {
+        kind: 'update',
+        objectType: 'expense',
+        objectId: 'exp-1',
+        pendingId: 'p-1',
+        base: { participantIds: ids },
+      }
+    )
+
+    expect(mockedApi.put.mock.calls[0]![2].syncBase.values).toEqual({
+      participantIds: { sha256: await sha256Hex(JSON.stringify(ids)) },
     })
   })
 
@@ -3816,19 +3859,22 @@ describe('commandQueue store — base values', () => {
       }
     )
 
-    const bytes = await crypto.subtle.digest(
-      'SHA-256',
-      new TextEncoder().encode(long)
-    )
-    const digest = Array.from(new Uint8Array(bytes), (b) =>
-      b.toString(16).padStart(2, '0')
-    ).join('')
     expect(mockedApi.put.mock.calls[0]![2].syncBase.values).toEqual({
       name: 'Old',
-      description: { sha256: digest },
+      description: { sha256: await sha256Hex(long) },
     })
   })
 })
+
+async function sha256Hex(text: string): Promise<string> {
+  const bytes = await crypto.subtle.digest(
+    'SHA-256',
+    new TextEncoder().encode(text)
+  )
+  return Array.from(new Uint8Array(bytes), (b) =>
+    b.toString(16).padStart(2, '0')
+  ).join('')
+}
 
 describe('commandQueue store — health reports', () => {
   beforeEach(() => {
