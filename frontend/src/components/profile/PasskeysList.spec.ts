@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises, VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import { useSyncStatusStore } from '@/stores/syncStatus'
 import PasskeysList from './PasskeysList.vue'
 import type { Passkey } from '@/types'
 
@@ -40,6 +41,7 @@ describe('PasskeysList', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     setActivePinia(createPinia())
+    useSyncStatusStore().connection = 'connected'
     mockListPasskeys.mockResolvedValue([fakePasskey])
     mockDeletePasskey.mockResolvedValue(undefined)
     mockRenamePasskey.mockResolvedValue(fakePasskey)

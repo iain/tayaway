@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { ref } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
+import { useSyncStatusStore } from '@/stores/syncStatus'
 import ChorePushBanner from './ChorePushBanner.vue'
 
 const BANNER = '[data-testid="chore-push-banner"]'
@@ -40,6 +41,7 @@ async function mountBanner() {
 describe('ChorePushBanner', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
+    useSyncStatusStore().connection = 'connected'
     localStorage.clear()
     vi.clearAllMocks()
     push.supported.value = true
@@ -54,6 +56,19 @@ describe('ChorePushBanner', () => {
     const wrapper = await mountBanner()
 
     expect(wrapper.get(BANNER).text()).toContain('push notifications')
+  })
+
+  it('[SYNC-G-706] says enabling needs a connection, offline', async () => {
+    useSyncStatusStore().connection = 'offline'
+
+    const wrapper = await mountBanner()
+
+    expect(
+      wrapper.get('[data-testid="chore-push-enable"]').attributes('disabled')
+    ).toBeDefined()
+    expect(wrapper.get(BANNER).text()).toContain(
+      'Setting up push notifications needs a connection.'
+    )
   })
 
   it('stays hidden when push is already on, blocked, or unsupported', async () => {

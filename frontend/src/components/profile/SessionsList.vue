@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, onUnmounted, watch } from 'vue'
 import { rawApi } from '@/api/client'
 import TimeAnchor from '@/components/common/TimeAnchor.vue'
 import type { Session, SessionsResponse } from '@/types'
@@ -134,7 +134,16 @@ defineExpose({
   endAllOtherSessions,
 })
 
-onMounted(fetchSessions)
+// Offline the list can't be read: it says so, and loads once back online
+watch(
+  online,
+  (isOnline) => {
+    if (isOnline && loading.value) {
+      void fetchSessions()
+    }
+  },
+  { immediate: true }
+)
 
 onUnmounted(() => {
   for (const [id, { timer }] of pendingRevokes.value) {
@@ -164,7 +173,15 @@ onUnmounted(() => {
         </div>
 
         <div
-          v-if="loading"
+          v-if="loading && offlineReason"
+          data-testid="online-only-reason"
+          class="text-ink-muted py-4 text-sm"
+        >
+          {{ offlineReason }}
+        </div>
+
+        <div
+          v-else-if="loading"
           role="status"
           aria-live="polite"
           class="text-ink-muted py-4 text-sm"

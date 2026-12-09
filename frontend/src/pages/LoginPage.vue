@@ -7,10 +7,12 @@ import { FormInput } from '@/components/form'
 import AppButton from '@/components/common/AppButton.vue'
 import { KeyIcon } from '@heroicons/vue/24/outline'
 import appIcon from '@/assets/app-icon.svg'
+import { useOnlineOnly } from '@/composables/useOnlineOnly'
 
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
+const { available: online, reason: offlineReason } = useOnlineOnly('signIn')
 
 const email = ref('')
 const message = ref('')
@@ -157,13 +159,20 @@ onUnmounted(() => {
           type="submit"
           data-testid="submit-button"
           variant="amber"
-          :disabled="!email"
+          :disabled="!email || !online"
           :loading="loading"
           loading-label="Sending..."
           full-width
         >
           Send login link
         </AppButton>
+        <p
+          v-if="offlineReason"
+          data-testid="online-only-reason"
+          class="text-ink-muted text-center text-sm"
+        >
+          {{ offlineReason }}
+        </p>
       </form>
 
       <div v-if="passkeyAvailable" class="mt-4">
@@ -176,6 +185,7 @@ onUnmounted(() => {
         <AppButton
           data-testid="passkey-login-button"
           variant="secondary"
+          :disabled="!online"
           :loading="passkeyLoading"
           loading-label="Authenticating..."
           full-width
