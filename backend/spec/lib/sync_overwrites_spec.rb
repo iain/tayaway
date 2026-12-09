@@ -237,6 +237,22 @@ RSpec.describe SyncOverwrites do
       expect(Notifications::Dispatch).to have_received(:call).once.with(hash_including(user_id: me[:id]))
     end
 
+    it "matches a long list by the digest of its JSON" do
+      attendance = TestFactories.attendance(event: TestFactories.event(workspace: workspace, user: me), user: me, days: [])
+      chosen = (0...30).map { |offset| (Date.new(2027, 1, 1) + offset).iso8601 }
+      choose = ->(days) { DB[:attendances].where(id: attendance[:id]).update(days: Sequel.pg_jsonb(days)) }
+      mutate(workspace_author, "attendance", attendance[:id], { days: [] }) { choose.call(chosen) }
+      mutate(me, "attendance", attendance[:id], { days: { sha256: Digest::SHA256.hexdigest(JSON.generate(chosen)) } }) do
+        choose.call(chosen.first(2))
+      end
+      mutate(user_scope_author, "attendance", attendance[:id], { days: { sha256: Digest::SHA256.hexdigest("[]") } }) do
+        choose.call([])
+      end
+
+      expect(Notifications::Dispatch).to have_received(:call).once
+      expect(Notifications::Dispatch).to have_received(:call).with(hash_including(user_id: me[:id]))
+    end
+
     it "finds the author of this object's field only" do
       other = TestFactories.task_list(workspace: workspace, user: me, name: "Groceries")
       rename(workspace_author, "Shopping", seen: "Groceries")

@@ -144,10 +144,20 @@ module SyncOverwrites
     def seen?(value, seen_value)
       # evilution:equivalent: no synced field holds an object, so a value can't equal an object without a digest
       if seen_value.is_a?(Hash) && seen_value["sha256"].is_a?(String)
-        # evilution:equivalent: values come from JSON, where a String is never a subclass
-        value.is_a?(String) && Digest::SHA256.hexdigest(value) == seen_value["sha256"]
+        # evilution:equivalent: the condition has just found the digest, so fetch finds it too
+        Digest::SHA256.hexdigest(digested_text(value)) == seen_value["sha256"]
       else
         value == seen_value
+      end
+    end
+
+    # Text digests as itself; any other value, such as a list, as its JSON
+    def digested_text(value)
+      # evilution:equivalent: values come from JSON, where a String is never a subclass
+      if value.is_a?(String)
+        value
+      else
+        JSON.generate(value)
       end
     end
 
