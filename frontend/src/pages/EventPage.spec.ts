@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useEventsStore } from '@/stores'
+import { useWebSocketStore } from '@/stores/websocket'
 import { makeEvent, seedPool } from '@/test/factories'
 import EventPage from './EventPage.vue'
 
@@ -30,6 +31,7 @@ describe('EventPage', () => {
         permissions: { edit: { allowed: true } },
       })
     )
+    vi.spyOn(useWebSocketStore(), 'isEventComplete').mockReturnValue(true)
   })
 
   it('closes the editor once its save is done', async () => {

@@ -348,7 +348,7 @@ function handleDownloadIcs(): void {
 </script>
 
 <template>
-  <div v-if="!event && isLoading" class="text-ink-muted">Loading…</div>
+  <div v-if="isLoading" class="text-ink-muted">Loading…</div>
   <div v-else-if="!event" class="text-ink-muted">Event not found</div>
 
   <div v-else class="flex flex-col lg:flex-row lg:gap-8">

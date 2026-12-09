@@ -36,6 +36,8 @@ interface PullMessage {
   // no cursor; completeTypes then lists the collections it completes
   complete?: boolean
   completeTypes?: string[] | null
+  // The event whose every collection the first part carries (SYNC-G-205)
+  completeEventId?: string | null
   // On the message completing the answer to a pull that named itself
   requestId?: string
 }
@@ -153,8 +155,10 @@ export const useWebSocketStore = defineStore('websocket', () => {
   }
 
   // Scopes whose first load is still arriving, with the collections that
-  // already have (SYNC-G-206)
-  const incomplete = ref<Record<string, string[]>>({})
+  // already have (SYNC-G-206) and the event that has whole (SYNC-G-205)
+  const incomplete = ref<
+    Record<string, { types: string[]; eventId: string | null }>
+  >({})
 
   // Scopes that have arrived whole at least once, from the server or the
   // cache
@@ -177,8 +181,22 @@ export const useWebSocketStore = defineStore('websocket', () => {
 
   function isComplete(serverScope: string, objectType?: string): boolean {
     const arrived = incomplete.value[serverScope]
-    if (arrived) return arrived.some((type) => type === objectType)
-    return loadedScopes.value.includes(serverScope)
+    if (arrived) {
+      return arrived.types.some((type) => type === objectType)
+    } else {
+      return loadedScopes.value.includes(serverScope)
+    }
+  }
+
+  // Whether every collection of one event has arrived: with the whole
+  // scope, or with a first part that put that event first
+  function isEventComplete(serverScope: string, eventId: string): boolean {
+    const arrived = incomplete.value[serverScope]
+    if (arrived) {
+      return arrived.eventId === eventId
+    } else {
+      return loadedScopes.value.includes(serverScope)
+    }
   }
 
   // Compares the server's checksum with this client's copy of the scope,
@@ -582,8 +600,11 @@ export const useWebSocketStore = defineStore('websocket', () => {
     if (message.complete === false) {
       incomplete.value = {
         ...incomplete.value,
-        // Stryker disable next-line ArrayDeclaration: no collection has that name
-        [message.scope]: message.completeTypes ?? [],
+        [message.scope]: {
+          // Stryker disable next-line ArrayDeclaration: no collection has that name
+          types: message.completeTypes ?? [],
+          eventId: message.completeEventId ?? null,
+        },
       }
     } else {
       markLoaded(message.scope)
@@ -1002,6 +1023,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     verifyWorkspace,
     rebuildFromServer,
     isComplete,
+    isEventComplete,
     $reset,
   }
 })

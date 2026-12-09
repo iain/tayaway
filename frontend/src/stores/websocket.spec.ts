@@ -1019,6 +1019,24 @@ describe('useWebSocketStore — pulling scopes', () => {
       expect(store.isComplete('workspace:ws-1', 'vote')).toBe(false)
     })
 
+    it('[SYNC-G-205] counts the event a first part completes as arrived whole, and only that one', async () => {
+      await store.connect()
+      authenticate()
+
+      receive(
+        syncMessage({
+          to: null,
+          complete: false,
+          completeTypes: ['event'],
+          completeEventId: 'evt-1',
+        })
+      )
+
+      expect(store.isEventComplete('workspace:ws-1', 'evt-1')).toBe(true)
+      expect(store.isEventComplete('workspace:ws-1', 'evt-2')).toBe(false)
+      expect(store.isComplete('workspace:ws-1', 'vote')).toBe(false)
+    })
+
     it('remembers when a workspace last synced, and when it was last reset', async () => {
       await followed()
 

@@ -132,8 +132,19 @@ export function useHydratedEvent(eventId: ComputedRef<string> | string): {
     { immediate: true }
   )
 
+  // A present event's own collections (its poll, attendances, expenses,
+  // chores) may still be arriving; until they have, the page can't tell
+  // "none" from "not yet" (SYNC-G-205)
   const isLoading = computed(() => {
-    return pool.get('event', resolvedId.value) === undefined && catchingUp.value
+    const poolEvent = pool.get('event', resolvedId.value)
+    if (poolEvent === undefined) {
+      return catchingUp.value
+    } else {
+      return !useWebSocketStore().isEventComplete(
+        `workspace:${poolEvent.workspaceId}`,
+        poolEvent.id
+      )
+    }
   })
 
   return {

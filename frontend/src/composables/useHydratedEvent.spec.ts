@@ -55,9 +55,29 @@ describe('useHydratedEvent', () => {
       expect(isLoading.value).toBe(false)
     })
 
+    it('[SYNC-G-205] is loading an event it has until its own collections have arrived', () => {
+      const pool = useObjectPoolStore()
+      pool.importObjects([makeEvent()], { scope: Scope.workspace('test') })
+      const arrived = vi
+        .spyOn(useWebSocketStore(), 'isEventComplete')
+        .mockReturnValue(false)
+
+      const { isLoading } = useHydratedEvent('evt-1')
+
+      expect(isLoading.value).toBe(true)
+      expect(arrived).toHaveBeenCalledWith('workspace:ws-1', 'evt-1')
+      arrived.mockReturnValue(true)
+      useObjectPoolStore().importObjects(
+        [makeEvent({ updatedAt: '2026-02-01T00:00:00.000Z' })],
+        { scope: Scope.workspace('test') }
+      )
+      expect(useHydratedEvent('evt-1').isLoading.value).toBe(false)
+    })
+
     it('hydrates a basic event from the pool', () => {
       const pool = useObjectPoolStore()
       pool.importObjects([makeEvent()], { scope: Scope.workspace('test') })
+      vi.spyOn(useWebSocketStore(), 'isEventComplete').mockReturnValue(true)
 
       const { event, isLoading } = useHydratedEvent('evt-1')
 
@@ -681,6 +701,7 @@ describe('useHydratedEvent', () => {
 
     it('becomes defined when event is added to pool', () => {
       const pool = useObjectPoolStore()
+      vi.spyOn(useWebSocketStore(), 'isEventComplete').mockReturnValue(true)
       const { event, isLoading } = useHydratedEvent('evt-1')
 
       expect(event.value).toBeUndefined()
