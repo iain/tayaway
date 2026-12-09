@@ -139,3 +139,35 @@ describe.each([
     }
   )
 })
+
+async function busyOn(route: RouteRecordNormalized): Promise<number> {
+  params.id = route.path.includes('workspaces') ? 'ws-1' : 'evt-1'
+  const load = route.components!.default as () => Promise<{
+    default: Component
+  }>
+  const page = mount((await load()).default, {
+    attachTo: document.body,
+    global: {
+      stubs: { StaticMap: true, RouterLink: true, RouterView: true },
+    },
+  })
+  await flushPromises()
+  let busy = page.findAll('[aria-busy="true"]').length
+  if (page.text().includes('Loading')) {
+    busy += 1
+  }
+  page.unmount()
+  return busy
+}
+
+// With everything local and the network silent, no page waits on it
+describe('[SYNC-G-201 property] every page, with its data local and no answer from the network', () => {
+  it.each(pages.map((route) => [route.path, route] as const))(
+    '%s shows its data without waiting',
+    async (_path, route) => {
+      setUp({}, true)
+
+      expect(await busyOn(route)).toBe(0)
+    }
+  )
+})
