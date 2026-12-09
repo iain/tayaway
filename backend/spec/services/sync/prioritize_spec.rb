@@ -78,6 +78,14 @@ RSpec.describe Sync::Prioritize do
       expect([ids(first), ids(second)]).to eq([%w[w m e n a g ga], %w[t b o]])
     end
 
+    it "[SYNC-G-306] puts first only what the deep-linked event's objects refer to, not what other fields hold" do
+      noted = objects + [{ id: "na", objectType: "attendance", eventId: event_id, note: "t" }]
+
+      first, second = described_class.split(message.merge(objects: noted), focus_event_id: event_id)
+
+      expect([ids(first), ids(second)]).to eq([%w[w m e n a na], %w[t b]])
+    end
+
     it "goes by references alone, not by any field that happens to hold the event's id" do
       noted = objects + [{ id: "s", objectType: "settlement", note: event_id }]
 

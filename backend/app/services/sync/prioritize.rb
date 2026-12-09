@@ -68,10 +68,14 @@ module Sync
       # pages never show an object without one it needs, such as a going
       # guest's name (SYNC-G-306)
       def with_referenced(objects, ids)
+        # evilution:equivalent: every serialized object has its id, so fetch finds the same, and filter is select
         referenced = objects.select { |object| ids.include?(object[:id]) }.flat_map do |object|
+          # evilution:equivalent: filter is select
           object.select { |key, _value| key.end_with?("Id") }.values
         end
-        ids | referenced.compact
+        # An unset reference adds nil, which no object's id matches
+        # evilution:equivalent: *Id fields hold one id each, so flatten finds the same; the lists in *Ids fields name children, already in ids
+        ids | referenced
       end
 
       # Ids and the references to them are strings, so an unset reference
