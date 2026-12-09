@@ -398,22 +398,6 @@ describe('objectPool store', () => {
       expect(pool.isTemp('temp-1')).toBe(false)
     })
 
-    it('[SYNC-G-303] keeps an object removed during a chunked replace out', async () => {
-      vi.useFakeTimers()
-      const pool = useObjectPoolStore()
-      const events = Array.from({ length: 250 }, (_, i) =>
-        makeEvent({ id: `evt-${i}` })
-      )
-      const replacing = pool.replaceScope(Scope.workspace('test'), events)
-
-      pool.remove('event', 'evt-220')
-      await vi.runAllTimersAsync()
-      await replacing
-
-      expect(pool.get('event', 'evt-220')).toBeUndefined()
-      vi.useRealTimers()
-    })
-
     it('leaves a removed child out of its old parent once it moves', () => {
       const pool = useObjectPoolStore()
       const scope = Scope.workspace('ws-1')
@@ -677,7 +661,7 @@ describe('objectPool store', () => {
       pool.markTempSent('processed', 4)
       pool.markTempSent('later', 5)
 
-      await pool.replaceScope(scope, [])
+      pool.replaceScope(scope, [])
       pool.forgetProcessedCreates(scope, 4)
 
       expect(
@@ -707,7 +691,7 @@ describe('objectPool store', () => {
       pool.set(makeEvent({ id: 'processed' }), { scope, isTemp: true })
       pool.markTempSent('processed', 4)
 
-      await pool.replaceScope(scope, [])
+      pool.replaceScope(scope, [])
       pool.forgetProcessedCreates(scope, 4)
 
       expect(pool.hasUnconfirmedWork()).toBe(false)
@@ -742,7 +726,7 @@ describe('objectPool store', () => {
       pool.set(makeEvent({ id: 'answered' }), { scope })
 
       pool.markTempSent('answered', 4)
-      await pool.replaceScope(scope, [makeEvent({ id: 'answered' })])
+      pool.replaceScope(scope, [makeEvent({ id: 'answered' })])
       pool.forgetProcessedCreates(scope, 4)
 
       expect(pool.get('event', 'answered')).toBeDefined()
@@ -809,86 +793,16 @@ describe('objectPool store', () => {
       expect(pool.get('event', 'temp-1')).toBeUndefined()
     })
 
-    it('processes large payloads in chunks, resolving after all objects are inserted', async () => {
-      vi.useFakeTimers()
+    it('[SYNC-G-307] applies a large payload in one step', () => {
       const pool = useObjectPoolStore()
-
-      // Create 1200 events — exceeds the 200-object chunk size threshold
       const events = Array.from({ length: 1200 }, (_, i) =>
         makeEvent({ id: `evt-${i}`, name: `Event ${i}` })
       )
 
-      const promise = pool.replaceScope(Scope.workspace('test'), events)
+      pool.replaceScope(Scope.workspace('test'), events)
 
-      // Before timers run: the first chunk (0–199) is inserted synchronously
-      // in the same call frame as the clear, so consumers never see an empty pool
       expect(pool.get('event', 'evt-0')?.name).toBe('Event 0')
-      expect(pool.get('event', 'evt-199')?.name).toBe('Event 199')
-      // Objects beyond the first chunk are not yet inserted
-      expect(pool.get('event', 'evt-200')).toBeUndefined()
-
-      // Run all pending timers (each remaining chunk schedules a setTimeout)
-      await vi.runAllTimersAsync()
-      await promise
-
-      // All objects are inserted after all chunks complete
-      expect(pool.get('event', 'evt-0')?.name).toBe('Event 0')
-      expect(pool.get('event', 'evt-599')?.name).toBe('Event 599')
       expect(pool.get('event', 'evt-1199')?.name).toBe('Event 1199')
-
-      vi.useRealTimers()
-    })
-
-    // Chunks after the first yield to the event loop, so broadcasts can merge
-    // into the pool mid-replace. A later chunk must not clobber those with the
-    // sync's (older) copy.
-    it('keeps a newer object merged by a broadcast during a chunked replace', async () => {
-      vi.useFakeTimers()
-      const pool = useObjectPoolStore()
-
-      const events = Array.from({ length: 250 }, (_, i) =>
-        makeEvent({ id: `evt-${i}`, name: `Event ${i}` })
-      )
-      const promise = pool.replaceScope(Scope.workspace('test'), events)
-
-      // evt-220 sits in the second chunk; a broadcast lands first with a
-      // newer copy
-      pool.importObjects(
-        [
-          makeEvent({
-            id: 'evt-220',
-            name: 'Renamed live',
-            updatedAt: '2026-01-02T00:00:00.000Z',
-          }),
-        ],
-        { scope: Scope.workspace('test') }
-      )
-
-      await vi.runAllTimersAsync()
-      await promise
-
-      expect(pool.get('event', 'evt-220')?.name).toBe('Renamed live')
-      vi.useRealTimers()
-    })
-
-    it('[SYNC-G-303] does not resurrect an object deleted during a chunked replace', async () => {
-      vi.useFakeTimers()
-      const pool = useObjectPoolStore()
-
-      const events = Array.from({ length: 250 }, (_, i) =>
-        makeEvent({ id: `evt-${i}`, name: `Event ${i}` })
-      )
-      const promise = pool.replaceScope(Scope.workspace('test'), events)
-
-      // A delete broadcast for an object in the second chunk lands mid-replace
-      pool.cascadeRemove('event', 'evt-220')
-
-      await vi.runAllTimersAsync()
-      await promise
-
-      expect(pool.get('event', 'evt-220')).toBeUndefined()
-      expect(pool.scopesOf('evt-220')).toEqual([])
-      vi.useRealTimers()
     })
 
     // The workspace sync's copy of a multi-scope object (own member row)
@@ -899,7 +813,7 @@ describe('objectPool store', () => {
       const pool = useObjectPoolStore()
       pool.importObjects([makeMember()], { scope: Scope.personal() })
 
-      await pool.replaceScope(Scope.workspace('test'), [
+      pool.replaceScope(Scope.workspace('test'), [
         makeMember({ permissions: { member: ['update'] } }),
       ])
 
@@ -978,9 +892,7 @@ describe('objectPool store', () => {
       // A workspace full-sync arrives for workspace:A's scope, carrying just
       // ws-A's data. The personal scope (which holds both workspace rows) is
       // not affected — both workspaces still appear in the pool.
-      await pool.replaceScope(Scope.workspace('A'), [
-        makeEvent({ id: 'evt-1' }),
-      ])
+      pool.replaceScope(Scope.workspace('A'), [makeEvent({ id: 'evt-1' })])
 
       expect(pool.get('workspace', 'ws-A')).toBeDefined()
       expect(pool.get('workspace', 'ws-B')).toBeDefined()
@@ -998,7 +910,7 @@ describe('objectPool store', () => {
 
       // Replacing workspace:A with an empty payload removes the row from
       // workspace:A's scope but leaves it in `personal`.
-      await pool.replaceScope(Scope.workspace('A'), [])
+      pool.replaceScope(Scope.workspace('A'), [])
 
       expect(pool.get('member', 'mem-a')).toBeDefined()
       expect(pool.scopesOf('mem-a')).toEqual([Scope.personal()])
@@ -1011,7 +923,7 @@ describe('objectPool store', () => {
         { scope: Scope.workspace('A') }
       )
 
-      await pool.replaceScope(Scope.workspace('A'), [makeEvent({ id: 'kept' })])
+      pool.replaceScope(Scope.workspace('A'), [makeEvent({ id: 'kept' })])
 
       expect(pool.get('event', 'gone')).toBeUndefined()
       expect(pool.get('event', 'kept')).toBeDefined()
@@ -1027,7 +939,7 @@ describe('objectPool store', () => {
 
       // Server replay no longer lists 'gone' — drop both the object and any
       // pending overlay so the pending update can't linger as a zombie.
-      await pool.replaceScope(Scope.workspace('A'), [])
+      pool.replaceScope(Scope.workspace('A'), [])
 
       expect(pool.get('event', 'gone')).toBeUndefined()
       expect(pool.hasPending('event', 'gone')).toBe(false)
@@ -1045,7 +957,7 @@ describe('objectPool store', () => {
       })
 
       pool.markTemp('temp-1')
-      await pool.replaceScope(Scope.workspace('A'), [])
+      pool.replaceScope(Scope.workspace('A'), [])
 
       expect(pool.get('event', 'temp-1')).toBeDefined()
     })
@@ -1065,7 +977,7 @@ describe('objectPool store', () => {
         scope: Scope.workspace('A'),
         fromCache: true,
       })
-      await pool.replaceScope(Scope.workspace('A'), [])
+      pool.replaceScope(Scope.workspace('A'), [])
 
       expect(pool.get('event', 'temp-1')).toBeDefined()
     })
@@ -1081,7 +993,7 @@ describe('objectPool store', () => {
       pool.importObjects([makeEvent()], { scope: Scope.workspace('A') })
       expect(pool.get('event', 'evt-1')).toBeUndefined()
 
-      await pool.replaceScope(Scope.workspace('A'), [makeEvent()])
+      pool.replaceScope(Scope.workspace('A'), [makeEvent()])
       expect(pool.get('event', 'evt-1')).toBeUndefined()
 
       pool.clearPendingDestroy(['evt-1'])
@@ -1639,7 +1551,7 @@ describe('objectPool store', () => {
       )
 
       // Replace with a different set
-      await pool.replaceScope(Scope.workspace('test'), [
+      pool.replaceScope(Scope.workspace('test'), [
         makeEvent({ id: 'evt-1' }),
         makeAttendance({ id: 'r1', eventId: 'evt-1' }),
         makeAttendance({ id: 'r2', eventId: 'evt-1' }),
@@ -2047,7 +1959,7 @@ describe('objectPool store — what it tells and keeps', () => {
 
     pool.importObjects([odd as never], { scope: ws1 })
     pool.set(odd as never, { scope: ws1 })
-    void pool.replaceScope(ws1, [odd as never])
+    pool.replaceScope(ws1, [odd as never])
 
     expect(pool.get('hologram' as ObjectType, 'x-1')).toBeUndefined()
     expect(pool.getServer('hologram' as ObjectType, 'x-1')).toBeUndefined()
@@ -2122,7 +2034,7 @@ describe('objectPool store — what it tells and keeps', () => {
         pool: ReturnType<typeof useObjectPoolStore>,
         att: ReturnType<typeof makeAttendance>
       ) =>
-        void pool.replaceScope(ws1, [
+        pool.replaceScope(ws1, [
           makeEvent({ id: 'evt-1' }),
           makeEvent({ id: 'evt-2' }),
           att,
@@ -2574,7 +2486,7 @@ describe('objectPool store — what it tells and keeps', () => {
       pool.importObjects([makeEvent({ name: 'Old' })], { scope: ws1 })
       pool.addPending('event', 'evt-1', { name: 'Mine' })
 
-      void pool.replaceScope(ws1, [
+      pool.replaceScope(ws1, [
         makeEvent({ name: 'Server', updatedAt: '2026-01-02T00:00:00.000Z' }),
       ])
 
@@ -2586,7 +2498,7 @@ describe('objectPool store — what it tells and keeps', () => {
       pool.importObjects([makeEvent()], { scope: ws1 })
       pool.addPending('event', 'evt-1', { name: 'Draft' })
 
-      void pool.replaceScope(ws1, [])
+      pool.replaceScope(ws1, [])
 
       expect(pool.hasUnconfirmedWork()).toBe(false)
     })
@@ -2597,7 +2509,7 @@ describe('objectPool store — what it tells and keeps', () => {
       pool.set(makeEvent({ id: 'e-sent' }), { scope: ws1, isTemp: true })
       pool.set(makeEvent({ id: 'e-other' }), { scope: ws2, isTemp: true })
 
-      void pool.replaceScope(ws1, [makeEvent({ id: 'e-sent' })])
+      pool.replaceScope(ws1, [makeEvent({ id: 'e-sent' })])
 
       expect(pool.get('event', 'e-new')).toBeDefined()
       expect(pool.isTemp('e-new')).toBe(true)
@@ -2611,37 +2523,20 @@ describe('objectPool store — what it tells and keeps', () => {
       const events = pool.getVersion('event')
       const votes = pool.getVersion('vote')
 
-      void pool.replaceScope(ws1, [makeVote()])
+      pool.replaceScope(ws1, [makeVote()])
 
       expect(pool.getVersion('event')).toBe(events + 1)
       expect(pool.getVersion('vote')).toBe(votes + 1)
     })
 
-    it('tells listeners once, with the server objects, for a small replace', async () => {
-      const pool = useObjectPoolStore()
-      const objects = Array.from({ length: 200 }, (_, i) =>
-        makeEvent({ id: `e-${i}` })
-      )
-
-      const done = pool.replaceScope(ws1, objects)
-
-      expect(changes).toEqual([{ type: 'replaceScope', scope: ws1, objects }])
-      await done
-    })
-
-    it('replaces a large scope in chunks, and tells listeners once it is all in', async () => {
-      vi.useFakeTimers()
+    it('tells listeners once, with the server objects, however large the replace', () => {
       const pool = useObjectPoolStore()
       const objects = Array.from({ length: 400 }, (_, i) =>
         makeEvent({ id: `e-${i}` })
       )
       const before = pool.getVersion('event')
 
-      void pool.replaceScope(ws1, objects)
-      expect(pool.getAll('event')).toHaveLength(200)
-      expect(changes).toEqual([])
-
-      vi.advanceTimersToNextTimer()
+      pool.replaceScope(ws1, objects)
 
       expect(pool.getAll('event')).toHaveLength(400)
       expect(changes).toEqual([{ type: 'replaceScope', scope: ws1, objects }])

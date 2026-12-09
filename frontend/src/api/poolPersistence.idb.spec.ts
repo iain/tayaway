@@ -531,7 +531,7 @@ describe('poolPersistence against IndexedDB', () => {
         scope: Scope.personal(),
       })
 
-      await pool().replaceScope(WORKSPACE, [kept])
+      pool().replaceScope(WORKSPACE, [kept])
       // The second flush writes what the replace re-buffered
       await settle()
       await settle()
@@ -561,7 +561,7 @@ describe('poolPersistence against IndexedDB', () => {
       pool().remove('event', 'e-1')
       pool().remove('member', 'm-1')
 
-      await pool().replaceScope(WORKSPACE, [event])
+      pool().replaceScope(WORKSPACE, [event])
       await settle()
 
       expect(await poolDb.loadObjectsByType(WORKSPACE, 'event')).toEqual([
@@ -578,7 +578,7 @@ describe('poolPersistence against IndexedDB', () => {
         scope: Scope.personal(),
       })
 
-      await pool().replaceScope(WORKSPACE, [makeEvent()])
+      pool().replaceScope(WORKSPACE, [makeEvent()])
       await settle()
       await settle()
 
@@ -593,9 +593,7 @@ describe('poolPersistence against IndexedDB', () => {
       poolPersistence.startPersisting()
       const unclonable = { ...makeEvent({ id: 'e-bad' }), oops: () => {} }
 
-      await pool().replaceScope(WORKSPACE, [
-        unclonable as unknown as PoolObject,
-      ])
+      pool().replaceScope(WORKSPACE, [unclonable as unknown as PoolObject])
       await settle()
       pool().importObjects([makeMember({ id: 'm-1' })], {
         scope: Scope.personal(),
@@ -615,7 +613,7 @@ describe('poolPersistence against IndexedDB', () => {
       ws.syncedAt.set('ws-1', OLD)
       poolPersistence.startPersisting()
 
-      await pool().replaceScope(Scope.personal(), [makeMember({ id: 'm-1' })])
+      pool().replaceScope(Scope.personal(), [makeMember({ id: 'm-1' })])
       await settle()
 
       const meta = await poolDb.loadMeta()
@@ -640,7 +638,7 @@ describe('poolPersistence against IndexedDB', () => {
       pool().importObjects([newer], { scope: WORKSPACE })
       pool().importObjects([newer], { scope: Scope.personal() })
 
-      await pool().replaceScope(WORKSPACE, [older])
+      pool().replaceScope(WORKSPACE, [older])
       await settle()
       await settle()
 

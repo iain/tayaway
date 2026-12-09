@@ -58,7 +58,7 @@ for (const item of items) {
 
 **Don't:**
 - `for (const cmd of commands) { await execute(cmd) }` without yielding
-- Process 1000+ pool objects synchronously without breaking into chunks
+- Break one sync message's objects into chunks across tasks: the app would show part of a server transaction (SYNC-G-307). Large loads come as several messages instead (the first load's parts)
 - Call `triggerRef()` inside a loop — collect changes and trigger once at the end
 
 ### 4. Batch Reactivity Updates
@@ -151,8 +151,8 @@ If the app freezes for more than 200ms or shows a spinner for more than 1 second
 | Regular API reads | 10s | N/A | Consider SW cache |
 | API mutations | 15s | N/A | Command queue |
 | Command queue flush | 15s per cmd | Yes, between commands | N/A |
-| `importObjects()` | N/A | Chunk if >500 objects | Debounced persistence |
-| `replaceObjects()` | N/A | Chunk if >1000 objects | Atomic persistence |
+| `importObjects()` | N/A | One message in one step | Debounced persistence |
+| `replaceScope()` | N/A | One message in one step | Atomic persistence |
 | `cascadeRemove()` | N/A | Chunk if >100 removals | Debounced persistence |
 | IndexedDB writes | N/A | `requestIdleCallback` | N/A |
 | IndexedDB reads (startup) | N/A | Progressive load | N/A |

@@ -1727,7 +1727,7 @@ describe('commandQueue store', () => {
       const store = useCommandQueueStore()
       await store.initialize()
       await vi.waitFor(() => expect(store.isProcessing).toBe(false))
-      await pool.replaceScope(Scope.workspace('ws-1'), [])
+      pool.replaceScope(Scope.workspace('ws-1'), [])
 
       expect(pool.get('event', 'evt-1')).toBeDefined()
     })
@@ -2621,7 +2621,7 @@ describe('commandQueue store — mutation numbers', () => {
     }
     function shownAfterReset(confirmedUpTo: number): boolean {
       const pool = useObjectPoolStore()
-      void pool.replaceScope(scope, [])
+      pool.replaceScope(scope, [])
       pool.forgetProcessedCreates(scope, confirmedUpTo)
       return pool.get('event', 'evt-new') !== undefined
     }

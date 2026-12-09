@@ -46,12 +46,6 @@ function upgradesPermissions(
   )
 }
 
-// Maximum objects inserted per synchronous chunk in replaceScope().
-// The first chunk is always processed synchronously (in the same call frame
-// as the clear) so consumers never observe an empty pool. Subsequent chunks
-// are scheduled via setTimeout(0) to yield to the browser between each batch.
-const REPLACE_CHUNK_SIZE = 200
-
 /**
  * A scope is the delivery channel an object came from. Every object in the
  * pool belongs to one or more scopes; clearing a scope removes that scope
@@ -335,18 +329,6 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
   function clearPendingDestroy(objectIds: string[]): void {
     for (const id of objectIds) {
       pendingDestroyIds.delete(id)
-    }
-  }
-
-  // Ids removed while a chunked replaceScope() is yielding between chunks.
-  // remove/removeMany/cascadeRemove feed every in-flight replace's tracker
-  // so later chunks don't resurrect an object a delete broadcast (or an
-  // optimistic delete) removed mid-replace. Usually empty.
-  const replaceRemovalTrackers = new Set<Set<string>>()
-
-  function noteRemovalDuringReplace(id: string): void {
-    for (const tracker of replaceRemovalTrackers) {
-      tracker.add(id)
     }
   }
 
@@ -841,7 +823,6 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
   // Takes one object out of the pool with its scopes, pending changes and
   // temp mark, and returns the scopes it was in
   function forget(objectType: ObjectType, objectId: string): Scope[] {
-    noteRemovalDuringReplace(objectId)
     const scopes = scopesOf(objectId)
     const typeMap = objects.value.get(objectType)
     const existing = typeMap?.get(objectId)
@@ -915,9 +896,6 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     const typesChanged = new Set<ObjectType>()
 
     function removeRecursive(type: ObjectType, id: string): void {
-      // Track even when the object isn't in the pool (yet): a delete
-      // broadcast can land before a chunked replace inserts the object.
-      noteRemovalDuringReplace(id)
       const typeMap = objects.value.get(type)
       if (!typeMap) {
         // Storage pre-creates a map per known type, so a missing map means
@@ -1053,13 +1031,9 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
   // commands), and temp objects in this scope that aren't yet in the server
   // payload (their create commands are still queued).
   //
-  // Objects are inserted in chunks of REPLACE_CHUNK_SIZE. The clear and the
-  // first chunk run in the same synchronous call frame so consumers never
-  // observe an empty pool. Subsequent chunks yield via setTimeout(0).
-  function replaceScope(
-    scope: Scope,
-    poolObjects: PoolObject[]
-  ): Promise<void> {
+  // All in one synchronous step, however large: the app must never see part
+  // of a reset (SYNC-G-307, SYNC-G-311), as of a merge.
+  function replaceScope(scope: Scope, poolObjects: PoolObject[]): void {
     const serverIds = new Set<string>()
     for (const obj of poolObjects) {
       serverIds.add(obj.id)
@@ -1109,18 +1083,11 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     // (re-tagged with `scope` since they were already in this scope).
     const allObjects: PoolObject[] = [...poolObjects, ...tempObjectsToPreserve]
 
-    // Ids removed while this replace is in flight — later chunks skip them
-    // so a delete that lands between chunks isn't resurrected.
-    const removedDuringReplace = new Set<string>()
-
-    // Insert one payload object. The pool isn't frozen during a replace: a
-    // broadcast can merge a newer copy before this object's chunk runs, and
-    // multi-scope objects survive the clear above. Apply the same rule as
+    // Multi-scope objects survive the clear above. Apply the same rule as
     // importObjects — newer updatedAt wins, and a same-version copy still
     // wins when it adds viewer permissions. Scope membership is recorded
     // either way: the object is in this scope per the server.
     function insertFromPayload(obj: PoolObject): void {
-      if (removedDuringReplace.has(obj.id)) return
       if (pendingDestroyIds.has(obj.id)) return
       const typeMap = objects.value.get(obj.objectType)
       if (!typeMap) return
@@ -1138,44 +1105,11 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
       addObjectScope(obj.id, scope)
     }
 
-    const firstChunk = allObjects.slice(0, REPLACE_CHUNK_SIZE)
-    for (const obj of firstChunk) {
+    for (const obj of allObjects) {
       insertFromPayload(obj)
     }
-
-    if (allObjects.length <= REPLACE_CHUNK_SIZE) {
-      bumpVersion(...changedTypes)
-      notifyChange({ type: 'replaceScope', scope, objects: poolObjects })
-      return Promise.resolve()
-    }
-
-    replaceRemovalTrackers.add(removedDuringReplace)
-
-    return new Promise<void>((resolve) => {
-      let offset = REPLACE_CHUNK_SIZE
-
-      function processNextChunk(): void {
-        // Stryker disable next-line MethodExpression: inserting a copy again changes nothing
-        const chunk = allObjects.slice(offset, offset + REPLACE_CHUNK_SIZE)
-        offset += REPLACE_CHUNK_SIZE
-
-        for (const obj of chunk) {
-          insertFromPayload(obj)
-        }
-
-        if (offset < allObjects.length) {
-          setTimeout(processNextChunk, 0)
-        } else {
-          // Stryker disable next-line CallExpression: memory only; nothing reads a finished tracker
-          replaceRemovalTrackers.delete(removedDuringReplace)
-          bumpVersion(...changedTypes)
-          notifyChange({ type: 'replaceScope', scope, objects: poolObjects })
-          resolve()
-        }
-      }
-
-      setTimeout(processNextChunk, 0)
-    })
+    bumpVersion(...changedTypes)
+    notifyChange({ type: 'replaceScope', scope, objects: poolObjects })
   }
 
   /**
@@ -1185,9 +1119,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
    */
   function applyUpdate(scope: Scope, update: PoolUpdate): void {
     if (update.kind === 'replace') {
-      // replaceScope returns a Promise but its async work (chunked rebuild)
-      // is fire-and-forget at the WebSocket level today.
-      void replaceScope(scope, update.objects)
+      replaceScope(scope, update.objects)
       return
     }
     if (update.objects?.length) {
@@ -1219,8 +1151,6 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     tempObjectIds.clear()
     objectScopes.clear()
     scopeToIds.clear()
-    // Stryker disable next-line CallExpression: a replace still under way finishes either way
-    replaceRemovalTrackers.clear()
     pendingDestroyIds.clear()
     for (const parentMap of cascadeIndex.values()) {
       parentMap.clear()
