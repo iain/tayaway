@@ -16,16 +16,40 @@ module Sync
         message.merge(complete: true)
       end
 
-      # focus_event_id: the event a deep link points at, or nil; its
-      # children come first too (SYNC-S-016)
+      # focus_event_id: the event a deep link points at, or nil; everything
+      # under it comes first too, so its pages are whole (SYNC-S-016,
+      # SYNC-G-205)
       def split(message, focus_event_id:)
+        under_focus = under(message.fetch(:objects), focus_event_id)
         core, rest = message.fetch(:objects).partition do |object|
-          # evilution:equivalent: every object names its type, and both operands are booleans
-          CORE_TYPES.include?(object[:objectType]) || object[:eventId] == focus_event_id.to_s
+          CORE_TYPES.include?(object[:objectType]) || under_focus.include?(object[:id])
         end
-        first = message.merge(objects: core, to: nil, complete: false, completeTypes: CORE_TYPES)
+        first = message.merge(objects: core, to: nil, complete: false, completeTypes: CORE_TYPES,
+                              completeEventId: focus_event_id&.to_s
+        )
         second = message.merge(objects: rest, reset: false, complete: true, completeTypes: nil)
         [first, second]
+      end
+
+      private
+
+      # The ids of every object that refers to the event, or to an object
+      # that does, however deep: a vote through its date range, an
+      # expense's participants through the expense
+      def under(objects, event_id)
+        found = Set[event_id.to_s]
+        loop do
+          more = objects.reject { |object| found.include?(object[:id]) }
+                        .select { |object| refers_to_any?(object, found) }
+          break if more.empty?
+
+          found.merge(more.map { |object| object[:id] })
+        end
+        found
+      end
+
+      def refers_to_any?(object, ids)
+        object.any? { |key, value| key.end_with?("Id") && !value.nil? && ids.include?(value.to_s) }
       end
     end
   end

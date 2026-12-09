@@ -26,7 +26,8 @@ RSpec.describe Sync::Prioritize do
       first, = described_class.split(message, focus_event_id: nil)
 
       expect(first).to eq(scope: "workspace:x", reset: true, to: nil, complete: false,
-                          completeTypes: %w[workspace member event notification], objects: objects.first(4)
+                          completeTypes: %w[workspace member event notification], completeEventId: nil,
+                          objects: objects.first(4)
       )
     end
 
@@ -42,6 +43,27 @@ RSpec.describe Sync::Prioritize do
       first, second = described_class.split(message, focus_event_id: event_id)
 
       expect([ids(first), ids(second)]).to eq([%w[w m e n a], %w[t b]])
+    end
+
+    it "puts everything under that event first, however deep, and says the first part completes it" do
+      under = [
+        { id: "v", objectType: "vote", dateRangeId: "r", userId: "u" },
+        { id: "r", objectType: "dateRange", eventId: event_id },
+        { id: "p", objectType: "expenseParticipant", expenseId: "x", userId: "u" },
+        { id: "x", objectType: "expense", eventId: event_id },
+        { id: "o", objectType: "expenseParticipant", expenseId: "y", userId: "u" }
+      ]
+      first, second = described_class.split(message.merge(objects: objects + under), focus_event_id: event_id)
+
+      expect([ids(first), ids(second)]).to eq([%w[w m e n a v r p x], %w[t b o]])
+      expect(first[:completeEventId]).to eq(event_id)
+    end
+
+    it "puts nothing else first for a missing reference" do
+      unset = objects + [{ id: "s", objectType: "settlement", eventId: event_id, previousSettlementId: nil }]
+
+      expect(ids(described_class.split(message.merge(objects: unset), focus_event_id: nil).first)).to eq(%w[w m e n])
+      expect(ids(described_class.split(message.merge(objects: unset), focus_event_id: "x").first)).to eq(%w[w m e n])
     end
 
     it "takes the focus as the client sends it, whatever its type" do
