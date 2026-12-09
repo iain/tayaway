@@ -28,6 +28,9 @@ interface PullMessage {
   deleted: DeletedObject[]
   // This client's mutations the message includes (their confirmation)
   confirmedMutations?: number[]
+  // On a reset and its last part: it includes every mutation of this client
+  // up to this one
+  confirmedUpTo?: number
   // Of the scope's state at `to`, when the pull asked for it
   checksum?: string
   // Object id => the user whose change it carries (SYNC-G-1004)
@@ -656,6 +659,11 @@ export const useWebSocketStore = defineStore('websocket', () => {
       })
     }
 
+    // A whole load, its last part included, says how far it includes this
+    // client's mutations
+    if (message.complete !== false && message.confirmedUpTo !== undefined) {
+      pool.forgetProcessedCreates(scope, message.confirmedUpTo)
+    }
     if (wsId) {
       hasSynced.value = true
     }

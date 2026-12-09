@@ -621,6 +621,67 @@ describe('useWebSocketStore — pulling scopes', () => {
     ])
   })
 
+  it('[SYNC-G-304] drops a queued create a reset includes and lacks, and keeps one it does not include', async () => {
+    const { useObjectPoolStore } = await import('./objectPool')
+    const pool = useObjectPoolStore()
+    const scope = Scope.workspace('ws-1')
+    for (const [id, mutationId] of [
+      ['deleted-since', 3],
+      ['not-yet-processed', 4],
+    ] as const) {
+      pool.set(makeEvent({ id, workspaceId: 'ws-1' }), { scope, isTemp: true })
+      pool.markTempSent(id, mutationId)
+    }
+    await store.connect()
+    authenticate()
+
+    receive(syncMessage({ confirmedUpTo: 3 }))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(pool.getAll('event').map((event) => event.id)).toEqual([
+      'not-yet-processed',
+    ])
+  })
+
+  it('[SYNC-G-304] waits for the whole of a split first load before taking a queued create for deleted', async () => {
+    const { useObjectPoolStore } = await import('./objectPool')
+    const pool = useObjectPoolStore()
+    const scope = Scope.workspace('ws-1')
+    for (const id of ['in-second-part', 'deleted-since']) {
+      pool.set(makeEvent({ id, workspaceId: 'ws-1' }), { scope, isTemp: true })
+      pool.markTempSent(id, 3)
+    }
+    await store.connect()
+    authenticate()
+
+    receive(
+      syncMessage({
+        to: null,
+        complete: false,
+        completeTypes: ['workspace', 'member'],
+        confirmedUpTo: 3,
+      })
+    )
+    const afterFirstPart = pool
+      .getAll('event')
+      .map((event) => event.id)
+      .sort()
+    receive(
+      syncMessage({
+        from: null,
+        reset: false,
+        confirmedUpTo: 3,
+        objects: [makeEvent({ id: 'in-second-part', workspaceId: 'ws-1' })],
+      })
+    )
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect([
+      afterFirstPart,
+      pool.getAll('event').map((event) => event.id),
+    ]).toEqual([['deleted-since', 'in-second-part'], ['in-second-part']])
+  })
+
   describe('[SYNC-G-1009] catching up as of now', () => {
     async function synced(): Promise<void> {
       await store.connect()

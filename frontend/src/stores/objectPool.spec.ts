@@ -668,6 +668,63 @@ describe('objectPool store', () => {
       expect(pool.get('event', 'evt-2')?.name).toBe('Server Event')
     })
 
+    it('[SYNC-G-304] forgets a temp object whose create a whole load includes and leaves unconfirmed: deleted since', async () => {
+      const pool = useObjectPoolStore()
+      const scope = Scope.workspace('test')
+      for (const id of ['unsent', 'processed', 'later']) {
+        pool.set(makeEvent({ id }), { scope, isTemp: true })
+      }
+      pool.markTempSent('processed', 4)
+      pool.markTempSent('later', 5)
+
+      await pool.replaceScope(scope, [])
+      pool.forgetProcessedCreates(scope, 4)
+
+      expect(
+        pool
+          .getAll('event')
+          .map((event) => event.id)
+          .sort()
+      ).toEqual(['later', 'unsent'])
+    })
+
+    it('[SYNC-G-304] forgets only creates in the scope that loaded', async () => {
+      const pool = useObjectPoolStore()
+      pool.set(makeEvent({ id: 'elsewhere' }), {
+        scope: Scope.workspace('other'),
+        isTemp: true,
+      })
+      pool.markTempSent('elsewhere', 4)
+
+      pool.forgetProcessedCreates(Scope.workspace('test'), 4)
+
+      expect(pool.get('event', 'elsewhere')).toBeDefined()
+    })
+
+    it('[SYNC-G-304] leaves no unconfirmed work behind for a temp object it drops', async () => {
+      const pool = useObjectPoolStore()
+      const scope = Scope.workspace('test')
+      pool.set(makeEvent({ id: 'processed' }), { scope, isTemp: true })
+      pool.markTempSent('processed', 4)
+
+      await pool.replaceScope(scope, [])
+      pool.forgetProcessedCreates(scope, 4)
+
+      expect(pool.hasUnconfirmedWork()).toBe(false)
+    })
+
+    it('[SYNC-G-304] numbers only a temp mark it has: a create the server answered is no temp', async () => {
+      const pool = useObjectPoolStore()
+      const scope = Scope.workspace('test')
+      pool.set(makeEvent({ id: 'answered' }), { scope })
+
+      pool.markTempSent('answered', 4)
+      await pool.replaceScope(scope, [makeEvent({ id: 'answered' })])
+      pool.forgetProcessedCreates(scope, 4)
+
+      expect(pool.get('event', 'answered')).toBeDefined()
+    })
+
     it('[SYNC-G-402] keeps the queued changes on a temp object it preserves', () => {
       const pool = useObjectPoolStore()
       const tempEvent = makeEvent({ id: 'temp-1', name: 'Temp Event' })

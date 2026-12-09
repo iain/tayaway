@@ -313,8 +313,10 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
   // server confirms the object via importObjects() or replaceScope(). Used by
   // replaceScope() to distinguish temp objects (which must survive a full
   // sync) from server-confirmed objects that have since been deleted on the
-  // server.
-  const tempObjectIds = new Set<string>()
+  // server. Each maps to its create's mutation number once sent, null
+  // before: a reset that includes that mutation and lacks the object means
+  // it was deleted since (SYNC-G-304).
+  const tempObjectIds = new Map<string, number | null>()
 
   // Ids whose optimistic destroy is still queued for replay. Imports and
   // replace re-inserts skip them: a reconciliation full sync re-delivers
@@ -749,7 +751,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     if (existing) reverseIndexRemove(cascadeIndex, existing)
     reverseIndexAdd(cascadeIndex, object)
     typeMap.set(object.id, object)
-    if (opts?.isTemp) tempObjectIds.add(object.id)
+    if (opts?.isTemp) tempObjectIds.set(object.id, null)
 
     // Resolve target scopes: explicit beats existing beats derivation.
     let scopes: Scope[]
@@ -782,8 +784,34 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
   // preserves it. Used on startup: tempObjectIds is in-memory, so a queued
   // create's object hydrated from the cache would otherwise be dropped by
   // the next full sync while its command is still waiting to replay.
-  function markTemp(objectId: string): void {
-    tempObjectIds.add(objectId)
+  function markTemp(objectId: string, mutationId: number | null = null): void {
+    tempObjectIds.set(objectId, mutationId)
+  }
+
+  // Records the mutation number its create was sent with
+  function markTempSent(objectId: string, mutationId: number): void {
+    if (tempObjectIds.has(objectId)) {
+      tempObjectIds.set(objectId, mutationId)
+    }
+  }
+
+  // Once a whole load of `scope` including this client's mutations up to
+  // `confirmedUpTo` has applied, a create among them that it didn't confirm
+  // was deleted since (SYNC-G-304)
+  function forgetProcessedCreates(scope: Scope, confirmedUpTo: number): void {
+    const inScope = new Set(idsIn(scope))
+    for (const [objectId, mutationId] of [...tempObjectIds]) {
+      const object = findAnywhere(objectId)
+      if (
+        object &&
+        inScope.has(objectId) &&
+        mutationId !== null &&
+        mutationId <= confirmedUpTo
+      ) {
+        forget(object.objectType, objectId)
+        bumpVersion(object.objectType)
+      }
+    }
   }
 
   // Restore a batch of previously-removed entries to the pool. Each entry
@@ -1049,7 +1077,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
       tempObjectIds.delete(id)
     }
     const idsInScope = new Set(idsIn(scope))
-    const tempIdsToPreserve = [...tempObjectIds].filter((id) =>
+    const tempIdsToPreserve = [...tempObjectIds.keys()].filter((id) =>
       idsInScope.has(id)
     )
     const tempObjectsToPreserve = tempIdsToPreserve.map((id) =>
@@ -1073,7 +1101,10 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
         // in this replay: server objects and preserved temps are
         // re-inserted below and keep their (newer-than-server) pending
         // updates from the reconcile pass above.
-        if (!returningIds.has(id)) clearPendingFor(dropped, id)
+        if (!returningIds.has(id)) {
+          clearPendingFor(dropped, id)
+          tempObjectIds.delete(id)
+        }
       }
     }
 
@@ -1226,6 +1257,8 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     hasPendingUpdate,
     set,
     markTemp,
+    markTempSent,
+    forgetProcessedCreates,
     markPendingDestroy,
     clearPendingDestroy,
     restore,

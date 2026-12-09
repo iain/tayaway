@@ -244,12 +244,13 @@ function showLostUpdate(ref: Extract<OptimisticRef, { kind: 'update' }>): void {
 
 // What a queued command did, shown again on start: tempObjectIds is
 // in-memory, so without the temp mark the next (reconciliation) full sync
-// would drop a create that is still waiting to replay
-function showStored(ref: OptimisticRef): void {
+// would drop a create that is still waiting to replay. The mark carries
+// the number the create was sent with, if it was (SYNC-G-304).
+function showStored(ref: OptimisticRef, mutationId: number | null): void {
   const pool = useObjectPoolStore()
   if (ref.kind === 'create') {
     showLostCreate(ref)
-    pool.markTemp(ref.objectId)
+    pool.markTemp(ref.objectId, mutationId)
   } else if (ref.kind === 'update') {
     showLostUpdate(ref)
   } else {
@@ -789,7 +790,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
         // Showing it is a courtesy: the command is sent either way, and a
         // start that stopped here would leave the app offline
         try {
-          showStored(ref)
+          showStored(ref, command.mutationId ?? null)
         } catch (error) {
           console.error('Could not show a queued change:', error)
           reportSyncEvent('unhandled', { messageType: 'queued_command' })
@@ -1010,6 +1011,11 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
         : await assignMutationId(command.id)
     // Pulls carry it, so sync messages can say what they confirm
     useWebSocketStore().setClientId(numbers.clientId)
+    for (const ref of optimisticRefs(command.optimistic)) {
+      if (ref.kind === 'create') {
+        useObjectPoolStore().markTempSent(ref.objectId, numbers.mutationId)
+      }
+    }
     const options: SendOptions = {
       syncMutation: { ...numbers, ackedMutationId: lastOutcomeMutationId },
     }

@@ -1684,13 +1684,17 @@ describe('commandQueue store', () => {
         },
       ])
       const pool = useObjectPoolStore()
-      const markTemp = vi.spyOn(pool, 'markTemp')
+      pool.importObjects([makeEvent({ id: 'evt-1' })], {
+        scope: Scope.workspace('ws-1'),
+        fromCache: true,
+      })
 
       const store = useCommandQueueStore()
       await store.initialize()
       await vi.waitFor(() => expect(store.isProcessing).toBe(false))
+      await pool.replaceScope(Scope.workspace('ws-1'), [])
 
-      expect(markTemp).toHaveBeenCalledWith('evt-1')
+      expect(pool.get('event', 'evt-1')).toBeDefined()
     })
 
     it('keeps the overlay of a queued update', async () => {
@@ -2525,6 +2529,60 @@ describe('commandQueue store — mutation numbers', () => {
       ...extra,
     }
   }
+
+  describe('[SYNC-G-304] a queued create, against a reset that lacks its object', () => {
+    const scope = Scope.workspace('ws-1')
+    function create(extra: Record<string, unknown> = {}) {
+      return queued('a', {
+        method: 'POST' as const,
+        path: '/api/events',
+        optimistic: {
+          kind: 'create' as const,
+          objectType: 'event' as const,
+          objectId: 'evt-new',
+        },
+        ...extra,
+      })
+    }
+    function shownAfterReset(confirmedUpTo: number): boolean {
+      const pool = useObjectPoolStore()
+      void pool.replaceScope(scope, [])
+      pool.forgetProcessedCreates(scope, confirmedUpTo)
+      return pool.get('event', 'evt-new') !== undefined
+    }
+
+    it('goes once the reset includes the number it was sent with: deleted since', async () => {
+      useObjectPoolStore().set(makeEvent({ id: 'evt-new' }), {
+        scope,
+        isTemp: true,
+      })
+      vi.mocked(getPendingCommands).mockResolvedValueOnce([create()])
+      mockedApi.post
+        .mockReset()
+        .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      await useCommandQueueStore().processQueue()
+      const [, , options] = mockedApi.post.mock.calls[0]!
+      const sentAs = options.syncMutation.mutationId
+
+      expect([shownAfterReset(sentAs - 1), shownAfterReset(sentAs)]).toEqual([
+        true,
+        false,
+      ])
+    })
+
+    it('goes after a restart too, by the number stored with it', async () => {
+      useObjectPoolStore().importObjects([makeEvent({ id: 'evt-new' })], {
+        scope,
+        fromCache: true,
+      })
+      vi.mocked(getPendingCommands).mockResolvedValue([
+        create({ clientId: 'client-1', mutationId: 7 }),
+      ])
+      await useCommandQueueStore().initialize()
+
+      expect([shownAfterReset(6), shownAfterReset(7)]).toEqual([true, false])
+    })
+  })
 
   it('[SYNC-G-107] numbers a command before first sending it, and resends it with the same numbers', async () => {
     const store = useCommandQueueStore()

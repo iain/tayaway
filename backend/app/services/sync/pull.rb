@@ -27,7 +27,7 @@ module Sync
         # evilution:equivalent: a chain starts from Success() by convention
         Success()
           .bind { authorize(scope, user_id) }
-          .bind { |membership| Success(read(scope, cursor, membership, client_id, now, verify)) }
+          .bind { |membership| Success(read(scope, cursor, membership, { client_id: client_id, user_id: user_id }, now, verify)) }
       end
 
       # evilution:equivalent: nothing outside calls these
@@ -54,7 +54,7 @@ module Sync
         WorkspaceMembership.find_by_workspace_and_user(workspace_id, user_id)
       end
 
-      def read(scope, cursor, membership, client_id, now, verify)
+      def read(scope, cursor, membership, requester, now, verify)
         DB[:sync_scopes].insert_conflict.insert(scope: scope)
         # evilution:equivalent: the snapshot matters only against concurrent commits
         DB.transaction(isolation: :repeatable) do
@@ -62,10 +62,11 @@ module Sync
           fields = Cursor.decode(cursor)
           cause = reset_cause(fields, scope, state, now)
           message = if cause.nil?
-                      partial(scope, cursor, fields, membership, client_id, now)
+                      partial(scope, cursor, fields, membership, requester.fetch(:client_id), now)
                     else
                       # evilution:equivalent: the message is a fresh hash
-                      full(scope, cursor, state, membership, now).merge(resetCause: cause)
+                      full(scope, cursor, state, membership, now)
+                        .merge(resetCause: cause, confirmedUpTo: processed_up_to(**requester))
                     end
           message[:checksum] = Checksum.of(verified(scope, membership)) if verify
           message
@@ -140,7 +141,18 @@ module Sync
       end
 
       # A reset includes everything, so it confirms every mutation in this
-      # scope; the client knows that from `reset`
+      # scope; the client knows that from `reset`, and which those are from
+      # `confirmedUpTo`
+      # The client's mutations apply in order, so a reset includes all of them
+      # up to the last the server processed: a create the client never heard
+      # back about, and that is missing from the reset, was deleted since
+      # (SYNC-G-304)
+      def processed_up_to(client_id:, user_id:)
+        return 0 unless UUID::REGEX.match?(client_id.to_s)
+
+        DB[:sync_clients].where(client_id: client_id.to_s, user_id: user_id).get(:last_mutation_id) || 0
+      end
+
       def full(scope, cursor, state, membership, now)
         full_due_at = now + FULL_SYNC_INTERVAL - (rand * FULL_SYNC_JITTER)
         message(
