@@ -8,6 +8,7 @@
 2. **Decisions.** Record the default answers to the easy open questions in the spec, marked as revisitable. Write a short design document for *the protocol redesign* covering the connected one-way doors (`OQ-1`, `OQ-2`, `OQ-3`, `OQ-14`), and get it signed off before writing code (signed off 2026-11-28). See [Answers](spec.md#answers) and [protocol-redesign.md](protocol-redesign.md).
 3. **Gap inventory.** Complete it through the coverage report (below), then work through the gaps by workstream.
 4. **Test framework.** Build the shared tooling in [test-framework.md](test-framework.md), one component and pilot ID at a time, before bringing the remaining IDs up to the bar.
+5. **Coverage sweep and launch.** Bring every guarantee and scenario up to its bar, then ship as one deploy with a maintenance window. The running log, decisions, deploy runbook and what is left are in [launch-notes.md](launch-notes.md).
 
 ## Gap inventory
 
@@ -57,6 +58,7 @@ What happened in each, and why it sometimes differs from the plan, is in [findin
 The coverage sweep before launch tracks what is left in [launch-notes.md](launch-notes.md) ("Left"); `mise run sync:coverage` gives the current state. Beyond that sweep:
 
 - **Phase E, retiring the timestamp path:** done, folded into PR #644, since Sync Engine v2 ships as one deploy with a maintenance window. Protocol 3 is the minimum.
+- **`SYNC-S-028`:** Not met by decision: no product action takes away one's own access, so the scenario can't happen (launch notes, decision of 2026-12-09). It needs a test once leaving a workspace or role-limited objects exist.
 - **`SYNC-G-509` and `SYNC-S-014`:** Not met by decision. Interleaved insertions need a sequence CRDT, which `OQ-5` defers until a feature needs ordered insertion; no feature has a limited spot to contest yet. When one does, its claim is queued as contested (`SYNC-G-508`).
 - **`SYNC-G-406`:** the only server-assigned values screens show for objects the user creates are task items' times, which say "not saved yet". A new screen that shows another server-assigned value must do the same.
 - **The 2026-12-06 review's IDs** (`SYNC-G-114`, `SYNC-G-115`, `SYNC-G-319`, `SYNC-G-320`, `SYNC-G-707`): each now has a property test or simulation that checks it; their example tests are still untagged.
