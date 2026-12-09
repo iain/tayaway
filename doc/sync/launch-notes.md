@@ -8,7 +8,7 @@ Nothing of this PR has been deployed. It ships as one deploy: maintenance mode, 
 
 ## Now
 
-Step 5, the coverage sweep, is under way: writing the Playwright scenario tests, each proven by a hand-made break. State on 2026-12-09: scenario tests exist for S-001 to S-006, S-009 to S-011, S-018, S-021 to S-023, S-026 and S-027 (S-020 only as a tag, see Left); S-014 and S-028 are Not met by decision. Writing them found and fixed: a lost workspace left in IndexedDB, refused changes not naming their object, a slow event save closing the next editor, and a sync panel unreachable with nothing pending. Next scenarios: S-013, S-007, S-019, S-025, S-024, S-016, S-017, S-012, S-015, S-008; then the Left items, mutation reruns on the files changed today, and a fresh full run of every coverage input and `sync:coverage`.
+Step 5, the coverage sweep. State on 2026-12-09: every scenario has a Playwright test, each proven by a hand-made break, except S-014 and S-028 (Not met by decision). Writing them found and fixed nine bugs (Findings). Running now: a fresh run of every coverage input, so `sync:coverage` reflects today's code. Next: the Probed guarantees, by missing point (Left), then mutation reruns on the files changed today, then the final runs.
 
 ## Plan
 
@@ -82,6 +82,7 @@ Findings go in [findings.md](findings.md); this list only points at the ones fro
 - The sync panel could only be opened while something was pending (S-027 scenario).
 - A cache more than a week old, by the device's clock, was wiped at start (S-007 scenario).
 - A link to an event the device hadn't caught up with said "Event not found" (S-017 scenario).
+- Pages said "none" before their data had arrived (the every-page property for G-205).
 - The upgrade simulation ran nothing once `MIN_SUPPORTED_VERSION` reached 3: it only replays fixtures of supported older versions. Step 4 gives the protocol 2 fixture a new job.
 
 ## Open questions for the owner
@@ -91,10 +92,8 @@ Findings go in [findings.md](findings.md); this list only points at the ones fro
 ## Left
 
 - Guarantees with no tagged test at all, which the report lists as Believed met from the inventory alone: G-109, G-112, G-201, G-306, G-307, G-310, G-311, G-314, G-503, G-505, G-506, G-507, G-602, G-703, G-803, G-808, G-902, G-1012, G-1103, G-1106. G-111, G-203, G-301 and G-304 have since been tagged and are Probed until all their points are in. G-201 doesn't fit a property short of rendering every screen from the cache with the network off.
-- Scenarios still without a Playwright test: S-007, S-008, S-012, S-013, S-015, S-016, S-017, S-019, S-024, S-025.
 - Point 2 for the Probed IDs that no property states yet: G-105, G-110, G-204 to G-206, G-317, G-318, G-405 to G-408, G-502, G-508, G-601, G-604, G-702, G-706, G-801 to G-807, G-901. Points 1, 3 and 5 for the rest, per the inventory.
 - Mutation testing: the full evilution run of 2026-12-09 (8,766 mutants) left 0 survivors. Its one timeout is `WRITE_CONCURRENCY = 0`, which hangs every socket write, so it was caught; its 7 unparseable mutants are evilution cutting the heredoc arguments in `compact_change_log.rb` into Ruby that doesn't parse, which no test can run. The full Stryker run without its incremental report left 1, killed. Both need rerunning on the files changed since (sign-out, task item move).
-- The other Playwright scenarios. S-020's tests (`sync-lost-responses.spec.ts`) carry the scenario only as a tag and intercept routes themselves, so the impaired project skips them; porting them to `e2e/fixtures.ts` would earn point 3.
 - Unexplained: with the queue's 404-on-DELETE rule widened to every method (a deliberate break), the S-004 scenario still reported its rejected edit, though the queue's unit test of that rule failed as expected. Some other path reports it; trace which before relying on either.
 - Full `mise run ci`, `mise run sync:coverage`, and the PR description from `git diff main...HEAD`.
 
