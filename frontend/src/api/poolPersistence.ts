@@ -286,6 +286,17 @@ function persistReplaceScope(scope: Scope, objects: PoolObject[]): void {
     })
 }
 
+// The user lost the scope (SYNC-G-701): nothing of it may stay stored,
+// not even a write still waiting in the buffer
+function persistForgetScope(scope: Scope): void {
+  pendingWrites = pendingWrites.filter((write) => write.scope !== scope)
+  // Stryker disable next-line BlockStatement: logging only
+  poolDb.clearScope(scope).catch((e) => {
+    // Stryker disable next-line StringLiteral: logging only
+    console.warn('Failed to delete a lost scope from IndexedDB', e)
+  })
+}
+
 function startPersisting(): void {
   if (stopListening) return
 
@@ -318,11 +329,13 @@ function startPersisting(): void {
       }
       scheduleFlush()
       schedulePendingFlush()
+    } else if (change.type === 'forgetScope') {
+      persistForgetScope(change.scope)
     }
     // A clearScope leaves the cache alone: it frees the in-memory pool on a
     // workspace switch, and the cache must survive so a switch-back can
-    // rehydrate without refetching everything that hasn't changed. Genuine
-    // workspace removal goes through replaceScope or clearAll.
+    // rehydrate without refetching everything that hasn't changed. Losing a
+    // workspace goes through forgetScope.
   }
 
   // Flush buffered writes when the page becomes hidden so they aren't lost

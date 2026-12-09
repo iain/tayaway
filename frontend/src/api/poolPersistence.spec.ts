@@ -664,6 +664,40 @@ describe('poolPersistence — multi-workspace scope routing', () => {
     )
     expect(poolDb.clearAll).not.toHaveBeenCalled()
   })
+
+  it('[SYNC-G-701] deletes a scope the user lost from storage, buffered writes included', async () => {
+    vi.mocked(poolDb.clearScope).mockClear()
+    vi.mocked(poolDb.writeObjects).mockClear()
+    const lost = {
+      id: 'list-1',
+      objectType: 'taskList',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    } as PoolObject
+    capturedHandler!({
+      type: 'set',
+      scope: Scope.workspace('ws-1'),
+      object: lost,
+    })
+
+    capturedHandler!({ type: 'forgetScope', scope: Scope.workspace('ws-1') })
+    await vi.advanceTimersByTimeAsync(500)
+    flushIdleCallbacks()
+    await Promise.resolve()
+
+    expect(poolDb.clearScope).toHaveBeenCalledWith(Scope.workspace('ws-1'))
+    expect(
+      vi.mocked(poolDb.writeObjects).mock.calls.flat(2)
+    ).not.toContainEqual(expect.objectContaining({ object: lost }))
+  })
+
+  it('keeps the cache of a scope the pool only set aside', async () => {
+    vi.mocked(poolDb.clearScope).mockClear()
+
+    capturedHandler!({ type: 'clearScope', scope: Scope.workspace('ws-1') })
+    await Promise.resolve()
+
+    expect(poolDb.clearScope).not.toHaveBeenCalled()
+  })
 })
 
 describe('poolPersistence — progressive cache loading', () => {

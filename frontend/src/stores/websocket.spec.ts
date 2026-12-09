@@ -1160,6 +1160,29 @@ describe('useWebSocketStore — pulling scopes', () => {
       expect(await toasts()).toContain('You no longer have access to Beta.')
     })
 
+    it('[SYNC-G-701] takes a lost workspace out of storage, not only out of memory', async () => {
+      await inWorkspaceBeta()
+      const { onPoolChange, offPoolChange } = await import('./objectPool')
+      const changes: string[] = []
+      const listener = (change: { type: string; scope?: string }) => {
+        changes.push(`${change.type} ${change.scope ?? ''}`)
+      }
+      onPoolChange(listener)
+      onTestFinished(() => offPoolChange(listener))
+
+      receive(
+        syncMessage({
+          scope: 'user:u1',
+          from: 'u1-c1',
+          to: 'u1-c2',
+          reset: false,
+          deleted: [{ objectType: 'workspace', id: 'ws-2' }],
+        })
+      )
+
+      expect(changes).toContain(`forgetScope ${Scope.workspace('ws-2')}`)
+    })
+
     it("[SYNC-G-701] says when it was the user's own change", async () => {
       await inWorkspaceBeta()
 

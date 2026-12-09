@@ -112,12 +112,20 @@ export interface PoolChangeClearScope {
   scope: Scope
 }
 
+// The user lost the scope (SYNC-G-701): unlike a cleared scope, which a
+// workspace switch only sets aside, its stored copy goes too
+export interface PoolChangeForgetScope {
+  type: 'forgetScope'
+  scope: Scope
+}
+
 export type PoolChange =
   | PoolChangeImport
   | PoolChangeSet
   | PoolChangeRemove
   | PoolChangeReplaceScope
   | PoolChangeClearScope
+  | PoolChangeForgetScope
 
 type PoolChangeCallback = (change: PoolChange) => void
 
@@ -955,6 +963,16 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
   // scoped data (the workspace selector, own memberships, notifications)
   // in place because those objects also live in `personal`.
   function clearScope(scope: Scope): void {
+    dropScope(scope)
+    notifyChange({ type: 'clearScope', scope })
+  }
+
+  function forgetScope(scope: Scope): void {
+    dropScope(scope)
+    notifyChange({ type: 'forgetScope', scope })
+  }
+
+  function dropScope(scope: Scope): void {
     const changedTypes = new Set<ObjectType>()
     for (const id of idsIn(scope)) {
       const dropped = leaveOrDrop(id, scope)
@@ -965,7 +983,6 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
       }
     }
     bumpVersion(...changedTypes)
-    notifyChange({ type: 'clearScope', scope })
   }
 
   // A copy, since leaving a scope changes its set
@@ -1236,6 +1253,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     cascadeRemove,
     replaceScope,
     clearScope,
+    forgetScope,
     applyUpdate,
     restorePendingUpdates,
     setReadTransform,

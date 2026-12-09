@@ -671,7 +671,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
   // memory and storage, and the user is told why, including when it was
   // their own change (SYNC-S-028)
   function loseAccess(workspaceId: string, name: string, byMe: boolean): void {
-    useObjectPoolStore().clearScope(Scope.workspace(workspaceId))
+    useObjectPoolStore().forgetScope(Scope.workspace(workspaceId))
     cursors.delete(`workspace:${workspaceId}`)
     syncTimestamps.delete(workspaceId)
     fullSyncTimestamps.delete(workspaceId)
