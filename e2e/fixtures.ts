@@ -68,11 +68,21 @@ function delayedChannel(profile: Impairment, random: () => number): (send: () =>
 
 async function impair(context: BrowserContext, profile: Impairment, seed: number): Promise<void> {
   const random = generator(seed)
+  // route.fetch() sends from outside the browser, past the context's
+  // offline switch, so the impairment keeps track of it itself
+  let offline = false
+  const setOffline = context.setOffline.bind(context)
+  context.setOffline = async (value: boolean) => {
+    offline = value
+    await setOffline(value)
+  }
   // By path: the dev server's source modules live under /src/api/ too
   await context.route((url) => url.pathname.startsWith('/api/'), async (route: Route) => {
     await sleep(profile.latencyMs + random() * profile.jitterMs)
     const roll = random()
-    if (roll < profile.lossRate / 2) {
+    if (offline) {
+      await route.abort('internetdisconnected')
+    } else if (roll < profile.lossRate / 2) {
       await route.abort('failed')
     } else if (roll < profile.lossRate) {
       await route.fetch().catch(() => undefined)
