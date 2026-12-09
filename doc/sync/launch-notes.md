@@ -75,6 +75,7 @@ Findings go in [findings.md](findings.md); this list only points at the ones fro
 - A workspace the user lost stayed in IndexedDB (S-005 scenario).
 - A refused change named only its object's type (S-009 scenario).
 - A slow event save closed the editor opened after it (S-002 scenario, impaired).
+- The sync panel could only be opened while something was pending (S-027 scenario).
 - The upgrade simulation ran nothing once `MIN_SUPPORTED_VERSION` reached 3: it only replays fixtures of supported older versions. Step 4 gives the protocol 2 fixture a new job.
 
 ## Open questions for the owner
