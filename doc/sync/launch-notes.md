@@ -88,6 +88,7 @@ Findings go in [findings.md](findings.md); this list only points at the ones fro
 - Mutation testing skipped fourteen sync server files.
 - Delivered health reports were resent every minute (204 parsed as JSON).
 - An exception handling a sync message went unseen and unreported.
+- Two e2e flakes in the full CI run of 2026-12-09, night. `SYNC-S-020`: when an added item's request settled late (lost, then queued), the add field took focus back and so closed, and saved, the editor of another item the user had started renaming (`TaskListCard.vue`, `handleAddItem`'s `finally`). A user on a slow network can hit it. The passkey sign-in test (`SYNC-G-115`) raced Chrome's virtual authenticator, which answers the login page's passkey autofill without a click: a test problem only. Repeating S-020 then failed once on the `impaired` project: two lost requests and two 3 s stalls of the socket made Bob's first load take just over the flat 10 s page-load timeout. The client did right (quick retries, waited on a live socket, which spec.md doesn't yet call stalled), so scenarios now wait twice as long for a page on that project (`pageLoadTimeout()` in `e2e/fixtures.ts`).
 - The server logs lacked reset causes, protocol, connections and lag; clients didn't report queue backlog.
 - The status couldn't say which data set might be out of date.
 - A session expiry with a create queued left the app offline on the next start (S-022 scenario).
