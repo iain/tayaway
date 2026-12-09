@@ -1,6 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { useWebSocketStore } from '@/stores/websocket'
+import { useObjectPoolStore } from '@/stores/objectPool'
+import { useWorkspaceStore } from '@/stores/workspace'
+import { Scope } from '@/api/scope'
+import type { PoolObject } from '@/types/pool'
 import { teardownSession } from './teardownSession'
 
 vi.mock('@/api/poolPersistence', () => ({
@@ -56,7 +60,7 @@ describe('teardownSession', () => {
   })
 
   // The pool is wiped, so the next sign-in must pull every scope whole
-  it('forgets the sync cursors of the signed-out session', async () => {
+  it('[SYNC-G-115] forgets the sync cursors of the signed-out session', async () => {
     const websocket = useWebSocketStore()
     websocket.restoreCursor('workspace:ws-1', 'cursor-1')
 
@@ -64,5 +68,24 @@ describe('teardownSession', () => {
 
     expect(websocket.getCursor('workspace:ws-1')).toBeUndefined()
     expect(websocket.isComplete('workspace:ws-1')).toBe(false)
+  })
+
+  // The next user starts as after a reload: nothing of this one in memory
+  it('[SYNC-G-115] forgets the objects and the workspace of the signed-out session', async () => {
+    useObjectPoolStore().set(
+      {
+        id: 'list-1',
+        objectType: 'taskList',
+        name: 'Alice groceries',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      } as unknown as PoolObject,
+      { scope: Scope.workspace('ws-1') }
+    )
+    useWorkspaceStore().currentWorkspaceId = 'ws-1'
+
+    await teardownSession()
+
+    expect(useObjectPoolStore().get('taskList', 'list-1')).toBeUndefined()
+    expect(useWorkspaceStore().currentWorkspaceId).toBeNull()
   })
 })
