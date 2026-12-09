@@ -587,6 +587,20 @@ RSpec.describe Attendances::Upsert do
       expect(unknown.failure.http_status).to eq(404)
     end
 
+    it "[SYNC-G-506] blocks another member from sending a guest whose own host declined" do
+      set_event_dates
+      host = TestFactories.user
+      host_membership = membership_for(host)
+      guest_row = TestFactories.guest(workspace: workspace, created_by: host)
+      upsert(guest_id: guest_row[:id], status: "pending", membership: host_membership, host_user_id: host[:id])
+      TestFactories.attendance(event: event, user: host, status: "declined")
+
+      result = upsert(guest_id: guest_row[:id], status: "going")
+
+      expect(result.failure.message).to eq("The host is marked as not attending this event")
+      expect(DB[:attendances].where(event_id: event[:id], guest_id: guest_row[:id]).get(:status)).to eq("pending")
+    end
+
     it "requires an explicit host to be a workspace member" do
       set_event_dates
       guest_row = TestFactories.guest(workspace: workspace)

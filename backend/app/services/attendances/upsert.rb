@@ -168,20 +168,25 @@ module Attendances
       end
 
       # Guest rows are billed to a hosting member: an explicit host must be a
-      # workspace member; otherwise the actor hosts. Only an explicit host
-      # may reassign hostship on an existing row: an implicit default must
-      # never steal the guest from their current host.
+      # workspace member; otherwise the guest keeps the host they have, and
+      # a guest new to the event gets the actor. Only an explicit host may
+      # reassign hostship on an existing row: an implicit default must never
+      # steal the guest from their current host.
       def resolve_host(ctx, host_user_id, membership)
         if ctx.fetch(:subject).fetch(:kind) != :guest
           Success(ctx)
         elsif !given?(host_user_id)
-          Success({ **ctx, host: membership.user_id })
+          Success({ **ctx, host: current_host(ctx) || membership.user_id })
         elsif WorkspaceMembership.find_by_workspace_and_user(ctx.fetch(:event).workspace_id, host_user_id)
           # evilution:equivalent: the flag is only ever stored as true, so testing for the key is the same
           Success({ **ctx, host: host_user_id, host_explicit: true })
         else
           Failure(ServiceError.validation("Host is not a member of this workspace"))
         end
+      end
+
+      def current_host(ctx)
+        DB[:attendances].where(event_id: ctx.fetch(:event).id, guest_id: ctx.fetch(:subject).fetch(:guest_id)).get(:host_user_id)
       end
 
       # The decline guard below refuses to strand going guests on an absent
