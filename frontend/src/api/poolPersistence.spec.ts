@@ -802,24 +802,42 @@ describe('poolPersistence — progressive cache loading', () => {
     })
   })
 
-  it('clears the workspace scope and returns when its cache is too stale', async () => {
-    const oldDate = new Date(
+  // A cursor that can no longer catch up is reset by the server
+  // (SYNC-G-309), so an old cache is still the best thing to show while
+  // the app catches up, and offline the only thing (SYNC-S-007)
+  it('[SYNC-S-007] loads a workspace cached a month ago', async () => {
+    const monthAgo = new Date(
       Date.now() - 1000 * 60 * 60 * 24 * 30
     ).toISOString()
     vi.mocked(poolDb.loadMeta).mockResolvedValue({
       cacheVersion: 11,
-      syncedAt: new Map([[Scope.workspace('ws-1'), oldDate]]),
+      syncedAt: new Map([[Scope.workspace('ws-1'), monthAgo]]),
       fullSyncedAt: new Map(),
       cursors: new Map(),
     })
+    const eventObj = {
+      id: 'e-1',
+      objectType: 'event',
+      updatedAt: monthAgo,
+    } as PoolObject
+    vi.mocked(poolDb.loadObjectsByType).mockImplementation(
+      async (scope, type) => {
+        if (scope === Scope.workspace('ws-1') && type === 'event')
+          return [eventObj]
+        return []
+      }
+    )
 
     const pool = useObjectPoolStore()
-    const { loadFromCache } = poolPersistence
-    await loadFromCache()
+    const loading = poolPersistence.loadFromCache()
+    await vi.runAllTimersAsync()
+    await loading
 
-    expect(poolDb.clearScope).toHaveBeenCalledWith(Scope.workspace('ws-1'))
-    expect(pool.importObjects).not.toHaveBeenCalled()
-    expect(poolDb.loadObjectsByType).not.toHaveBeenCalled()
+    expect(poolDb.clearScope).not.toHaveBeenCalled()
+    expect(pool.importObjects).toHaveBeenCalledWith([eventObj], {
+      scope: Scope.workspace('ws-1'),
+      fromCache: true,
+    })
   })
 
   it('clears cache and returns when cacheVersion is stale', async () => {

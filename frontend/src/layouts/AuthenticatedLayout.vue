@@ -130,7 +130,7 @@ const showLastSynced = computed(
     lastSyncedAt.value !== null
 )
 
-// Dismissible warning banner for caches 1–7 days old
+// Dismissible warning banner for caches a day old or more
 const warningBannerDismissed = ref(false)
 const showWarningBanner = computed(
   () =>
@@ -282,7 +282,7 @@ const { signOut: handleSignOut } = useSignOut()
   </div>
 
   <div v-else class="min-h-full">
-    <!-- Staleness warning banner (1–7 days old cache) -->
+    <!-- Staleness warning banner (cache a day old or more) -->
     <Transition
       enter-active-class="transition ease-out duration-200"
       enter-from-class="-translate-y-full opacity-0"

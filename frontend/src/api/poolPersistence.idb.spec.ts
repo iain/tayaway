@@ -310,19 +310,18 @@ describe('poolPersistence against IndexedDB', () => {
       expect((await poolDb.loadMeta()).syncedAt.size).toBe(0)
     })
 
-    it('drops a workspace cache too old to trust, keeping personal data', async () => {
+    it('[SYNC-S-007] shows a workspace cache however long ago it synced', async () => {
       const { personalMember } = await seed()
-      const expired = new Date(
-        Date.now() - 8 * 24 * 60 * 60 * 1000
+      const monthAgo = new Date(
+        Date.now() - 30 * 24 * 60 * 60 * 1000
       ).toISOString()
-      await poolDb.saveSyncedAt(WORKSPACE, expired)
+      await poolDb.saveSyncedAt(WORKSPACE, monthAgo)
 
       await poolPersistence.loadFromCache()
 
       const pool = objectPool.useObjectPoolStore()
-      expect(pool.getServer('event', 'e-1')).toBeUndefined()
-      expect(ws.hasCachedData).toBe(false)
-      expect(await poolDb.loadObjectsByType(WORKSPACE, 'event')).toEqual([])
+      expect(pool.getServer('event', 'e-1')).toBeDefined()
+      expect(ws.hasCachedData).toBe(true)
       expect(
         await poolDb.loadObjectsByType(Scope.personal(), 'member')
       ).toEqual([personalMember])

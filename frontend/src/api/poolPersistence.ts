@@ -8,7 +8,6 @@ import { WORKSPACE_ID_STORAGE_KEY } from '@/stores/workspace'
 import * as poolDb from '@/api/poolDb'
 import { CACHE_VERSION } from '@/api/poolDb'
 import { Scope } from '@/api/scope'
-import { getStaleness } from '@/composables/useStaleness'
 import type { PoolChange } from '@/stores/objectPool'
 import type { PoolObject, ObjectType, PendingUpdate } from '@/types/pool'
 import { OBJECT_TYPES } from '@/types/pool'
@@ -174,17 +173,8 @@ async function loadFromCache(): Promise<void> {
     const workspaceSyncedAt = syncedAt.get(workspaceScopeKey) ?? null
     const workspaceFullSyncedAt = fullSyncedAt.get(workspaceScopeKey) ?? null
 
-    // Check cache age and apply staleness policy. The staleness tier itself
-    // is now derived reactively by AuthenticatedLayout from a ticking `now`
-    // + the persisted syncedAt — no need to push a static value into the
-    // store. We only need the one-shot 'expired' check here to decide
-    // whether to clear the workspace scope at load time.
-    if (workspaceSyncedAt && getStaleness(workspaceSyncedAt) === 'expired') {
-      // Cache is older than 7 days — too stale to trust. Wipe just the
-      // active workspace scope; personal data and other workspaces survive.
-      await poolDb.clearScope(workspaceScopeKey)
-      return
-    }
+    // However old, the cache is shown: a cursor that can no longer catch
+    // up gets a reset from the server (SYNC-G-309, SYNC-S-007)
 
     const scopesToLoad = [Scope.personal(), workspaceScopeKey]
 
