@@ -58,8 +58,14 @@ test(
       })
     )
 
+    // And a last change to an item nothing else touched
+    const last = await others[0]!.post(`${API_BASE}/api/task-lists/${listId}/items`, {
+      data: { content: 'Ice' },
+    })
+    expect(last.ok()).toBe(true)
+
     const onServer = await itemsOnServer(alice.api, workspaceId)
-    expect(onServer).toHaveLength(OTHERS + 1)
+    expect(onServer).toHaveLength(OTHERS + 2)
     for (const page of [laptop, phone]) {
       await expect
         .poll(
