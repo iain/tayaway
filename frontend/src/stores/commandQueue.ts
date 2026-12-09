@@ -129,6 +129,36 @@ function labelForRef(ref: OptimisticRef): string | null {
   return type ? humanObjectType(type) : null
 }
 
+// What the user calls an object: its name, or the text that stands in for one
+function nameOf(object: object | undefined): string | null {
+  const fields = object as
+    { name?: unknown; content?: unknown; description?: unknown } | undefined
+  for (const value of [fields?.name, fields?.content, fields?.description]) {
+    if (typeof value === 'string' && value.trim() !== '') return value
+  }
+  return null
+}
+
+function nameForRef(ref: OptimisticRef): string | null {
+  if (ref.kind === 'destroy') {
+    return nameOf(ref.removed[0]?.object)
+  } else {
+    return nameOf(useObjectPoolStore().get(ref.objectType, ref.objectId))
+  }
+}
+
+// A failed or waiting command's object, in words the user knows it by:
+// its type and, when it has one, its name (SYNC-S-009)
+function describeTarget(refs: OptimisticRef[]): string | null {
+  const label = labelForRefs(refs)
+  const named = refs.map(nameForRef).find((name) => name !== null)
+  if (label && named) {
+    return `${label} “${named}”`
+  } else {
+    return label
+  }
+}
+
 // A command's rollback refs as an array (composite linkages already are one).
 function optimisticRefs(
   optimistic: OptimisticRef | OptimisticRef[] | undefined
@@ -373,7 +403,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
         objectType: target?.objectType,
         objectId: target?.objectId,
         id: row.id,
-        label: labelForRefs(optimisticRefs(row.optimistic)),
+        label: describeTarget(optimisticRefs(row.optimistic)),
         method: row.method,
         path: row.path,
         state,
@@ -411,7 +441,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       { objectType: string; objectId: string } | undefined
     const rejection: Rejection = {
       id: command.id,
-      label: labelForRefs(refs),
+      label: describeTarget(refs),
       reason: reasonOf(error),
       method: command.method,
       path: command.path,

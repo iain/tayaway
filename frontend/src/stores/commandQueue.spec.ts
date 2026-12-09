@@ -2965,6 +2965,59 @@ describe('commandQueue store — rejections', () => {
     expect(store.rejections).toEqual([rejection])
   })
 
+  it('[SYNC-S-009] names the object a rejected change was for', async () => {
+    useObjectPoolStore().set(makeEvent({ id: 'evt-1', name: 'Weekend away' }), {
+      scope: Scope.workspace('ws-1'),
+    })
+    vi.mocked(getPendingCommands).mockResolvedValueOnce([queuedRename()])
+    mockedApi.put.mockRejectedValueOnce({ status: 403, message: 'Not yours' })
+    const store = useCommandQueueStore()
+
+    await store.processQueue()
+
+    expect(store.rejections[0]!.label).toBe('event “Weekend away”')
+  })
+
+  it('[SYNC-S-009] names a rejected delete by what it removed', async () => {
+    vi.mocked(getPendingCommands).mockResolvedValueOnce([
+      {
+        id: 'cmd-d',
+        method: 'DELETE' as const,
+        path: '/api/task-items/t-1',
+        createdAt: 1,
+        protocolVersion: 3,
+        optimistic: {
+          kind: 'destroy' as const,
+          removed: [
+            {
+              object: makeTaskItem({ id: 't-1', content: 'Tent' }),
+              scopes: [],
+            },
+          ],
+        },
+      },
+    ])
+    mockedApi.delete.mockRejectedValueOnce({ status: 403, message: 'No' })
+    const store = useCommandQueueStore()
+
+    await store.processQueue()
+
+    expect(store.rejections[0]!.label).toBe('task item “Tent”')
+  })
+
+  it('[SYNC-S-009] names a waiting change by its object, skipping a blank name', async () => {
+    const pool = useObjectPoolStore()
+    pool.set(makeEvent({ id: 'evt-1', name: ' ', description: 'Dinner' }), {
+      scope: Scope.workspace('ws-1'),
+    })
+    vi.mocked(getPendingCommands).mockResolvedValueOnce([queuedRename()])
+    const store = useCommandQueueStore()
+
+    await store.refreshPending()
+
+    expect(store.pendingList[0]!.label).toBe('event “Dinner”')
+  })
+
   it('[SYNC-G-604] says when someone else changed it first', async () => {
     vi.mocked(getPendingCommands).mockResolvedValueOnce([queuedRename()])
     mockedApi.put.mockRejectedValueOnce({
