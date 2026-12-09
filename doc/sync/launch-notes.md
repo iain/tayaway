@@ -108,6 +108,8 @@ Findings go in [findings.md](findings.md); this list only points at the ones fro
 - List values went in `Sync-Base` whole, and the digest cut-off counted characters rather than encoded bytes. Participants are capped at 100, so an expense's list alone stayed near 4 KB, but a very long event's chosen days, or several fields of accented text or emoji (up to 384 bytes each), could pass the 8 KB header cap and have every edit refused (`SYNC-G-114`, 2026-12-09). Each field now costs at most about 150 bytes.
 - Creating a task list, task item, chore or chore assignment with an id that already existed returned that row to the requester, from any workspace: anyone who knew an id (a former member, say) could read the object by "creating" it. A chore roster with a taken id was silently given another, so the client never saw its own id confirmed (`SYNC-G-203`, `SYNC-G-701`, 2026-12-09).
 
+- A drain asked for again while a replay was out (by a new edit, say) resent a change that had just failed temporarily at once, past the backoff and the server's Retry-After, so a struggling server got hit harder and the stuck mark came an attempt late. A change made during a drain was also missing from the pending list until the drain ended (the `SYNC-G-110` property, 2026-12-09). A drain now ends at a temporary failure and leaves the next pass to its retry, and a change queued behind a drain is listed at once.
+
 ## Open questions for the owner
 
 - The Meets ratings made on 2026-12-06, and later ones by agents, haven't been spot-checked by the owner.

@@ -125,6 +125,32 @@ const stepArb: fc.Arbitrary<Step> = fc.oneof(
   { weight: 1, arbitrary: fc.constant({ kind: 'switchUser' as const }) }
 )
 
+const TEMPORARY: Fate[] = ['lost', 'network', 'busy', 'limited']
+const STUCK_AFTER = 5
+
+// Histories where requests mostly fail for a while
+const failingStepArb: fc.Arbitrary<Step> = fc.oneof(
+  { weight: 2, arbitrary: fc.constant({ kind: 'edit' as const }) },
+  {
+    weight: 10,
+    arbitrary: fc.record({
+      kind: fc.constant('answer' as const),
+      pick: fc.nat({ max: 3 }),
+      fate: fc.constantFrom<Fate>(...TEMPORARY),
+    }),
+  },
+  {
+    weight: 1,
+    arbitrary: fc.record({
+      kind: fc.constant('answer' as const),
+      pick: fc.nat({ max: 3 }),
+      fate: fc.constant<Fate>('ok'),
+    }),
+  },
+  { weight: 3, arbitrary: fc.constant({ kind: 'drain' as const }) },
+  { weight: 1, arbitrary: fc.constant({ kind: 'restart' as const }) }
+)
+
 type Request = {
   edit: number
   // Which start of the app sent it
@@ -159,6 +185,8 @@ class World {
   numbers = new Map<number, string>()
   // Edits whose outcome reached the running app
   told = new Set<number>()
+  // SYNC-G-110: temporary failures in a row this start of the app saw, by edit
+  temporaryFailures = new Map<number, number>()
   violations: string[] = []
 
   constructor() {
@@ -244,6 +272,7 @@ class World {
     const request = this.held.splice(pick % this.held.length, 1)[0]
     if (!request) return
     await this.checkStored(request)
+    this.countFailure(request, fate)
     if (this.revoked) {
       this.reply(request, failure(401), 'signedOut')
     } else if (fate === 'network') {
@@ -260,6 +289,44 @@ class World {
         this.reply(request, failure(422), 'outcome')
       } else {
         this.reply(request, { data: null, status: 200 }, 'outcome')
+      }
+    }
+  }
+
+  private countFailure(request: Request, fate: Fate): void {
+    if (request.start === this.starts && !this.revoked) {
+      if (TEMPORARY.includes(fate)) {
+        const before = this.temporaryFailures.get(request.edit) ?? 0
+        this.temporaryFailures.set(request.edit, before + 1)
+      } else {
+        this.temporaryFailures.delete(request.edit)
+      }
+    }
+  }
+
+  // SYNC-G-110: a change that keeps failing is shown as stuck after five
+  // failures in a row, never before, and stays queued
+  async checkStuck(): Promise<void> {
+    const queued = await getPendingCommands()
+    for (const [edit, failures] of this.temporaryFailures) {
+      const command = queued.find(
+        (each) => (each.body as { edit: number }).edit === edit
+      )
+      const shown = this.queue.pendingList.find(
+        (summary) => summary.id === command?.id
+      )
+      if (!command) {
+        this.violations.push(
+          `G-110: edit ${edit} left the queue after ${failures} temporary failures`
+        )
+      } else if (failures >= STUCK_AFTER && shown?.stuck !== true) {
+        this.violations.push(
+          `G-110: edit ${edit} not shown stuck after ${failures} temporary failures`
+        )
+      } else if (failures < STUCK_AFTER && shown?.stuck === true) {
+        this.violations.push(
+          `G-110: edit ${edit} shown stuck after ${failures} temporary failures`
+        )
       }
     }
   }
@@ -319,6 +386,7 @@ class World {
 
   async restart(): Promise<void> {
     this.starts += 1
+    this.temporaryFailures.clear()
     this.queue.$reset()
     setActivePinia(createPinia())
     this.queue = useCommandQueueStore()
@@ -472,6 +540,33 @@ describe('the command queue over generated histories', () => {
           world.queue.$reset()
         }
       }),
+      { numRuns: RUNS }
+    )
+  }, 120_000)
+
+  it('[SYNC-G-110 property] shows a change that keeps failing as stuck, after five temporary failures in a row and never before, and keeps it queued', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.array(failingStepArb, { minLength: 10, maxLength: 40 }),
+        async (steps) => {
+          await clearAll()
+          localStorage.clear()
+          localStorage.setItem(QUEUE_OWNER_KEY, USERS[0]!)
+          app.toasts = []
+          setActivePinia(createPinia())
+          const world = new World()
+          await world.start()
+          try {
+            for (const step of steps) {
+              await world.step(step)
+              await world.checkStuck()
+            }
+            expect(world.violations).toEqual([])
+          } finally {
+            world.queue.$reset()
+          }
+        }
+      ),
       { numRuns: RUNS }
     )
   }, 120_000)
