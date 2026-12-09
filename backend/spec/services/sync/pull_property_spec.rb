@@ -185,7 +185,7 @@ RSpec.describe Sync::Pull do
     end
   end
 
-  it "[SYNC-G-302 property] [SYNC-G-310 property] [SYNC-G-315 property] [SYNC-G-319 property] [SYNC-G-707 property] catching up from any earlier cursor reaches what a reset loads, and its checksum, without a reset" do
+  it "[SYNC-G-301 property] [SYNC-G-302 property] [SYNC-G-310 property] [SYNC-G-315 property] [SYNC-G-319 property] [SYNC-G-707 property] catching up from any earlier cursor reaches what a reset loads, and its checksum, without a reset" do
     SyncProperty.assert(Pbt.tuple(roles, SyncHistory.steps)) do |role, steps|
       world = world(role)
       clients = [reset_client(world)]

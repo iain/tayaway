@@ -898,6 +898,150 @@ describe('useWebSocketStore — pulling scopes', () => {
     ])
   })
 
+  it('[SYNC-G-301 property] ends holding exactly what the server holds, through lost, repeated and overtaken messages and resets, once quiet and pulled again', async () => {
+    const IDS = ['evt-1', 'evt-2', 'evt-3']
+    const actionArb = fc.oneof(
+      fc.record({
+        kind: fc.constant('put' as const),
+        id: fc.constantFrom(...IDS),
+      }),
+      fc.record({
+        kind: fc.constant('delete' as const),
+        id: fc.constantFrom(...IDS),
+      }),
+      fc.record({ kind: fc.constant('compact' as const) }),
+      fc.record({
+        kind: fc.constant('deliver' as const),
+        pick: fc.nat(),
+        repeat: fc.boolean(),
+      }),
+      fc.record({ kind: fc.constant('lose' as const), pick: fc.nat() })
+    )
+    await fc.assert(
+      fc.asyncProperty(
+        fc.array(actionArb, { maxLength: 25 }),
+        async (actions) => {
+          setActivePinia(createPinia())
+          const { useWebSocketStore } = await import('./websocket')
+          const socket = useWebSocketStore()
+          await socket.connect()
+
+          // The server: its objects, the id each change touched (change n
+          // takes cursor `c${n}` to `c${n + 1}`), and the cursors before
+          // `oldest` that compaction forgot
+          const held = new Map<string, ReturnType<typeof makeEvent>>()
+          const changes: string[] = []
+          let oldest = 0
+          let lastSent: string | null = null
+          let version = 0
+          let inFlight: Record<string, unknown>[] = []
+          let pullsAnswered = 0
+
+          function catchUpFrom(cursor: string | null) {
+            const head = `c${changes.length}`
+            const since = Number(cursor?.slice(1))
+            if (since >= oldest && since <= changes.length) {
+              const touched = [...new Set(changes.slice(since))]
+              return syncMessage({
+                reset: false,
+                from: cursor,
+                to: head,
+                objects: touched.flatMap((id) => held.get(id) ?? []),
+                deleted: touched
+                  .filter((id) => !held.has(id))
+                  .map((id) => ({ objectType: 'event', id })),
+              })
+            } else {
+              return syncMessage({
+                reset: true,
+                from: cursor,
+                to: head,
+                objects: [...held.values()],
+              })
+            }
+          }
+
+          function send(cursor: string | null): void {
+            inFlight.push(catchUpFrom(cursor))
+            lastSent = `c${changes.length}`
+          }
+
+          function answerPulls(): void {
+            const pulls = sent('pull').filter(
+              (pull) => pull.scope === 'workspace:ws-1'
+            )
+            for (const pull of pulls.slice(pullsAnswered)) {
+              send(pull.cursor as string | null)
+            }
+            pullsAnswered = pulls.length
+          }
+
+          function settle(): void {
+            answerPulls()
+            let delivered = 0
+            while (inFlight.length > 0) {
+              receive(inFlight.shift()!)
+              answerPulls()
+              delivered++
+              expect(delivered).toBeLessThan(500)
+            }
+          }
+
+          authenticate()
+          for (const action of actions) {
+            answerPulls()
+            if (action.kind === 'put') {
+              version++
+              held.set(
+                action.id,
+                makeEvent({
+                  id: action.id,
+                  workspaceId: 'ws-1',
+                  name: `v${version}`,
+                  updatedAt: new Date(
+                    Date.UTC(2026, 0, 1, 0, 0, version)
+                  ).toISOString(),
+                })
+              )
+              changes.push(action.id)
+              send(lastSent)
+            } else if (action.kind === 'delete') {
+              held.delete(action.id)
+              changes.push(action.id)
+              send(lastSent)
+            } else if (action.kind === 'compact') {
+              oldest = changes.length
+            } else if (inFlight.length > 0) {
+              const index = action.pick % inFlight.length
+              const message = inFlight[index]
+              if (action.kind === 'lose' || !action.repeat) {
+                inFlight = inFlight.filter((_, i) => i !== index)
+              }
+              if (action.kind === 'deliver') {
+                receive(message)
+              }
+            }
+          }
+          settle()
+          socket.pullScope('workspace:ws-1')
+          settle()
+
+          const inPool = new Map(
+            useObjectPoolStore()
+              .getAll('event')
+              .map((event) => [event.id, event.name])
+          )
+          const onServer = new Map(
+            [...held.values()].map((event) => [event.id, event.name])
+          )
+          expect(inPool).toEqual(onServer)
+          expect(socket.getCursor('workspace:ws-1')).toBe(`c${changes.length}`)
+        }
+      ),
+      { numRuns: 500 }
+    )
+  })
+
   it('[SYNC-G-317 property] applies whatever it can of any run of messages, keeps its own pending change, records the rest until a clean reset, and keeps its cursor moving', async () => {
     const IDS = ['evt-1', 'evt-2', 'evt-bad']
     const messageArb = fc.record({

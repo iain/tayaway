@@ -100,8 +100,8 @@ RSpec.describe Sync::Pull do
   end
 
   # A client that catches up from its cursor ends up where a client that
-  # resets does (SYNC-G-315, and with it SYNC-G-301 for these changes)
-  it "[SYNC-G-315] reaches the same state by catching up as by resetting" do
+  # resets does, holding what the server holds
+  it "[SYNC-G-301] [SYNC-G-315] reaches the same state by catching up as by resetting" do
     kept = TestFactories.task_list(workspace: workspace, user: user)
     doomed = TestFactories.task_list(workspace: workspace, user: user)
     event = TestFactories.event(workspace: workspace, user: user)
