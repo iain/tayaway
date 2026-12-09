@@ -2,7 +2,7 @@ import { test, expect } from '../fixtures'
 import { API_BASE, PAGE_LOAD_TIMEOUT, addTaskItem, createTaskList } from '../helpers'
 import { addListItem, listCard, listItem, renameListItem, storedText } from '../scenarios'
 
-test('[SYNC-S-005] removed while offline: the workspace leaves the device, and the queued changes are reported as not applied', { tag: ['@SYNC-G-701'] }, async ({
+test('[SYNC-S-005] removed while offline: the workspace leaves the device, and the queued changes are reported as not applied', { tag: ['@SYNC-G-701', '@SYNC-G-703'] }, async ({
   twoClients,
 }) => {
   const { alice, bob, workspaceId } = twoClients

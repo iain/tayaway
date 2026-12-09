@@ -53,7 +53,7 @@ RSpec.describe Attendances::Upsert do
 
   # The checks and the write run under the event's lock, so a host's
   # decline and their guest's "going" can't both pass
-  it "[SYNC-G-506] lets only one of a racing decline and guest RSVP through", :committed do
+  it "[SYNC-G-506] [SYNC-G-505] lets only one of a racing decline and guest RSVP through", :committed do
     # Its writer threads outlive a timed-out mutant and stall evilution's
     # in-process runs; it runs in every normal suite run
     skip "not under mutation testing" if ENV.key?("MUTATION_RUN")

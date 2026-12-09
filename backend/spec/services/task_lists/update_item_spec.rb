@@ -101,7 +101,7 @@ RSpec.describe TaskLists::UpdateItem do
     let(:to) { TestFactories.task_list(workspace: workspace, user: user) }
     let(:item) { TestFactories.task_item(task_list: from, user: user, position: 1.0) }
 
-    it "moves the item to the other list at the position it was given" do
+    it "[SYNC-G-507] moves the item to the other list at the position it was given, in one change" do
       result = described_class.call(task_list_id: from[:id], task_item_id: item[:id], membership: membership,
                                     new_task_list_id: to[:id], position: 7.5
       )
@@ -111,7 +111,7 @@ RSpec.describe TaskLists::UpdateItem do
       expect([row[:task_list_id], row[:position]]).to eq([to[:id], 7.5])
     end
 
-    it "refuses a move without a position, which would keep the old list's" do
+    it "[SYNC-G-507] refuses a move without a position, which would keep the old list's" do
       result = described_class.call(task_list_id: from[:id], task_item_id: item[:id], membership: membership,
                                     new_task_list_id: to[:id]
       )

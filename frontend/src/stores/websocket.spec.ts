@@ -3598,6 +3598,48 @@ describe('useWebSocketStore — while connected', () => {
     ).toEqual(['evt-new'])
   })
 
+  it("[SYNC-G-314] takes in others' changes at once while its own wait or keep failing", async () => {
+    await connected()
+    receive(
+      pull({
+        objects: [
+          makeEvent({ id: 'evt-1', name: 'Mine, before' }),
+          makeEvent({ id: 'evt-2', name: 'Theirs, before' }),
+        ],
+      })
+    )
+    const pool = useObjectPoolStore()
+    pool.addPending('event', 'evt-1', { name: 'Mine, waiting' })
+
+    receive(
+      pull({
+        reset: false,
+        from: 'c1',
+        to: 'c2',
+        objects: [
+          makeEvent({
+            id: 'evt-2',
+            name: 'Theirs, after',
+            updatedAt: '2099-01-01T00:00:00.000Z',
+          }),
+          makeEvent({
+            id: 'evt-1',
+            description: 'Theirs too',
+            name: 'Mine, before',
+            updatedAt: '2099-01-01T00:00:00.000Z',
+          }),
+        ],
+      })
+    )
+
+    expect(pool.get('event', 'evt-2')?.name).toBe('Theirs, after')
+    expect(pool.get('event', 'evt-1')).toMatchObject({
+      name: 'Mine, waiting',
+      description: 'Theirs too',
+    })
+    expect(store.getCursor('workspace:ws-1')).toBe('c2')
+  })
+
   it('[SYNC-G-317] keeps a pending change to an object a reset that could not apply whole brings again', async () => {
     await connected()
     const pool = useObjectPoolStore()

@@ -22,7 +22,7 @@ async function itemsOnServer(api: APIRequestContext, workspaceId: string): Promi
 
 test(
   '[SYNC-S-012] twenty members change one list at once: every open client ends on what the server has',
-  { tag: ['@SYNC-G-301', '@SYNC-G-302', '@SYNC-G-304', '@SYNC-G-311'] },
+  { tag: ['@SYNC-G-301', '@SYNC-G-302', '@SYNC-G-304', '@SYNC-G-311', '@SYNC-G-503'] },
   async ({ twoClients, playwright }, testInfo) => {
     test.slow()
     const { alice, bob, workspaceId } = twoClients

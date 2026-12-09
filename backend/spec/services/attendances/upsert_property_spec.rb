@@ -71,7 +71,7 @@ RSpec.describe Attendances::Upsert, :committed do
     DB[:attendances].where(event_id: event[:id], status: "declined").exclude(user_id: nil).select_map(:user_id)
   end
 
-  it "[SYNC-G-506 property] never lets a guest go while their host declines, however two devices' RSVPs interleave" do
+  it "[SYNC-G-506 property] [SYNC-G-505 property] never lets a guest go while their host declines, however two devices' RSVPs interleave" do
     # Its writer threads outlive a timed-out mutant and stall evilution's
     # in-process runs; it runs in every normal suite run
     skip "not under mutation testing" if ENV.key?("MUTATION_RUN")

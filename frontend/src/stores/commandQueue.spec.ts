@@ -941,6 +941,41 @@ describe('commandQueue store', () => {
       )
     })
 
+    it('[SYNC-G-602] sends a change that depends on a refused one as itself, and reports both together', async () => {
+      const store = useCommandQueueStore()
+      vi.mocked(getPendingCommands).mockResolvedValueOnce([
+        {
+          id: 'cmd-list',
+          method: 'POST' as const,
+          path: '/api/task-lists',
+          body: { id: 'list-1', name: '' },
+          createdAt: 1,
+        },
+        {
+          id: 'cmd-item',
+          method: 'POST' as const,
+          path: '/api/task-lists/list-1/items',
+          body: { id: 'item-1', content: 'Milk' },
+          createdAt: 2,
+        },
+      ])
+      mockedApi.post
+        .mockRejectedValueOnce({ status: 422, message: 'Name is required' })
+        .mockRejectedValueOnce({ status: 404, message: 'Task list not found' })
+
+      await store.processQueue()
+
+      expect(mockedApi.post.mock.calls.map((call) => call[0])).toEqual([
+        '/api/task-lists',
+        '/api/task-lists/list-1/items',
+      ])
+      expect(removeCommand).toHaveBeenCalledWith('cmd-list')
+      expect(removeCommand).toHaveBeenCalledWith('cmd-item')
+      expect(notificationMocks.showError).toHaveBeenCalledExactlyOnceWith(
+        "2 offline changes couldn't be saved."
+      )
+    })
+
     it('counts each rolled-back change when a coalesced command fails', async () => {
       const store = useCommandQueueStore()
       const pool = useObjectPoolStore()
@@ -3103,6 +3138,39 @@ describe('commandQueue store — rejections', () => {
     await store.processQueue()
 
     expect(store.rejections[0]!.label).toBe('event “Weekend away”')
+  })
+
+  it('[SYNC-G-112] drains a backlog of any size one change per request', async () => {
+    const backlog = Array.from({ length: 300 }, (_, n) => ({
+      id: `cmd-${n}`,
+      method: 'PUT' as const,
+      path: `/api/events/evt-${n}`,
+      body: { name: `Name ${n}` },
+      createdAt: n,
+      protocolVersion: 3,
+    }))
+    vi.mocked(getPendingCommands).mockResolvedValueOnce(backlog)
+    mockedApi.put.mockResolvedValue(okResponse(null))
+    const store = useCommandQueueStore()
+
+    await store.processQueue()
+
+    expect(mockedApi.put.mock.calls.map((call) => [call[0], call[1]])).toEqual(
+      backlog.map((command) => [command.path, command.body])
+    )
+  }, 30_000)
+
+  it('[SYNC-G-703] settles a queued change for something the user can no longer reach, and never retries it', async () => {
+    vi.mocked(getPendingCommands).mockResolvedValueOnce([queuedRename()])
+    mockedApi.put.mockRejectedValueOnce({ status: 403, message: 'Not yours' })
+    const store = useCommandQueueStore()
+
+    await store.processQueue()
+
+    expect(removeCommand).toHaveBeenCalledOnce()
+    expect(store.rejections).toHaveLength(1)
+    expect(store.retryScheduled).toBe(false)
+    expect(mockedApi.put).toHaveBeenCalledOnce()
   })
 
   it('[SYNC-G-1003] names a rejected delete by what it removed', async () => {
