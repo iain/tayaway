@@ -79,7 +79,7 @@ RSpec.describe Settlements::Delete do
 
     expect(result.failure?).to be true
     expect(result.failure.http_status).to eq(403)
-    expect(result.failure.message).to eq("not_creator_or_event_owner")
+    expect(result.failure.reason).to eq("not_creator_or_event_owner")
   end
 
   it "allows the settlement creator to delete" do

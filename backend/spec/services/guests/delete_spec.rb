@@ -28,7 +28,7 @@ RSpec.describe Guests::Delete do
     result = described_class.call(workspace_id: workspace[:id], membership: membership, guest_id: row[:id])
 
     expect(result.failure?).to be true
-    expect(result.failure.message).to eq("has_attendances")
+    expect(result.failure.reason).to eq("has_attendances")
     expect(result.failure.http_status).to eq(403)
     expect(DB[:guests].where(id: row[:id]).count).to eq(1)
   end

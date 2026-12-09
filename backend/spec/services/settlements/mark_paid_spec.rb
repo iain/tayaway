@@ -142,7 +142,7 @@ RSpec.describe Settlements::MarkPaid do
 
     expect(result.failure?).to be true
     expect(result.failure.http_status).to eq(403)
-    expect(result.failure.message).to eq("not_pair_member")
+    expect(result.failure.reason).to eq("not_pair_member")
   end
 
   it "refuses to mark a superseded transfer as paid" do
@@ -158,7 +158,7 @@ RSpec.describe Settlements::MarkPaid do
 
     expect(result.failure?).to be true
     expect(result.failure.http_status).to eq(403)
-    expect(result.failure.message).to eq("superseded")
+    expect(result.failure.reason).to eq("superseded")
   end
 
   it "refuses to unmark a paid transfer once a follow-up settlement exists" do
@@ -182,7 +182,7 @@ RSpec.describe Settlements::MarkPaid do
 
     expect(result.failure?).to be true
     expect(result.failure.http_status).to eq(403)
-    expect(result.failure.message).to eq("locked_in_followup")
+    expect(result.failure.reason).to eq("locked_in_followup")
     expect(DB[:settlement_transfers].where(id: transfer_id).get(:paid_at)).not_to be_nil
   end
 
@@ -210,7 +210,7 @@ RSpec.describe Settlements::MarkPaid do
     )
 
     expect(result.failure?).to be true
-    expect(result.failure.message).to eq("locked_in_followup")
+    expect(result.failure.reason).to eq("locked_in_followup")
   end
 
   it "reports a deleted-settlement conflict distinctly from supersede" do

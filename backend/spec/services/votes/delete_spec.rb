@@ -32,7 +32,7 @@ RSpec.describe Votes::Delete do
     result = described_class.call(event_id: event[:id], vote_id: vote[:id], membership: membership_for(other_user))
 
     expect(result.failure?).to be true
-    expect(result.failure.message).to eq("not_creator")
+    expect(result.failure.reason).to eq("not_creator")
     expect(result.failure.http_status).to eq(403)
   end
 

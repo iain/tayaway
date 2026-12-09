@@ -61,7 +61,7 @@ RSpec.describe Expenses::Delete do
     )
 
     expect(result.failure?).to be true
-    expect(result.failure.message).to eq("settled")
+    expect(result.failure.reason).to eq("settled")
   end
 
   it "lets another workspace member delete an expense on the owner's behalf" do

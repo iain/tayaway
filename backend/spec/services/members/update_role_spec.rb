@@ -50,7 +50,7 @@ RSpec.describe Members::UpdateRole do
     )
 
     expect(result.failure?).to be true
-    expect(result.failure.message).to eq("not_admin_or_owner")
+    expect(result.failure.reason).to eq("not_admin_or_owner")
   end
 
   it "returns failure when acting user tries to change their own role" do
@@ -61,7 +61,7 @@ RSpec.describe Members::UpdateRole do
     )
 
     expect(result.failure?).to be true
-    expect(result.failure.message).to eq("cannot_change_own_role")
+    expect(result.failure.reason).to eq("cannot_change_own_role")
   end
 
   context "when acting as owner" do
@@ -144,7 +144,7 @@ RSpec.describe Members::UpdateRole do
       )
 
       expect(result.failure?).to be true
-      expect(result.failure.message).to eq("cannot_change_owner")
+      expect(result.failure.reason).to eq("cannot_change_owner")
     end
 
     it "can promote a member to owner" do
@@ -175,7 +175,7 @@ RSpec.describe Members::UpdateRole do
       )
 
       expect(result.failure?).to be true
-      expect(result.failure.message).to eq("not_admin_or_owner")
+      expect(result.failure.reason).to eq("not_admin_or_owner")
     end
   end
 end

@@ -8,11 +8,13 @@
 # @example Creating a not found error
 #   ServiceError.not_found("Event not found")  # => ServiceError with status 404
 class ServiceError
-  attr_reader :code, :message
+  attr_reader :code, :message, :reason
 
-  def initialize(code:, message:)
+  # reason: a stable code beside the message, for clients that act on it
+  def initialize(code:, message:, reason: nil)
     @code = code
     @message = message
+    @reason = reason
   end
 
   # Maps error codes to HTTP status codes
@@ -30,7 +32,11 @@ class ServiceError
   end
 
   def to_api_hash
-    { error: message }
+    if reason
+      { error: message, reason: reason }
+    else
+      { error: message }
+    end
   end
 
   class << self
@@ -46,8 +52,8 @@ class ServiceError
       new(code: :unauthorized, message: message)
     end
 
-    def forbidden(message)
-      new(code: :forbidden, message: message)
+    def forbidden(message, reason: nil)
+      new(code: :forbidden, message: message, reason: reason)
     end
 
     def conflict(message)

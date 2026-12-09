@@ -35,7 +35,7 @@ RSpec.describe Invites::Cancel do
 
     expect(result.failure?).to be true
     expect(result.failure.http_status).to eq(403)
-    expect(result.failure.message).to include("not_admin_or_owner")
+    expect(result.failure.reason).to eq("not_admin_or_owner")
     expect(DB[:workspace_invites].where(id: invite_id).count).to eq(1)
   end
 

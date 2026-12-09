@@ -25,7 +25,7 @@ RSpec.describe Events::Update do
     )
 
     expect(result.failure?).to be true
-    expect(result.failure.message).to include("not_owner")
+    expect(result.failure.reason).to eq("not_owner")
     expect(result.failure.http_status).to eq(403)
   end
 

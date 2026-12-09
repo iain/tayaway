@@ -22,7 +22,7 @@ RSpec.describe DatePolls::Create do
     )
 
     expect(result.failure?).to be true
-    expect(result.failure.message).to eq("not_owner")
+    expect(result.failure.reason).to eq("not_owner")
   end
 
   it "returns failure when a poll already exists" do
