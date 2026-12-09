@@ -898,6 +898,116 @@ describe('useWebSocketStore — pulling scopes', () => {
     ])
   })
 
+  it('[SYNC-G-317 property] applies whatever it can of any run of messages, keeps its own pending change, records the rest until a clean reset, and keeps its cursor moving', async () => {
+    const IDS = ['evt-1', 'evt-2', 'evt-bad']
+    const messageArb = fc.record({
+      reset: fc.boolean(),
+      objects: fc.array(
+        fc.oneof(
+          fc.record({
+            kind: fc.constant('event'),
+            id: fc.constantFrom(...IDS),
+          }),
+          fc.record({ kind: fc.constant('unknown'), id: fc.constant('h-1') })
+        ),
+        { maxLength: 4 }
+      ),
+      deleted: fc.subarray(IDS),
+    })
+    await fc.assert(
+      fc.asyncProperty(
+        fc.array(messageArb, { minLength: 1, maxLength: 8 }),
+        async (messages) => {
+          setActivePinia(createPinia())
+          const { useWebSocketStore } = await import('./websocket')
+          const socket = useWebSocketStore()
+          await socket.connect()
+          authenticate()
+          vi.spyOn(console, 'warn').mockImplementation(() => {})
+          const pool = useObjectPoolStore()
+          // A change of this client's own, still waiting for the server
+          pool.addPending('event', 'evt-2', { name: 'mine' })
+          const apply = pool.applyUpdate.bind(pool)
+          vi.spyOn(pool, 'applyUpdate').mockImplementation((scope, update) => {
+            if (update.objects?.some((o) => o.id === 'evt-bad')) {
+              throw new Error('apply failed')
+            }
+            apply(scope, update)
+          })
+          const held = new Map<string, string>()
+          let problems = new Set<string>()
+          let cursor: string | null = null
+          let version = 0
+          let mine = true
+          for (const [index, message] of messages.entries()) {
+            const reset = message.reset || cursor === null
+            const objects = message.objects.map((object) => {
+              version++
+              const updatedAt = new Date(
+                Date.UTC(2026, 0, 1, 0, 0, version)
+              ).toISOString()
+              if (object.kind === 'unknown') {
+                return { id: object.id, objectType: 'hologram', updatedAt }
+              } else {
+                return makeEvent({
+                  id: object.id,
+                  name: `v${version}`,
+                  updatedAt,
+                })
+              }
+            })
+            // A range sends each object's latest state: changed or deleted
+            let deleted: { objectType: string; id: string }[] = []
+            let from: string | null = null
+            if (!reset) {
+              deleted = message.deleted
+                .filter((id) => !objects.some((object) => object.id === id))
+                .map((id) => ({ objectType: 'event', id }))
+              from = cursor
+            }
+            const to = `c${index + 1}`
+            receive(syncMessage({ reset, from, to, objects, deleted }))
+
+            const hadMine = held.has('evt-2')
+            if (reset) {
+              held.clear()
+              problems = new Set()
+            }
+            for (const { id } of deleted) held.delete(id)
+            for (const object of objects) {
+              if (object.objectType === 'hologram' || object.id === 'evt-bad') {
+                problems.add(object.id)
+              } else {
+                held.set(object.id, (object as { name: string }).name)
+              }
+            }
+            cursor = to
+            // Its object gone from the server, the pending change goes too
+            if (hadMine && !held.has('evt-2')) {
+              mine = false
+            }
+
+            const inPool = new Map(
+              pool.getAll('event').map((event) => [event.id, event.name])
+            )
+            const shown = new Map(held)
+            if (mine && shown.has('evt-2')) {
+              shown.set('evt-2', 'mine')
+            }
+            expect(inPool).toEqual(shown)
+            expect(
+              new Set(socket.syncProblems.map((p: { id: string }) => p.id))
+            ).toEqual(problems)
+            expect(socket.possiblyStale).toBe(problems.size > 0)
+            expect(socket.getCursor('workspace:ws-1')).toBe(to)
+          }
+          vi.restoreAllMocks()
+        }
+      ),
+      { numRuns: 100 }
+    )
+  })
+
   it('[SYNC-G-317] applies the rest of a message when one change cannot be applied', async () => {
     await store.connect()
     authenticate()
@@ -1709,6 +1819,122 @@ describe('useWebSocketStore — pulling scopes', () => {
       expect(store.isComplete('workspace:ws-1', 'expense')).toBe(true)
       expect(store.getCursor('workspace:ws-1')).toBe('c1')
       expect(useObjectPoolStore().get('event', 'evt-1')).toBeDefined()
+    })
+
+    it('[SYNC-G-206 property] knows per scope, collection and event what has arrived, through any run of first loads, their parts and resets', async () => {
+      const SCOPES = ['workspace:ws-1', 'user:u1']
+      const TYPES = ['workspace', 'member', 'event', 'expense', 'chore']
+      const EVENTS = ['evt-1', 'evt-2']
+      type Arrived = 'all' | { types: string[]; eventId: string | null }
+      const stepArb = fc.oneof(
+        fc.record({
+          kind: fc.constant('first' as const),
+          scope: fc.constantFrom(...SCOPES),
+          types: fc.subarray(TYPES),
+          eventId: fc.option(fc.constantFrom(...EVENTS)),
+        }),
+        fc.record({
+          kind: fc.constantFrom('rest' as const, 'reset' as const),
+          scope: fc.constantFrom(...SCOPES),
+        })
+      )
+      await fc.assert(
+        fc.asyncProperty(
+          fc.array(stepArb, { maxLength: 12 }),
+          async (steps) => {
+            setActivePinia(createPinia())
+            const { useWebSocketStore } = await import('./websocket')
+            const socket = useWebSocketStore()
+            await socket.connect()
+            authenticate()
+            const model = new Map<string, Arrived>()
+            for (const step of steps) {
+              const held = model.get(step.scope)
+              if (step.kind === 'first') {
+                receive(
+                  syncMessage({
+                    scope: step.scope,
+                    to: null,
+                    complete: false,
+                    completeTypes: step.types,
+                    completeEventId: step.eventId,
+                  })
+                )
+                model.set(step.scope, {
+                  types: step.types,
+                  eventId: step.eventId,
+                })
+              } else if (step.kind === 'rest' && held && held !== 'all') {
+                receive(
+                  syncMessage({
+                    scope: step.scope,
+                    reset: false,
+                    from: null,
+                    complete: true,
+                  })
+                )
+                model.set(step.scope, 'all')
+              } else if (step.kind === 'reset') {
+                receive(syncMessage({ scope: step.scope }))
+                model.set(step.scope, 'all')
+              }
+              for (const scope of SCOPES) {
+                const arrived = model.get(scope)
+                for (const type of TYPES) {
+                  let expected = false
+                  if (arrived === 'all') {
+                    expected = true
+                  } else if (arrived) {
+                    expected = arrived.types.includes(type)
+                  }
+                  expect(socket.isComplete(scope, type)).toBe(expected)
+                }
+                for (const eventId of EVENTS) {
+                  let expected = false
+                  if (arrived === 'all') {
+                    expected = true
+                  } else if (arrived) {
+                    expected = arrived.eventId === eventId
+                  }
+                  expect(socket.isEventComplete(scope, eventId)).toBe(expected)
+                }
+              }
+            }
+          }
+        ),
+        { numRuns: 100 }
+      )
+    })
+
+    it('[SYNC-G-204] loads the scope again from nothing when the connection drops between its parts', async () => {
+      vi.useFakeTimers()
+      await store.connect()
+      authenticate()
+      receive(
+        syncMessage({
+          to: null,
+          complete: false,
+          completeTypes: ['workspace', 'member', 'event'],
+          objects: [makeEvent({ id: 'evt-1' })],
+        })
+      )
+
+      const dropped = lastSocket
+      dropped.onclose!(new CloseEvent('close', { code: 1006 }))
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(lastSocket).not.toBe(dropped)
+      lastSocket.onopen!(new Event('open'))
+      authenticate()
+
+      expect(sent('pull')).toContainEqual(
+        expect.objectContaining({ scope: 'workspace:ws-1', cursor: null })
+      )
+      expect(store.isComplete('workspace:ws-1', 'expense')).toBe(false)
+      expect(useObjectPoolStore().get('event', 'evt-1')).toBeDefined()
+
+      receive(syncMessage({ objects: [makeExpense({ id: 'exp-1' })] }))
+      expect(store.isComplete('workspace:ws-1', 'expense')).toBe(true)
+      expect(useObjectPoolStore().get('event', 'evt-1')).toBeUndefined()
     })
 
     // Tab switches and a first mutation can each send a pull before the
@@ -3370,6 +3596,33 @@ describe('useWebSocketStore — while connected', () => {
     expect(
       pool.serverObjectsIn(Scope.workspace('ws-1')).map((o) => o.id)
     ).toEqual(['evt-new'])
+  })
+
+  it('[SYNC-G-317] keeps a pending change to an object a reset that could not apply whole brings again', async () => {
+    await connected()
+    const pool = useObjectPoolStore()
+    pool.importObjects([makeEvent({ id: 'evt-1', name: 'Theirs' })], {
+      scope: Scope.workspace('ws-1'),
+    })
+    pool.addPending('event', 'evt-1', { name: 'Mine' })
+    const apply = pool.applyUpdate.bind(pool)
+    vi.spyOn(pool, 'applyUpdate').mockImplementation((scope, update) => {
+      if (update.objects?.some((o) => o.id === 'evt-bad')) {
+        throw new Error('apply failed')
+      }
+      apply(scope, update)
+    })
+
+    receive(
+      pull({
+        objects: [
+          makeEvent({ id: 'evt-1', name: 'Theirs' }),
+          makeEvent({ id: 'evt-bad' }),
+        ],
+      })
+    )
+
+    expect(pool.get('event', 'evt-1')?.name).toBe('Mine')
   })
 
   it('[SYNC-G-206] keeps what another scope already brought when one completes', async () => {

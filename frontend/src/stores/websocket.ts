@@ -762,19 +762,22 @@ export const useWebSocketStore = defineStore('websocket', () => {
     try {
       pool.applyUpdate(scope, update)
     } catch {
-      if (update.kind === 'replace') {
-        // Stryker disable next-line ArrayDeclaration: the pool skips what isn't an object
-        pool.applyUpdate(scope, { kind: 'replace', objects: [] })
-      } else {
-        // Stryker disable next-line StringLiteral: anything but a replace merges
+      if (update.kind === 'merge') {
         pool.applyUpdate(scope, { kind: 'merge', deleted: update.deleted })
       }
-      for (const object of update.objects) {
+      const applied = update.objects.filter((object) => {
         try {
           pool.applyUpdate(scope, { kind: 'merge', objects: [object] })
+          return true
         } catch (e) {
           recordProblem(serverScope, object, String(e))
+          return false
         }
+      })
+      // Replaced with what applied, so an object the reset brings again
+      // keeps this client's pending changes to it
+      if (update.kind === 'replace') {
+        pool.applyUpdate(scope, { kind: 'replace', objects: applied })
       }
     }
   }
