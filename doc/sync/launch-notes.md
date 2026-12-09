@@ -8,7 +8,13 @@ Nothing of this PR has been deployed. It ships as one deploy: maintenance mode, 
 
 ## Now
 
-Step 5, the coverage sweep. State on 2026-12-09: every scenario has a Playwright test except S-014 and S-028 (Not met by decision). Full `mise run ci` ran once today with two failures, the passkey and session lists, which the online-only gating decision fixed. The simulation suite passes with its new steps: another device deleting lists, checks started mid-history, a megabyte first load. Running now: full Stryker and evilution runs. Next: rerun full CI, refresh `sync:coverage`, then the Probed guarantees one at a time (Left), then the PR description.
+Step 5, the coverage sweep. State on 2026-12-09, evening: full `mise run ci` green (backend, 1,890 frontend tests, 326 e2e); the simulation suite passes, the history simulation 60 runs with its new session-expiry steps; incremental Stryker has no survivors. `sync:coverage`: 66 Covered, 11 Believed met, 3 Not met by decision, 48 Probed, no errors. Running: a full evilution run without its cache, to refresh the point-4 input (the last one predates the afternoon's kills).
+
+Next, in order:
+1. After evilution: a test that two identical resends arriving at once run side effects once (`SYNC-G-109` "runs concurrently", untested).
+2. `SYNC-G-114`: base values that aren't strings (an attendance's `days`) go in `Sync-Base` whole; an event over about 420 days with nearly every day chosen would pass the 8 KB header cap. Digest any long value, not only strings, on both sides.
+3. `SYNC-G-308` point 1: a simulation step that makes a split first load mid-history, so writes land between its parts.
+4. The rest of the Probed list (Left), one guarantee at a time, then the PR description.
 
 ## Plan
 
