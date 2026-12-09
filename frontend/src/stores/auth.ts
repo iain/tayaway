@@ -116,6 +116,22 @@ export interface LogoutOptions {
   discardUnsent?: boolean
 }
 
+export class SignOutFailedError extends Error {
+  constructor() {
+    super("Couldn't reach the server to sign out")
+    this.name = 'SignOutFailedError'
+  }
+}
+
+function sessionAlreadyGone(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'status' in error &&
+    error.status === 401
+  )
+}
+
 export class UnsentChangesError extends Error {
   readonly count: number
 
@@ -128,6 +144,9 @@ export class UnsentChangesError extends Error {
 
 export const useAuthStore = defineStore('auth', () => {
   const user = ref<AuthUser | null>(null)
+  // The commands queued when a sign-out's answer was lost, which the user
+  // had agreed to lose with it
+  let lostSignOut: Set<string> | null = null
   const loading = ref(false)
   const initialized = ref(false)
 
@@ -330,14 +349,42 @@ export const useAuthStore = defineStore('auth', () => {
       }
     }
 
+    // The session cookie is out of the app's reach, so only the server can
+    // end the session. Until it has, the user stays signed in with
+    // everything kept, or the next start would sign them straight back in.
+    const commandQueue = useCommandQueueStore()
+    const syncClientId = await commandQueue.clientId()
     try {
-      const syncClientId = await useCommandQueueStore().clientId()
       await rawApi.post<LogoutResponse>('/auth/logout', undefined, {
         syncClientId,
       })
-    } finally {
+    } catch (e) {
+      if (!sessionAlreadyGone(e)) {
+        lostSignOut = new Set(await commandQueue.storedCommandIds())
+        throw new SignOutFailedError()
+      }
+    }
+    lostSignOut = null
+    user.value = null
+    await teardownSession()
+  }
+
+  // The server may have ended the session even though its answer to a
+  // sign-out was lost. When it then refuses the session, the sign-out
+  // finishes, unless the queue holds a change the user made since: those
+  // are kept for the session expiry to report (SYNC-G-103).
+  async function finishLostSignOut(): Promise<boolean> {
+    const agreed = lostSignOut
+    lostSignOut = null
+    if (!agreed) return false
+
+    const stored = await useCommandQueueStore().storedCommandIds()
+    if (stored.every((id) => agreed.has(id))) {
       user.value = null
       await teardownSession()
+      return true
+    } else {
+      return false
     }
   }
 
@@ -542,6 +589,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   return {
     user,
+    finishLostSignOut,
     loading,
     initialized,
     isAuthenticated,

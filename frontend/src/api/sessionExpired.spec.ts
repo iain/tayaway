@@ -9,6 +9,7 @@ const mockPoolDbClearAll = vi.fn()
 const mockPoolReset = vi.fn()
 const mockWorkspaceReset = vi.fn()
 const mockStopPersisting = vi.fn()
+const mockFinishLostSignOut = vi.fn(async () => false)
 
 let mockIsAuthenticated = true
 
@@ -18,6 +19,7 @@ vi.mock('@/stores/auth', () => ({
       return mockIsAuthenticated
     },
     $reset: mockReset,
+    finishLostSignOut: mockFinishLostSignOut,
   }),
 }))
 
@@ -151,6 +153,13 @@ describe('handleSessionExpired', () => {
       name: 'login',
       query: { reason: 'session_revoked' },
     })
+  })
+
+  it('[SYNC-G-106] finishes a sign-out the server carried out though its answer was lost', async () => {
+    mockFinishLostSignOut.mockResolvedValueOnce(true)
+    await callHandler()
+    expect(mockRouterPush).toHaveBeenCalledWith({ name: 'login' })
+    expect(mockStopPersisting).not.toHaveBeenCalled()
   })
 
   it('does nothing when already logged out', async () => {

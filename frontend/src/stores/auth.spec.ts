@@ -16,6 +16,7 @@ const queueMocks = vi.hoisted(() => ({
   initialize: vi.fn(),
   sendEverythingNow: vi.fn(async () => {}),
   storedCount: vi.fn(async () => 0),
+  storedCommandIds: vi.fn(async (): Promise<string[]> => []),
 }))
 
 const notificationMocks = vi.hoisted(() => ({
@@ -36,6 +37,7 @@ vi.mock('./commandQueue', () => ({
     initialize: queueMocks.initialize,
     storedCount: queueMocks.storedCount,
     clientId: queueMocks.clientId,
+    storedCommandIds: queueMocks.storedCommandIds,
   })),
 }))
 
@@ -467,14 +469,89 @@ describe('auth store – logout()', () => {
     queueMocks.storedCount.mockResolvedValue(0)
   })
 
-  it('calls stopPersisting() even when the logout API call fails', async () => {
+  it('[SYNC-G-106] stays signed in, keeping everything, when the server never heard the sign-out', async () => {
     vi.mocked(fetch).mockRejectedValue(new TypeError('Failed to fetch'))
+
+    const { useAuthStore, SignOutFailedError } = await import('./auth')
+    const store = useAuthStore()
+    store.user = { id: 'u1', email: 'a@example.com', name: 'A' } as never
+
+    await expect(store.logout({ discardUnsent: true })).rejects.toBeInstanceOf(
+      SignOutFailedError
+    )
+    expect(mockStopPersisting).not.toHaveBeenCalled()
+    expect(store.user).not.toBeNull()
+  })
+
+  it('[SYNC-G-106] stays signed in when the server fails the sign-out', async () => {
+    vi.mocked(fetch).mockResolvedValue({
+      ok: false,
+      headers: new Headers(),
+      status: 503,
+      statusText: 'Service Unavailable',
+      json: async () => ({}),
+    } as Response)
+
+    const { useAuthStore, SignOutFailedError } = await import('./auth')
+    const store = useAuthStore()
+
+    await expect(store.logout()).rejects.toBeInstanceOf(SignOutFailedError)
+    expect(mockStopPersisting).not.toHaveBeenCalled()
+  })
+
+  it('[SYNC-G-106] finishes a sign-out the server carried out though its answer was lost', async () => {
+    queueMocks.storedCommandIds.mockResolvedValue(['c1', 'c2'])
+    vi.mocked(fetch).mockRejectedValue(new TypeError('Failed to fetch'))
+    const { useAuthStore } = await import('./auth')
+    const store = useAuthStore()
+    store.user = { id: 'u1', email: 'a@example.com', name: 'A' } as never
+    await store.logout({ discardUnsent: true }).catch(() => {})
+
+    const finished = await store.finishLostSignOut()
+
+    expect(finished).toBe(true)
+    expect(mockStopPersisting).toHaveBeenCalledOnce()
+    expect(store.user).toBeNull()
+    queueMocks.storedCommandIds.mockResolvedValue([])
+  })
+
+  it('[SYNC-G-103] leaves changes made after a lost sign-out to the session expiry', async () => {
+    queueMocks.storedCommandIds.mockResolvedValue(['c1'])
+    vi.mocked(fetch).mockRejectedValue(new TypeError('Failed to fetch'))
+    const { useAuthStore } = await import('./auth')
+    const store = useAuthStore()
+    await store.logout({ discardUnsent: true }).catch(() => {})
+    queueMocks.storedCommandIds.mockResolvedValue(['c1', 'c3'])
+
+    const finished = await store.finishLostSignOut()
+
+    expect(finished).toBe(false)
+    expect(mockStopPersisting).not.toHaveBeenCalled()
+    queueMocks.storedCommandIds.mockResolvedValue([])
+  })
+
+  it('has no sign-out to finish when none was lost', async () => {
+    const { useAuthStore } = await import('./auth')
+
+    expect(await useAuthStore().finishLostSignOut()).toBe(false)
+    expect(mockStopPersisting).not.toHaveBeenCalled()
+  })
+
+  it('signs out locally when the server says the session is already gone', async () => {
+    vi.mocked(fetch).mockResolvedValue({
+      ok: false,
+      headers: new Headers(),
+      status: 401,
+      statusText: 'Unauthorized',
+      json: async () => ({}),
+    } as Response)
 
     const { useAuthStore } = await import('./auth')
     const store = useAuthStore()
-    await store.logout().catch(() => {})
+    await store.logout()
 
     expect(mockStopPersisting).toHaveBeenCalledOnce()
+    expect(store.user).toBeNull()
   })
 })
 

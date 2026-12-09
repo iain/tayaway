@@ -815,6 +815,11 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     return dbCount()
   }
 
+  async function storedCommandIds(): Promise<string[]> {
+    const commands = await getPendingCommands()
+    return commands.map((command) => command.id)
+  }
+
   // Rows whose direct request is still in flight. processQueue must skip
   // them: replaying one duplicates the request and double-decrements
   // pendingCount when both paths succeed.
@@ -1234,6 +1239,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     retryScheduled,
     initialize,
     storedCount,
+    storedCommandIds,
     clientId,
     rejections,
     acknowledgeRejection,

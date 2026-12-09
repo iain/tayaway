@@ -4659,6 +4659,16 @@ describe('commandQueue store — more of the queue', () => {
     expect(await store.storedCount()).toBe(4)
   })
 
+  it('tells which commands storage holds, whether or not it started', async () => {
+    vi.mocked(getPendingCommands).mockResolvedValueOnce([
+      { id: 'cmd-1', method: 'PUT', path: '/api/events/a', createdAt: 1 },
+      { id: 'cmd-2', method: 'DELETE', path: '/api/events/b', createdAt: 2 },
+    ])
+    const store = useCommandQueueStore()
+
+    expect(await store.storedCommandIds()).toEqual(['cmd-1', 'cmd-2'])
+  })
+
   it('[SYNC-G-407] waits again instead of pulling when the confirmation is late while offline', async () => {
     vi.useFakeTimers()
     const store = useCommandQueueStore()

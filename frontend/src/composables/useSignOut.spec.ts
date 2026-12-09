@@ -2,6 +2,11 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const push = vi.fn()
 const logout = vi.fn()
+const showError = vi.fn()
+
+vi.mock('@/stores/notifications', () => ({
+  useNotificationsStore: () => ({ showError }),
+}))
 
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push }),
@@ -12,12 +17,13 @@ vi.mock('@/stores/auth', async () => {
     await vi.importActual<typeof import('@/stores/auth')>('@/stores/auth')
   return {
     UnsentChangesError: actual.UnsentChangesError,
+    SignOutFailedError: actual.SignOutFailedError,
     useAuthStore: () => ({ logout }),
   }
 })
 
 import { useSignOut } from './useSignOut'
-import { UnsentChangesError } from '@/stores/auth'
+import { SignOutFailedError, UnsentChangesError } from '@/stores/auth'
 
 describe('useSignOut', () => {
   beforeEach(() => {
@@ -46,6 +52,19 @@ describe('useSignOut', () => {
     )
     expect(logout).toHaveBeenLastCalledWith({ discardUnsent: true })
     expect(push).toHaveBeenCalledWith('/login')
+  })
+
+  it('[SYNC-G-106] says the user is still signed in when the server never heard the sign-out', async () => {
+    logout.mockRejectedValueOnce(new UnsentChangesError(2))
+    logout.mockRejectedValueOnce(new SignOutFailedError())
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+
+    await useSignOut().signOut()
+
+    expect(showError).toHaveBeenCalledWith(
+      "Couldn't reach the server, so you're still signed in and nothing was deleted. Connect to the internet and try again."
+    )
+    expect(push).not.toHaveBeenCalled()
   })
 
   it('[SYNC-G-106] stays signed in when the user keeps their changes', async () => {
