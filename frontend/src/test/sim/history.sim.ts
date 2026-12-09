@@ -11,7 +11,7 @@ import type { StoredCommand } from '@/api/commandDb'
 import { SimClient } from './client'
 import { debug } from './transport'
 import type { Delivery } from './transport'
-import { api, scopeState, signUp, type SimUser } from './server'
+import { api, scopeState, signIn, signUp, type SimUser } from './server'
 import { hideAndShow } from './setup'
 
 const RUNS = Number(process.env.SIM_RUNS ?? 15)
@@ -40,6 +40,10 @@ type Step =
   // SYNC-G-303: another device deletes a list the server has, straight
   // away, whatever this one has queued for it
   | { kind: 'deleteElsewhere'; pick: number }
+  // SYNC-G-101, SYNC-G-108: the session ends on the server (revoked from
+  // another device), and later the user signs in again, as the same user
+  | { kind: 'expire' }
+  | { kind: 'signInAgain' }
   | Event
   // SYNC-G-320: events with no time between them, so the work one starts
   // (a flush, a pull) is still running when the next comes
@@ -138,6 +142,8 @@ const stepArb: fc.Arbitrary<Step> = fc.oneof(
       pick: pickArb,
     }),
   },
+  { weight: 1, arbitrary: fc.constant({ kind: 'expire' as const }) },
+  { weight: 2, arbitrary: fc.constant({ kind: 'signInAgain' as const }) },
   { weight: 1, arbitrary: fc.constant({ kind: 'crash' as const }) },
   {
     weight: 3,
@@ -164,8 +170,14 @@ function stored(name: string): string {
 // The task lists the user accepted, by id, with the name they last gave
 type Model = Map<string, string>
 
-// The user's other device, and the lists it deleted
-type Elsewhere = { user: SimUser; workspaceId: string; gone: Set<string> }
+// The user's other device, the lists it deleted, and whether it ended
+// this device's session; its own session is the one to sign in again with
+type Elsewhere = {
+  user: SimUser
+  workspaceId: string
+  gone: Set<string>
+  expired: boolean
+}
 
 // A state without the lists deleted elsewhere: until this device pulls,
 // it rightly still shows them, and an edit of one may be refused
@@ -173,7 +185,26 @@ function withoutGone(model: Model, elsewhere: Elsewhere): Model {
   return new Map([...model].filter(([id]) => !elsewhere.gone.has(id)))
 }
 
-async function deleteElsewhere(elsewhere: Elsewhere, pick: number) {
+async function expire(elsewhere: Elsewhere): Promise<void> {
+  const fresh = await signIn(elsewhere.user)
+  await api(fresh, 'DELETE', '/auth/sessions')
+  elsewhere.user = fresh
+  elsewhere.expired = true
+}
+
+async function signInAgain(
+  client: SimClient,
+  elsewhere: Elsewhere
+): Promise<void> {
+  await client.signInAgain(elsewhere.user.cookie)
+  elsewhere.expired = false
+}
+
+async function deleteElsewhere(
+  client: SimClient,
+  elsewhere: Elsewhere,
+  pick: number
+) {
   const { user, workspaceId, gone } = elsewhere
   const onServer = listsIn(
     await scopeState(user, Scope.workspace(workspaceId)),
@@ -183,6 +214,8 @@ async function deleteElsewhere(elsewhere: Elsewhere, pick: number) {
   if (list) {
     await api(user, 'DELETE', `/task-lists/${list.id}`)
     gone.add(list.id)
+    // Its poke is on its way to this device
+    client.transport.expectPush()
   }
 }
 
@@ -342,7 +375,15 @@ async function run(
   const workspaceId = elsewhere.workspaceId
   let edit: Edit | null = null
   if (step.kind === 'deleteElsewhere') {
-    await deleteElsewhere(elsewhere, step.pick)
+    await deleteElsewhere(client, elsewhere, step.pick)
+  } else if (step.kind === 'expire') {
+    if (!elsewhere.expired) {
+      await expire(elsewhere)
+    }
+  } else if (step.kind === 'signInAgain') {
+    if (elsewhere.expired) {
+      await signInAgain(client, elsewhere)
+    }
   } else if (step.kind === 'together') {
     for (const event of step.events) {
       happen(client, workspaceId, event)
@@ -374,7 +415,9 @@ async function run(
     client.armCrash(step.after)
   } else if (step.kind === 'crashWhileStarting') {
     await client.crash({ crashAfter: step.after })
-  } else {
+  } else if (client.app.auth.isAuthenticated) {
+    // Until the app finds the session ended, the user edits on; once it
+    // has, they are on the login page and edit nothing
     edit = client.run(() => act(client, model, workspaceId, step))
   }
   await client.transport.quiet()
@@ -456,17 +499,30 @@ async function checkHistory(steps: Step[]): Promise<void> {
   const scope = Scope.workspace(workspaceId)
   const client = await SimClient.start(user)
   const model: Model = new Map()
-  const elsewhere: Elsewhere = { user, workspaceId, gone: new Set() }
+  const elsewhere: Elsewhere = {
+    user,
+    workspaceId,
+    gone: new Set(),
+    expired: false,
+  }
 
   for (const step of steps) {
     debug(`step ${JSON.stringify(step)}`)
     await run(client, elsewhere, model, step)
-    // SYNC-G-202, SYNC-G-402, SYNC-G-404: whenever it is quiet,
-    // the app shows every edit the user made, whether or not
+    // SYNC-G-202, SYNC-G-402, SYNC-G-404: whenever it is quiet and
+    // shows the user signed in, the app shows every edit the user made, whether or not
     // its request has been answered or confirmed
-    expect(withoutGone(shown(client, workspaceId), elsewhere)).toEqual(
-      withoutGone(model, elsewhere)
-    )
+    if (client.app.auth.isAuthenticated) {
+      expect(withoutGone(shown(client, workspaceId), elsewhere)).toEqual(
+        withoutGone(model, elsewhere)
+      )
+    }
+  }
+  // SYNC-G-108: changes made before the app found the session ended are
+  // sent once the user signs in again
+  if (elsewhere.expired) {
+    debug('phase: sign in again')
+    await signInAgain(client, elsewhere)
   }
   // A crash still armed strikes while the app catches up
   if (client.armed) {
@@ -511,7 +567,7 @@ async function checkHistory(steps: Step[]): Promise<void> {
       elsewhere.gone.has(id)
     )
   ).toEqual([])
-  const server = await scopeState(user, scope)
+  const server = await scopeState(elsewhere.user, scope)
   const serverLists = new Map(
     server
       .filter((object) => object.objectType === 'taskList')

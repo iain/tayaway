@@ -43,6 +43,19 @@ export async function api<T>(
   return (await response.json()) as T
 }
 
+// Another session for a user who has one already
+export async function signIn(user: SimUser): Promise<SimUser> {
+  const response = await realFetch(`${SIM_SERVER}/api/test/session`, {
+    method: 'POST',
+    headers: API_HEADERS,
+    body: JSON.stringify({ email: user.email, name: 'Sim User' }),
+  })
+  if (!response.ok) {
+    throw new Error(`sign-in: ${response.status} ${await response.text()}`)
+  }
+  return { ...user, cookie: cookiesOf(response) }
+}
+
 // A new user, signed in, and the workspace they start with
 export async function signUp(): Promise<{
   user: SimUser

@@ -28,6 +28,31 @@ const PULL_ANSWER_MS = 3_000
 const NEVER = new Promise<never>(() => {})
 
 // SIM_DEBUG=1 logs every arrival and delivery
+// A sync message in a line: where it goes and what it carries, by object
+function describeMessage(data: string, sync: boolean): string {
+  if (!sync || !process.env.SIM_DEBUG) {
+    return data.slice(0, 60)
+  }
+  const message = JSON.parse(data) as {
+    scope: string
+    reset: boolean
+    complete?: boolean
+    confirmedUpTo?: number
+    objects: {
+      objectType: string
+      id: string
+      updatedAt: string
+      permissions?: unknown
+    }[]
+    deleted: { id: string }[]
+  }
+  const objects = message.objects.map(
+    (object) =>
+      `${object.objectType}:${object.id.slice(0, 4)}@${object.updatedAt.slice(11)}${object.permissions ? '+p' : ''}`
+  )
+  return `sync ${message.scope.slice(0, 14)} reset=${message.reset} complete=${message.complete ?? true} upTo=${message.confirmedUpTo ?? '-'} [${objects.join(' ')}] deleted=${message.deleted.length}`
+}
+
 export function debug(line: string): void {
   if (process.env.SIM_DEBUG) {
     process.stderr.write(`[sim] ${line}\n`)
@@ -55,6 +80,12 @@ export class MutationLedger {
     if (status >= 200 && status < 300) {
       this.delivered.add(mutation)
     }
+  }
+
+  // The app died before going quiet: the successes it got may never have
+  // reached its queue
+  dropUnsettled(): void {
+    this.delivered.clear()
   }
 
   settle(): void {
@@ -119,6 +150,7 @@ export class Transport {
   // delivered and nothing sent arrives
   kill(): void {
     this.dead = true
+    this.ledger.dropUnsettled()
     for (const socket of this.sockets) {
       socket.abandon()
     }
@@ -389,10 +421,14 @@ export class SimSocket {
     this.real.onmessage = (event: MessageEvent) => {
       const data = String(event.data)
       const sync = data.startsWith('{"type":"sync"')
-      if (sync) {
+      // A first load answers its pull in two parts; only the last answers it
+      if (
+        sync &&
+        (JSON.parse(data) as { complete?: boolean }).complete !== false
+      ) {
         this.transport.answered()
       }
-      const label = `message ${data.slice(0, 60)}`
+      const label = `message ${describeMessage(data, sync)}`
       // Browsers drop a message that arrives once the page closed the socket
       const dispatch = () => {
         if (this.readyState === SimSocket.OPEN) {

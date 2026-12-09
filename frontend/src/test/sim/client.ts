@@ -71,7 +71,7 @@ async function loadApp() {
 export type App = Awaited<ReturnType<typeof loadApp>>
 
 export class SimClient {
-  readonly user: SimUser
+  user: SimUser
   transport!: Transport
   app!: App
   private device!: Device
@@ -181,6 +181,13 @@ export class SimClient {
     // The server finishes what it was sent, whether the client lives or not
     await this.transport.drained()
     await this.boot({ blockWrites, crashAfter })
+  }
+
+  // Signs in again with a new session after the last one ended, as the
+  // login page does, and starts from what the app stored
+  async signInAgain(cookie: string): Promise<void> {
+    this.user = { ...this.user, cookie }
+    await this.crash()
   }
 
   // Kills the app just before it begins its IndexedDB transaction after
