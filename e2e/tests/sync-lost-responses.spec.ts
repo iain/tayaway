@@ -136,7 +136,7 @@ test.describe('[SYNC-G-102] lost responses', () => {
 
   test(
     'deleting an item whose create response was lost deletes it on the server',
-    { tag: ['@SYNC-G-107', '@SYNC-G-303', '@SYNC-S-020'] },
+    { tag: ['@SYNC-G-107', '@SYNC-G-303'] },
     async ({ page, playwright }) => {
       api = await newApiContext(playwright)
       const { token, listId, card } = await openList(
@@ -184,7 +184,7 @@ test.describe('[SYNC-G-102] lost responses', () => {
 
   test(
     'editing an item whose create response was lost saves the edit on the server',
-    { tag: ['@SYNC-G-107', '@SYNC-S-020'] },
+    { tag: ['@SYNC-G-107'] },
     async ({ page, playwright }) => {
       api = await newApiContext(playwright)
       const { token, listId, card } = await openList(
