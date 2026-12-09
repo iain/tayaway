@@ -114,6 +114,8 @@ Findings go in [findings.md](findings.md); this list only points at the ones fro
 
 - A reset that couldn't apply whole (one object failing) first emptied the scope and then merged the rest one by one, so the user's own pending changes to objects the reset brought again were thrown away (the `SYNC-G-317` property, 2026-12-09). It now tries each arriving object, then replaces the scope with the ones that applied.
 
+- A deep link's first part held a going guest's attendance but not the guest, while saying the event had arrived whole, so the RSVP list could show an attendance without its guest until the rest came (`SYNC-G-306` property over first loads, 2026-12-09). What the event's objects refer to now comes first too.
+
 ## Open questions for the owner
 
 - The Meets ratings made on 2026-12-06, and later ones by agents, haven't been spot-checked by the owner.

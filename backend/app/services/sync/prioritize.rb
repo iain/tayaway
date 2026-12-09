@@ -24,7 +24,7 @@ module Sync
         under_focus = if focus.nil?
                         Set.new
                       else
-                        under(message.fetch(:objects), focus)
+                        with_referenced(message.fetch(:objects), under(message.fetch(:objects), focus))
                       end
         core, rest = message.fetch(:objects).partition { |object| first?(object, under_focus) }
         first = message.merge(objects: core, to: nil, complete: false, completeTypes: CORE_TYPES,
@@ -62,6 +62,16 @@ module Sync
           found.merge(more.map { |object| object[:id] })
         end
         found
+      end
+
+      # The ids plus those the objects with them refer to, so the event's
+      # pages never show an object without one it needs, such as a going
+      # guest's name (SYNC-G-306)
+      def with_referenced(objects, ids)
+        referenced = objects.select { |object| ids.include?(object[:id]) }.flat_map do |object|
+          object.select { |key, _value| key.end_with?("Id") }.values
+        end
+        ids | referenced.compact
       end
 
       # Ids and the references to them are strings, so an unset reference

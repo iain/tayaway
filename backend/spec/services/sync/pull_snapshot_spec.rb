@@ -39,7 +39,7 @@ RSpec.describe Sync::Pull, :committed do
     end
   end
 
-  it "[SYNC-G-311] holds a reset to one point, whatever commits while it reads" do
+  it "[SYNC-G-311] [SYNC-G-307] holds a reset to one point, whatever commits while it reads" do
     made = {}
     first_read = Object.const_get(ObjectRegistry::TYPES.find(&:workspace_audience?).model)
     allow(first_read).to receive(:changed_since).and_wrap_original(&commit_elsewhere_once(made))
@@ -50,7 +50,7 @@ RSpec.describe Sync::Pull, :committed do
     expect(ids(pull(reset[:to]))).to include(made[:list][:id].to_s, made[:item][:id].to_s)
   end
 
-  it "[SYNC-G-311] holds a catch-up to one point, whatever commits while it reads" do
+  it "[SYNC-G-311] [SYNC-G-307] holds a catch-up to one point, whatever commits while it reads" do
     cursor = pull(nil)[:to]
     made = {}
     allow(Sync::ChangeLog).to receive(:catch_up).and_wrap_original(&commit_elsewhere_once(made))

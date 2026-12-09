@@ -14,6 +14,16 @@ RSpec.describe Sync::Prioritize do
     object.select { |key, value| key.to_s.end_with?("Id") && ids.include?(value) }.values
   end
 
+  # The objects an object can't be shown without: those of the types it is
+  # made under (SyncHistory::WAYS), among those sent
+  def parents(object, by_id)
+    entry = ObjectRegistry::TYPES.find { |type| type.client_type == object[:objectType] }
+    parent_types = SyncHistory::WAYS.fetch(entry.key).map do |parent_key, _maker|
+      ObjectRegistry::TYPES.find { |type| type.key == parent_key }.client_type
+    end
+    references(object, by_id.keys).select { |id| parent_types.include?(by_id.fetch(id)[:objectType]) }
+  end
+
   # Whether an object leads to the event through its references, however
   # many steps up
   def leads_to?(object, event_id, by_id, seen = Set.new)
@@ -27,7 +37,7 @@ RSpec.describe Sync::Prioritize do
     end
   end
 
-  it "[SYNC-G-204 property] a first load in parts holds what one reset holds, with the core, everything under a deep-linked event and the confirmations first" do
+  it "[SYNC-G-204 property] [SYNC-G-306 property] a first load in parts holds what one reset holds, with the core, everything under a deep-linked event, never a child without its parent, and the confirmations first" do
     SyncProperty.assert(Pbt.tuple(SyncHistory.steps, Pbt.nat(max: 5))) do |steps, focus_index|
       workspace = TestFactories.workspace
       viewer = TestFactories.user
@@ -47,10 +57,16 @@ RSpec.describe Sync::Prioritize do
       expect(sent.size).to eq(reset[:objects].size)
       expect(keyed(sent)).to eq(keyed(reset[:objects]))
       by_id = reset[:objects].to_h { |object| [object[:id], object] }
+      under_focus = reset[:objects].select { |object| focus && leads_to?(object, focus, by_id) }
+      needed = under_focus.flat_map { |object| references(object, by_id.keys) }
       expected_first = reset[:objects].select do |object|
-        described_class::CORE_TYPES.include?(object[:objectType]) || (focus && leads_to?(object, focus, by_id))
+        described_class::CORE_TYPES.include?(object[:objectType]) || under_focus.include?(object) || needed.include?(object[:id])
       end
       expect(keyed(first[:objects])).to eq(keyed(expected_first))
+      first_ids = first[:objects].to_set { |object| object[:id] }
+      first[:objects].each do |object|
+        expect(parents(object, by_id).reject { |id| first_ids.include?(id) }).to eq([])
+      end
       expect(first.slice(:deleted, :confirmedUpTo, :confirmedMutations))
         .to eq(reset.slice(:deleted, :confirmedUpTo, :confirmedMutations))
       expect(second[:to]).to eq(reset[:to])

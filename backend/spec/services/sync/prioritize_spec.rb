@@ -66,6 +66,18 @@ RSpec.describe Sync::Prioritize do
       expect(ids(described_class.split(message.merge(objects: unset), focus_event_id: "x").first)).to eq(%w[w m e n])
     end
 
+    it "[SYNC-G-306] puts first what the deep-linked event's objects refer to, such as a guest going" do
+      guests = objects + [
+        { id: "g", objectType: "guest", workspaceId: "w" },
+        { id: "o", objectType: "guest", workspaceId: "w" },
+        { id: "ga", objectType: "attendance", eventId: event_id, guestId: "g" }
+      ]
+
+      first, second = described_class.split(message.merge(objects: guests), focus_event_id: event_id)
+
+      expect([ids(first), ids(second)]).to eq([%w[w m e n a g ga], %w[t b o]])
+    end
+
     it "goes by references alone, not by any field that happens to hold the event's id" do
       noted = objects + [{ id: "s", objectType: "settlement", note: event_id }]
 
