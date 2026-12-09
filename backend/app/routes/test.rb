@@ -95,6 +95,22 @@ class App
       end
     end
 
+    # POST /api/test/restore-backup - What restoring a backup from before
+    # the given task items were made looks like to clients (SYNC-S-024):
+    # the rows are gone with nothing in the change log about them, and,
+    # as the restore runbook does, every scope's epoch is rotated
+    r.is "restore-backup" do
+      r.post do
+        DB.transaction do
+          DB.run("SET LOCAL session_replication_role = replica")
+          DB[:task_items].where(id: Array(r.params["task_item_ids"])).delete
+        end
+        DB[:sync_scopes].update(epoch: Sequel.function(:gen_random_uuid))
+        response.status = 204
+        nil
+      end
+    end
+
     # PUT /api/test/workspace - Rename a workspace. Lets e2e tests give
     # workspaces distinguishable names when they need to assert on the
     # workspace selector UI.
