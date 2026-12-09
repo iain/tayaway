@@ -131,3 +131,41 @@ export async function setRole(
   const changed = await owner.put(`${API_BASE}/api/members/${membership?.id}`, { data: { role } })
   expect(changed.ok()).toBe(true)
 }
+
+// Rewrites a field of the objects this device stored, as a bug or a broken
+// disk might; how many records it changed
+export async function corruptStored(
+  page: Page,
+  objectType: string,
+  field: string,
+  from: string,
+  to: string
+): Promise<number> {
+  return page.evaluate(
+    async ({ objectType, field, from, to }) => {
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        const open = indexedDB.open('tayaway-pool-cache')
+        open.onsuccess = () => resolve(open.result)
+        open.onerror = () => reject(open.error)
+      })
+      const store = db.transaction('objects', 'readwrite').objectStore('objects')
+      const records = await new Promise<{ objectType: string; data: Record<string, unknown> }[]>((resolve, reject) => {
+        const request = store.getAll()
+        request.onsuccess = () => resolve(request.result)
+        request.onerror = () => reject(request.error)
+      })
+      let changed = 0
+      for (const record of records) {
+        if (record.objectType === objectType && record.data[field] === from) {
+          record.data[field] = to
+          store.put(record)
+          changed++
+        }
+      }
+      await new Promise((resolve) => (store.transaction.oncomplete = resolve))
+      db.close()
+      return changed
+    },
+    { objectType, field, from, to }
+  )
+}
