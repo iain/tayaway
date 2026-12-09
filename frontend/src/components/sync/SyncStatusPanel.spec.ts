@@ -44,7 +44,9 @@ describe('SyncStatusPanel', () => {
   })
 
   it('[SYNC-G-1009] says when everything is saved', () => {
-    expect(render().text()).toContain('All changes are saved')
+    expect(render().text()).toContain(
+      'All changes are saved, and everything is downloaded.'
+    )
   })
 
   it('[SYNC-G-1003] lists pending changes in words, marking stuck ones', () => {

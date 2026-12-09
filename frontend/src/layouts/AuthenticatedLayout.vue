@@ -514,6 +514,19 @@ const { signOut: handleSignOut } = useSignOut()
                     <MenuItem v-slot="{ active }">
                       <button
                         type="button"
+                        data-testid="sync-status-button"
+                        :class="[
+                          active ? 'bg-btn-secondary-fill' : '',
+                          'text-ink block w-full px-4 py-2 text-left text-sm',
+                        ]"
+                        @click="syncPanelOpen = true"
+                      >
+                        Sync status
+                      </button>
+                    </MenuItem>
+                    <MenuItem v-slot="{ active }">
+                      <button
+                        type="button"
                         data-testid="log-out-button"
                         :class="[
                           active ? 'bg-btn-secondary-fill' : '',
@@ -645,6 +658,18 @@ const { signOut: handleSignOut } = useSignOut()
             >
               {{ item.name }}
             </router-link>
+            <button
+              type="button"
+              class="text-nav-text hover:bg-nav-hover block w-full rounded-md px-3 py-2 text-left text-base font-medium"
+              @click="
+                () => {
+                  close()
+                  syncPanelOpen = true
+                }
+              "
+            >
+              Sync status
+            </button>
             <button
               type="button"
               class="text-nav-text hover:bg-nav-hover block w-full rounded-md px-3 py-2 text-left text-base font-medium"

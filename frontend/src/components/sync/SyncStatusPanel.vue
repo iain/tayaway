@@ -66,7 +66,7 @@ async function copyDiagnostics(): Promise<void> {
       </p>
 
       <p v-if="status.everythingSaved" class="text-ink">
-        All changes are saved.
+        All changes are saved, and everything is downloaded.
       </p>
 
       <p v-if="queue.progress" class="text-ink-muted text-xs">
