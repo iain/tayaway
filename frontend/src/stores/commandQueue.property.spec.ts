@@ -91,7 +91,7 @@ const USERS = ['alice', 'bob']
 type Fate = 'ok' | 'lost' | 'network' | 'busy' | 'limited' | 'reject'
 
 type Step =
-  | { kind: 'edit' }
+  | { kind: 'edit'; item?: number }
   | { kind: 'answer'; pick: number; fate: Fate }
   | { kind: 'drain' }
   | { kind: 'restart' }
@@ -99,6 +99,9 @@ type Step =
   | { kind: 'revoke' }
   | { kind: 'signInAgain' }
   | { kind: 'switchUser' }
+  // The user can no longer reach the item: the server answers every change
+  // to it with this status from now on
+  | { kind: 'loseAccess'; item: number; status: number }
 
 const stepArb: fc.Arbitrary<Step> = fc.oneof(
   { weight: 4, arbitrary: fc.constant({ kind: 'edit' as const }) },
@@ -151,6 +154,38 @@ const failingStepArb: fc.Arbitrary<Step> = fc.oneof(
   { weight: 1, arbitrary: fc.constant({ kind: 'restart' as const }) }
 )
 
+// Histories where edits go to a few items, and the user loses access to
+// some of them, with changes to them queued, sent or answered
+const accessStepArb: fc.Arbitrary<Step> = fc.oneof(
+  {
+    weight: 4,
+    arbitrary: fc.record({
+      kind: fc.constant('edit' as const),
+      item: fc.nat({ max: 2 }),
+    }),
+  },
+  {
+    weight: 6,
+    arbitrary: fc.record({
+      kind: fc.constant('answer' as const),
+      pick: fc.nat({ max: 5 }),
+      fate: fc.constantFrom<Fate>('ok', 'ok', 'lost', 'network', 'reject'),
+    }),
+  },
+  {
+    weight: 2,
+    arbitrary: fc.record({
+      kind: fc.constant('loseAccess' as const),
+      item: fc.nat({ max: 2 }),
+      status: fc.constantFrom(403, 404),
+    }),
+  },
+  { weight: 2, arbitrary: fc.constant({ kind: 'drain' as const }) },
+  { weight: 1, arbitrary: fc.constant({ kind: 'restart' as const }) },
+  { weight: 1, arbitrary: fc.constant({ kind: 'revoke' as const }) },
+  { weight: 1, arbitrary: fc.constant({ kind: 'signInAgain' as const }) }
+)
+
 type Request = {
   edit: number
   // Which start of the app sent it
@@ -176,6 +211,9 @@ class World {
 
   edits = 0
   issuer = new Map<number, string>()
+  itemOf = new Map<number, number>()
+  // Items the user lost access to, and what the server answers for them
+  lostItems = new Map<number, number>()
   held: Request[] = []
   lastProcessed = new Map<string, number>()
   outcomes = new Map<string, 'applied' | 'rejected'>()
@@ -282,11 +320,15 @@ class World {
     } else if (fate === 'limited') {
       this.reply(request, failure(429, { retryAfterMs: 1 }))
     } else {
-      const outcome = this.process(request, fate === 'reject')
+      const lostWith = this.lostItems.get(this.itemOf.get(request.edit)!)
+      const outcome = this.process(
+        request,
+        fate === 'reject' || lostWith !== undefined
+      )
       if (fate === 'lost') {
         this.reply(request, new TypeError('Failed to fetch'))
       } else if (outcome === 'rejected') {
-        this.reply(request, failure(422), 'outcome')
+        this.reply(request, failure(lostWith ?? 422), 'outcome')
       } else {
         this.reply(request, { data: null, status: 200 }, 'outcome')
       }
@@ -375,10 +417,11 @@ class World {
     }
   }
 
-  edit(): void {
+  edit(item: number): void {
     this.edits += 1
     const edit = this.edits
     this.issuer.set(edit, this.user)
+    this.itemOf.set(edit, item)
     void this.queue
       .enqueue('PUT', `/items/${edit}`, { edit })
       .catch(() => undefined)
@@ -431,7 +474,7 @@ class World {
 
   async step(step: Step): Promise<void> {
     if (step.kind === 'edit' && !this.signedOut) {
-      this.edit()
+      this.edit(step.item ?? 0)
     } else if (step.kind === 'answer') {
       await this.answer(step.pick, step.fate)
     } else if (step.kind === 'drain' && !this.signedOut) {
@@ -444,6 +487,8 @@ class World {
       await this.signIn(this.user)
     } else if (step.kind === 'switchUser' && this.signedOut) {
       await this.signIn(USERS.find((user) => user !== this.user)!)
+    } else if (step.kind === 'loseAccess') {
+      this.lostItems.set(step.item, step.status)
     }
     await settle()
   }
@@ -562,6 +607,55 @@ describe('the command queue over generated histories', () => {
               await world.checkStuck()
             }
             expect(world.violations).toEqual([])
+          } finally {
+            world.queue.$reset()
+          }
+        }
+      ),
+      { numRuns: RUNS }
+    )
+  }, 120_000)
+
+  it('[SYNC-G-703 property] settles and reports every queued change to something the user lost access to, sends it no more, and holds nothing else up', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.array(accessStepArb, { maxLength: 30 }),
+        async (steps) => {
+          await clearAll()
+          localStorage.clear()
+          localStorage.setItem(QUEUE_OWNER_KEY, USERS[0]!)
+          app.toasts = []
+          setActivePinia(createPinia())
+          const world = new World()
+          await world.start()
+          try {
+            for (const step of steps) {
+              await world.step(step)
+            }
+            await world.heal()
+
+            // G-111 among them: nothing is sent again once answered
+            expect(world.violations).toEqual([])
+            expect(await getPendingCommands()).toEqual([])
+            expect(world.queue.pendingCount).toBe(0)
+            const reported = world.queue.rejections.map(
+              (rejection) => (rejection.body as { edit: number }).edit
+            )
+            expect(
+              reported.filter((edit) => !world.rejected.has(edit))
+            ).toEqual([])
+            for (let edit = 1; edit <= world.edits; edit++) {
+              const applied = world.applied.some(
+                (change) => change.edit === edit
+              )
+              const told = reported.includes(edit) || world.discarded.has(edit)
+              expect({ edit, accountedFor: applied || told }).toEqual({
+                edit,
+                accountedFor: true,
+              })
+            }
+            // Reported once, in the list the sync panel shows (SYNC-G-601)
+            expect(new Set(reported).size).toBe(reported.length)
           } finally {
             world.queue.$reset()
           }
