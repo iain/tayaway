@@ -2,7 +2,6 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { ref, type Component } from 'vue'
-import { useSyncStatusStore } from '@/stores/syncStatus'
 import { useAuthStore } from '@/stores/auth'
 import {
   ONLINE_ONLY_ACTIONS,
@@ -138,7 +137,6 @@ function buttonNamed(page: VueWrapper, name: string): HTMLButtonElement[] {
 }
 
 function goOnline(online: boolean): void {
-  useSyncStatusStore().connection = online ? 'connected' : 'offline'
   window.dispatchEvent(new Event(online ? 'online' : 'offline'))
 }
 

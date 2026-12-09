@@ -23,15 +23,14 @@ test(
 
     await bob.goOffline()
     await phone.getByRole('button', { name: 'Notifications' }).click()
+    await phone.getByRole('button', { name: 'Mark all read' }).click()
+    await expect(phone.getByLabel(/\d+ unread/)).toHaveCount(0)
+    await expect(phone.getByTestId('pending-changes-pill')).toBeVisible()
     // Silencing a kind changes settings, which go straight to the server
     await phone.getByRole('button', { name: 'More actions' }).click()
     const silence = phone.getByRole('menuitem', { name: /Stop sending me these/ })
     await expect(silence).toBeDisabled()
     await expect(silence).toContainText('Changing notification settings needs a connection.')
-    await phone.keyboard.press('Escape')
-    await phone.getByRole('button', { name: 'Mark all read' }).click()
-    await expect(phone.getByLabel(/\d+ unread/)).toHaveCount(0)
-    await expect(phone.getByTestId('pending-changes-pill')).toBeVisible()
     expect(await unreadOnServer(bob.api)).toBe(1)
 
     await bob.goOnline()
