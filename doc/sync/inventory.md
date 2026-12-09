@@ -122,7 +122,7 @@ Scenarios are *Not met* while any guarantee they rely on is open.
 | SYNC-S-006 | Believed met | Cursor and confirmation | 1, 4 | Relies on `SYNC-G-102`, `SYNC-G-403`. `scenario-response-lost.spec.ts`: the first add reaches the server and its answer is lost; the client sends it again and the server holds one item. It failed with the server not recognising the resend |
 | SYNC-S-007 | Believed met | Cursor and confirmation | none | Relies on `SYNC-G-309`, `SYNC-G-803`, `SYNC-G-1005` |
 | SYNC-S-008 | Believed met | Reset and versioning | none | Relies on `SYNC-G-101`, `SYNC-G-807` |
-| SYNC-S-009 | Believed met | Rejections | none | Relies on `SYNC-G-601`, `SYNC-G-1003` |
+| SYNC-S-009 | Believed met | Rejections | 1, 4 | Relies on `SYNC-G-601`, `SYNC-G-603`, `SYNC-G-1003`. `scenario-rule-changed-offline.spec.ts`: an admin renames an event offline and loses the admin role meanwhile; on reconnecting the rename is undone and the sync panel says "Changed event “Mountain weekend” couldn't be saved:" with the policy's sentence. Seen failing with the object's name left out of the label (2026-12-09) |
 | SYNC-S-010 | Believed met | Multiple tabs | 1, 4 | Relies on `SYNC-G-901`, `SYNC-G-102`. `scenario-two-tabs.spec.ts`: both tabs add items offline; each reaches the server once and both tabs show the same list. It failed with each tab draining only its own commands |
 | SYNC-S-011 | Believed met | Cursor and confirmation | none | Relies on `SYNC-G-318`, `SYNC-G-403` |
 | SYNC-S-012 | Believed met | Cursor and confirmation | none | Relies on `SYNC-G-302`, `SYNC-G-311` |
