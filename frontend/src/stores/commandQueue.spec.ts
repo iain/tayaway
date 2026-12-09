@@ -3826,6 +3826,38 @@ describe('commandQueue store — base values', () => {
     })
   })
 
+  // Far more fields than any type has, each at its longest once encoded:
+  // just under the cut-off, or over it and sent as a digest
+  it('[SYNC-G-114] keeps the base of any edit well inside the 8 KB header line', async () => {
+    mockedApi.put.mockResolvedValueOnce(okResponse(null))
+    const base: Record<string, unknown> = {}
+    for (let n = 0; n < 50; n++) {
+      const field = `aFieldWithALongName${String(n).padStart(2, '0')}`
+      if (n % 2 === 0) {
+        base[field] = 'a'.repeat(122)
+      } else {
+        base[field] = '😀'.repeat(255)
+      }
+    }
+
+    await useCommandQueueStore().enqueue(
+      'PUT',
+      '/api/events/evt-1',
+      { name: 'New' },
+      {
+        kind: 'update',
+        objectType: 'event',
+        objectId: 'evt-1',
+        pendingId: 'p-1',
+        base,
+      }
+    )
+
+    const syncBase = mockedApi.put.mock.calls[0]![2].syncBase
+    const header = encodeURIComponent(JSON.stringify(syncBase))
+    expect(header.length).toBeLessThan(8 * 1024 - 512)
+  })
+
   it('[SYNC-G-114] sends a short list the user saw as it is', async () => {
     mockedApi.put.mockResolvedValueOnce(okResponse(null))
     const ids = ['id-1', 'id-2']

@@ -105,7 +105,7 @@ Findings go in [findings.md](findings.md); this list only points at the ones fro
 - A reset brought back a list deleted elsewhere while the device's create of it waited for an answer (delete-elsewhere step in the history simulation).
 - A reset dropped a queued rename whose phone timestamp wasn't later than the server copy's (history simulation, comparing a catch-up with a full load).
 - The upgrade simulation ran nothing once `MIN_SUPPORTED_VERSION` reached 3: it only replays fixtures of supported older versions. Step 4 gives the protocol 2 fixture a new job.
-- List values went in `Sync-Base` whole, and the digest cut-off counted characters rather than encoded bytes: a large expense, a long event, or a few fields of accented text could pass the 8 KB header cap and have every edit refused (`SYNC-G-114`, 2026-12-09).
+- List values went in `Sync-Base` whole, and the digest cut-off counted characters rather than encoded bytes. Participants are capped at 100, so an expense's list alone stayed near 4 KB, but a very long event's chosen days, or several fields of accented text or emoji (up to 384 bytes each), could pass the 8 KB header cap and have every edit refused (`SYNC-G-114`, 2026-12-09). Each field now costs at most about 150 bytes.
 - Creating a task list, task item, chore or chore assignment with an id that already existed returned that row to the requester, from any workspace: anyone who knew an id (a former member, say) could read the object by "creating" it. A chore roster with a taken id was silently given another, so the client never saw its own id confirmed (`SYNC-G-203`, `SYNC-G-701`, 2026-12-09).
 
 ## Open questions for the owner
@@ -169,6 +169,7 @@ Sync Engine v2 goes out in one deploy behind a maintenance window. Nothing of it
 - **Review and merge PR #644.** Squash-merge: the PR title is the commit subject. Close PR #645 unmerged: its work is folded into #644 (decision of 2026-12-08).
 - **Push to `main` and deploy**, following the runbook above, in an announced maintenance window.
 - **Infra repo:** a maintenance page at the proxy for the window; remove `DELETED_ITEMS_RETENTION_DAYS` and `IDEMPOTENCY_KEY_TTL_HOURS` from `vps/env/`; make the restore runbook rotate epochs after a restore (`UPDATE sync_scopes SET epoch = gen_random_uuid()`), so clients reset instead of trusting cursors from after the backup; grant the admin site's read-only user `SELECT` on `sync_clients` and `sync_client_reports`.
+- **Infra repo, request size:** check the proxy allows request bodies of at least 64 KB and header lines of 8 KB. The largest valid body is about 25 KB (a 5,000-character text in four-byte characters); the app itself sets no body limit (`SYNC-G-114`).
 - **Production data:** rehearse and time migrations `055` to `064` on a copy; take and keep the backup.
 - **Announcement:** fill in the window and send it a day ahead.
 - **Spot-check the Meets ratings** in `inventory.md`: they are agents' judgement against spec.md's bar, and nobody else has checked them.
