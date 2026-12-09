@@ -3022,6 +3022,48 @@ describe('commandQueue store — rejections', () => {
     expect(store.pendingList[0]!.label).toBe('event “Dinner”')
   })
 
+  it('[SYNC-S-009] names a change of several objects by the first that has a name', async () => {
+    const pool = useObjectPoolStore()
+    pool.set(makeEvent({ id: 'evt-1', name: 'Dinner' }), {
+      scope: Scope.workspace('ws-1'),
+    })
+    const unnamed = {
+      kind: 'update' as const,
+      objectType: 'event' as const,
+      objectId: 'evt-gone',
+      pendingId: 'p-0',
+    }
+    vi.mocked(getPendingCommands).mockResolvedValueOnce([
+      {
+        ...queuedRename(),
+        optimistic: [unnamed, queuedRename().optimistic],
+      },
+    ])
+    const store = useCommandQueueStore()
+
+    await store.refreshPending()
+
+    expect(store.pendingList[0]!.label).toBe('event “Dinner”')
+  })
+
+  it('[SYNC-S-009] gives no name to a delete that recorded nothing it removed, rather than failing', async () => {
+    vi.mocked(getPendingCommands).mockResolvedValueOnce([
+      {
+        id: 'cmd-d',
+        method: 'DELETE' as const,
+        path: '/api/task-items/t-1',
+        createdAt: 1,
+        protocolVersion: 3,
+        optimistic: { kind: 'destroy' as const, removed: [] },
+      },
+    ])
+    const store = useCommandQueueStore()
+
+    await store.refreshPending()
+
+    expect(store.pendingList[0]!.label).toBeNull()
+  })
+
   it('[SYNC-G-604] says when someone else changed it first', async () => {
     vi.mocked(getPendingCommands).mockResolvedValueOnce([queuedRename()])
     mockedApi.put.mockRejectedValueOnce({

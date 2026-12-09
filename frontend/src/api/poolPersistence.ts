@@ -282,7 +282,7 @@ function persistForgetScope(scope: Scope): void {
   pendingWrites = pendingWrites.filter((write) => write.scope !== scope)
   // Stryker disable next-line BlockStatement: logging only
   poolDb.clearScope(scope).catch((e) => {
-    // Stryker disable next-line StringLiteral: logging only
+    // Stryker disable next-line StringLiteral,CallExpression: logging only
     console.warn('Failed to delete a lost scope from IndexedDB', e)
   })
 }

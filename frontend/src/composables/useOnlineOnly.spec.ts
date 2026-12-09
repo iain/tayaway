@@ -48,8 +48,8 @@ describe('online-only actions', () => {
   it.each(ONLINE_ONLY_ACTIONS)(
     '[SYNC-G-706] lets %s start without a sync connection while the browser is online',
     async (action) => {
-      const { available } = useOnlineOnly(action)
-      expect(available.value).toBe(true)
+      const { available, reason } = useOnlineOnly(action)
+      expect([available.value, reason.value]).toEqual([true, null])
 
       window.dispatchEvent(new Event('offline'))
       await nextTick()

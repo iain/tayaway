@@ -117,6 +117,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     }
     if (clientId) message.clientId = clientId
     if (verify) message.verify = true
+    // Stryker disable next-line ConditionalExpression: JSON leaves out an undefined requestId
     if (requestId) message.requestId = requestId
     if (!cursors.has(scope) && holdsNothingFor(scope)) {
       message.firstLoad = true
@@ -678,8 +679,10 @@ export const useWebSocketStore = defineStore('websocket', () => {
       }
       changedBy.value = learned
     }
+    // Stryker disable next-line ConditionalExpression: a message without a requestId finds no waiter
     if (message.requestId) {
       catchingUp.get(message.requestId)?.()
+      // Stryker disable next-line CallExpression: resolving a promise again does nothing
       catchingUp.delete(message.requestId)
     }
     // A first load confirms once it has all arrived

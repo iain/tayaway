@@ -644,6 +644,8 @@ describe('useWebSocketStore — pulling scopes', () => {
       const asked = sent('pull').at(-1)!
       expect(asked).toMatchObject({ scope: 'workspace:ws-1', cursor: 'c1' })
       expect(asked.requestId).toEqual(expect.any(String))
+      // Catching up isn't a check: the server needn't read the whole scope
+      expect(asked).not.toHaveProperty('verify')
 
       receive(syncMessage({ from: 'c1', to: 'c2', reset: false }))
       await tick()
@@ -674,6 +676,26 @@ describe('useWebSocketStore — pulling scopes', () => {
       receive(syncMessage({ from: 'c1', to: 'c9', reset: false, requestId }))
       await tick()
       expect(done()).toBe(true)
+    })
+
+    it('takes in an answer named for a pull it no longer waits for', async () => {
+      await synced()
+      const { onSyncApplied } = await import('@/api/syncEvents')
+      const seen: unknown[] = []
+      onSyncApplied((event) => seen.push(event))
+
+      receive(
+        syncMessage({
+          from: 'c1',
+          to: 'c2',
+          reset: false,
+          requestId: 'asked-before-a-reload',
+          objects: [makeEvent({ id: 'evt-9' })],
+        })
+      )
+
+      expect(useObjectPoolStore().get('event', 'evt-9')).toBeDefined()
+      expect(seen).toHaveLength(1)
     })
 
     it('waits for nothing without a connection', async () => {
@@ -1035,6 +1057,16 @@ describe('useWebSocketStore — pulling scopes', () => {
       expect(store.isEventComplete('workspace:ws-1', 'evt-1')).toBe(true)
       expect(store.isEventComplete('workspace:ws-1', 'evt-2')).toBe(false)
       expect(store.isComplete('workspace:ws-1', 'vote')).toBe(false)
+    })
+
+    it('[SYNC-G-205] counts an event as arrived whole once its whole scope has, and not before', async () => {
+      await store.connect()
+      authenticate()
+      expect(store.isEventComplete('workspace:ws-1', 'evt-1')).toBe(false)
+
+      receive(syncMessage({}))
+
+      expect(store.isEventComplete('workspace:ws-1', 'evt-1')).toBe(true)
     })
 
     it('remembers when a workspace last synced, and when it was last reset', async () => {

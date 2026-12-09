@@ -673,10 +673,16 @@ describe('poolPersistence — multi-workspace scope routing', () => {
       objectType: 'taskList',
       updatedAt: '2026-01-01T00:00:00.000Z',
     } as PoolObject
+    const kept = { ...lost, id: 'list-2' } as PoolObject
     capturedHandler!({
       type: 'set',
       scope: Scope.workspace('ws-1'),
       object: lost,
+    })
+    capturedHandler!({
+      type: 'set',
+      scope: Scope.workspace('ws-2'),
+      object: kept,
     })
 
     capturedHandler!({ type: 'forgetScope', scope: Scope.workspace('ws-1') })
@@ -685,9 +691,12 @@ describe('poolPersistence — multi-workspace scope routing', () => {
     await Promise.resolve()
 
     expect(poolDb.clearScope).toHaveBeenCalledWith(Scope.workspace('ws-1'))
-    expect(
-      vi.mocked(poolDb.writeObjects).mock.calls.flat(2)
-    ).not.toContainEqual(expect.objectContaining({ object: lost }))
+    const written = vi.mocked(poolDb.writeObjects).mock.calls.flat(2)
+    expect(written).not.toContainEqual(
+      expect.objectContaining({ object: lost })
+    )
+    // Another scope's buffered writes stay
+    expect(written).toContainEqual(expect.objectContaining({ object: kept }))
   })
 
   it('keeps the cache of a scope the pool only set aside', async () => {
