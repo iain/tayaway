@@ -20,11 +20,12 @@ const AT_RISK_QUOTA_BYTES = 120e6
 // the IndexedDB one while localStorage still has it means the database was
 // deleted under us. (An expired session clears localStorage but keeps the
 // database, so the other direction is harmless.)
+// Stryker disable next-line StringLiteral: any key works, as long as it is the same one
 const MARKER_KEY = 'tayaway_storage_marker'
 
 export async function checkStorage(): Promise<StorageHealth> {
-  const storage =
-    typeof navigator !== 'undefined' ? navigator.storage : undefined
+  // Missing outside secure contexts and in older browsers
+  const storage = navigator.storage as StorageManager | undefined
   let persisted: boolean | null = null
   if (storage?.persist) {
     persisted = (await storage.persisted?.()) || (await storage.persist())
@@ -33,19 +34,44 @@ export async function checkStorage(): Promise<StorageHealth> {
   let atRisk = false
   if (storage?.estimate) {
     const { quota } = await storage.estimate()
+    // Stryker disable next-line ConditionalExpression: an undefined quota is less than nothing
     atRisk = quota !== undefined && quota < AT_RISK_QUOTA_BYTES
   }
 
   const remembered = localStorage.getItem(MARKER_KEY)
-  const stored = await getStorageMarker().catch(() => undefined)
-  const lost = remembered !== null && stored === undefined
-  const marker = stored ?? remembered ?? crypto.randomUUID()
+  let readable = true
+  let stored: string | undefined
   try {
-    if (stored !== marker) await setStorageMarker(marker)
+    stored = await getStorageMarker()
   } catch {
+    readable = false
+  }
+  let lost = false
+  if (readable) {
+    lost = remembered !== null && stored === undefined
+    const marker = stored ?? remembered ?? crypto.randomUUID()
+    const kept = await keepMarker(marker, stored)
+    atRisk = atRisk || !kept
+  } else {
+    // A database that can't be read says nothing about what it held
     atRisk = true
   }
-  localStorage.setItem(MARKER_KEY, marker)
 
   return { persisted, atRisk, lost }
+}
+
+// Stores the marker in both places, or in neither: remembering one the
+// database doesn't hold would report the database deleted at the next start
+async function keepMarker(
+  marker: string,
+  stored: string | undefined
+): Promise<boolean> {
+  try {
+    if (stored !== marker) await setStorageMarker(marker)
+    localStorage.setItem(MARKER_KEY, marker)
+    return true
+  } catch {
+    localStorage.removeItem(MARKER_KEY)
+    return false
+  }
 }
