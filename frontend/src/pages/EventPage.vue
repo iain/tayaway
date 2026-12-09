@@ -317,9 +317,13 @@ async function commitEdit(): Promise<void> {
   // doc/attendances.md phase 6): attendances revert to pending
   // transactionally and broadcast per row — the modal above is only the
   // user's confirmation.
+  const saving = editField.value
   await eventsStore.updateEvent(eventId.value, data)
   showRsvpWarning.value = false
-  editField.value = null
+  // On a slow connection the user may have opened another field meanwhile
+  if (editField.value === saving) {
+    editField.value = null
+  }
 }
 
 function handleDownloadIcs(): void {
