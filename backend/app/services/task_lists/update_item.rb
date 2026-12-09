@@ -20,6 +20,7 @@ module TaskLists
             .bind { |(task_list, item)| validate_belongs_to_list(item, task_list).fmap { [task_list, item] } }
             .bind { |(task_list, item)| TaskItemPolicy.enforce(:edit, item, membership: membership).fmap { [task_list, item] } }
             .bind { |(task_list, item)| resolve_target_list(task_list, new_task_list_id).fmap { |target| [task_list, item, target] } }
+            .bind { |(task_list, item, target)| validate_move(item, target, position).fmap { [task_list, item, target] } }
             .bind { |(task_list, item, target)| validate_length(content, max: ValidationLimits::MEDIUM_TEXT, field: "Content").fmap { [task_list, item, target] } }
             .bind { |(task_list, item, target)| update_item(task_list, item, target, content, completed, position, membership) }
         end
@@ -40,6 +41,16 @@ module TaskLists
         end
 
         Success(target)
+      end
+
+      # SYNC-G-501: an item's list and position are a group that changes
+      # together; a position from the old list means nothing in the new one
+      def validate_move(item, target_list, position)
+        if target_list.id != item.task_list_id && position.nil?
+          Failure(ServiceError.validation("A moved item needs a position in its new list"))
+        else
+          Success()
+        end
       end
 
       def update_item(source_list, item, target_list, content, completed, position, membership)

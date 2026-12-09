@@ -90,4 +90,34 @@ RSpec.describe TaskLists::UpdateItem do
     updated_item = result.value![:objects].find { |o| o[:objectType] == "taskItem" && o[:id] == item[:id] }
     expect(updated_item[:content]).to eq("New content")
   end
+
+  describe "[SYNC-G-501] moving an item, whose list and position change together" do
+    let(:workspace) { TestFactories.workspace }
+    let(:user) { TestFactories.user }
+    let(:membership) do
+      WorkspaceMembership.find(TestFactories.workspace_membership(workspace: workspace, user: user)[:id])
+    end
+    let(:from) { TestFactories.task_list(workspace: workspace, user: user) }
+    let(:to) { TestFactories.task_list(workspace: workspace, user: user) }
+    let(:item) { TestFactories.task_item(task_list: from, user: user, position: 1.0) }
+
+    it "moves the item to the other list at the position it was given" do
+      result = described_class.call(task_list_id: from[:id], task_item_id: item[:id], membership: membership,
+                                    new_task_list_id: to[:id], position: 7.5
+      )
+
+      expect(result.success?).to be true
+      row = DB[:task_items].where(id: item[:id]).first
+      expect([row[:task_list_id], row[:position]]).to eq([to[:id], 7.5])
+    end
+
+    it "refuses a move without a position, which would keep the old list's" do
+      result = described_class.call(task_list_id: from[:id], task_item_id: item[:id], membership: membership,
+                                    new_task_list_id: to[:id]
+      )
+
+      expect(result.failure.message).to eq("A moved item needs a position in its new list")
+      expect(DB[:task_items].where(id: item[:id]).get(:task_list_id)).to eq(from[:id])
+    end
+  end
 end

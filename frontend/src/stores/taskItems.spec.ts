@@ -249,6 +249,21 @@ describe('taskItems store', () => {
       expect(listDuringCall).toBe('list-2')
     })
 
+    it("[SYNC-G-404] [SYNC-G-501] sends a move by the item's ID, with its new list and a position value together, never an index", async () => {
+      const pool = useObjectPoolStore()
+      pool.importObjects([makeTaskItem({ taskListId: 'list-1' })], {
+        scope: Scope.workspace('test'),
+      })
+      const store = useTaskItemsStore()
+      enqueueMock.mockClear()
+
+      await store.repositionItem('list-1', 'item-1', 500, 1000, 'list-2')
+
+      const [method, path, body] = enqueueMock.mock.calls[0]!
+      expect([method, path]).toEqual(['PUT', '/task-lists/list-1/items/item-1'])
+      expect(body).toEqual({ position: 750, task_list_id: 'list-2' })
+    })
+
     it('does not change taskListId when staying in same list', async () => {
       const pool = useObjectPoolStore()
       pool.importObjects([makeTaskItem({ taskListId: 'list-1' })], {

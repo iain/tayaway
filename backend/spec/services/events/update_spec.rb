@@ -83,7 +83,7 @@ RSpec.describe Events::Update do
     expect(updated_event[:endDate]).to eq("2026-04-05")
   end
 
-  it "returns failure when only one date is provided" do
+  it "[SYNC-G-501] returns failure when only one date is provided" do
     user = TestFactories.user
     membership = membership_for(user)
     event = TestFactories.event(workspace: workspace, user: user)
@@ -197,6 +197,27 @@ RSpec.describe Events::Update do
     expect(updated_event[:locationName]).to eq("Somewhere Nice")
     expect(updated_event[:latitude]).to be_nil
     expect(updated_event[:longitude]).to be_nil
+  end
+
+  it "[SYNC-G-501] drops the old coordinates when the place changes without new ones" do
+    user = TestFactories.user
+    membership = membership_for(user)
+    event = TestFactories.event(workspace: workspace, user: user)
+    described_class.call(event_id: event[:id], membership: membership, name: "Event", description: nil,
+                         location_name: "Amsterdam", latitude: 52.37, longitude: 4.89
+    )
+
+    result = described_class.call(
+      event_id: event[:id],
+      membership: membership,
+      name: "Event",
+      description: nil,
+      location_name: "Somewhere Else"
+    )
+
+    updated_event = result.value![:objects].find { |o| o[:objectType] == "event" }
+    expect([updated_event[:locationName], updated_event[:latitude], updated_event[:longitude]])
+      .to eq(["Somewhere Else", nil, nil])
   end
 
   it "sets location_name with coordinates" do
