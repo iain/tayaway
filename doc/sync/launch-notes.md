@@ -8,7 +8,7 @@ Nothing of this PR has been deployed. It ships as one deploy: maintenance mode, 
 
 ## Now
 
-Step 5, the coverage sweep. State on 2026-12-09: every scenario has a Playwright test, each proven by a hand-made break, except S-014 and S-028 (Not met by decision). The sweep has found and fixed the bugs under Findings. Now: point 2 (a property) for the Probed guarantees, starting with G-303, where the history simulation gains another device deleting lists. Then the rest of Left: mutation reruns on the files changed today, the final runs, the PR description.
+Step 5, the coverage sweep. State on 2026-12-09: every scenario has a Playwright test except S-014 and S-028 (Not met by decision). Full `mise run ci` ran once today with two failures, the passkey and session lists, which the online-only gating decision fixed. The simulation suite passes with its new steps: another device deleting lists, checks started mid-history, a megabyte first load. Running now: full Stryker and evilution runs. Next: rerun full CI, refresh `sync:coverage`, then the Probed guarantees one at a time (Left), then the PR description.
 
 ## Plan
 
