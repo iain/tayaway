@@ -66,7 +66,7 @@ function delayedChannel(profile: Impairment, random: () => number): (send: () =>
   }
 }
 
-async function impair(context: BrowserContext, profile: Impairment, seed: number): Promise<void> {
+export async function impair(context: BrowserContext, profile: Impairment, seed: number): Promise<void> {
   const random = generator(seed)
   // route.fetch() sends from outside the browser, past the context's
   // offline switch, so the impairment keeps track of it itself
