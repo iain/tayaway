@@ -138,7 +138,12 @@ const STALE_REPLAY: Step[] = [
 const CORRUPTIONS = ['alter', 'lose', 'invent'] as const
 type Corruption = { kind: (typeof CORRUPTIONS)[number]; pick: number }
 
-type DivergentStep = Step | { kind: 'corrupt'; corruption: Corruption }
+type DivergentStep =
+  | Step
+  | { kind: 'corrupt'; corruption: Corruption }
+  // A check started amid everything else, so what is lost, delivered again
+  // or cut off by a crash includes the check and the reset it starts
+  | { kind: 'verify' }
 
 const divergentStepArb: fc.Arbitrary<DivergentStep> = fc.oneof(
   { weight: 6, arbitrary: stepArb },
@@ -151,7 +156,8 @@ const divergentStepArb: fc.Arbitrary<DivergentStep> = fc.oneof(
         pick: pickArb,
       }),
     }),
-  }
+  },
+  { weight: 1, arbitrary: fc.constant({ kind: 'verify' as const }) }
 )
 
 // A later version of a list replaces an altered copy, and a later message
@@ -440,6 +446,8 @@ describe('generated reads against the real server', () => {
               debug(`step ${JSON.stringify(step)}`)
               if (step.kind === 'corrupt') {
                 corrupt(client, scope, step.corruption)
+              } else if (step.kind === 'verify') {
+                client.run(() => void client.app.websocket.verifyWorkspace())
               } else {
                 await runStep(client, workspaceId, history, step)
               }
