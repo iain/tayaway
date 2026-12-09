@@ -22,6 +22,9 @@ describe('sync health reports', () => {
     await client.transport.deliverAll()
 
     const secret = 'x'.repeat(5_000) + 'secret'
+    // Storing the change can outlast the transport's quiet window, so
+    // deliver until it has been answered
+    let settled = false
     void client
       .run(() =>
         client.app.commandQueue.enqueue('PUT', `/task-lists/${id}`, {
@@ -29,7 +32,10 @@ describe('sync health reports', () => {
         })
       )
       .catch(() => {})
-    await client.transport.deliverAll()
+      .finally(() => (settled = true))
+    while (!settled) {
+      await client.transport.deliverAll()
+    }
     expect(client.app.commandQueue.rejections).toHaveLength(1)
     const { flushSyncReports } = await import('@/api/syncReporter')
     void client.run(() => flushSyncReports(undefined))
