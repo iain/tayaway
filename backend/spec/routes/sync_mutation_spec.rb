@@ -81,6 +81,26 @@ RSpec.describe "Sync mutation numbers" do
     expect(Expenses::OnAdded).to have_received(:call).once
   end
 
+  it "[SYNC-G-109] keeps no side effect of a mutation that rolls back" do
+    attendee = TestFactories.user
+    TestFactories.attendance(event: event, user: user)
+    TestFactories.attendance(event: event, user: attendee)
+    DB[:user_notification_preferences].insert(user_id: attendee[:id], kind: "expense_added", channel: "email", enabled: true)
+    allow(APP_CONFIG).to receive(:test?).and_return(false)
+    allow(Expenses::Create).to receive(:call).and_wrap_original do |original, **args|
+      original.call(**args)
+      Dry::Monads::Failure(ServiceError.new(code: :unavailable, message: "Try again soon"))
+    end
+    expense = { event_id: event[:id], description: "Groceries", amount: 10,
+                start_date: Date.today.iso8601, end_date: Date.today.iso8601 }.to_json
+
+    post "/api/expenses", expense, headers.merge("HTTP_SYNC_CLIENT_ID" => client_id, "HTTP_SYNC_MUTATION_ID" => "1")
+
+    expect(last_response.status).to eq(500)
+    expect(DB[:async_jobs].count).to eq(0)
+    expect(DB[:notifications].where(user_id: attendee[:id]).count).to eq(0)
+  end
+
   it "[SYNC-G-109] runs a mutation's side effects once when a resend arrives while it runs", :committed do
     rename("First", mutation_id: 1)
     TestFactories.attendance(event: event, user: user)
