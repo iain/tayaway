@@ -23,7 +23,9 @@ export interface CommandEnqueuer {
     // destroy supply theirs. Such callers show their change in onStored,
     // as create, update and destroy do (SYNC-G-101)
     optimistic?: OptimisticRef | OptimisticRef[],
-    queueOptions?: { onStored?: () => void }
+    // contested: the change can be refused for someone else's change to
+    // another object, so it shows as not certain until confirmed (SYNC-G-508)
+    queueOptions?: { onStored?: () => void; contested?: boolean }
   ): Promise<ApiResponse<T>>
 }
 
@@ -35,8 +37,11 @@ function withOptimistic(
   onStored: () => void
 ): CommandEnqueuer {
   return {
-    enqueue: (method, path, body) =>
-      queue.enqueue(method, path, body, optimistic, { onStored }),
+    enqueue: (method, path, body, _optimistic, queueOptions) =>
+      queue.enqueue(method, path, body, optimistic, {
+        contested: queueOptions?.contested,
+        onStored,
+      }),
   }
 }
 

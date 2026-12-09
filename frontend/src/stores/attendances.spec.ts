@@ -20,6 +20,7 @@ let enqueueImpl: (
 ) => Promise<ApiResponse<unknown>> = async () => okResponse({ objects: [] })
 
 const enqueueSpy = vi.fn()
+const queueOptionsSpy = vi.fn()
 
 vi.mock('@/stores/commandQueue', async () => {
   const actual = await vi.importActual<typeof import('@/stores/commandQueue')>(
@@ -32,6 +33,7 @@ vi.mock('@/stores/commandQueue', async () => {
       enqueue: vi.fn().mockImplementation((method, path, body, ...rest) => {
         ;(rest[1] as { onStored?: () => void } | undefined)?.onStored?.()
         enqueueSpy(method, path, body)
+        queueOptionsSpy(rest[1])
         return enqueueImpl(method, path, body)
       }),
     }),
@@ -49,6 +51,7 @@ describe('attendances store', () => {
     useWorkspaceStore().initialize(['test'])
     enqueueImpl = async () => okResponse({ objects: [] })
     enqueueSpy.mockClear()
+    queueOptionsSpy.mockClear()
   })
 
   function seed(...objects: ObjectTypeMap[keyof ObjectTypeMap][]) {
@@ -56,6 +59,41 @@ describe('attendances store', () => {
       scope: Scope.workspace('test'),
     })
   }
+
+  // A guest may go only while their host doesn't decline, and a member may
+  // decline only while no guest of theirs goes: both can be refused for
+  // someone else's change
+  describe('[SYNC-G-508] changes that depend on other people', () => {
+    function contested(): boolean {
+      return queueOptionsSpy.mock.calls.at(-1)?.[0]?.contested === true
+    }
+
+    it('queues a guest going as not certain', async () => {
+      await useAttendancesStore().upsertGuestAttendance('evt-1', 'test', {
+        name: 'Sam',
+      })
+
+      expect(contested()).toBe(true)
+    })
+
+    it("queues a member's decline as not certain", async () => {
+      await useAttendancesStore().submitMemberAttendance('evt-1', 'declined')
+
+      expect(contested()).toBe(true)
+    })
+
+    it("queues a member going, and a guest's decline, as plain changes", async () => {
+      const store = useAttendancesStore()
+      await store.submitMemberAttendance('evt-1', 'going')
+      expect(contested()).toBe(false)
+
+      await store.upsertGuestAttendance('evt-1', 'test', {
+        name: 'Sam',
+        status: 'declined',
+      })
+      expect(contested()).toBe(false)
+    })
+  })
 
   describe('submitMemberAttendance', () => {
     it('creates a temp going attendance for the actor optimistically', async () => {
