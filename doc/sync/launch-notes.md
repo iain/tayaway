@@ -70,6 +70,8 @@ Done since the last note (2026-12-09): the full evilution run without its cache 
 
 - **2026-12-09, a create with a taken id is refused.** The services' "idempotent replay" shortcuts (return the row already under the id) predate mutation numbers: a resend now gets its stored outcome before it reaches a service, so a taken id is never a replay. `ClientId.unused` refuses it with a 409, which the queue shows as a rejection. Alternatives: keep the shortcut but check the row is in the requester's workspace (keeps dead code that hides bugs), or give the new row another id (breaks the client's references to its own id).
 
+- **2026-12-09, the convergence bound is watched in production, not asserted in tests.** `OQ-6` sets live updates under 2 s at p95 and a typical catch-up under 5 s. A p95 needs real traffic; CI machines are slower and noisier than phones on a good connection, so a timing assertion would either flake or be set so loose it proves nothing. Tests assert that clients converge (within 30 s), and `SYNC-G-1101`'s `[SyncMetrics]` lines carry convergence lag for production. Alternative: a timing test with a CI-specific bound, rejected for the reasons above.
+
 ## Findings
 
 Findings go in [findings.md](findings.md); this list only points at the ones from the launch work.
