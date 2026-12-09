@@ -23,6 +23,7 @@ spec_mappings:
   app/services/sync/pull.rb:
     - spec/services/sync/pull_spec.rb
     - spec/services/sync/pull_property_spec.rb
+    - spec/services/sync/pull_snapshot_spec.rb
   app/services/sync/change_log.rb:
     - spec/services/sync/change_log_spec.rb
     - spec/services/sync/pull_spec.rb
@@ -54,6 +55,7 @@ spec_mappings:
     - spec/services/sync/workspace_sync_spec.rb
   app/services/sync/prioritize.rb:
     - spec/services/sync/prioritize_spec.rb
+    - spec/services/sync/prioritize_property_spec.rb
     - spec/websocket/pull_delivery_spec.rb
   app/services/client_id.rb:
     - spec/services/task_lists/create_spec.rb

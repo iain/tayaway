@@ -56,7 +56,6 @@ module Sync
 
       def read(scope, cursor, membership, requester, now, verify)
         DB[:sync_scopes].insert_conflict.insert(scope: scope)
-        # evilution:equivalent: the snapshot matters only against concurrent commits
         DB.transaction(isolation: :repeatable) do
           state = DB[:sync_scopes].where(scope: scope).first
           fields = Cursor.decode(cursor)
