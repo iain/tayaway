@@ -89,3 +89,40 @@ export async function storedText(page: Page): Promise<string> {
     return parts.join('\n')
   })
 }
+
+export async function renameEvent(page: Page, to: string): Promise<void> {
+  await page.getByTestId('edit-name-button').locator('..').hover()
+  await page.getByTestId('edit-name-button').click()
+  const input = page.getByTestId('edit-name-input')
+  await input.fill(to)
+  await input.press('Enter')
+  await expect(page.getByTestId('event-name')).toHaveText(to)
+}
+
+// Dates as `futureCalendarDate` gives them
+export async function setEventDates(
+  page: Page,
+  start: { iso: string; monthLabel: string },
+  end: { iso: string }
+): Promise<void> {
+  await page.getByTestId('edit-dates-button').locator('..').hover()
+  await page.getByTestId('edit-dates-button').click()
+  const dialog = page.getByRole('dialog')
+  while (!(await dialog.getByText(start.monthLabel).isVisible())) {
+    await dialog.getByRole('button', { name: /next/i }).click()
+  }
+  await page.getByTestId(`calendar-day-${start.iso}`).first().click()
+  await page.getByTestId(`calendar-day-${end.iso}`).first().click()
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(dialog).not.toBeVisible()
+}
+
+// Gives a member the admin role, as the workspace's owner would
+export async function makeAdmin(owner: APIRequestContext, workspaceId: string, userId: string): Promise<void> {
+  const members = await owner.get(`${API_BASE}/api/members?workspace_id=${workspaceId}`)
+  expect(members.ok()).toBe(true)
+  const body = (await members.json()) as { objects: { id: string; userId: string }[] }
+  const membership = body.objects.find((object) => object.userId === userId)
+  const changed = await owner.put(`${API_BASE}/api/members/${membership?.id}`, { data: { role: 'admin' } })
+  expect(changed.ok()).toBe(true)
+}
