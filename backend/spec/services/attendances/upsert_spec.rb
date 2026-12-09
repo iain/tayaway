@@ -601,6 +601,30 @@ RSpec.describe Attendances::Upsert do
       expect(DB[:attendances].where(event_id: event[:id], guest_id: guest_row[:id]).get(:status)).to eq("pending")
     end
 
+    it "[SYNC-G-506] keeps the host this guest has at this event, whatever other events and guests have" do
+      set_event_dates
+      host = TestFactories.user
+      host_membership = membership_for(host)
+      other = TestFactories.user
+      other_membership = membership_for(other)
+      guest_row = TestFactories.guest(workspace: workspace, created_by: host)
+      other_guest = TestFactories.guest(workspace: workspace, created_by: other)
+      # The rows that would mislead a lookup missing either condition come first
+      later = TestFactories.event(workspace: workspace, user: user)
+      DB[:events].where(id: later[:id]).update(start_date: Date.today, end_date: Date.today + 7)
+      upsert(event_id: later[:id], guest_id: guest_row[:id], status: "pending", membership: other_membership,
+             host_user_id: other[:id]
+      )
+      upsert(guest_id: other_guest[:id], status: "pending", membership: other_membership, host_user_id: other[:id])
+      upsert(guest_id: guest_row[:id], status: "pending", membership: host_membership, host_user_id: host[:id])
+      TestFactories.attendance(event: event, user: host, status: "declined")
+
+      result = upsert(guest_id: guest_row[:id], status: "going")
+
+      expect(result).to be_failure
+      expect(result.failure.message).to eq("The host is marked as not attending this event")
+    end
+
     it "requires an explicit host to be a workspace member" do
       set_event_dates
       guest_row = TestFactories.guest(workspace: workspace)

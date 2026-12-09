@@ -56,7 +56,7 @@ RSpec.describe Websocket::PullDelivery do
 
       first, second = socket.written.last(2)
       expect(first).not_to have_key(:requestId)
-      expect(second).to include(requestId: "r-1")
+      expect(second).to include(requestId: "r-1", complete: true)
     end
 
     it "names nothing when the pull didn't ask" do

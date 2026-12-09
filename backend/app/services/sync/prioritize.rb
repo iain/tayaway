@@ -20,36 +20,61 @@ module Sync
       # under it comes first too, so its pages are whole (SYNC-S-016,
       # SYNC-G-205)
       def split(message, focus_event_id:)
-        under_focus = under(message.fetch(:objects), focus_event_id)
-        core, rest = message.fetch(:objects).partition do |object|
-          CORE_TYPES.include?(object[:objectType]) || under_focus.include?(object[:id])
-        end
+        focus = focus_event_id&.to_s
+        under_focus = if focus.nil?
+                        Set.new
+                      else
+                        under(message.fetch(:objects), focus)
+                      end
+        core, rest = message.fetch(:objects).partition { |object| first?(object, under_focus) }
         first = message.merge(objects: core, to: nil, complete: false, completeTypes: CORE_TYPES,
-                              completeEventId: focus_event_id&.to_s
+                              completeEventId: focus
         )
         second = message.merge(objects: rest, reset: false, complete: true, completeTypes: nil)
         [first, second]
       end
 
+      # evilution:equivalent: nothing calls these from outside
       private
+
+      def first?(object, under_focus)
+        # evilution:equivalent: every serialized object has its type and id, so fetch finds the same
+        if CORE_TYPES.include?(object[:objectType])
+          true
+        else
+          # evilution:equivalent: every serialized object has its type and id, so fetch finds the same
+          under_focus.include?(object[:id])
+        end
+      end
 
       # The ids of every object that refers to the event, or to an object
       # that does, however deep: a vote through its date range, an
       # expense's participants through the expense
       def under(objects, event_id)
-        found = Set[event_id.to_s]
+        found = Set[event_id]
         loop do
+          # evilution:equivalent: every object has an id, so fetch finds the same, and filter is select
           more = objects.reject { |object| found.include?(object[:id]) }
                         .select { |object| refers_to_any?(object, found) }
           break if more.empty?
 
+          # evilution:equivalent: ids are strings, so flat_map and fetch find the same, and more isn't read again
           found.merge(more.map { |object| object[:id] })
         end
         found
       end
 
+      # Ids and the references to them are strings, so an unset reference
+      # (nil) refers to nothing
       def refers_to_any?(object, ids)
-        object.any? { |key, value| key.end_with?("Id") && !value.nil? && ids.include?(value.to_s) }
+        object.any? do |key, value|
+          if key.end_with?("Id")
+            ids.include?(value)
+          else
+            # evilution:equivalent: any? reads nil as false
+            false
+          end
+        end
       end
     end
   end

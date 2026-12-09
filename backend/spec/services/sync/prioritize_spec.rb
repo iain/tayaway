@@ -66,10 +66,19 @@ RSpec.describe Sync::Prioritize do
       expect(ids(described_class.split(message.merge(objects: unset), focus_event_id: "x").first)).to eq(%w[w m e n])
     end
 
+    it "goes by references alone, not by any field that happens to hold the event's id" do
+      noted = objects + [{ id: "s", objectType: "settlement", note: event_id }]
+
+      expect(ids(described_class.split(message.merge(objects: noted), focus_event_id: event_id).first))
+        .not_to include("s")
+    end
+
     it "takes the focus as the client sends it, whatever its type" do
       numbered = message.merge(objects: [{ id: "a", objectType: "attendance", eventId: "7" }])
 
-      expect(ids(described_class.split(numbered, focus_event_id: 7).first)).to eq(["a"])
+      first, = described_class.split(numbered, focus_event_id: 7)
+
+      expect([ids(first), first[:completeEventId]]).to eq([["a"], "7"])
     end
 
     it "leaves the message it was given as it was" do

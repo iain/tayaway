@@ -72,6 +72,7 @@ module Websocket
                   [Sync::Prioritize.complete(message)]
                 end
         if request_id
+          # evilution:equivalent: the part is replaced by its copy, so changing it in place does the same
           parts[-1] = parts.last.merge(requestId: request_id)
         end
         # evilution:equivalent: the block's value is unused, so map does the same
