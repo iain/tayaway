@@ -94,6 +94,7 @@ Findings go in [findings.md](findings.md); this list only points at the ones fro
 - Mutation testing: the full evilution run of 2026-12-09 (8,766 mutants) left 0 survivors. Its one timeout is `WRITE_CONCURRENCY = 0`, which hangs every socket write, so it was caught; its 7 unparseable mutants are evilution cutting the heredoc arguments in `compact_change_log.rb` into Ruby that doesn't parse, which no test can run. The full Stryker run without its incremental report left 1, killed. Both need rerunning on the files changed since (sign-out, task item move).
 - The other Playwright scenarios. S-020's tests (`sync-lost-responses.spec.ts`) carry the scenario only as a tag and intercept routes themselves, so the impaired project skips them; porting them to `e2e/fixtures.ts` would earn point 3.
 - Unexplained: with the queue's 404-on-DELETE rule widened to every method (a deliberate break), the S-004 scenario still reported its rejected edit, though the queue's unit test of that rule failed as expected. Some other path reports it; trace which before relying on either.
+- Unexplained: with `ChangeLog.changes_since` reading `seq < to` (a deliberate break that fails 11 change log specs), the S-012 scenario still converged, even with a last change to an object nothing else touched. Something else delivers the head row end to end; trace what before relying on the scenario for range bugs.
 - Full `mise run ci`, `mise run sync:coverage`, and the PR description from `git diff main...HEAD`.
 
 ## Deploy runbook
