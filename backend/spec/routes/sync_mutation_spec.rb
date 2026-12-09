@@ -81,6 +81,29 @@ RSpec.describe "Sync mutation numbers" do
     expect(Expenses::OnAdded).to have_received(:call).once
   end
 
+  it "[SYNC-G-109] runs a mutation's side effects once when a resend arrives while it runs", :committed do
+    rename("First", mutation_id: 1)
+    TestFactories.attendance(event: event, user: user)
+    allow(Expenses::OnAdded).to receive(:call) { Thread.current[:writer].pause }
+    expense = { event_id: event[:id], description: "Groceries", amount: 10,
+                start_date: Date.today.iso8601, end_date: Date.today.iso8601 }.to_json
+    env = headers.merge("HTTP_SYNC_CLIENT_ID" => client_id, "HTTP_SYNC_MUTATION_ID" => "2",
+                        "CONTENT_TYPE" => "application/json", input: expense
+    )
+    send_it = lambda do |writer|
+      Thread.current[:writer] = writer
+      Rack::MockRequest.new(app).post("/api/expenses", env)
+    end
+    interleaving = SyncInterleaving.new(original: send_it, resend: send_it)
+
+    interleaving.advance(:original)
+    interleaving.advance(:resend)
+    interleaving.finish
+
+    expect(Expenses::OnAdded).to have_received(:call).once
+    expect(DB[:expenses].where(description: "Groceries").count).to eq(1)
+  end
+
   # The client's row lock serialises a client's mutations: a resend that
   # arrives while the original still runs waits for it, then gets its outcome
   it "[SYNC-G-102] makes a resend wait for the original to finish", :committed do
