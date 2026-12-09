@@ -117,12 +117,17 @@ export async function setEventDates(
   await expect(dialog).not.toBeVisible()
 }
 
-// Gives a member the admin role, as the workspace's owner would
-export async function makeAdmin(owner: APIRequestContext, workspaceId: string, userId: string): Promise<void> {
+// Gives a member a role, as the workspace's owner would
+export async function setRole(
+  owner: APIRequestContext,
+  workspaceId: string,
+  userId: string,
+  role: 'admin' | 'member'
+): Promise<void> {
   const members = await owner.get(`${API_BASE}/api/members?workspace_id=${workspaceId}`)
   expect(members.ok()).toBe(true)
   const body = (await members.json()) as { objects: { id: string; userId: string }[] }
   const membership = body.objects.find((object) => object.userId === userId)
-  const changed = await owner.put(`${API_BASE}/api/members/${membership?.id}`, { data: { role: 'admin' } })
+  const changed = await owner.put(`${API_BASE}/api/members/${membership?.id}`, { data: { role } })
   expect(changed.ok()).toBe(true)
 }

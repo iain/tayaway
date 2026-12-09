@@ -1,6 +1,6 @@
 import { test, expect } from '../fixtures'
 import { PAGE_LOAD_TIMEOUT, createBareEvent, futureCalendarDate } from '../helpers'
-import { makeAdmin, renameEvent, setEventDates } from '../scenarios'
+import { renameEvent, setEventDates, setRole } from '../scenarios'
 
 test(
   '[SYNC-S-002] two people edit the same event offline: both end up with the same event, and the one whose title lost is told what it was',
@@ -8,7 +8,7 @@ test(
   async ({ twoClients }) => {
     test.slow()
     const { alice, bob, workspaceId } = twoClients
-    await makeAdmin(alice.api, workspaceId, bob.userId)
+    await setRole(alice.api, workspaceId, bob.userId, 'admin')
     const eventId = await createBareEvent(alice.api, 'Weekend away')
     const start = futureCalendarDate(3, 10)
     const end = futureCalendarDate(3, 14)
@@ -17,6 +17,8 @@ test(
     const bobPage = await bob.open(`/events/${eventId}`)
     await expect(alicePage.getByTestId('event-name')).toHaveText('Weekend away', { timeout: PAGE_LOAD_TIMEOUT })
     await expect(bobPage.getByTestId('event-name')).toHaveText('Weekend away', { timeout: PAGE_LOAD_TIMEOUT })
+    // Bob's app has heard he is an admin before he goes offline
+    await expect(bobPage.getByLabel('1 unread')).toBeVisible({ timeout: 30_000 })
     await alice.goOffline()
     await bob.goOffline()
 
