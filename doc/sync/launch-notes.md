@@ -81,6 +81,7 @@ Findings go in [findings.md](findings.md); this list only points at the ones fro
 - A slow event save closed the editor opened after it (S-002 scenario, impaired).
 - The sync panel could only be opened while something was pending (S-027 scenario).
 - A cache more than a week old, by the device's clock, was wiped at start (S-007 scenario).
+- A link to an event the device hadn't caught up with said "Event not found" (S-017 scenario).
 - The upgrade simulation ran nothing once `MIN_SUPPORTED_VERSION` reached 3: it only replays fixtures of supported older versions. Step 4 gives the protocol 2 fixture a new job.
 
 ## Open questions for the owner
