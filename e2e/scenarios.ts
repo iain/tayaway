@@ -64,3 +64,28 @@ export async function listsOnServer(api: APIRequestContext, workspaceId: string)
   const body = (await response.json()) as { objects: { objectType: string; name?: string }[] }
   return body.objects.filter((object) => object.objectType === 'taskList').map((list) => list.name ?? '')
 }
+
+// Every string the app stored on this device, from IndexedDB and localStorage
+export async function storedText(page: Page): Promise<string> {
+  return page.evaluate(async () => {
+    const parts: string[] = [JSON.stringify({ ...localStorage })]
+    for (const { name } of await indexedDB.databases()) {
+      if (!name) continue
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        const open = indexedDB.open(name)
+        open.onsuccess = () => resolve(open.result)
+        open.onerror = () => reject(open.error)
+      })
+      for (const store of db.objectStoreNames) {
+        const records = await new Promise<unknown[]>((resolve, reject) => {
+          const request = db.transaction(store).objectStore(store).getAll()
+          request.onsuccess = () => resolve(request.result)
+          request.onerror = () => reject(request.error)
+        })
+        parts.push(JSON.stringify(records))
+      }
+      db.close()
+    }
+    return parts.join('\n')
+  })
+}

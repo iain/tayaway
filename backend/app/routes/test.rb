@@ -65,6 +65,24 @@ class App
       end
     end
 
+    # POST /api/test/remove-member - Take a user out of a workspace. The
+    # product can't remove members yet; this is how scenario tests take
+    # access away (SYNC-S-005), as an operator would in the database.
+    r.is "remove-member" do
+      r.post do
+        user = User.find_by_email(r.params["email"]&.strip&.downcase)
+        membership = user && WorkspaceMembership.find_by_workspace_and_user(r.params["workspace_id"], user.id)
+        if membership
+          DB[:workspace_memberships].where(id: membership.id.to_s).delete
+          response.status = 204
+          nil
+        else
+          response.status = 404
+          { error: "Membership not found" }
+        end
+      end
+    end
+
     # PUT /api/test/workspace - Rename a workspace. Lets e2e tests give
     # workspaces distinguishable names when they need to assert on the
     # workspace selector UI.
