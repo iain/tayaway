@@ -54,7 +54,6 @@ class App
                    .first
 
         if inserted
-          Broadcaster.object_changed("member", membership_id)
           response.status = 201
           next { member_id: membership_id }
         end
@@ -133,7 +132,6 @@ class App
           next { error: "Workspace not found" }
         end
 
-        Broadcaster.object_changed("workspace", workspace_id)
         { ok: true }
       end
     end

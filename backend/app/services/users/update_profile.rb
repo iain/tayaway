@@ -206,11 +206,6 @@ module Users
           end
 
           DB[:users].where(id: user_id.to_s).update(update_data)
-
-          # Broadcast member changes to all workspaces the user belongs to
-          WorkspaceMembership.for_user(user_id).each do |m|
-            Broadcaster.object_changed("member", m.id)
-          end
         end
 
         APP_LOGGER.info { "[Users::UpdateProfile] User #{user_id} updated their profile" }

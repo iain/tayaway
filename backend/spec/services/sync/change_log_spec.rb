@@ -110,6 +110,19 @@ RSpec.describe Sync::ChangeLog do
       expect(changed).to contain_exactly("event", "expense")
     end
 
+    it "[SYNC-G-315] logs a user's member in every workspace when their own row changes, whoever changed it" do
+      other = TestFactories.workspace
+      elsewhere = TestFactories.workspace_membership(workspace: other, user: user)
+      after = { scope => head, "workspace:#{other[:id]}" => head("workspace:#{other[:id]}") }
+
+      DB[:users].where(id: user[:id]).update(name: "Renamed")
+
+      logged = after.map do |scope_name, from|
+        described_class.changes_since(scope: scope_name, after: from, to: head(scope_name)).map { |c| c[:object_id] }
+      end
+      expect(logged).to eq([[membership.id.to_s], [elsewhere[:id]]])
+    end
+
     it "logs notifications in the user's scope" do
       TestFactories.notification(user: user, workspace: workspace)
 
