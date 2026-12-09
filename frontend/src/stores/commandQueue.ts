@@ -1311,29 +1311,33 @@ const OLDEST_SENDABLE_PROTOCOL_VERSION = 3
 export const OLDER_VERSION_REASON =
   'Saved by an older version of the app and not sent. Send it again if you still want this change.'
 
-// The base travels in a header, whose line the server caps at 8 KB, so a
-// long value goes as its digest: of the text itself, or of the JSON of any
-// other value, such as a list (SyncOverwrites on the server)
-const LONGEST_BASE_VALUE = 64
+// The base travels URL-encoded in a header, whose line the server caps at
+// 8 KB, so a value longer than this once encoded goes as its digest: of the
+// text itself, or of the JSON of any other value, such as a list
+// (SyncOverwrites on the server)
+const LONGEST_ENCODED_BASE_VALUE = 128
 
 async function shortenedBase(
   base: Record<string, unknown>
 ): Promise<Record<string, unknown>> {
   const shortened: Record<string, unknown> = {}
   for (const [field, value] of Object.entries(base)) {
-    let text: string
-    if (typeof value === 'string') {
-      text = value
-    } else {
-      text = JSON.stringify(value) ?? ''
-    }
-    if (text.length > LONGEST_BASE_VALUE) {
-      shortened[field] = { sha256: await sha256Hex(text) }
+    const encoded = encodeURIComponent(JSON.stringify(value))
+    if (encoded.length > LONGEST_ENCODED_BASE_VALUE) {
+      shortened[field] = { sha256: await sha256Hex(digestedText(value)) }
     } else {
       shortened[field] = value
     }
   }
   return shortened
+}
+
+function digestedText(value: unknown): string {
+  if (typeof value === 'string') {
+    return value
+  } else {
+    return JSON.stringify(value)
+  }
 }
 
 async function sha256Hex(text: string): Promise<string> {

@@ -3756,7 +3756,8 @@ describe('commandQueue store — base values', () => {
 
   it('[SYNC-G-114] sends a value the user saw as it is, up to the digest cut-off', async () => {
     mockedApi.put.mockResolvedValueOnce(okResponse(null))
-    const longest = 'a'.repeat(64)
+    // With its quotes, each %22 once encoded, exactly at the cut-off
+    const longest = 'a'.repeat(122)
 
     await useCommandQueueStore().enqueue(
       'PUT',
@@ -3773,6 +3774,28 @@ describe('commandQueue store — base values', () => {
 
     expect(mockedApi.put.mock.calls[0]![2].syncBase.values).toEqual({
       description: longest,
+    })
+  })
+
+  it('[SYNC-G-114] sends a short value as its digest when it is long once encoded', async () => {
+    mockedApi.put.mockResolvedValueOnce(okResponse(null))
+    const accented = 'é'.repeat(30)
+
+    await useCommandQueueStore().enqueue(
+      'PUT',
+      '/api/events/evt-1',
+      { description: 'New' },
+      {
+        kind: 'update',
+        objectType: 'event',
+        objectId: 'evt-1',
+        pendingId: 'p-1',
+        base: { description: accented },
+      }
+    )
+
+    expect(mockedApi.put.mock.calls[0]![2].syncBase.values).toEqual({
+      description: { sha256: await sha256Hex(accented) },
     })
   })
 

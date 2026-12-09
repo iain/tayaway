@@ -64,8 +64,9 @@ type Step =
 const CHARACTERS = ['a', ' ', 'é', '€', '😀', '́']
 // The server's limit on a task list's name, in characters
 const NAME_LIMIT = 255
-// Base values longer than this many UTF-16 units travel as digests
-const LONGEST_BASE_VALUE = 64
+// Base values over 128 bytes once URL-encoded travel as digests; these
+// characters take 1 to 12 bytes each, so names of 4 to 40 cross it
+const AROUND_THE_CUT_OFF = { min: 4, max: 40 }
 
 function nameOf(min: number, max: number): fc.Arbitrary<string> {
   return fc
@@ -77,7 +78,7 @@ function nameOf(min: number, max: number): fc.Arbitrary<string> {
 const nameArb = fc
   .oneof(
     nameOf(1, 12),
-    nameOf(LONGEST_BASE_VALUE / 2 - 2, LONGEST_BASE_VALUE + 2),
+    nameOf(AROUND_THE_CUT_OFF.min, AROUND_THE_CUT_OFF.max),
     nameOf(NAME_LIMIT - 3, NAME_LIMIT)
   )
   .filter((name) => name.trim().length > 0)
