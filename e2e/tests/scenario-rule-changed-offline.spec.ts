@@ -30,5 +30,9 @@ test(
     await expect(panel).toContainText(
       "Changed event “Mountain weekend” couldn't be saved: Only whoever created this, or a workspace admin, can do that."
     )
+
+    // Nobody else ever sees the rejected change
+    const laptop = await alice.open(`/events/${eventId}`)
+    await expect(laptop.getByTestId('event-name')).toHaveText('Weekend away', { timeout: PAGE_LOAD_TIMEOUT })
   }
 )

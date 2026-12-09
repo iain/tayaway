@@ -2101,6 +2101,45 @@ describe('commandQueue store — retryable answers', () => {
     expect(pool.get('event', 'evt-1')?.name).toBe('Original')
   })
 
+  it('[SYNC-G-601] undoes a rejected change while the commands after it are still being sent', async () => {
+    const store = useCommandQueueStore()
+    const pool = useObjectPoolStore()
+    pool.importObjects(
+      [
+        makeEvent({ name: 'Original' }),
+        makeEvent({ id: 'evt-2', name: 'Other' }),
+      ],
+      { scope: Scope.workspace('ws-1') }
+    )
+    const pendingId = pool.addPending('event', 'evt-1', { name: 'Pending' })
+    const laterId = pool.addPending('event', 'evt-2', { name: 'Later' })
+    vi.mocked(getPendingCommands).mockResolvedValueOnce([
+      queuedRename(pendingId),
+      {
+        ...queuedRename(laterId),
+        id: 'cmd-b',
+        path: '/api/events/evt-2',
+        body: { name: 'Later' },
+        createdAt: 2,
+        optimistic: {
+          kind: 'update' as const,
+          objectType: 'event' as const,
+          objectId: 'evt-2',
+          pendingId: laterId,
+        },
+      },
+    ])
+    mockedApi.put
+      .mockRejectedValueOnce({ status: 422, message: 'No' })
+      .mockReturnValueOnce(new Promise(() => {}))
+
+    void store.processQueue()
+    await vi.waitFor(() => expect(mockedApi.put).toHaveBeenCalledTimes(2))
+
+    expect(pool.get('event', 'evt-1')?.name).toBe('Original')
+    expect(store.rejections.map((rejection) => rejection.id)).toEqual(['cmd-a'])
+  })
+
   it('[SYNC-G-104] keeps a change queued when the server is rate limiting', async () => {
     const pool = await replayRenameAnswered({ status: 429 })
 
