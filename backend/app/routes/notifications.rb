@@ -55,9 +55,9 @@ class App
     end
 
     r.on "read-all" do
-      # PUT /api/notifications/read-all - mark every unread notification read
+      # PUT /api/notifications/read-all - mark the notifications in `ids` read
       r.put do
-        result = Notifications::Inbox::MarkAllRead.call(user_id: user.id)
+        result = Notifications::Inbox::MarkAllRead.call(user_id: user.id, ids: Array(r.params["ids"]).map(&:to_s))
         handle_result(result)
       end
     end

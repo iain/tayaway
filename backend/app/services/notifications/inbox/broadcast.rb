@@ -2,15 +2,20 @@
 
 module Notifications
   module Inbox
-    # Internal helper: turn the array of `{ id: ... }` rows that MarkRead
-    # and MarkAllRead get back from the DB into per-row notify calls.
-    # Lives next to its callers because it's their shared shape, not a
-    # general-purpose broadcaster concern. The user-audience fanout
-    # happens in the Listener via NotificationSerializer.topics_for.
+    # Shared by MarkRead and MarkAllRead, for the `{ id: ... }` rows the DB
+    # gives back: each flipped row is announced, and the answer carries them
     module Broadcast
       class << self
         def fan_out(rows)
           rows.each { |row| Broadcaster.object_changed("notification", row[:id]) }
+        end
+
+        # The rows as they now are, for the answer: the client shows that
+        # copy until the change is confirmed
+        def as_pool(rows)
+          pool = PoolSerializer.new
+          pool.add(:notification, rows.filter_map { |row| Notification.find(row[:id]) })
+          { objects: pool.to_a }
         end
       end
     end

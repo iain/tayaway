@@ -48,12 +48,12 @@ class Notification < Data.define(:id, :user_id, :workspace_id, :kind, :data, :re
         .update(read_at: Sequel::CURRENT_TIMESTAMP, updated_at: Sequel::CURRENT_TIMESTAMP)
     end
 
-    # DB primitive: flips read_at on every unread row for this user and
+    # DB primitive: flips read_at on each of the given unread rows of this user and
     # returns the affected ids. Already-read rows aren't returned, so the
     # service can broadcast only the rows whose state actually moved.
-    def mark_all_read(user_id)
+    def mark_all_read(user_id, ids)
       DB[:notifications]
-        .where(user_id: user_id, read_at: nil)
+        .where(user_id: user_id, id: ids, read_at: nil)
         .returning(:id)
         .update(read_at: Sequel::CURRENT_TIMESTAMP, updated_at: Sequel::CURRENT_TIMESTAMP)
     end
