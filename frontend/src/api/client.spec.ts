@@ -56,7 +56,7 @@ function mockFetchResponse(
   return { jsonFn }
 }
 
-describe('DELETE 404 toast suppression', () => {
+describe('toast suppression for a DELETE of something gone', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     mockShowError.mockClear()
@@ -68,14 +68,14 @@ describe('DELETE 404 toast suppression', () => {
     vi.unstubAllGlobals()
   })
 
-  // A 404 on DELETE means the object is already gone server-side — the
-  // command queue treats it as success, so a "not found" toast would just
-  // confuse (and it fires before the queue can intervene).
-  it('does not toast a 404 on DELETE', async () => {
-    mockFetchResponse(404, { error: 'Task item not found' }, false)
+  // A 404 or 410 on DELETE means the object is already gone server-side —
+  // the command queue treats it as success, so a "not found" toast would
+  // just confuse (and it fires before the queue can intervene).
+  it.each([404, 410])('does not toast a %i on DELETE', async (status) => {
+    mockFetchResponse(status, { error: 'Task item not found' }, false)
 
     await expect(rawApi.delete('/task-items/x')).rejects.toMatchObject({
-      status: 404,
+      status,
     })
 
     expect(mockShowError).not.toHaveBeenCalled()

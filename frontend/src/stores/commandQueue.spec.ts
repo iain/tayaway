@@ -1027,37 +1027,41 @@ describe('commandQueue store', () => {
       ).rejects.toBeUndefined()
     })
 
-    it('[SYNC-G-303] treats a 404 on a DELETE replay as success — no rollback, no toast', async () => {
-      const store = useCommandQueueStore()
-      const pool = useObjectPoolStore()
-      vi.mocked(getPendingCommands).mockResolvedValueOnce([
-        {
-          id: 'cmd-a',
-          method: 'DELETE' as const,
-          path: '/api/task-items/x',
-          createdAt: 1,
-          optimistic: {
-            kind: 'destroy' as const,
-            removed: [
-              {
-                object: makeEvent({ name: 'Already gone' }),
-                scopes: [Scope.workspace('ws-1')],
-              },
-            ],
+    // 410: the server still records the deletion; 404: it never had it
+    it.each([404, 410])(
+      '[SYNC-G-303] treats a %i on a DELETE replay as success — no rollback, no toast',
+      async (status) => {
+        const store = useCommandQueueStore()
+        const pool = useObjectPoolStore()
+        vi.mocked(getPendingCommands).mockResolvedValueOnce([
+          {
+            id: 'cmd-a',
+            method: 'DELETE' as const,
+            path: '/api/task-items/x',
+            createdAt: 1,
+            optimistic: {
+              kind: 'destroy' as const,
+              removed: [
+                {
+                  object: makeEvent({ name: 'Already gone' }),
+                  scopes: [Scope.workspace('ws-1')],
+                },
+              ],
+            },
           },
-        },
-      ])
-      mockedApi.delete.mockRejectedValueOnce({
-        status: 404,
-        message: 'Task item not found',
-      })
+        ])
+        mockedApi.delete.mockRejectedValueOnce({
+          status,
+          message: 'Task item not found',
+        })
 
-      await store.processQueue()
+        await store.processQueue()
 
-      expect(pool.get('event', 'evt-1')).toBeUndefined()
-      expect(removeCommand).toHaveBeenCalledWith('cmd-a')
-      expect(notificationMocks.showError).not.toHaveBeenCalled()
-    })
+        expect(pool.get('event', 'evt-1')).toBeUndefined()
+        expect(removeCommand).toHaveBeenCalledWith('cmd-a')
+        expect(notificationMocks.showError).not.toHaveBeenCalled()
+      }
+    )
   })
 
   // A queued destroy already removed the object locally — imports (a

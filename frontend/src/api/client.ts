@@ -5,6 +5,7 @@ import { Scope } from '@/api/scope'
 import { handleSessionExpired } from '@/api/sessionExpired'
 import { handleUpdateRequired } from '@/api/updateRequired'
 import { PROTOCOL_VERSION } from '@/api/protocolVersion'
+import { deletesSomethingGone } from '@/api/deletesSomethingGone'
 
 export interface ApiResponse<T> {
   data: T
@@ -13,7 +14,6 @@ export interface ApiResponse<T> {
   // confirmation is a sync message for each that includes it
   syncScopes?: string[]
 }
-
 const DEFAULT_TIMEOUT_MS = 15_000
 const NO_CONTENT = 204
 
@@ -228,13 +228,12 @@ class RawApiClient {
         `API ${method} ${url} failed: ${response.status} ${error.message}`
       )
 
-      // A 404 on DELETE means the object is already gone server-side — the
-      // command queue treats that as success, so a "not found" toast here
-      // would contradict the outcome the user sees. A 426 stays quiet too:
-      // the update-required overlay is the messaging.
-      // A queued command the server asked to retry stays queued, so a
-      // failure toast would be wrong too.
-      const alreadyDeleted = method === 'DELETE' && response.status === 404
+      // The command queue treats a delete of something already gone as
+      // success, so a "not found" toast here would contradict the outcome
+      // the user sees. A 426 stays quiet too: the update-required overlay
+      // is the messaging. A queued command the server asked to retry stays
+      // queued, so a failure toast would be wrong too.
+      const alreadyDeleted = deletesSomethingGone(method, response.status)
       const queued = options?.syncMutation !== undefined
       const queuedForRetry = queued && retryAfterMs !== undefined
       if (

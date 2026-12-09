@@ -6,6 +6,7 @@ import {
   type MutationOptions,
   type SyncMutationHeaders,
 } from '@/api/client'
+import { deletesSomethingGone } from '@/api/deletesSomethingGone'
 import { processPoolResponse } from '@/api/processPoolResponse'
 import { Scope } from '@/api/scope'
 import {
@@ -1348,15 +1349,13 @@ async function executeRequest<T>(
             ? await rawApi.patch<T>(path, body, opts)
             : await rawApi.delete<T>(path, opts)
   } catch (e) {
-    // A 404 on DELETE means the object is already gone server-side —
-    // deleted by another device/user, or a local-only zombie that never
-    // existed there. That's the outcome the delete wanted, so treat it as
-    // success: failing instead would restore/roll back the optimistic
-    // removal and resurrect an object the user can never get rid of.
-    // There is no response body to hydrate the pool from; the optimistic
-    // removal already took care of the local state.
-    if (method === 'DELETE' && statusOf(e) === 404) {
-      return { data: null as T, status: 404 }
+    // Failing a delete of something already gone would roll back the
+    // optimistic removal and resurrect an object the user can never get
+    // rid of. There is no response body to hydrate the pool from; the
+    // optimistic removal already took care of the local state.
+    const status = statusOf(e)
+    if (deletesSomethingGone(method, status)) {
+      return { data: null as T, status }
     }
     throw e
   }
