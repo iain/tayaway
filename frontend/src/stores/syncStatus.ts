@@ -209,6 +209,9 @@ export const useSyncStatusStore = defineStore('syncStatus', () => {
       hasSynced: socket.hasSynced,
       possiblyStale: socket.possiblyStale,
       storageAtRisk: storageAtRisk.value,
+      // SYNC-G-1104: the ids the server's logs, audit rows and change log
+      // carry, so an operator can follow a command from this report
+      clientId: socket.getClientId(),
       cursors: Object.fromEntries(socket.cursorEntries()),
       pending: queue.pendingList.map((c) => ({
         id: c.id,
@@ -217,6 +220,7 @@ export const useSyncStatusStore = defineStore('syncStatus', () => {
         state: c.state,
         attempts: c.attempts,
         stuck: c.stuck,
+        mutationId: c.mutationId,
       })),
       awaitingConfirmation: queue.awaitingCount,
       rejections: queue.rejections.map((r) => ({
@@ -225,6 +229,7 @@ export const useSyncStatusStore = defineStore('syncStatus', () => {
         path: r.path,
         reason: r.reason,
         rejectedAt: r.rejectedAt,
+        mutationId: r.mutationId,
       })),
       problems: socket.syncProblems,
     }

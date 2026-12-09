@@ -47,7 +47,7 @@ RSpec.describe "Request context wiring" do
       }.merge(extra)
     end
 
-    it "stamps the audit row with the request_id from X-Request-ID and the queued command's mutation" do
+    it "[SYNC-G-1104] stamps the audit row with the request_id from X-Request-ID and the queued command's mutation" do
       client_id = SecureRandom.uuid
       post "/api/events",
            { workspace_id: workspace[:id], name: "Stamped" }.to_json,

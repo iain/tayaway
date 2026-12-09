@@ -317,6 +317,8 @@ export interface PendingSummary {
   held: boolean
   // Not certain until confirmed (SYNC-G-508)
   contested: boolean
+  // Its number once sent, for tracing it on the server (SYNC-G-1104)
+  mutationId?: number
   // The object it changes, when it has a rollback linkage
   objectType?: string
   objectId?: string
@@ -412,6 +414,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
         attempts: attempts.get(row.id)?.count ?? 0,
         stuck: isStuck(row.id),
         held: isHeld(row),
+        mutationId: row.mutationId,
       }
     })
   }
@@ -435,6 +438,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       path: string
       body?: unknown
       optimistic?: OptimisticRef | OptimisticRef[]
+      mutationId?: number
     },
     error: unknown
   ): Promise<void> {
@@ -450,6 +454,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       body: command.body,
       objectType: target?.objectType,
       objectId: target?.objectId,
+      mutationId: command.mutationId,
       rejectedAt: Date.now(),
     }
     rejections.value = [...rejections.value, rejection]

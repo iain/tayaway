@@ -94,6 +94,8 @@ export interface Rejection {
   body?: unknown
   objectType?: string
   objectId?: string
+  // The rejected command's number, if it was sent (SYNC-G-1104)
+  mutationId?: number
   rejectedAt: number
 }
 

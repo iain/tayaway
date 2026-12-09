@@ -57,7 +57,7 @@ RSpec.describe Sync::Pull do
     expect(object_ids(pull(cursor), "taskList")).to eq([list[:id].to_s])
   end
 
-  it "[SYNC-G-403] lists the requesting client's mutations the message includes" do
+  it "[SYNC-G-403] [SYNC-G-1104] lists the requesting client's mutations the message includes" do
     cursor = pull(nil)[:to]
     client_id = SecureRandom.uuid
     DB.run("SET LOCAL sync.client_id = '#{client_id}'")

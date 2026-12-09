@@ -3332,6 +3332,32 @@ describe('commandQueue store — observable state', () => {
     ])
   })
 
+  it('[SYNC-G-1104] lists a sent command with its number', async () => {
+    const store = useCommandQueueStore()
+    vi.mocked(getPendingCommands).mockResolvedValue([
+      { ...queued('a'), clientId: 'client-1', mutationId: 3 },
+    ])
+
+    await store.refreshPending()
+
+    expect(store.pendingList[0]).toMatchObject({ id: 'a', mutationId: 3 })
+  })
+
+  it('[SYNC-G-1104] keeps the number of a command the server rejects', async () => {
+    const store = useCommandQueueStore()
+    websocketMocks.state = 'authenticated'
+    mockedApi.put.mockRejectedValueOnce({ status: 422, message: 'No' })
+    vi.mocked(getPendingCommands).mockResolvedValue([
+      { ...queued('a'), clientId: 'client-1', mutationId: 3 },
+    ])
+
+    await store.processQueue()
+
+    expect(store.rejections).toEqual([
+      expect.objectContaining({ id: 'a', mutationId: 3 }),
+    ])
+  })
+
   it('[SYNC-G-110] marks a command stuck after repeated temporary failures, and keeps it', async () => {
     const store = useCommandQueueStore()
     vi.mocked(getPendingCommands).mockResolvedValue([queued('a')])

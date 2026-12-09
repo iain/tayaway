@@ -236,6 +236,10 @@ export const useWebSocketStore = defineStore('websocket', () => {
       .filter((object) => object.objectType !== 'notification')
   }
 
+  function getClientId(): string | null {
+    return clientId
+  }
+
   function setClientId(id: string): void {
     if (id !== clientId) {
       clientId = id
@@ -1028,6 +1032,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     cursorEntries,
     restoreCursor,
     serverScopeOf,
+    getClientId,
     setClientId,
     follows,
     pullScope: (scope: string) => pull(scope),

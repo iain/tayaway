@@ -1016,6 +1016,14 @@ describe('useWebSocketStore — pulling scopes', () => {
     })
   })
 
+  it('[SYNC-G-1104] tells which client it is, for diagnostics', () => {
+    expect(store.getClientId()).toBeNull()
+
+    store.setClientId('client-1')
+
+    expect(store.getClientId()).toBe('client-1')
+  })
+
   it('[SYNC-G-403] reports what each applied message confirmed', async () => {
     const { onSyncApplied } = await import('@/api/syncEvents')
     const seen: unknown[] = []

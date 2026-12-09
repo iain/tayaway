@@ -12,6 +12,7 @@ const ws = vi.hoisted(() => ({
   reconnect: vi.fn(),
   rebuildFromServer: vi.fn(),
   cursorEntries: vi.fn(() => [['workspace:ws-1', 'cursor-1']]),
+  getClientId: vi.fn(() => 'client-1' as string | null),
   syncProblems: [] as unknown[],
   caughtUpScopes: ['workspace:ws-1', 'personal'] as string[],
   gitSha: 'abc123' as string | null,
@@ -388,8 +389,8 @@ describe('syncStatus store', () => {
     })
   })
 
-  describe('[SYNC-G-806] diagnostics', () => {
-    it('describes the sync state without the content of changes', () => {
+  describe('[SYNC-G-806] [SYNC-G-1104] diagnostics', () => {
+    it('describes the sync state, with the ids that trace each command, without the content of changes', () => {
       const status = useSyncStatusStore()
       useCommandQueueStore().pendingList = [
         {
@@ -401,11 +402,13 @@ describe('syncStatus store', () => {
           attempts: 2,
           stuck: false,
           held: false,
+          mutationId: 7,
         },
       ]
       useCommandQueueStore().rejections = [
         {
           id: 'r',
+          mutationId: 5,
           label: 'expense',
           reason: 'Too large',
           method: 'POST',
@@ -421,8 +424,17 @@ describe('syncStatus store', () => {
         connection: 'connected',
         gitSha: 'abc123',
         cursors: { 'workspace:ws-1': 'cursor-1' },
-        pending: [{ id: 'a', method: 'PUT', state: 'queued', attempts: 2 }],
-        rejections: [{ id: 'r', reason: 'Too large' }],
+        clientId: 'client-1',
+        pending: [
+          {
+            id: 'a',
+            method: 'PUT',
+            state: 'queued',
+            attempts: 2,
+            mutationId: 7,
+          },
+        ],
+        rejections: [{ id: 'r', reason: 'Too large', mutationId: 5 }],
       })
       expect(JSON.stringify(snapshot)).not.toContain('secret')
     })
