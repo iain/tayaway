@@ -3372,6 +3372,24 @@ describe('commandQueue store — observable state', () => {
     ])
   })
 
+  it('[SYNC-G-1003] lists a change made while the queue drains at once', async () => {
+    const store = useCommandQueueStore()
+    vi.mocked(getPendingCommands).mockResolvedValue([queued('a')])
+    vi.mocked(dbCount).mockResolvedValue(1)
+    mockedApi.put.mockImplementationOnce(() => new Promise(() => {}))
+    void store.processQueue()
+    await vi.waitFor(() => expect(mockedApi.put).toHaveBeenCalledOnce())
+
+    vi.mocked(getPendingCommands).mockResolvedValue([queued('a'), queued('b')])
+    await expect(store.enqueue('PUT', '/api/events/b', {})).rejects.toThrow(
+      CommandQueuedError
+    )
+
+    await vi.waitFor(() =>
+      expect(store.pendingList.map((summary) => summary.id)).toEqual(['a', 'b'])
+    )
+  })
+
   it('[SYNC-G-1104] lists a sent command with its number', async () => {
     const store = useCommandQueueStore()
     vi.mocked(getPendingCommands).mockResolvedValue([
@@ -4351,29 +4369,6 @@ describe('commandQueue store — draining', () => {
     expect(store.rejections).toEqual([])
   })
 
-  // A drain asked for again while it runs makes a second pass. A retry
-  // armed by the first pass's connection failure would only meet the same
-  // answer as the second pass's 401 or 426.
-  it.each([401, 426])(
-    'arms no retry after a %i, even when an earlier pass failed to connect',
-    async (status) => {
-      const store = useCommandQueueStore()
-      vi.mocked(getPendingCommands).mockResolvedValue([queued('a')])
-      vi.mocked(dbCount).mockResolvedValue(1)
-      mockedApi.put
-        .mockImplementationOnce(async () => {
-          void store.processQueue()
-          throw new TypeError('Failed to fetch')
-        })
-        .mockRejectedValueOnce({ status })
-
-      await store.processQueue()
-
-      expect(mockedApi.put).toHaveBeenCalledTimes(2)
-      expect(store.retryScheduled).toBe(false)
-    }
-  )
-
   it('[SYNC-G-401] drains what another tab queued only after the change in flight returns', async () => {
     const store = useCommandQueueStore()
     let answerDirect!: (value: ApiResponse<unknown>) => void
@@ -4740,6 +4735,32 @@ describe('commandQueue store — more of the queue', () => {
     expect(sends()).toBe(3)
     await vi.advanceTimersByTimeAsync(20)
     expect(sends()).toBe(4)
+  })
+
+  it('[SYNC-G-1108] waits out the backoff after a failed replay, even when a change arrived while it was out', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(Math, 'random').mockReturnValue(0.999)
+    const store = useCommandQueueStore()
+    const path = '/api/events/during'
+    vi.mocked(getPendingCommands).mockResolvedValue([queued('a', { path })])
+    vi.mocked(dbCount).mockResolvedValue(1)
+    let fail: (reason: unknown) => void = () => {}
+    mockedApi.put.mockImplementationOnce(
+      () => new Promise((_resolve, reject) => (fail = reject))
+    )
+    mockedApi.put.mockRejectedValue({ status: 503, message: 'Unavailable' })
+    const sends = () =>
+      mockedApi.put.mock.calls.filter((call) => call[0] === path).length
+    void store.processQueue()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sends()).toBe(1)
+
+    void store.processQueue()
+    fail({ status: 503, message: 'Unavailable' })
+    await vi.advanceTimersByTimeAsync(4_990)
+    expect(sends()).toBe(1)
+    await vi.advanceTimersByTimeAsync(10)
+    expect(sends()).toBe(2)
   })
 
   it('[SYNC-G-401] counts a held command as waiting to go out the moment its window closes', async () => {

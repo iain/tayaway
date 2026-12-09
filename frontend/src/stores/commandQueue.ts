@@ -919,6 +919,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     // A command in flight is still pending, so it counts here too.
     if (pendingCount.value - heldCount() > 1 || isProcessing.value) {
       void processQueue()
+      void refreshPending()
       throw new CommandQueuedError()
     }
 
@@ -1197,6 +1198,8 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       } while (
         retryRequested.value &&
         drainedIn === session &&
+        // A pass asked for meanwhile waits out the backoff (SYNC-G-1108)
+        !sawRetryableFailure &&
         !authFailed &&
         !updateRequiredFailed
       )
@@ -1235,7 +1238,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       if (pendingCount.value === 0) {
         // Fully drained — disarm any pending retry and reset the backoff
         clearRetry()
-      } else if (!authFailed && !updateRequiredFailed && sawRetryableFailure) {
+      } else if (sawRetryableFailure) {
         // A retryable failure left commands behind — make sure a retry is
         // armed; a no-op when the socket is down, since the reconnect
         // trigger covers that case.
