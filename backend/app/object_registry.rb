@@ -32,7 +32,7 @@ module ObjectRegistry
       @policy = policy
       @serializer_class = serializer_class
       @audience = audience
-      @merge_rules = MergeRules.validate!(MergeRules::DEFAULT.merge(merge))
+      @merge_rules = MergeRules.validate!(MergeRules::DEFAULT.merge(merge), minimum: ClientProtocol::MIN_SUPPORTED_VERSION)
     end
 
     def workspace_audience?

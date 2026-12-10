@@ -63,6 +63,12 @@ spec_mappings:
     - spec/services/chore_rosters/add_chore_spec.rb
     - spec/services/chore_rosters/create_assignment_spec.rb
     - spec/services/chore_rosters/create_spec.rb
+  app/services/task_lists/add_item.rb:
+    - spec/services/task_lists/add_item_spec.rb
+    - spec/routes/task_items_property_spec.rb
+  app/services/task_lists/update_item.rb:
+    - spec/services/task_lists/update_item_spec.rb
+    - spec/routes/task_items_property_spec.rb
   lib/sync_overwrites.rb:
     - spec/lib/sync_overwrites_spec.rb
     - spec/routes/sync_overwrites_property_spec.rb
