@@ -26,25 +26,36 @@ module Events
           subject_id: event_id,
           context: { name: name }
         ) do
-          Success()
-            .bind { Event.find_result(event_id) }
-            .bind { |event| EventPolicy.enforce(:edit, event, membership: membership) }
-            .bind { |event| validate_name_with_event(name, event) }
-            .bind { |event| validate_text_lengths(description, location_name).fmap { event } }
-            .bind { |event| validate_coordinates(latitude, longitude).fmap { event } }
-            .bind { |event| validate_timezone(timezone).fmap { event } }
-            .bind { |event| validate_dates(start_date, end_date).fmap { |dates| [event, dates] } }
-            .bind { |(event, dates)| check_no_resolved_poll_when_clearing(event, dates).fmap { [event, dates] } }
-            .bind do |(event, dates)|
-              update_event(
-                event: event, membership: membership, name: name, description: description, dates: dates,
-                location_name: location_name, latitude: latitude, longitude: longitude, timezone: timezone
-              )
-            end
+          # One transaction, holding the event's row lock from the poll check
+          # to the write: clearing the dates and closing the poll each pass
+          # alone, but must not both apply (SYNC-G-506)
+          DB.transaction do
+            Success()
+              .bind { lock_event(event_id) }
+              .bind { Event.find_result(event_id) }
+              .bind { |event| EventPolicy.enforce(:edit, event, membership: membership) }
+              .bind { |event| validate_name_with_event(name, event) }
+              .bind { |event| validate_text_lengths(description, location_name).fmap { event } }
+              .bind { |event| validate_coordinates(latitude, longitude).fmap { event } }
+              .bind { |event| validate_timezone(timezone).fmap { event } }
+              .bind { |event| validate_dates(start_date, end_date).fmap { |dates| [event, dates] } }
+              .bind { |(event, dates)| check_no_resolved_poll_when_clearing(event, dates).fmap { [event, dates] } }
+              .bind do |(event, dates)|
+                update_event(
+                  event: event, membership: membership, name: name, description: description, dates: dates,
+                  location_name: location_name, latitude: latitude, longitude: longitude, timezone: timezone
+                )
+              end
+          end
         end
       end
 
       private
+
+      def lock_event(event_id)
+        DB[:events].where(id: event_id).for_update.first
+        Success()
+      end
 
       def validate_name_with_event(name, event)
         if name.nil?

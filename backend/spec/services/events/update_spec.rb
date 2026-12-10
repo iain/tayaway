@@ -138,6 +138,43 @@ RSpec.describe Events::Update do
     expect(result.failure.http_status).to eq(400)
   end
 
+  # Each is valid alone: clearing while the poll is open, closing it while
+  # the event has dates. Together they would leave a resolved poll's event
+  # without dates.
+  it "[SYNC-G-506] never leaves a resolved poll's event without dates when clearing them races the closing", :committed do
+    # Its writer threads outlive a timed-out mutant and stall evilution's
+    # in-process runs; it runs in every normal suite run
+    skip "not under mutation testing" if ENV.key?("MUTATION_RUN")
+
+    user = TestFactories.user
+    membership = membership_for(user)
+    event = TestFactories.event(workspace: workspace, user: user)
+    poll = TestFactories.date_poll(event: event)
+    range = TestFactories.date_range(date_poll: poll)
+    allow(described_class).to receive(:update_event).and_wrap_original do |original, **args|
+      Thread.current[:writer].pause
+      original.call(**args)
+    end
+    results = {}
+    interleaving = SyncInterleaving.new(
+      clear: lambda do |writer|
+        Thread.current[:writer] = writer
+        results[:clear] = described_class.call(event_id: event[:id], membership: membership, start_date: "", end_date: "")
+      end,
+      close: lambda do |writer|
+        Thread.current[:writer] = writer
+        results[:close] = DatePolls::Close.call(event_id: event[:id], membership: membership, selected_date_range_id: range[:id])
+      end
+    )
+
+    interleaving.advance(:clear)
+    interleaving.advance(:close)
+    interleaving.finish
+
+    expect(results[:close].success?).to be true
+    expect(DB[:events].where(id: event[:id]).get(%i[start_date end_date])).to eq([range[:start_date], range[:end_date]])
+  end
+
   it "allows clearing dates when no poll exists" do
     user = TestFactories.user
     membership = membership_for(user)

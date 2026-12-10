@@ -10,16 +10,27 @@ module DatePolls
           actor: membership,
           subject_type: "date_poll"
         ) do
-          Success()
-            .bind { Event.find_result(event_id) }
-            .bind { |event| EventPolicy.enforce(:create_poll, event, membership: membership) }
-            .bind { |event| validate_no_existing_poll(event) }
-            .bind { |event| validate_deadline(deadline, event) }
-            .bind { |(event, parsed_deadline)| create_poll(event, parsed_deadline, membership) }
+          # One transaction, holding the event's row lock from the check for
+          # a poll to the insert, so a second poll at once is refused like
+          # any other (SYNC-G-506)
+          DB.transaction do
+            Success()
+              .bind { lock_event(event_id) }
+              .bind { Event.find_result(event_id) }
+              .bind { |event| EventPolicy.enforce(:create_poll, event, membership: membership) }
+              .bind { |event| validate_no_existing_poll(event) }
+              .bind { |event| validate_deadline(deadline, event) }
+              .bind { |(event, parsed_deadline)| create_poll(event, parsed_deadline, membership) }
+          end
         end
       end
 
       private
+
+      def lock_event(event_id)
+        DB[:events].where(id: event_id).for_update.first
+        Success()
+      end
 
       def validate_no_existing_poll(event)
         existing = DatePoll.find_by_event(event.id)

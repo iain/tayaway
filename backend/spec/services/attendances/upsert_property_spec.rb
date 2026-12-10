@@ -2,7 +2,7 @@
 
 require "spec_helper"
 
-# Two devices send RSVPs for the same event at once: members going or
+# Three devices send RSVPs for the same event at once: members going or
 # declining, their guests going or declining, a guest moved to the other
 # host. Each upsert pauses with its checks done and its write to come, and
 # the generated order decides who runs next. However they interleave, no
@@ -71,7 +71,7 @@ RSpec.describe Attendances::Upsert, :committed do
     DB[:attendances].where(event_id: event[:id], status: "declined").exclude(user_id: nil).select_map(:user_id)
   end
 
-  it "[SYNC-G-506 property] [SYNC-G-505 property] never lets a guest go while their host declines, however two devices' RSVPs interleave" do
+  it "[SYNC-G-506 property] [SYNC-G-505 property] never lets a guest go while their host declines, however three devices' RSVPs interleave" do
     # Its writer threads outlive a timed-out mutant and stall evilution's
     # in-process runs; it runs in every normal suite run
     skip "not under mutation testing" if ENV.key?("MUTATION_RUN")
@@ -81,10 +81,10 @@ RSpec.describe Attendances::Upsert, :committed do
       original.call(*args)
     end
     operations = Pbt.array(operation, max: 4)
-    order = Pbt.array(Pbt.constant_from(:first, :second), max: 10)
-    SyncProperty.assert(Pbt.tuple(operations, operations, order), num_runs: 40, committed: true) do |first, second, order|
+    order = Pbt.array(Pbt.constant_from(:first, :second, :third), max: 12)
+    SyncProperty.assert(Pbt.tuple(operations, operations, operations, order), num_runs: 40, committed: true) do |first, second, third, order|
       world = new_world
-      interleaving = SyncInterleaving.new(first: device(world, first), second: device(world, second))
+      interleaving = SyncInterleaving.new(first: device(world, first), second: device(world, second), third: device(world, third))
       order.each { |device| interleaving.advance(device) }
       interleaving.finish
 
