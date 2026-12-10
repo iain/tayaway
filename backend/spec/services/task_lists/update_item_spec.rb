@@ -91,6 +91,80 @@ RSpec.describe TaskLists::UpdateItem do
     expect(updated_item[:content]).to eq("New content")
   end
 
+  describe "changing one thing about an item" do
+    let(:workspace) { TestFactories.workspace }
+    let(:user) { TestFactories.user }
+    let(:membership) do
+      WorkspaceMembership.find(TestFactories.workspace_membership(workspace: workspace, user: user)[:id])
+    end
+    let(:list) { TestFactories.task_list(workspace: workspace, user: user) }
+    let(:done) { Time.utc(2026, 7, 1, 12) }
+    let(:item) { TestFactories.task_item(task_list: list, user: user, content: "Tent", position: 1.0, completed_at: done) }
+    let!(:neighbour) { TestFactories.task_item(task_list: list, user: user, content: "Stove", position: 2.0) }
+
+    def row(id)
+      DB[:task_items].where(id: id).first
+    end
+
+    it "changes the content and nothing else, of this item alone, and says when" do
+      before = row(item[:id])
+
+      result = described_class.call(task_list_id: list[:id], task_item_id: item[:id], membership: membership, content: "Tarp")
+
+      after = row(item[:id])
+      expect(after.slice(:content, :completed_at, :position, :task_list_id))
+        .to eq(content: "Tarp", completed_at: done, position: 1.0, task_list_id: list[:id])
+      expect(after[:updated_at]).to be > before[:updated_at]
+      expect(row(neighbour[:id]).slice(:content, :position)).to eq(content: "Stove", position: 2.0)
+      expect(result.value![:objects].first[:permissions]).to include(:edit)
+    end
+
+    it "keeps the content when given none" do
+      described_class.call(task_list_id: list[:id], task_item_id: item[:id], membership: membership, content: "")
+
+      expect(row(item[:id])[:content]).to eq("Tent")
+    end
+
+    it "moves this item alone within its list" do
+      described_class.call(task_list_id: list[:id], task_item_id: item[:id], membership: membership, position: 3.0)
+
+      expect([row(item[:id])[:position], row(neighbour[:id])[:position]]).to eq([3.0, 2.0])
+    end
+
+    it "refuses a move to a list that doesn't exist" do
+      result = described_class.call(task_list_id: list[:id], task_item_id: item[:id], membership: membership,
+                                    new_task_list_id: SecureRandom.uuid, position: 1.0
+      )
+
+      expect(result.failure.message).to eq("Target list not found")
+      expect(row(item[:id])[:task_list_id]).to eq(list[:id])
+    end
+
+    it "refuses a move to another workspace's list" do
+      elsewhere = TestFactories.task_list(workspace: TestFactories.workspace, user: user)
+
+      result = described_class.call(task_list_id: list[:id], task_item_id: item[:id], membership: membership,
+                                    new_task_list_id: elsewhere[:id], position: 1.0
+      )
+
+      expect(result.failure.message).to eq("Target list is in a different workspace")
+      expect(row(item[:id])[:task_list_id]).to eq(list[:id])
+    end
+  end
+
+  it "records the change in the audit log" do
+    workspace = TestFactories.workspace
+    user = TestFactories.user
+    membership = WorkspaceMembership.find(TestFactories.workspace_membership(workspace: workspace, user: user)[:id])
+    list = TestFactories.task_list(workspace: workspace, user: user)
+    item = TestFactories.task_item(task_list: list, user: user)
+
+    described_class.call(task_list_id: list[:id], task_item_id: item[:id], membership: membership, completed: true)
+
+    expect(DB[:audit_log_entries].select_map(%i[service subject_type subject_id actor_user_id outcome]))
+      .to eq([["TaskLists::UpdateItem", "task_item", item[:id], user[:id], "success"]])
+  end
+
   describe "[SYNC-G-501] moving an item, whose list and position change together" do
     let(:workspace) { TestFactories.workspace }
     let(:user) { TestFactories.user }
@@ -118,6 +192,54 @@ RSpec.describe TaskLists::UpdateItem do
 
       expect(result.failure.message).to eq("A moved item needs a position in its new list")
       expect(DB[:task_items].where(id: item[:id]).get(:task_list_id)).to eq(from[:id])
+    end
+
+    # A concurrent move that commits after this change's checks would
+    # otherwise leave the item in its new list at a position from its old
+    it "[SYNC-G-507] refuses a position for the old list once a concurrent move has taken the item away" do
+      other = TestFactories.task_list(workspace: workspace, user: user)
+      allow(described_class).to receive(:update_item).and_wrap_original do |original, *args|
+        DB[:task_items].where(id: item[:id]).update(task_list_id: other[:id], position: 4.0)
+        original.call(*args)
+      end
+
+      result = described_class.call(task_list_id: from[:id], task_item_id: item[:id], membership: membership,
+                                    position: 2.5
+      )
+
+      expect(result.failure.message).to eq("Item does not belong to this list")
+      row = DB[:task_items].where(id: item[:id]).first
+      expect([row[:task_list_id], row[:position]]).to eq([other[:id], 4.0])
+    end
+
+    it "[SYNC-G-507] refuses a move once a concurrent move has taken the item away" do
+      other = TestFactories.task_list(workspace: workspace, user: user)
+      allow(described_class).to receive(:update_item).and_wrap_original do |original, *args|
+        DB[:task_items].where(id: item[:id]).update(task_list_id: other[:id], position: 4.0)
+        original.call(*args)
+      end
+
+      result = described_class.call(task_list_id: from[:id], task_item_id: item[:id], membership: membership,
+                                    new_task_list_id: to[:id], position: 2.5
+      )
+
+      expect(result.failure.message).to eq("Item does not belong to this list")
+      expect(DB[:task_items].where(id: item[:id]).get(:task_list_id)).to eq(other[:id])
+    end
+
+    it "[SYNC-G-502] still applies a content change after a concurrent move" do
+      allow(described_class).to receive(:update_item).and_wrap_original do |original, *args|
+        DB[:task_items].where(id: item[:id]).update(task_list_id: to[:id], position: 4.0)
+        original.call(*args)
+      end
+
+      result = described_class.call(task_list_id: from[:id], task_item_id: item[:id], membership: membership,
+                                    content: "Tent"
+      )
+
+      expect(result.success?).to be true
+      row = DB[:task_items].where(id: item[:id]).first
+      expect([row[:task_list_id], row[:position], row[:content]]).to eq([to[:id], 4.0, "Tent"])
     end
   end
 end
