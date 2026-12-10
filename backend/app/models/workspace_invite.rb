@@ -5,6 +5,8 @@ class WorkspaceInvite < Data.define(:id, :workspace_id, :invited_by, :email, :na
   EXPIRY_HOURS = 24
 
   class << self
+    include ManyFindable
+
     def find(id)
       dataset.where(id: id).first
     end
@@ -34,6 +36,12 @@ class WorkspaceInvite < Data.define(:id, :workspace_id, :invited_by, :email, :na
         .order(:created_at)
         .limit(ValidationLimits::QUERY_LIMIT)
         .all
+    end
+
+    # Whether an invite is part of its workspace's sync snapshot, as in
+    # changed_since: an accepted one has served its purpose
+    def synced?(invite)
+      invite.accepted_at.nil?
     end
 
     # Return non-accepted invites changed since a given timestamp (for pool sync).

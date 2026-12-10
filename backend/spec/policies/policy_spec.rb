@@ -68,7 +68,8 @@ RSpec.describe "Policy module" do
       expect(result).to be_failure
       expect(result.failure).to be_a(ServiceError)
       expect(result.failure.http_status).to eq(403)
-      expect(result.failure.message).to include("not_owner")
+      expect(result.failure.reason).to eq("not_owner")
+      expect(result.failure.message).to eq(Policy.refusal(:not_owner))
     end
 
     it "raises ArgumentError for unknown actions" do

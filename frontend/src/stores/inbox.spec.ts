@@ -1,10 +1,12 @@
 import { Scope } from '@/api/scope'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
+import { flushPromises } from '@vue/test-utils'
 import { useInboxStore } from './inbox'
 import { useObjectPoolStore } from './objectPool'
 import type { PoolNotification } from '@/types/pool'
 import type { ApiResponse } from '@/api/client'
+import { CommandQueuedError } from '@/stores/commandQueue'
 
 function makeNotification(
   overrides: Partial<PoolNotification> = {}
@@ -53,6 +55,30 @@ vi.mock('@/api/client', () => ({
   rawApi: rawApiMock,
 }))
 
+// What the queue does with a stored command: by default it is still
+// waiting for its answer
+const waiting = () => new Promise<ApiResponse<unknown>>(() => {})
+let enqueueImpl: () => Promise<ApiResponse<unknown>> = waiting
+let enqueued: unknown[][] = []
+
+// The real queue module imports stores that import this one, so it is
+// replaced whole rather than spread
+const { QueuedError } = vi.hoisted(() => ({
+  QueuedError: class CommandQueuedError extends Error {},
+}))
+vi.mock('@/stores/commandQueue', () => {
+  return {
+    CommandQueuedError: QueuedError,
+    useCommandQueueStore: () => ({
+      enqueue: vi.fn().mockImplementation((...args: unknown[]) => {
+        enqueued.push(args)
+        ;(args[4] as { onStored?: () => void } | undefined)?.onStored?.()
+        return enqueueImpl()
+      }),
+    }),
+  }
+})
+
 const { toastMock } = vi.hoisted(() => ({
   toastMock: {
     showInfo: vi.fn(),
@@ -71,6 +97,8 @@ describe('inbox store', () => {
     rawApiMock.put.mockReset()
     rawApiMock.post.mockReset()
     rawApiMock.put.mockResolvedValue(okResponse({ ok: true }))
+    enqueueImpl = waiting
+    enqueued = []
     rawApiMock.post.mockResolvedValue(okResponse({ ok: true }))
     toastMock.showInfo.mockReset()
     toastMock.showError.mockReset()
@@ -187,30 +215,46 @@ describe('inbox store', () => {
     })
   })
 
+  // Read state is the user's own change like any other: it goes through
+  // the offline queue (SYNC-G-706)
   describe('markRead', () => {
-    it('optimistically marks the notification read in the pool', async () => {
+    it('[SYNC-G-706] queues marking the notification read, and shows it read', async () => {
       const pool = useObjectPoolStore()
       pool.importObjects([makeNotification({ id: 'n-1' })], {
-        scope: Scope.workspace('test'),
+        scope: Scope.personal(),
       })
 
-      const inbox = useInboxStore()
-      await inbox.markRead('n-1')
+      void useInboxStore().markRead('n-1')
+      await flushPromises()
 
       expect(pool.get('notification', 'n-1')?.readAt).not.toBeNull()
-      expect(rawApiMock.put).toHaveBeenCalledWith(
-        '/notifications/n-1/read',
-        {},
-        expect.objectContaining({ silent: true })
-      )
+      expect(enqueued.map((args) => args.slice(0, 3))).toEqual([
+        ['PUT', '/notifications/n-1/read', {}],
+      ])
     })
 
-    it('rolls back the readAt change if the request fails', async () => {
+    it('[SYNC-G-706] keeps it read while the change waits to be sent', async () => {
       const pool = useObjectPoolStore()
       pool.importObjects([makeNotification({ id: 'n-1' })], {
-        scope: Scope.workspace('test'),
+        scope: Scope.personal(),
       })
-      rawApiMock.put.mockRejectedValueOnce(new Error('boom'))
+      enqueueImpl = async () => {
+        throw new CommandQueuedError()
+      }
+
+      await useInboxStore().markRead('n-1')
+
+      expect(pool.get('notification', 'n-1')?.readAt).not.toBeNull()
+    })
+
+    it('shows it unread again if the server refuses it', async () => {
+      const pool = useObjectPoolStore()
+      pool.importObjects([makeNotification({ id: 'n-1' })], {
+        scope: Scope.personal(),
+      })
+      enqueueImpl = async () => {
+        throw new Error('boom')
+      }
 
       const inbox = useInboxStore()
       await inbox.markRead('n-1')
@@ -223,18 +267,17 @@ describe('inbox store', () => {
       const pool = useObjectPoolStore()
       pool.importObjects(
         [makeNotification({ id: 'n-1', readAt: '2026-05-10T11:00:00.000Z' })],
-        { scope: Scope.workspace('test') }
+        { scope: Scope.personal() }
       )
 
-      const inbox = useInboxStore()
-      await inbox.markRead('n-1')
+      await useInboxStore().markRead('n-1')
 
-      expect(rawApiMock.put).not.toHaveBeenCalled()
+      expect(enqueued).toEqual([])
     })
   })
 
   describe('markAllRead', () => {
-    it('marks every unread notification read in the pool', async () => {
+    it('[SYNC-G-706] queues marking read exactly the notifications shown unread', async () => {
       const pool = useObjectPoolStore()
       pool.importObjects(
         [
@@ -242,24 +285,46 @@ describe('inbox store', () => {
           makeNotification({ id: 'b' }),
           makeNotification({ id: 'c', readAt: '2026-05-10T11:00:00.000Z' }),
         ],
-        { scope: Scope.workspace('test') }
+        { scope: Scope.personal() }
       )
 
       const inbox = useInboxStore()
-      await inbox.markAllRead()
+      void inbox.markAllRead()
+      await flushPromises()
 
       expect(pool.get('notification', 'a')?.readAt).not.toBeNull()
       expect(pool.get('notification', 'b')?.readAt).not.toBeNull()
       expect(inbox.unreadCount).toBe(0)
+      expect(enqueued.map((args) => args.slice(0, 3))).toEqual([
+        ['PUT', '/notifications/read-all', { ids: ['a', 'b'] }],
+      ])
     })
 
-    it('rolls each notification back if the request fails', async () => {
+    it('[SYNC-G-706] keeps them read while the change waits to be sent', async () => {
       const pool = useObjectPoolStore()
       pool.importObjects(
         [makeNotification({ id: 'a' }), makeNotification({ id: 'b' })],
-        { scope: Scope.workspace('test') }
+        { scope: Scope.personal() }
       )
-      rawApiMock.put.mockRejectedValueOnce(new Error('boom'))
+      enqueueImpl = async () => {
+        throw new CommandQueuedError()
+      }
+
+      const inbox = useInboxStore()
+      await inbox.markAllRead()
+
+      expect(inbox.unreadCount).toBe(0)
+    })
+
+    it('shows each unread again if the server refuses it', async () => {
+      const pool = useObjectPoolStore()
+      pool.importObjects(
+        [makeNotification({ id: 'a' }), makeNotification({ id: 'b' })],
+        { scope: Scope.personal() }
+      )
+      enqueueImpl = async () => {
+        throw new Error('boom')
+      }
 
       const inbox = useInboxStore()
       await inbox.markAllRead()

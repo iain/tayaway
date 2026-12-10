@@ -86,7 +86,7 @@ module Settlements
                                .select_map(:previous_settlement_id)
                                .to_set
           if rows.any? { |r| locked_settlements.include?(r[:settlement_id]) }
-            failure = Failure(ServiceError.forbidden("locked_in_followup"))
+            failure = Failure(Policy.refused(:locked_in_followup))
             raise Sequel::Rollback
           end
 

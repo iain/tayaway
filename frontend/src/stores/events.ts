@@ -3,10 +3,49 @@ import { nowIso } from '@/utils/date'
 import { useMutation } from '@/composables/useMutation'
 import { useAuthStore } from './auth'
 import { useWorkspaceStore } from './workspace'
+import { useObjectPoolStore } from './objectPool'
 import { deviceTimezone } from '@/utils/timezone'
 import type { CreateEventRequest, UpdateEventRequest } from '@/types'
 import type { PoolApiResponse, PoolEvent } from '@/types/pool'
 
+// The fields of `data` whose values differ from `current`
+function changedFields<T extends object>(
+  current: object | undefined,
+  data: T
+): Partial<T> {
+  const seen = (current ?? {}) as Record<string, unknown>
+  const changed: Partial<T> = {}
+  for (const [key, value] of Object.entries(data)) {
+    if (value !== undefined && value !== seen[key]) {
+      changed[key as keyof T] = value as T[keyof T]
+    }
+  }
+  return changed
+}
+
+// The server takes these only together: dates as a pair, a place as its
+// name with its coordinates
+const EVENT_FIELD_GROUPS: (keyof UpdateEventRequest)[][] = [
+  ['startDate', 'endDate'],
+  ['locationName', 'latitude', 'longitude'],
+]
+
+function withWholeGroups(
+  changed: Partial<UpdateEventRequest>,
+  data: UpdateEventRequest
+): Partial<UpdateEventRequest> {
+  const whole = { ...changed }
+  for (const group of EVENT_FIELD_GROUPS) {
+    if (group.some((field) => field in changed)) {
+      for (const field of group) {
+        whole[field] = data[field] as never
+      }
+    }
+  }
+  return whole
+}
+
+// Stryker disable next-line StringLiteral: the id only tells stores apart
 export const useEventsStore = defineStore('events', () => {
   const { loading, error, create, update, destroy } = useMutation()
 
@@ -59,17 +98,29 @@ export const useEventsStore = defineStore('events', () => {
   }
 
   async function updateEvent(id: string, data: UpdateEventRequest) {
-    await update('Failed to update event', 'event', id, data, (commandQueue) =>
-      commandQueue.enqueue<PoolApiResponse>('PUT', `/events/${id}`, {
-        name: data.name,
-        description: data.description,
-        start_date: data.startDate,
-        end_date: data.endDate,
-        location_name: data.locationName,
-        latitude: data.latitude,
-        longitude: data.longitude,
-        timezone: data.timezone,
-      })
+    // Only what the user changed, so concurrent edits to other fields
+    // survive (SYNC-G-502)
+    const changed = withWholeGroups(
+      changedFields(useObjectPoolStore().get('event', id), data),
+      data
+    )
+    if (Object.keys(changed).length === 0) return
+    await update(
+      'Failed to update event',
+      'event',
+      id,
+      changed,
+      (commandQueue) =>
+        commandQueue.enqueue<PoolApiResponse>('PUT', `/events/${id}`, {
+          name: changed.name,
+          description: changed.description,
+          start_date: changed.startDate,
+          end_date: changed.endDate,
+          location_name: changed.locationName,
+          latitude: changed.latitude,
+          longitude: changed.longitude,
+          timezone: changed.timezone,
+        })
     )
   }
 

@@ -17,7 +17,7 @@
 # one, so a child fiber that inherits the snapshot can't reach back and
 # edit its parent's state.
 module RequestContext
-  KEYS = %i[idempotency_key_hash request_id].freeze
+  KEYS = %i[request_id sync_mutation].freeze
   STORAGE_KEY = :request_context
   private_constant :STORAGE_KEY
 

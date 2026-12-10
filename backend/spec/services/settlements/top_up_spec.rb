@@ -214,7 +214,7 @@ RSpec.describe "Settlement chain" do
       )
 
       expect(result.failure?).to be true
-      expect(result.failure.message).to eq("not_tip")
+      expect(result.failure.reason).to eq("not_tip")
       expect(result.failure.http_status).to eq(403)
     end
 
@@ -388,7 +388,7 @@ RSpec.describe "Settlement chain" do
       expect(create_call.success?).to be true
     end
 
-    it "surfaces the race failure when successor? flips mid-transaction" do
+    it "[SYNC-G-506] surfaces the race failure when successor? flips mid-transaction" do
       insert_expense(user: alice, amount: 20)
       TestFactories.attendance(event: event, user: alice)
       TestFactories.attendance(event: event, user: bob)
@@ -403,7 +403,7 @@ RSpec.describe "Settlement chain" do
       expect(result.failure.message).to include("just settled by another member")
     end
 
-    it "blocks a direct insert that would fork the chain via the unique index" do
+    it "[SYNC-G-506] blocks a direct insert that would fork the chain via the unique index" do
       insert_expense(user: alice, amount: 20)
       TestFactories.attendance(event: event, user: alice)
       TestFactories.attendance(event: event, user: bob)

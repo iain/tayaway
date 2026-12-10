@@ -1,0 +1,252 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import 'fake-indexeddb/auto'
+import { IDBFactory } from 'fake-indexeddb'
+import { Scope } from './scope'
+import { makeEvent } from '@/test/factories'
+
+const DB_NAME = 'tayaway-pool-cache'
+
+function request<T>(req: IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    req.onsuccess = () => resolve(req.result)
+    req.onerror = () => reject(req.error)
+  })
+}
+
+// A database as an older build left it, or the current one when the
+// version is the current one
+function openAt(
+  version: number,
+  upgrade: (db: IDBDatabase) => void = () => {}
+): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, version)
+    req.onupgradeneeded = () => upgrade(req.result)
+    req.onsuccess = () => resolve(req.result)
+    req.onerror = () => reject(req.error)
+  })
+}
+
+async function putRows(
+  db: IDBDatabase,
+  store: string,
+  rows: unknown[]
+): Promise<void> {
+  const tx = db.transaction(store, 'readwrite')
+  for (const row of rows) {
+    await request(tx.objectStore(store).put(row))
+  }
+}
+
+async function rowsIn(db: IDBDatabase, store: string): Promise<unknown[]> {
+  return request(db.transaction(store).objectStore(store).getAll())
+}
+
+async function shape(db: IDBDatabase): Promise<Record<string, unknown>> {
+  const names = Array.from(db.objectStoreNames)
+  const tx = db.transaction(names)
+  const result: Record<string, unknown> = {}
+  for (const name of names) {
+    const store = tx.objectStore(name)
+    const indexes: Record<string, unknown> = {}
+    for (const index of Array.from(store.indexNames)) {
+      indexes[index] = store.index(index).keyPath
+    }
+    result[name] = { keyPath: store.keyPath, indexes }
+  }
+  return result
+}
+
+const CURRENT_SHAPE = {
+  objects: {
+    keyPath: 'key',
+    indexes: { scope: 'scope', scopeAndType: ['scope', 'objectType'] },
+  },
+  meta: { keyPath: 'key', indexes: {} },
+  pendingUpdates: { keyPath: 'key', indexes: {} },
+}
+
+function version1(raw: IDBDatabase) {
+  const objects = raw.createObjectStore('objects', { keyPath: 'key' })
+  objects.createIndex('objectType', 'objectType')
+  raw.createObjectStore('meta', { keyPath: 'key' })
+}
+
+function version2(raw: IDBDatabase) {
+  version1(raw)
+  raw.createObjectStore('pendingUpdates', { keyPath: 'key' })
+}
+
+function version3(raw: IDBDatabase) {
+  const objects = raw.createObjectStore('objects', { keyPath: 'key' })
+  objects.createIndex('objectType', 'objectType')
+  objects.createIndex('scope', 'scope')
+  raw.createObjectStore('meta', { keyPath: 'key' })
+  raw.createObjectStore('pendingUpdates', { keyPath: 'key' })
+}
+
+describe('poolDb', () => {
+  let poolDb: typeof import('./poolDb')
+
+  beforeEach(async () => {
+    vi.stubGlobal('indexedDB', new IDBFactory())
+    vi.resetModules()
+    poolDb = await import('./poolDb')
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('opens the database once for all calls', async () => {
+    const open = vi.spyOn(indexedDB, 'open')
+
+    await poolDb.loadMeta()
+    await poolDb.loadPendingUpdatesFromDb()
+
+    expect(open).toHaveBeenCalledTimes(1)
+  })
+
+  describe('upgrading an older database', () => {
+    it('creates every store and index on a new device', async () => {
+      await poolDb.loadMeta()
+
+      const db = await openAt(4)
+      expect(await shape(db)).toEqual(CURRENT_SHAPE)
+      db.close()
+    })
+
+    it('wipes a cache from before scopes, which cannot say whose its rows are', async () => {
+      const old = await openAt(2, version2)
+      await putRows(old, 'objects', [{ key: 'event:e-1', objectType: 'event' }])
+      await putRows(old, 'meta', [{ key: 'cacheVersion', cacheVersion: 10 }])
+      await putRows(old, 'pendingUpdates', [{ key: 'event:e-1', updates: [] }])
+      old.close()
+
+      await poolDb.loadMeta()
+
+      const db = await openAt(4)
+      expect(await shape(db)).toEqual(CURRENT_SHAPE)
+      expect(await rowsIn(db, 'objects')).toEqual([])
+      expect(await rowsIn(db, 'meta')).toEqual([])
+      expect(await rowsIn(db, 'pendingUpdates')).toEqual([])
+      db.close()
+    })
+
+    it('upgrades a first-version cache that had no pending updates yet', async () => {
+      const old = await openAt(1, version1)
+      old.close()
+
+      await poolDb.loadMeta()
+
+      const db = await openAt(4)
+      expect(await shape(db)).toEqual(CURRENT_SHAPE)
+      db.close()
+    })
+
+    it('keeps a scoped cache, swapping in the compound index', async () => {
+      const old = await openAt(3, version3)
+      const scope = Scope.workspace('ws-1')
+      const event = makeEvent({ id: 'e-1' })
+      await putRows(old, 'objects', [
+        {
+          key: `${scope}::event:e-1`,
+          scope,
+          objectType: 'event',
+          id: 'e-1',
+          data: event,
+        },
+      ])
+      await putRows(old, 'pendingUpdates', [{ key: 'event:e-1', updates: [] }])
+      old.close()
+
+      expect(await poolDb.loadObjectsByType(scope, 'event')).toEqual([event])
+      expect(await poolDb.loadPendingUpdatesFromDb()).toEqual(
+        new Map([['event:e-1', []]])
+      )
+      const db = await openAt(4)
+      expect(await shape(db)).toEqual(CURRENT_SHAPE)
+      db.close()
+    })
+  })
+
+  describe('replaceScope', () => {
+    // A first load's first part brings no cursor, and the stored one no
+    // longer describes what the scope holds
+    it('drops the stored cursor when a replace brings none', async () => {
+      const ws = Scope.workspace('ws-1')
+      await poolDb.replaceScope(ws, [], 't1', 't2', {
+        serverScope: 'workspace:ws-1',
+        cursor: 'c1',
+      })
+
+      await poolDb.replaceScope(ws, [])
+
+      expect((await poolDb.loadMeta()).cursors).toEqual(new Map())
+    })
+
+    it('keeps the stored sync times when a replace brings none', async () => {
+      const ws = Scope.workspace('ws-1')
+      await poolDb.replaceScope(ws, [], 't1', 't2')
+
+      await poolDb.replaceScope(ws, [])
+
+      const meta = await poolDb.loadMeta()
+      expect(meta.syncedAt).toEqual(new Map([[ws, 't1']]))
+      expect(meta.fullSyncedAt).toEqual(new Map([[ws, 't2']]))
+    })
+  })
+
+  describe('loadMeta', () => {
+    // The keys are a stored format: a new build reads what an older one wrote
+    it('reads meta rows as earlier builds wrote them', async () => {
+      await poolDb.loadMeta()
+      const db = await openAt(4)
+      await putRows(db, 'meta', [
+        { key: 'cacheVersion', cacheVersion: poolDb.CACHE_VERSION },
+        { key: 'syncedAt:workspace:ws-1', syncedAt: 't1' },
+        { key: 'fullSyncedAt:workspace:ws-1', syncedAt: 't2' },
+        {
+          key: 'cursor:workspace:ws-1',
+          serverScope: 'workspace:ws-1',
+          cursor: 'c1',
+        },
+      ])
+      db.close()
+
+      const ws1 = Scope.workspace('ws-1')
+      expect(await poolDb.loadMeta()).toEqual({
+        cacheVersion: poolDb.CACHE_VERSION,
+        syncedAt: new Map([[ws1, 't1']]),
+        fullSyncedAt: new Map([[ws1, 't2']]),
+        cursors: new Map([
+          [ws1, { serverScope: 'workspace:ws-1', cursor: 'c1' }],
+        ]),
+      })
+    })
+
+    it('skips rows it cannot read', async () => {
+      await poolDb.saveSyncedAt(Scope.personal(), 't-personal')
+      const db = await openAt(4)
+      await putRows(db, 'meta', [
+        { key: 'cacheVersion' },
+        { key: 'syncedAt:bogus', syncedAt: 't' },
+        { key: 'syncedAt:workspace:ws-1' },
+        { key: 'fullSyncedAt:bogus', syncedAt: 't' },
+        { key: 'fullSyncedAt:workspace:ws-1' },
+        { key: 'cursor:bogus', serverScope: 's', cursor: 'c' },
+        { key: 'cursor:workspace:ws-1', serverScope: 's' },
+        { key: 'cursor:workspace:ws-2', cursor: 'c' },
+        { key: 'something-else', syncedAt: 't' },
+      ])
+      db.close()
+
+      expect(await poolDb.loadMeta()).toEqual({
+        cacheVersion: null,
+        syncedAt: new Map([[Scope.personal(), 't-personal']]),
+        fullSyncedAt: new Map(),
+        cursors: new Map(),
+      })
+    })
+  })
+})

@@ -138,6 +138,42 @@ RSpec.describe "Events endpoints" do
       expect(updated["name"]).to eq("New Name")
     end
 
+    # Clients send only the fields the user changed, so concurrent edits to
+    # other fields survive
+    it "[SYNC-G-502] leaves the fields a request doesn't mention" do
+      event = TestFactories.event(workspace: workspace, user: user, name: "Old Name")
+      DB[:events].where(id: event[:id]).update(description: "Keep me")
+
+      put "/api/events/#{event[:id]}",
+          { name: "Renamed" }.to_json,
+          auth_headers.merge("CONTENT_TYPE" => "application/json", "HTTP_X_CLIENT_VERSION" => "3")
+
+      expect(last_response.status).to eq(200)
+      expect(DB[:events].where(id: event[:id]).get(:description)).to eq("Keep me")
+    end
+
+    it "changes only the description when only the description is sent" do
+      event = TestFactories.event(workspace: workspace, user: user, name: "Old Name")
+
+      put "/api/events/#{event[:id]}",
+          { description: "New words" }.to_json,
+          auth_headers.merge("CONTENT_TYPE" => "application/json", "HTTP_X_CLIENT_VERSION" => "3")
+
+      expect(last_response.status).to eq(200)
+      expect(DB[:events].where(id: event[:id]).get(%i[name description])).to eq(["Old Name", "New words"])
+    end
+
+    it "clears the description when it is sent empty" do
+      event = TestFactories.event(workspace: workspace, user: user)
+      DB[:events].where(id: event[:id]).update(description: "Old")
+
+      put "/api/events/#{event[:id]}",
+          { description: nil }.to_json,
+          auth_headers.merge("CONTENT_TYPE" => "application/json")
+
+      expect(DB[:events].where(id: event[:id]).get(:description)).to be_nil
+    end
+
     it "returns 403 when user is not the event owner" do
       other_user = TestFactories.user
       TestFactories.workspace_membership(workspace: workspace, user: other_user)

@@ -71,11 +71,6 @@ module Users
           # ws_tickets are cascade-deleted when their session is deleted.
           DB[:sessions].where(user_id: email_token.user_id.to_s).delete
           DB[:login_link_tokens].where(user_id: email_token.user_id.to_s, used_at: nil).update(used_at: Time.now)
-
-          # Broadcast member changes to all workspaces the user belongs to
-          WorkspaceMembership.for_user(email_token.user_id).each do |m|
-            Broadcaster.object_changed("member", m.id)
-          end
         end
 
         APP_LOGGER.info { "[Users::VerifyEmailChange] User #{email_token.user_id} changed email from #{old_email} to #{new_email}" }

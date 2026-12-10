@@ -35,21 +35,12 @@ describe('getStaleness', () => {
     ).toBe('stale')
   })
 
-  it('returns warning for timestamps between 1 and 7 days old', () => {
+  it('returns warning for timestamps a day old or more, however old', () => {
     expect(getStaleness(syncedAtMsAgo(STALENESS_THRESHOLDS.WARNING_MS))).toBe(
       'warning'
     )
     expect(getStaleness(syncedAtMsAgo(3 * 24 * 3600_000))).toBe('warning') // 3 days
-    expect(
-      getStaleness(syncedAtMsAgo(STALENESS_THRESHOLDS.EXPIRED_MS - 1))
-    ).toBe('warning')
-  })
-
-  it('returns expired for timestamps older than 7 days', () => {
-    expect(getStaleness(syncedAtMsAgo(STALENESS_THRESHOLDS.EXPIRED_MS))).toBe(
-      'expired'
-    )
-    expect(getStaleness(syncedAtMsAgo(30 * 24 * 3600_000))).toBe('expired') // 30 days
+    expect(getStaleness(syncedAtMsAgo(30 * 24 * 3600_000))).toBe('warning') // 30 days
   })
 })
 

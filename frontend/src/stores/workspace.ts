@@ -188,15 +188,12 @@ export const useWorkspaceStore = defineStore('workspace', () => {
           id: workspaceId,
           name,
           timezone,
-        })
+        }),
+      // Where the server files it: with the user's workspaces, and its own
+      { scopes: [Scope.personal(), Scope.workspace(workspaceId)] }
     )
 
     if (!result.queued) {
-      // The command queue tags mutation responses with the scope the command
-      // was enqueued in — the workspace we're still in. Add the personal
-      // scope, which is where cross-workspace rows live, so switching away
-      // from the old workspace doesn't clear the one we just made.
-      pool.importObjects(result.data.objects ?? [], { scope: Scope.personal() })
       await switchWorkspace(workspaceId)
     }
 

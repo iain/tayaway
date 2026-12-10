@@ -20,6 +20,7 @@ export type Scope = string & { readonly [SCOPE_BRAND]: never }
 
 const WORKSPACE_PREFIX = 'workspace:'
 const PERSONAL = 'personal'
+const USER_PREFIX = 'user:'
 
 export const Scope = {
   personal(): Scope {
@@ -42,6 +43,15 @@ export const Scope = {
       return raw as Scope
     }
     return null
+  },
+
+  // A scope as the server names it. Every "user:<id>" scope this client
+  // hears about is its own user's, so it is the personal scope here.
+  fromServer(raw: string): Scope | null {
+    if (raw.startsWith(USER_PREFIX)) {
+      return PERSONAL as Scope
+    }
+    return Scope.parse(raw)
   },
 
   isPersonal(scope: Scope): boolean {

@@ -47,7 +47,17 @@ function okResponse<T>(data: T): ApiResponse<T> {
 let enqueueImpl: () => Promise<ApiResponse<unknown>> = async () =>
   okResponse({ objects: [] })
 
-const enqueueMock = vi.fn().mockImplementation(() => enqueueImpl())
+// When the command counts as stored: at once, unless a test holds it
+let store: (onStored: () => void) => void = (onStored) => onStored()
+
+// The real queue shows the change once stored, before sending
+const enqueueMock = vi.fn().mockImplementation((...args: unknown[]) => {
+  const onStored = (args[4] as { onStored?: () => void } | undefined)?.onStored
+  if (onStored) {
+    store(onStored)
+  }
+  return enqueueImpl()
+})
 
 vi.mock('@/stores/commandQueue', async () => {
   const actual = await vi.importActual<typeof import('@/stores/commandQueue')>(
@@ -70,7 +80,17 @@ describe('datePolls store', () => {
     localStorage.setItem('current_workspace_id', 'ws-test')
     useWorkspaceStore().initialize(['ws-test'])
     enqueueImpl = async () => okResponse({ objects: [] })
+    store = (onStored) => onStored()
   })
+
+  // Hands the test the moment the command is stored
+  function storeLater(): () => void {
+    let storeNow = () => {}
+    store = (onStored) => {
+      storeNow = onStored
+    }
+    return () => storeNow()
+  }
 
   describe('closePoll', () => {
     it('optimistically updates the poll status to resolved', async () => {
@@ -221,6 +241,34 @@ describe('datePolls store', () => {
       expect(pollIdsDuringCall).toHaveLength(1)
     })
 
+    it('[SYNC-G-101] shows the date range only once the command is stored', async () => {
+      const pool = useObjectPoolStore()
+      pool.importObjects([makeDatePoll({ dateRangeIds: [] })], {
+        scope: Scope.workspace('test'),
+      })
+      const storeNow = storeLater()
+      let rangesBeforeStored: number | undefined
+      let pollIdsBeforeStored: number | undefined
+      enqueueImpl = async () => {
+        rangesBeforeStored = pool.getAll('dateRange').length
+        pollIdsBeforeStored = pool.get('datePoll', 'poll-1')!.dateRangeIds
+          .length
+        storeNow()
+        return okResponse({ objects: [] })
+      }
+
+      await useDatePollsStore().addDateRange(
+        'evt-1',
+        '2026-03-01',
+        '2026-03-05'
+      )
+
+      expect(rangesBeforeStored).toBe(0)
+      expect(pollIdsBeforeStored).toBe(0)
+      expect(pool.getAll('dateRange')).toHaveLength(1)
+      expect(pool.get('datePoll', 'poll-1')!.dateRangeIds).toHaveLength(1)
+    })
+
     it('rolls back both temp date range and poll pending update on server error', async () => {
       const pool = useObjectPoolStore()
       pool.importObjects([makeDatePoll({ dateRangeIds: [] })], {
@@ -289,6 +337,31 @@ describe('datePolls store', () => {
 
       expect(dateRangesDuringCall).toHaveLength(0)
       expect(pollIdsDuringCall).toHaveLength(0)
+    })
+
+    it('[SYNC-G-101] removes the date range only once the command is stored', async () => {
+      const pool = useObjectPoolStore()
+      pool.importObjects(
+        [makeDatePoll({ dateRangeIds: ['dr-1'] }), makeDateRange()],
+        { scope: Scope.workspace('test') }
+      )
+      const storeNow = storeLater()
+      let rangesBeforeStored: number | undefined
+      let pollIdsBeforeStored: number | undefined
+      enqueueImpl = async () => {
+        rangesBeforeStored = pool.getAll('dateRange').length
+        pollIdsBeforeStored = pool.get('datePoll', 'poll-1')!.dateRangeIds
+          .length
+        storeNow()
+        return okResponse({ objects: [] })
+      }
+
+      await useDatePollsStore().removeDateRange('evt-1', 'dr-1')
+
+      expect(rangesBeforeStored).toBe(1)
+      expect(pollIdsBeforeStored).toBe(1)
+      expect(pool.getAll('dateRange')).toHaveLength(0)
+      expect(pool.get('datePoll', 'poll-1')!.dateRangeIds).toHaveLength(0)
     })
 
     it('restores the date range and poll ids on server error', async () => {
@@ -382,14 +455,29 @@ describe('datePolls store', () => {
         '/events/evt-1/poll/date-ranges',
         expect.anything(),
         [
-          expect.objectContaining({ kind: 'create', objectType: 'dateRange' }),
+          expect.objectContaining({
+            kind: 'create',
+            objectType: 'dateRange',
+            object: expect.objectContaining({
+              objectType: 'dateRange',
+              startDate: '2026-06-01',
+            }),
+          }),
           expect.objectContaining({
             kind: 'update',
             objectType: 'datePoll',
             objectId: 'poll-1',
             pendingId: expect.any(String),
+            overlay: {
+              changes: { dateRangeIds: [expect.any(String)] },
+              intent: {
+                name: 'datePoll.addDateRange',
+                args: { dateRangeId: expect.any(String) },
+              },
+            },
           }),
-        ]
+        ],
+        { onStored: expect.any(Function) }
       )
     })
 
@@ -420,8 +508,16 @@ describe('datePolls store', () => {
             kind: 'update',
             objectType: 'datePoll',
             pendingId: expect.any(String),
+            overlay: {
+              changes: { dateRangeIds: [] },
+              intent: {
+                name: 'datePoll.removeDateRange',
+                args: { dateRangeId: 'dr-1' },
+              },
+            },
           }),
-        ]
+        ],
+        { onStored: expect.any(Function) }
       )
     })
   })

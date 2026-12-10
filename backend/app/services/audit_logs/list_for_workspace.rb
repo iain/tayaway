@@ -69,7 +69,7 @@ module AuditLogs
             errorMessage: entry.error_message,
             actionParams: entry.action_params,
             requestId: entry.request_id,
-            idempotencyKeyHash: entry.idempotency_key_hash
+            syncMutation: entry.sync_mutation
           }
         end
       end

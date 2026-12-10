@@ -25,7 +25,9 @@ interface DeletedObject {
  * the command queue carries the workspaceId the command was enqueued in)
  * pass `scope` explicitly so a workspace switch mid-flight doesn't
  * misroute the response. Without an explicit scope we fall back to the
- * current workspace.
+ * current workspace. A mutation's response names the scopes the server
+ * logged each object under (`objectScopes`); those objects go there
+ * instead, so a new workspace isn't filed under the one it was made in.
  *
  * Endpoints that deliver personal data (notifications) bypass this path
  * and route through rawApi + an explicit pool.importObjects(Scope.personal()).
@@ -41,14 +43,26 @@ export function processPoolResponse(data: unknown, scope?: Scope): void {
     Array.isArray((data as { objects: unknown }).objects)
   ) {
     const objects = (data as { objects: PoolObject[] }).objects
+    const placed = objectScopesOf(data)
+    const unplaced: PoolObject[] = []
+    for (const object of objects) {
+      const scopes = placed.get(object.id)
+      if (scopes) {
+        for (const scope of scopes) {
+          pool.importObjects([object], { scope })
+        }
+      } else {
+        unplaced.push(object)
+      }
+    }
     if (resolvedScope) {
-      pool.importObjects(objects, { scope: resolvedScope })
-    } else if (objects.length > 0) {
+      pool.importObjects(unplaced, { scope: resolvedScope })
+    } else if (unplaced.length > 0) {
       // No active workspace and no explicit scope — dropping the payload
       // silently would hide bugs (e.g. a REST call firing before
       // initialization completes). Log so this doesn't disappear.
       console.warn(
-        `[processPoolResponse] dropping ${objects.length} pool object(s): no workspace scope available`
+        `[processPoolResponse] dropping ${unplaced.length} pool object(s): no workspace scope available`
       )
     }
   }
@@ -66,4 +80,21 @@ export function processPoolResponse(data: unknown, scope?: Scope): void {
 function defaultScope(): Scope | null {
   const wsId = useWorkspaceStore().currentWorkspaceId
   return wsId ? Scope.workspace(wsId) : null
+}
+
+// Where a mutation's response says the server changed each object it
+// returns (SYNC-G-315), by object id
+function objectScopesOf(data: object): Map<string, Scope[]> {
+  const placed = new Map<string, Scope[]>()
+  const named = (data as { objectScopes?: Record<string, string[]> })
+    .objectScopes
+  for (const [id, rawScopes] of Object.entries(named ?? {})) {
+    const scopes = rawScopes
+      .map((raw) => Scope.fromServer(raw))
+      .filter((scope): scope is Scope => scope !== null)
+    if (scopes.length > 0) {
+      placed.set(id, scopes)
+    }
+  }
+  return placed
 }

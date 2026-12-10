@@ -22,7 +22,37 @@ RSpec.describe DatePolls::Create do
     )
 
     expect(result.failure?).to be true
-    expect(result.failure.message).to eq("not_owner")
+    expect(result.failure.reason).to eq("not_owner")
+  end
+
+  it "[SYNC-G-506] opens one poll when the owner's two devices open one on the same event at once", :committed do
+    # Its writer threads outlive a timed-out mutant and stall evilution's
+    # in-process runs; it runs in every normal suite run
+    skip "not under mutation testing" if ENV.key?("MUTATION_RUN")
+
+    owner = TestFactories.user
+    event = TestFactories.event(workspace: workspace, user: owner)
+    membership = membership_for(owner)
+    allow(described_class).to receive(:create_poll).and_wrap_original do |original, *args|
+      Thread.current[:writer].pause
+      original.call(*args)
+    end
+    results = {}
+    open_poll = lambda do |name|
+      lambda do |writer|
+        Thread.current[:writer] = writer
+        results[name] = described_class.call(event_id: event[:id], membership: membership, deadline: (Time.now + 86_400).iso8601)
+      end
+    end
+    interleaving = SyncInterleaving.new(first: open_poll.call(:first), second: open_poll.call(:second))
+
+    interleaving.advance(:first)
+    interleaving.advance(:second)
+    interleaving.finish
+
+    expect(DB[:date_polls].where(event_id: event[:id]).count).to eq(1)
+    expect(results.transform_values { |result| result.failure&.message })
+      .to eq(first: nil, second: "A date poll already exists for this event")
   end
 
   it "returns failure when a poll already exists" do

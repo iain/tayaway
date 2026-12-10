@@ -18,6 +18,7 @@ module TaskLists
           Success()
             .bind { Workspace.find_result(workspace_id) }
             .bind { |workspace| WorkspacePolicy.enforce(:create_task_list, workspace, membership: membership) }
+            .bind { ClientId.unused(TaskList, id) }
             .bind { validate_name(name) }
             .bind { |valid_name| create_task_list(workspace_id, membership, valid_name, id) }
         end
@@ -30,16 +31,6 @@ module TaskLists
       end
 
       def create_task_list(workspace_id, membership, name, id)
-        # Idempotent replay: if client provided an ID and it already exists, return it
-        if id
-          existing = TaskList.find(id)
-          if existing
-            pool = PoolSerializer.new(membership: membership)
-            pool.add(:task_list, [existing])
-            return Success({ objects: pool.to_a })
-          end
-        end
-
         task_list = DB.transaction do
           now = Time.now
           list_id = id || SecureRandom.uuid

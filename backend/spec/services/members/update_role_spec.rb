@@ -50,7 +50,7 @@ RSpec.describe Members::UpdateRole do
     )
 
     expect(result.failure?).to be true
-    expect(result.failure.message).to eq("not_admin_or_owner")
+    expect(result.failure.reason).to eq("not_admin_or_owner")
   end
 
   it "returns failure when acting user tries to change their own role" do
@@ -61,7 +61,7 @@ RSpec.describe Members::UpdateRole do
     )
 
     expect(result.failure?).to be true
-    expect(result.failure.message).to eq("cannot_change_own_role")
+    expect(result.failure.reason).to eq("cannot_change_own_role")
   end
 
   context "when acting as owner" do
@@ -144,7 +144,7 @@ RSpec.describe Members::UpdateRole do
       )
 
       expect(result.failure?).to be true
-      expect(result.failure.message).to eq("cannot_change_owner")
+      expect(result.failure.reason).to eq("cannot_change_owner")
     end
 
     it "can promote a member to owner" do
@@ -157,38 +157,6 @@ RSpec.describe Members::UpdateRole do
       expect(result.success?).to be true
       updated = DB[:workspace_memberships].where(id: target_membership_row[:id]).first
       expect(updated[:role]).to eq("owner")
-    end
-  end
-
-  describe "broadcasts" do
-    def capture_broadcasts
-      captured = []
-      allow(DB).to receive(:notify) do |_channel, payload:|
-        captured << JSON.parse(payload)
-      end
-      yield
-      captured.select { |p| p["objectType"] == "member" }
-    end
-
-    it "emits a single NOTIFY — the Listener fans out to workspace + user audiences" do
-      # Before this refactor the service fired two pg_notify calls (one
-      # per audience). Now it fires one, and MemberSerializer derives the
-      # full audience set on the Listener side.
-      member_broadcasts = capture_broadcasts do
-        described_class.call(
-          acting_membership: owner_membership,
-          membership_id: target_membership_row[:id],
-          new_role: "admin"
-        )
-      end
-
-      expect(member_broadcasts.size).to eq(1)
-      expect(member_broadcasts.first).not_to have_key("audience")
-      expect(member_broadcasts.first).to include(
-        "objectType" => "member",
-        "objectId" => target_membership_row[:id],
-        "action" => "update"
-      )
     end
   end
 
@@ -207,7 +175,7 @@ RSpec.describe Members::UpdateRole do
       )
 
       expect(result.failure?).to be true
-      expect(result.failure.message).to eq("not_admin_or_owner")
+      expect(result.failure.reason).to eq("not_admin_or_owner")
     end
   end
 end

@@ -5,26 +5,60 @@ import { Scope } from '@/api/scope'
 import { handleSessionExpired } from '@/api/sessionExpired'
 import { handleUpdateRequired } from '@/api/updateRequired'
 import { PROTOCOL_VERSION } from '@/api/protocolVersion'
+import { deletesSomethingGone } from '@/api/deletesSomethingGone'
 
 export interface ApiResponse<T> {
   data: T
   status: number
+  // The scopes a queued mutation changed (Sync-Mutation-Scopes): its
+  // confirmation is a sync message for each that includes it
+  syncScopes?: string[]
 }
-
 const DEFAULT_TIMEOUT_MS = 15_000
+const NO_CONTENT = 204
 
 export interface ApiError {
   message: string
   status: number
+  // From the Retry-After header: the server asks to try again later, so
+  // the failure is temporary (SYNC-G-104).
+  retryAfterMs?: number
+  // On a rejection: who changed what the request touched first (SYNC-G-604)
+  conflictBy?: string
+}
+
+// Retry-After is either a number of seconds or an HTTP date.
+function parseRetryAfter(value: string | null): number | undefined {
+  if (value === null) return undefined
+  const seconds = Number(value)
+  if (Number.isFinite(seconds)) {
+    return Math.max(0, seconds * 1000)
+  }
+  const date = Date.parse(value)
+  if (Number.isNaN(date)) {
+    return undefined
+  }
+  return Math.max(0, date - Date.now())
 }
 
 export interface MutationOptions {
   silent?: boolean
   signal?: AbortSignal
-  // Sent as the `Idempotency-Key` header. Only the offline command queue
-  // sets this today; the server uses it to dedupe retries of the same
-  // logical mutation.
-  idempotencyKey?: string
+  // Queued commands (doc/sync/protocol-redesign.md, section 3): the same
+  // numbers on every resend, so the server recognises it (SYNC-G-107).
+  syncMutation?: SyncMutationHeaders
+  // Sign-out names its client, so the server can forget its numbers
+  syncClientId?: string
+  // The fields an update changes, as its user saw them (SYNC-G-504)
+  syncBase?: { objectType: string; objectId: string; values: object }
+}
+
+export interface SyncMutationHeaders {
+  clientId: string
+  mutationId: number
+  // The latest mutation whose outcome this client has, so the server can
+  // forget the outcomes up to it
+  ackedMutationId?: number
 }
 
 function getErrorMessage(status: number): string {
@@ -121,8 +155,22 @@ class RawApiClient {
       // The server 426s versions below its minimum; see protocolVersion.ts.
       'X-Client-Version': String(PROTOCOL_VERSION),
     }
-    if (options?.idempotencyKey) {
-      headers['Idempotency-Key'] = options.idempotencyKey
+    if (options?.syncBase) {
+      // URI-encoded: header values must be ASCII
+      headers['Sync-Base'] = encodeURIComponent(
+        JSON.stringify(options.syncBase)
+      )
+    }
+    if (options?.syncClientId) {
+      headers['Sync-Client-ID'] = options.syncClientId
+    }
+    const sync = options?.syncMutation
+    if (sync) {
+      headers['Sync-Client-ID'] = sync.clientId
+      headers['Sync-Mutation-ID'] = String(sync.mutationId)
+      if (sync.ackedMutationId !== undefined) {
+        headers['Sync-Acked-Mutation-ID'] = String(sync.ackedMutationId)
+      }
     }
 
     const timeoutSignal = AbortSignal.timeout(DEFAULT_TIMEOUT_MS)
@@ -154,36 +202,46 @@ class RawApiClient {
         void handleUpdateRequired()
       }
 
+      const errorBody = (await response.json().catch(() => null)) as {
+        error?: unknown
+      } | null
+      const reported = errorBody?.error
       let serverMessage: string | undefined
-      try {
-        const body = (await response.json()) as unknown
-        if (
-          body &&
-          typeof body === 'object' &&
-          'error' in body &&
-          typeof (body as { error: unknown }).error === 'string'
-        ) {
-          serverMessage = (body as { error: string }).error
-        }
-      } catch {
-        // ignore parse errors
+      if (typeof reported === 'string') {
+        serverMessage = reported
       }
 
       const error: ApiError = {
         message: serverMessage ?? response.statusText,
         status: response.status,
       }
+      const retryAfterMs = parseRetryAfter(response.headers.get('Retry-After'))
+      if (retryAfterMs !== undefined) {
+        error.retryAfterMs = retryAfterMs
+      }
+      const conflictBy = response.headers.get('Sync-Conflict-By')
+      if (conflictBy) {
+        error.conflictBy = decodeURIComponent(conflictBy)
+      }
 
       console.error(
         `API ${method} ${url} failed: ${response.status} ${error.message}`
       )
 
-      // A 404 on DELETE means the object is already gone server-side — the
-      // command queue treats that as success, so a "not found" toast here
-      // would contradict the outcome the user sees. A 426 stays quiet too:
-      // the update-required overlay is the messaging.
-      const alreadyDeleted = method === 'DELETE' && response.status === 404
-      if (!options?.silent && !alreadyDeleted && response.status !== 426) {
+      // The command queue treats a delete of something already gone as
+      // success, so a "not found" toast here would contradict the outcome
+      // the user sees. A 426 stays quiet too: the update-required overlay
+      // is the messaging. A queued command the server asked to retry stays
+      // queued, so a failure toast would be wrong too.
+      const alreadyDeleted = deletesSomethingGone(method, response.status)
+      const queued = options?.syncMutation !== undefined
+      const queuedForRetry = queued && retryAfterMs !== undefined
+      if (
+        !options?.silent &&
+        !alreadyDeleted &&
+        !queuedForRetry &&
+        response.status !== 426
+      ) {
         const notificationsStore = useNotificationsStore()
         notificationsStore.showError(
           serverMessage || getErrorMessage(response.status)
@@ -192,12 +250,19 @@ class RawApiClient {
       throw error
     }
 
-    let data: T
-    try {
-      data = (await response.json()) as T
-    } catch (parseError) {
-      console.error(`API ${method} ${url} response parse failed:`, parseError)
-      throw parseError
+    // An answer with no content has no body to parse
+    let data = undefined as T
+    if (response.status !== NO_CONTENT) {
+      try {
+        data = (await response.json()) as T
+      } catch (parseError) {
+        console.error(`API ${method} ${url} response parse failed:`, parseError)
+        throw parseError
+      }
+    }
+    const scopes = response.headers.get('Sync-Mutation-Scopes')
+    if (scopes) {
+      return { data, status: response.status, syncScopes: scopes.split(',') }
     }
     return { data, status: response.status }
   }

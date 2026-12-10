@@ -34,7 +34,7 @@ describe('handleUpdateRequired', () => {
     vi.restoreAllMocks()
   })
 
-  it('raises the blocking update-required flag', async () => {
+  it('[SYNC-G-802] raises the blocking update-required flag', async () => {
     const { handleUpdateRequired, updateRequired } = await importModule()
     expect(updateRequired.value).toBe(false)
 
@@ -43,7 +43,7 @@ describe('handleUpdateRequired', () => {
     expect(updateRequired.value).toBe(true)
   })
 
-  it('stops the WebSocket so reconnects cannot loop against the gate', async () => {
+  it('[SYNC-G-1108] stops the WebSocket so reconnects cannot loop against the gate', async () => {
     const { handleUpdateRequired } = await importModule()
 
     await handleUpdateRequired()

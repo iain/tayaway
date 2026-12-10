@@ -7,6 +7,7 @@ import { useWebSocketStore } from './websocket'
 import { useMutation, type CommandEnqueuer } from '@/composables/useMutation'
 
 import { teardownSession } from '@/api/teardownSession'
+import { leavePreviousAccount } from '@/api/accountSwitch'
 import { poolPersistence } from '@/api/poolPersistence'
 import { handleUpdateRequired } from '@/api/updateRequired'
 import { PROTOCOL_VERSION } from '@/api/protocolVersion'
@@ -37,6 +38,12 @@ function maskIban(iban: string): string {
 
 const AUTH_USER_KEY = 'tayaway_auth_user'
 const AUTH_USER_TTL_MS = 24 * 60 * 60 * 1000 // 24 hours
+
+// What /api/auth/me said: unknown is an outdated client or a bug, which
+// asking again won't change
+type MeAnswer = 'signed-in' | 'signed-out' | 'unreachable' | 'unknown'
+const FIRST_RETRY_MS = 1_000
+const LONGEST_RETRY_MS = 30_000
 
 // Who the persisted client state (pool cache, cursors, command queue)
 // belongs to. Unlike AUTH_USER_KEY this has no TTL: IndexedDB survives the
@@ -105,8 +112,41 @@ function mapMeResponseToAuthUser(data: MeResponse): AuthUser {
   }
 }
 
+export interface LogoutOptions {
+  discardUnsent?: boolean
+}
+
+export class SignOutFailedError extends Error {
+  constructor() {
+    super("Couldn't reach the server to sign out")
+    this.name = 'SignOutFailedError'
+  }
+}
+
+function sessionAlreadyGone(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'status' in error &&
+    error.status === 401
+  )
+}
+
+export class UnsentChangesError extends Error {
+  readonly count: number
+
+  constructor(count: number) {
+    super(`${count} unsent changes`)
+    this.name = 'UnsentChangesError'
+    this.count = count
+  }
+}
+
 export const useAuthStore = defineStore('auth', () => {
   const user = ref<AuthUser | null>(null)
+  // The commands queued when a sign-out's answer was lost, which the user
+  // had agreed to lose with it
+  let lostSignOut: Set<string> | null = null
   const loading = ref(false)
   const initialized = ref(false)
 
@@ -119,7 +159,7 @@ export const useAuthStore = defineStore('auth', () => {
    * Returns true if the session is valid, false if it is definitively invalid
    * (401/403), and null if the server was unreachable (network/timeout/5xx).
    */
-  async function fetchMe(): Promise<boolean | null> {
+  async function fetchMe(): Promise<MeAnswer> {
     try {
       const response = await fetch('/api/auth/me', {
         signal: AbortSignal.timeout(5000),
@@ -132,39 +172,64 @@ export const useAuthStore = defineStore('auth', () => {
         const data = (await response.json()) as MeResponse
         user.value = mapMeResponseToAuthUser(data)
         cacheUser(user.value)
-        return true
+        return 'signed-in'
       } else if (response.status === 401 || response.status === 403) {
-        return false
+        return 'signed-out'
       } else if (response.status === 426) {
         // Outdated client — the update-required flow takes over. The session
         // is stale, not invalid: keep it, the forced update reloads shortly.
         void handleUpdateRequired()
-        return null
+        return 'unknown'
       } else {
-        // Server unavailable (5xx) — treat as unreachable
-        return null
+        // Server unavailable (5xx)
+        return 'unreachable'
       }
     } catch (e) {
       // Genuine network/abort errors are expected when offline or on slow
-      // connections — fall back to cached user silently.
-      // Any other error (programming bug, unexpected exception) should be
-      // logged so it doesn't disappear unnoticed.
+      // connections. Any other error (programming bug, unexpected
+      // exception) is logged so it doesn't disappear unnoticed.
       const isNetworkError =
         e instanceof DOMException && e.name === 'AbortError'
           ? true
           : e instanceof TypeError &&
             /fetch|network|failed to fetch/i.test(e.message)
-      if (!isNetworkError) {
+      if (isNetworkError) {
+        return 'unreachable'
+      } else {
         console.error('[auth] initialize() caught unexpected error:', e)
+        return 'unknown'
       }
-      return null
     }
   }
+
+  // Asks /me again, backing off, for as long as the server can't be reached
+  async function askUntilAnswered(): Promise<MeAnswer> {
+    let delayMs = FIRST_RETRY_MS
+    let answer = await fetchMe()
+    while (answer === 'unreachable') {
+      await new Promise((resolve) => setTimeout(resolve, delayMs))
+      delayMs = Math.min(delayMs * 2, LONGEST_RETRY_MS)
+      answer = await fetchMe()
+    }
+    return answer
+  }
+
+  // Callers at the same time (the app and the router) share one start
+  let starting: Promise<void> | null = null
 
   async function initialize(): Promise<void> {
     // If already initialized with a valid user, skip
     if (initialized.value && user.value) return
 
+    if (!starting) {
+      starting = start().finally(() => {
+        starting = null
+      })
+    }
+    return starting
+  }
+
+  async function start(): Promise<void> {
     const cached = getCachedUser()
 
     if (cached) {
@@ -177,23 +242,22 @@ export const useAuthStore = defineStore('auth', () => {
       return
     }
 
-    // No cache — block until the network responds so we know whether to render
-    // protected content or redirect to login.
+    // No cache — block until the server answers so we know whether to render
+    // protected content or redirect to login. A lost answer decides nothing.
     try {
       loading.value = true
-      const valid = await fetchMe()
+      const answer = await askUntilAnswered()
 
-      if (valid === true) {
+      if (answer === 'signed-in') {
         // fetchMe() already set user.value and cached the user. The
         // WebSocket connect happens in App.vue after cache hydration — the
         // connect URL's partial-vs-full sync decision needs the restored
         // cursors.
-      } else if (valid === false) {
+      } else if (answer === 'signed-out') {
         // Session truly invalid — clear cache and require re-login
         user.value = null
         clearCachedUser()
       } else {
-        // Server unreachable — no cached user, treat as logged out
         user.value = null
       }
     } finally {
@@ -216,15 +280,14 @@ export const useAuthStore = defineStore('auth', () => {
    */
   function validateInBackground(): void {
     fetchMe()
-      .then(async (valid) => {
-        if (valid === true) {
-          // Session confirmed — WebSocket already connected, nothing else to do
-        } else if (valid === false) {
+      .then(async (answer) => {
+        if (answer === 'signed-out') {
           // Session expired — full cleanup and redirect to login
           const { handleSessionExpired } = await import('@/api/sessionExpired')
           await handleSessionExpired()
         }
-        // null (network error / 5xx): keep cached state, stay connected
+        // Signed in: nothing else to do. Unreachable or unknown: keep the
+        // cached state, stay connected
       })
       .catch((e: unknown) => {
         // Unexpected error in the background validator — log but don't crash
@@ -246,18 +309,10 @@ export const useAuthStore = defineStore('auth', () => {
     const meResponse = await rawApi.get<MeResponse>('/auth/me')
     const verifiedUser = mapMeResponseToAuthUser(meResponse.data)
 
-    // Logging in as a different user than the one whose client state is
-    // live (or still persisted from an earlier session) must not inherit
-    // that state: pool objects carry per-user permission stamps, and the
-    // strictly-newer updatedAt merge never refreshes a permission-only
-    // difference — the stale stamps would stick forever. The old user's
-    // queued offline mutations must not replay under the new session
-    // either. Tear everything down before adopting the new identity.
-    const previousUserId =
-      user.value?.id ?? localStorage.getItem(LAST_USER_ID_KEY)
-    if (previousUserId !== null && previousUserId !== verifiedUser.id) {
-      await teardownSession()
-    }
+    await leavePreviousAccount(
+      user.value?.id ?? localStorage.getItem(LAST_USER_ID_KEY),
+      verifiedUser.id
+    )
 
     user.value = verifiedUser
     cacheUser(verifiedUser)
@@ -270,10 +325,9 @@ export const useAuthStore = defineStore('auth', () => {
     const ws = useWebSocketStore()
     ws.connect()
 
-    const commandQueue = useCommandQueueStore()
-    if (commandQueue.pendingCount > 0) {
-      commandQueue.processQueue()
-    }
+    // Reads the queue back from IndexedDB: an expired session keeps it for
+    // this user's next sign-in, possibly across a reload.
+    await useCommandQueueStore().initialize()
 
     return verifiedUser
   }
@@ -283,12 +337,54 @@ export const useAuthStore = defineStore('auth', () => {
     return completeLogin()
   }
 
-  async function logout(): Promise<void> {
+  // Signing out deletes the queue, so it first tries to send it; whatever
+  // is left needs the user's say-so (SYNC-G-106).
+  async function logout(options: LogoutOptions = {}): Promise<void> {
+    if (!options.discardUnsent) {
+      const commandQueue = useCommandQueueStore()
+      await commandQueue.sendEverythingNow()
+      const unsent = await commandQueue.storedCount()
+      if (unsent > 0) {
+        throw new UnsentChangesError(unsent)
+      }
+    }
+
+    // The session cookie is out of the app's reach, so only the server can
+    // end the session. Until it has, the user stays signed in with
+    // everything kept, or the next start would sign them straight back in.
+    const commandQueue = useCommandQueueStore()
+    const syncClientId = await commandQueue.clientId()
     try {
-      await rawApi.post<LogoutResponse>('/auth/logout')
-    } finally {
+      await rawApi.post<LogoutResponse>('/auth/logout', undefined, {
+        syncClientId,
+      })
+    } catch (e) {
+      if (!sessionAlreadyGone(e)) {
+        lostSignOut = new Set(await commandQueue.storedCommandIds())
+        throw new SignOutFailedError()
+      }
+    }
+    lostSignOut = null
+    user.value = null
+    await teardownSession()
+  }
+
+  // The server may have ended the session even though its answer to a
+  // sign-out was lost. When it then refuses the session, the sign-out
+  // finishes, unless the queue holds a change the user made since: those
+  // are kept for the session expiry to report (SYNC-G-103).
+  async function finishLostSignOut(): Promise<boolean> {
+    const agreed = lostSignOut
+    lostSignOut = null
+    if (!agreed) return false
+
+    const stored = await useCommandQueueStore().storedCommandIds()
+    if (stored.every((id) => agreed.has(id))) {
       user.value = null
       await teardownSession()
+      return true
+    } else {
+      return false
     }
   }
 
@@ -493,6 +589,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   return {
     user,
+    finishLostSignOut,
     loading,
     initialized,
     isAuthenticated,

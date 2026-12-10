@@ -1,0 +1,95 @@
+# Mutation testing for sync code: doc/sync/test-framework.md.
+# `mise run '//backend:mutation'` mutates every file mapped below.
+schema_version: 1
+example_targeting_strategy: coverage
+# The verdict cache kept stale verdicts for methods whose specs had
+# changed (doc/sync/findings.md), so every run mutates everything
+incremental: false
+
+# Each sync file's specs. Listing the whole suite instead makes a central
+# file like sync_mutation.rb take over 25 minutes rather than two.
+spec_mappings:
+  lib/sync_mutation.rb:
+    - spec/lib/sync_mutation_spec.rb
+    - spec/routes/sync_mutation_spec.rb
+    - spec/routes/rack_conformance_spec.rb
+    - spec/routes/sync_reports_spec.rb
+    - spec/routes/auth_logout_spec.rb
+    - spec/services/sync/pull_spec.rb
+    - spec/services/sync/change_log_spec.rb
+    - spec/websocket/pull_delivery_spec.rb
+  app/services/admin/sync_stats.rb:
+    - spec/services/admin/sync_stats_spec.rb
+  app/services/sync/pull.rb:
+    - spec/services/sync/pull_spec.rb
+    - spec/services/sync/pull_property_spec.rb
+    - spec/services/sync/pull_snapshot_spec.rb
+  app/services/sync/change_log.rb:
+    - spec/services/sync/change_log_spec.rb
+    - spec/services/sync/pull_spec.rb
+    - spec/services/sync/pull_property_spec.rb
+  app/services/sync/force_reset.rb:
+    - spec/services/sync/force_reset_spec.rb
+  app/services/sync/cursor.rb:
+    - spec/services/sync/cursor_spec.rb
+    - spec/services/sync/pull_spec.rb
+  lib/merge_rules.rb:
+    - spec/lib/merge_rules_spec.rb
+  app/services/sync/record_reports.rb:
+    - spec/services/sync/record_reports_spec.rb
+    - spec/routes/sync_reports_spec.rb
+  app/websocket/pull_delivery.rb:
+    - spec/websocket/pull_delivery_spec.rb
+  app/services/attendances/upsert.rb:
+    - spec/services/attendances/upsert_spec.rb
+    - spec/routes/attendances_spec.rb
+  app/services/sync/checksum.rb:
+    - spec/services/sync/checksum_spec.rb
+    - spec/services/sync/pull_spec.rb
+  app/services/sync/compact_change_log.rb:
+    - spec/services/sync/compact_change_log_spec.rb
+    - spec/services/maintenance/prune_expired_spec.rb
+  app/services/sync/personal_sync.rb:
+    - spec/services/sync/personal_sync_spec.rb
+  app/services/sync/workspace_sync.rb:
+    - spec/services/sync/workspace_sync_spec.rb
+  app/services/sync/prioritize.rb:
+    - spec/services/sync/prioritize_spec.rb
+    - spec/services/sync/prioritize_property_spec.rb
+    - spec/websocket/pull_delivery_spec.rb
+  app/services/client_id.rb:
+    - spec/services/task_lists/create_spec.rb
+    - spec/services/task_lists/add_item_spec.rb
+    - spec/services/chore_rosters/add_chore_spec.rb
+    - spec/services/chore_rosters/create_assignment_spec.rb
+    - spec/services/chore_rosters/create_spec.rb
+  app/services/task_lists/add_item.rb:
+    - spec/services/task_lists/add_item_spec.rb
+    - spec/routes/task_items_property_spec.rb
+  app/services/task_lists/update_item.rb:
+    - spec/services/task_lists/update_item_spec.rb
+    - spec/routes/task_items_property_spec.rb
+  lib/sync_overwrites.rb:
+    - spec/lib/sync_overwrites_spec.rb
+    - spec/routes/sync_overwrites_property_spec.rb
+  lib/findable.rb:
+    - spec/lib/findable_spec.rb
+  app/websocket/sync_poker.rb:
+    - spec/websocket/sync_poker_spec.rb
+    - spec/websocket/listener_spec.rb
+    - spec/websocket/pull_delivery_spec.rb
+  app/websocket/listener.rb:
+    - spec/websocket/listener_spec.rb
+  app/websocket/message_handler.rb:
+    - spec/websocket/message_handler_spec.rb
+  app/websocket/connection_manager.rb:
+    - spec/websocket/connection_manager_spec.rb
+    - spec/websocket/pull_delivery_spec.rb
+  app/websocket/keepalive.rb:
+    - spec/websocket/keepalive_spec.rb
+  lib/api_cache_control.rb:
+    - spec/lib/api_cache_control_spec.rb
+    - spec/routes/api_caching_spec.rb
+# Not mapped: app/websocket/shutdown.rb is a signal-handling hook with no
+# sync logic; lib/many_findable.rb has no spec of its own and is exercised
+# through the routes.

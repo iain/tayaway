@@ -26,11 +26,11 @@ class SecurityHeaders
   # does real work here: it is the modern X-Frame-Options and, unlike it, is
   # honoured for nested browsing contexts.
   HEADERS = {
-    "Content-Security-Policy" =>
+    "content-security-policy" =>
       "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
-    "X-Content-Type-Options" => "nosniff",
-    "X-Frame-Options" => "DENY",
-    "Referrer-Policy" => "strict-origin-when-cross-origin"
+    "x-content-type-options" => "nosniff",
+    "x-frame-options" => "DENY",
+    "referrer-policy" => "strict-origin-when-cross-origin"
   }.freeze
 
   def initialize(app)
@@ -58,6 +58,6 @@ class SecurityHeaders
   # frontend actually needs; stamping the deny-everything policy on a document
   # would break that page and teach nobody anything.
   def html?(headers)
-    headers["Content-Type"].to_s.start_with?("text/html")
+    headers["content-type"].to_s.start_with?("text/html")
   end
 end

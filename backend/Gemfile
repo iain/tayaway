@@ -88,6 +88,8 @@ end
 
 group :test do
   gem "database_cleaner-sequel"
+  gem "evilution", require: false
+  gem "pbt", require: false
   gem "rack-test"
   gem "rspec"
 end

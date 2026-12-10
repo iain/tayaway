@@ -61,7 +61,7 @@ RSpec.describe Expenses::Delete do
     )
 
     expect(result.failure?).to be true
-    expect(result.failure.message).to eq("settled")
+    expect(result.failure.reason).to eq("settled")
   end
 
   it "lets another workspace member delete an expense on the owner's behalf" do
@@ -89,17 +89,5 @@ RSpec.describe Expenses::Delete do
     expect(result.success?).to be true
     expect(result.value![:deleted]).to eq([{ objectType: "expense", id: expense_id.to_s }])
     expect(DB[:expenses].where(id: expense_id).count).to eq(0)
-  end
-
-  it "inserts a deleted_items record" do
-    expense_id = create_expense
-
-    described_class.call(
-      expense_id: expense_id,
-      membership: membership_for(user),
-      workspace_id: workspace[:id]
-    )
-
-    expect(DB[:deleted_items].where(object_type: "expense", object_id: expense_id).count).to eq(1)
   end
 end

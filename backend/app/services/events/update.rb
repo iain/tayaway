@@ -16,7 +16,8 @@ module Events
     class << self
       include Events::Validators
 
-      def call(event_id:, membership:, name:, description:, start_date: nil, end_date: nil,
+      # nil means "leave as it is" for every field
+      def call(event_id:, membership:, name: nil, description: nil, start_date: nil, end_date: nil,
                location_name: nil, latitude: nil, longitude: nil, timezone: nil)
         Auditable.around(
           service: "Events::Update",
@@ -25,28 +26,43 @@ module Events
           subject_id: event_id,
           context: { name: name }
         ) do
-          Success()
-            .bind { Event.find_result(event_id) }
-            .bind { |event| EventPolicy.enforce(:edit, event, membership: membership) }
-            .bind { |event| validate_name_with_event(name, event) }
-            .bind { |event| validate_text_lengths(description, location_name).fmap { event } }
-            .bind { |event| validate_coordinates(latitude, longitude).fmap { event } }
-            .bind { |event| validate_timezone(timezone).fmap { event } }
-            .bind { |event| validate_dates(start_date, end_date).fmap { |dates| [event, dates] } }
-            .bind { |(event, dates)| check_no_resolved_poll_when_clearing(event, dates).fmap { [event, dates] } }
-            .bind do |(event, dates)|
-              update_event(
-                event: event, membership: membership, name: name, description: description, dates: dates,
-                location_name: location_name, latitude: latitude, longitude: longitude, timezone: timezone
-              )
-            end
+          # One transaction, holding the event's row lock from the poll check
+          # to the write: clearing the dates and closing the poll each pass
+          # alone, but must not both apply (SYNC-G-506)
+          DB.transaction do
+            Success()
+              .bind { lock_event(event_id) }
+              .bind { Event.find_result(event_id) }
+              .bind { |event| EventPolicy.enforce(:edit, event, membership: membership) }
+              .bind { |event| validate_name_with_event(name, event) }
+              .bind { |event| validate_text_lengths(description, location_name).fmap { event } }
+              .bind { |event| validate_coordinates(latitude, longitude).fmap { event } }
+              .bind { |event| validate_timezone(timezone).fmap { event } }
+              .bind { |event| validate_dates(start_date, end_date).fmap { |dates| [event, dates] } }
+              .bind { |(event, dates)| check_no_resolved_poll_when_clearing(event, dates).fmap { [event, dates] } }
+              .bind do |(event, dates)|
+                update_event(
+                  event: event, membership: membership, name: name, description: description, dates: dates,
+                  location_name: location_name, latitude: latitude, longitude: longitude, timezone: timezone
+                )
+              end
+          end
         end
       end
 
       private
 
+      def lock_event(event_id)
+        DB[:events].where(id: event_id).for_update.first
+        Success()
+      end
+
       def validate_name_with_event(name, event)
-        validate_length(name, max: ValidationLimits::SHORT_STRING, field: "Name", required: true).fmap { event }
+        if name.nil?
+          Success(event)
+        else
+          validate_length(name, max: ValidationLimits::SHORT_STRING, field: "Name", required: true).fmap { event }
+        end
       end
 
       def validate_dates(start_date, end_date)
@@ -105,11 +121,15 @@ module Events
         recipient_ids = reset ? going_member_ids(event_id) : nil
 
         DB.transaction do
-          update_data = {
-            name: name,
-            description: description && description.empty? ? nil : description,
-            updated_at: Time.now
-          }
+          update_data = { updated_at: Time.now }
+          update_data[:name] = name unless name.nil?
+          if description.nil?
+            # left as it is
+          elsif description.empty?
+            update_data[:description] = nil
+          else
+            update_data[:description] = description
+          end
 
           # Blank means "no change"; a new zone is honoured as sent (the client
           # re-derives it from a changed location, or the user overrode it).

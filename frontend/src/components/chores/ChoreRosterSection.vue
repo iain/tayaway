@@ -17,6 +17,7 @@ import EditChoreTimePopover from '@/components/chores/EditChoreTimePopover.vue'
 import AppButton from '@/components/common/AppButton.vue'
 import BaseCard from '@/components/common/BaseCard.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
+import { useCollectionReady } from '@/composables/useCollectionReady'
 import BaseModal from '@/components/common/BaseModal.vue'
 import TextButton from '@/components/common/TextButton.vue'
 import FormInput from '@/components/form/FormInput.vue'
@@ -67,6 +68,9 @@ const { currentUserId } = storeToRefs(authStore)
 const subheadingLevel = computed(() => (props.headingStyle === 'page' ? 2 : 3))
 
 const event = computed(() => pool.get('event', props.eventId))
+
+// Until it has arrived, no roster isn't "no roster" (SYNC-G-205)
+const rosterReady = useCollectionReady('choreRoster', () => props.eventId)
 
 const roster = computed(() => {
   return pool.getAll('choreRoster').find((r) => r.eventId === props.eventId)
@@ -512,6 +516,8 @@ onMounted(async () => {
         <AppButton :to="`/events/${eventId}`">Go to event</AppButton>
       </EmptyState>
     </div>
+
+    <div v-else-if="!rosterReady" class="text-ink-muted">Loading…</div>
 
     <div v-else-if="!roster">
       <ChoreRosterHeader

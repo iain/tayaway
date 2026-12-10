@@ -19,6 +19,14 @@ interface MetaEntry {
   key: string
   syncedAt?: string
   cacheVersion?: number
+  // Pull cursor (protocol 3) and the server scope it belongs to
+  cursor?: string
+  serverScope?: string
+}
+
+export interface StoredCursor {
+  serverScope: string
+  cursor: string
 }
 
 interface PoolCacheDB {
@@ -62,13 +70,16 @@ interface PoolCacheDB {
 // its updatedAt, so widening a policy leaves every cached copy of an untouched
 // row saying "no" — a partial sync never re-sends it, and the merge would drop
 // it anyway. Only a wipe → full sync re-reads them.
-const CACHE_VERSION = 21
+// Bumped to 22 for Sync Engine v2: per-scope pull cursors in meta, and
+// pending updates that may carry an intent. A wipe means one full pull.
+const CACHE_VERSION = 22
 
 const CACHE_VERSION_META_KEY = 'cacheVersion'
 const SYNCED_AT_META_PREFIX = 'syncedAt:'
 // Last *full* sync per scope — the reconciliation cadence only trusts the
 // partial-sync cursor while this is fresh.
 const FULL_SYNCED_AT_META_PREFIX = 'fullSyncedAt:'
+const CURSOR_META_PREFIX = 'cursor:'
 
 let dbPromise: Promise<IDBPDatabase<PoolCacheDB>> | null = null
 
@@ -77,33 +88,29 @@ function getDb(): Promise<IDBPDatabase<PoolCacheDB>> {
     dbPromise = openDB<PoolCacheDB>('tayaway-pool-cache', 4, {
       upgrade(db, oldVersion, _newVersion, tx) {
         if (oldVersion < 1) {
-          const store = db.createObjectStore('objects', { keyPath: 'key' })
-          store.createIndex('objectType', 'objectType')
+          db.createObjectStore('objects', { keyPath: 'key' })
           db.createObjectStore('meta', { keyPath: 'key' })
         }
         if (oldVersion < 2) {
           db.createObjectStore('pendingUpdates', { keyPath: 'key' })
         }
+        const objectsStore = tx.objectStore('objects')
         if (oldVersion < 3) {
           // Multi-workspace cache: old entries lack `scope` and use a
           // non-scoped key format. Wipe them and create the new index.
-          const objectsStore = tx.objectStore('objects')
           objectsStore.clear()
           objectsStore.createIndex('scope', 'scope')
           tx.objectStore('meta').clear()
           tx.objectStore('pendingUpdates').clear()
         }
-        if (oldVersion < 4) {
-          // Hydration loads one (scope, objectType) bucket at a time; the
-          // standalone `objectType` index would force a full-scope scan
-          // plus filter. Replace it with a compound index so each load
-          // is a single tight seek.
-          const objectsStore = tx.objectStore('objects')
-          if (objectsStore.indexNames.contains('objectType')) {
-            objectsStore.deleteIndex('objectType')
-          }
-          objectsStore.createIndex('scopeAndType', ['scope', 'objectType'])
+        // Versions 1-3 had a standalone `objectType` index. Hydration loads
+        // one (scope, objectType) bucket at a time; that index would force
+        // a full-scope scan plus filter. The compound index makes each
+        // load a single tight seek.
+        if (oldVersion >= 1) {
+          objectsStore.deleteIndex('objectType')
         }
+        objectsStore.createIndex('scopeAndType', ['scope', 'objectType'])
       },
     })
   }
@@ -114,34 +121,31 @@ function toKey(scope: Scope, objectType: string, id: string): string {
   return `${scope}::${objectType}:${id}`
 }
 
-export async function saveObjects(
-  scope: Scope,
-  objects: PoolObject[]
-): Promise<void> {
-  if (objects.length === 0) return
-  const db = await getDb()
-  const tx = db.transaction('objects', 'readwrite')
-  for (const obj of objects) {
-    tx.store.put({
-      key: toKey(scope, obj.objectType, obj.id),
-      scope,
-      objectType: obj.objectType,
-      id: obj.id,
-      data: obj,
-    })
+export type ObjectWrite =
+  | { kind: 'put'; scope: Scope; object: PoolObject }
+  | { kind: 'delete'; scope: Scope; objectType: string; id: string }
+
+function stored(scope: Scope, object: PoolObject): StoredObject {
+  return {
+    key: toKey(scope, object.objectType, object.id),
+    scope,
+    objectType: object.objectType,
+    id: object.id,
+    data: object,
   }
-  await tx.done
 }
 
-export async function removeObjects(
-  scope: Scope,
-  entries: { objectType: string; id: string }[]
-): Promise<void> {
-  if (entries.length === 0) return
+// In order, in one transaction: an object removed and brought back before
+// a flush must end up stored
+export async function writeObjects(writes: ObjectWrite[]): Promise<void> {
   const db = await getDb()
   const tx = db.transaction('objects', 'readwrite')
-  for (const entry of entries) {
-    tx.store.delete(toKey(scope, entry.objectType, entry.id))
+  for (const write of writes) {
+    if (write.kind === 'put') {
+      tx.store.put(stored(write.scope, write.object))
+    } else {
+      tx.store.delete(toKey(write.scope, write.objectType, write.id))
+    }
   }
   await tx.done
 }
@@ -158,18 +162,6 @@ export async function savePendingUpdates(
   await tx.done
 }
 
-export async function loadPendingUpdates(): Promise<
-  Map<string, PendingUpdate[]>
-> {
-  const db = await getDb()
-  const stored = await db.getAll('pendingUpdates')
-  const map = new Map<string, PendingUpdate[]>()
-  for (const entry of stored) {
-    map.set(entry.key, entry.updates)
-  }
-  return map
-}
-
 /**
  * Replace one scope's objects atomically. Other scopes (other workspaces,
  * personal data) are left alone so a workspace full-sync doesn't wipe the
@@ -179,7 +171,8 @@ export async function replaceScope(
   scope: Scope,
   objects: PoolObject[],
   syncedAt?: string,
-  fullSyncedAt?: string
+  fullSyncedAt?: string,
+  pullCursor?: StoredCursor
 ): Promise<void> {
   const db = await getDb()
   const tx = db.transaction(['objects', 'meta'], 'readwrite')
@@ -193,13 +186,7 @@ export async function replaceScope(
   }
 
   for (const obj of objects) {
-    objectStore.put({
-      key: toKey(scope, obj.objectType, obj.id),
-      scope,
-      objectType: obj.objectType,
-      id: obj.id,
-      data: obj,
-    })
+    objectStore.put(stored(scope, obj))
   }
 
   tx.objectStore('meta').put({
@@ -218,6 +205,17 @@ export async function replaceScope(
       syncedAt: fullSyncedAt,
     })
   }
+  // A replace without a cursor (a first load's first part) leaves none: an
+  // older one no longer describes what is stored
+  // Stryker disable next-line ConditionalExpression: a cursor row without a cursor reads as none
+  if (pullCursor) {
+    tx.objectStore('meta').put({
+      key: `${CURSOR_META_PREFIX}${scope}`,
+      ...pullCursor,
+    })
+  } else {
+    tx.objectStore('meta').delete(`${CURSOR_META_PREFIX}${scope}`)
+  }
   await tx.done
 }
 
@@ -232,6 +230,7 @@ export async function clearScope(scope: Scope): Promise<void> {
   }
   tx.objectStore('meta').delete(`${SYNCED_AT_META_PREFIX}${scope}`)
   tx.objectStore('meta').delete(`${FULL_SYNCED_AT_META_PREFIX}${scope}`)
+  tx.objectStore('meta').delete(`${CURSOR_META_PREFIX}${scope}`)
   await tx.done
 }
 
@@ -247,6 +246,7 @@ export async function loadMeta(): Promise<{
   cacheVersion: number | null
   syncedAt: Map<Scope, string>
   fullSyncedAt: Map<Scope, string>
+  cursors: Map<Scope, StoredCursor>
 }> {
   const db = await getDb()
   const tx = db.transaction('meta', 'readonly')
@@ -254,9 +254,22 @@ export async function loadMeta(): Promise<{
   let cacheVersion: number | null = null
   const syncedAt = new Map<Scope, string>()
   const fullSyncedAt = new Map<Scope, string>()
+  const cursors = new Map<Scope, StoredCursor>()
   for (const entry of all) {
     if (entry.key === CACHE_VERSION_META_KEY) {
       cacheVersion = entry.cacheVersion ?? null
+    } else if (
+      entry.key.startsWith(CURSOR_META_PREFIX) &&
+      entry.cursor &&
+      entry.serverScope
+    ) {
+      const scope = Scope.parse(entry.key.slice(CURSOR_META_PREFIX.length))
+      if (scope) {
+        cursors.set(scope, {
+          serverScope: entry.serverScope,
+          cursor: entry.cursor,
+        })
+      }
     } else if (
       entry.key.startsWith(FULL_SYNCED_AT_META_PREFIX) &&
       entry.syncedAt
@@ -270,7 +283,7 @@ export async function loadMeta(): Promise<{
       if (scope) syncedAt.set(scope, entry.syncedAt)
     }
   }
-  return { cacheVersion, syncedAt, fullSyncedAt }
+  return { cacheVersion, syncedAt, fullSyncedAt, cursors }
 }
 
 /**
@@ -316,6 +329,34 @@ export async function saveSyncedAt(
     key: `${SYNCED_AT_META_PREFIX}${scope}`,
     syncedAt,
   })
+}
+
+export async function saveCursor(
+  scope: Scope,
+  serverScope: string,
+  cursor: string
+): Promise<void> {
+  const db = await getDb()
+  await db.put('meta', {
+    key: `${CURSOR_META_PREFIX}${scope}`,
+    serverScope,
+    cursor,
+  })
+}
+
+// Server data and cursors only; pending overlays stay with the queue they
+// belong to (repair, SYNC-G-804). The cache version stays: without it the
+// next start would wipe the overlays too.
+export async function clearServerData(): Promise<void> {
+  const db = await getDb()
+  const tx = db.transaction(['objects', 'meta'], 'readwrite')
+  tx.objectStore('objects').clear()
+  tx.objectStore('meta').clear()
+  tx.objectStore('meta').put({
+    key: CACHE_VERSION_META_KEY,
+    cacheVersion: CACHE_VERSION,
+  })
+  await tx.done
 }
 
 export async function clearAll(): Promise<void> {

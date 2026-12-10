@@ -24,7 +24,7 @@ RSpec.describe DatePolls::Close do
     )
 
     expect(result.failure?).to be true
-    expect(result.failure.message).to eq("not_event_owner")
+    expect(result.failure.reason).to eq("not_event_owner")
   end
 
   it "lets a workspace admin close a poll on an event they don't own" do
@@ -58,7 +58,7 @@ RSpec.describe DatePolls::Close do
     )
 
     expect(result.failure?).to be true
-    expect(result.failure.message).to eq("already_resolved")
+    expect(result.failure.reason).to eq("already_resolved")
   end
 
   it "returns failure when selected_date_range_id is missing" do

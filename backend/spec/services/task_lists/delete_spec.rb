@@ -30,16 +30,4 @@ RSpec.describe TaskLists::Delete do
     expect(DB[:task_lists].where(id: list[:id]).count).to eq(0)
     expect(DB[:task_items].where(task_list_id: list[:id]).count).to eq(0)
   end
-
-  it "inserts deleted_items record" do
-    workspace = TestFactories.workspace
-    user = TestFactories.user
-    membership_row = TestFactories.workspace_membership(workspace: workspace, user: user)
-    membership = WorkspaceMembership.find(membership_row[:id])
-    list = TestFactories.task_list(workspace: workspace, user: user)
-
-    described_class.call(task_list_id: list[:id], membership: membership)
-
-    expect(DB[:deleted_items].where(object_type: "task_list", object_id: list[:id]).count).to eq(1)
-  end
 end

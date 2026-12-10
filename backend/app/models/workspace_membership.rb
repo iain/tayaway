@@ -3,6 +3,8 @@
 # Read-only workspace membership model (join table for users <-> workspaces).
 class WorkspaceMembership < Data.define(:id, :workspace_id, :user_id, :role, :created_at, :updated_at)
   class << self
+    include ManyFindable
+
     def find(id)
       dataset.where(id: id).first
     end
@@ -22,6 +24,7 @@ class WorkspaceMembership < Data.define(:id, :workspace_id, :user_id, :role, :cr
     def ids_for_workspace(workspace_id)
       DB[:workspace_memberships]
         .where(workspace_id: workspace_id)
+        .order(:created_at, :id)
         .select_map(:id)
     end
 
@@ -30,6 +33,7 @@ class WorkspaceMembership < Data.define(:id, :workspace_id, :user_id, :role, :cr
 
       DB[:workspace_memberships]
         .where(workspace_id: workspace_ids)
+        .order(:created_at, :id)
         .select(:id, :workspace_id)
         .all
         .group_by { |r| r[:workspace_id].to_s }

@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { Scope } from './scope'
+import type { ApiError } from './client'
 
 const mockHandleSessionExpired = vi.fn()
 vi.mock('@/api/sessionExpired', () => ({
@@ -40,15 +41,22 @@ const { rawApi, api } = await import('./client')
 function mockFetchResponse(
   status: number,
   body: unknown,
-  ok: boolean = status >= 200 && status < 300
+  ok: boolean = status >= 200 && status < 300,
+  headers: Record<string, string> = {}
 ) {
   const jsonFn = vi.fn().mockResolvedValue(body)
-  const response = { ok, status, statusText: String(status), json: jsonFn }
+  const response = {
+    ok,
+    status,
+    statusText: String(status),
+    json: jsonFn,
+    headers: new Headers(headers),
+  }
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response))
   return { jsonFn }
 }
 
-describe('DELETE 404 toast suppression', () => {
+describe('toast suppression for a DELETE of something gone', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     mockShowError.mockClear()
@@ -60,14 +68,14 @@ describe('DELETE 404 toast suppression', () => {
     vi.unstubAllGlobals()
   })
 
-  // A 404 on DELETE means the object is already gone server-side — the
-  // command queue treats it as success, so a "not found" toast would just
-  // confuse (and it fires before the queue can intervene).
-  it('does not toast a 404 on DELETE', async () => {
-    mockFetchResponse(404, { error: 'Task item not found' }, false)
+  // A 404 or 410 on DELETE means the object is already gone server-side —
+  // the command queue treats it as success, so a "not found" toast would
+  // just confuse (and it fires before the queue can intervene).
+  it.each([404, 410])('does not toast a %i on DELETE', async (status) => {
+    mockFetchResponse(status, { error: 'Task item not found' }, false)
 
     await expect(rawApi.delete('/task-items/x')).rejects.toMatchObject({
-      status: 404,
+      status,
     })
 
     expect(mockShowError).not.toHaveBeenCalled()
@@ -81,6 +89,115 @@ describe('DELETE 404 toast suppression', () => {
     })
 
     expect(mockShowError).toHaveBeenCalledWith('Task item not found')
+  })
+})
+
+describe('Retry-After', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    mockShowError.mockClear()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it("[SYNC-G-104] passes the server's retry hint on to the caller", async () => {
+    mockFetchResponse(429, { error: 'Rate limit exceeded' }, false, {
+      'Retry-After': '45',
+    })
+
+    await expect(rawApi.post('/invites', {})).rejects.toMatchObject({
+      status: 429,
+      retryAfterMs: 45_000,
+    })
+  })
+
+  it('[SYNC-G-604] passes on who changed it first', async () => {
+    mockFetchResponse(422, { error: 'Nope' }, false, {
+      'Sync-Conflict-By': encodeURIComponent('Zoë'),
+    })
+
+    await expect(rawApi.post('/x', {})).rejects.toMatchObject({
+      conflictBy: 'Zoë',
+    })
+  })
+
+  it('leaves the hint out when the server gives none', async () => {
+    mockFetchResponse(409, { error: 'Conflict' }, false)
+
+    const error: unknown = await rawApi.post('/invites', {}).catch((e) => e)
+
+    expect(error).not.toHaveProperty('retryAfterMs')
+  })
+
+  // The queue keeps the command and retries it; a toast saying it failed
+  // would contradict that.
+  it('[SYNC-G-104] does not toast a queued command the server asked to retry', async () => {
+    mockFetchResponse(429, { error: 'Rate limit exceeded' }, false, {
+      'Retry-After': '45',
+    })
+
+    await rawApi
+      .post('/invites', {}, { syncMutation: { clientId: 'c', mutationId: 1 } })
+      .catch(() => {})
+
+    expect(mockShowError).not.toHaveBeenCalled()
+  })
+})
+
+describe('sync mutation headers', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('[SYNC-G-504] sends the values the user saw', async () => {
+    mockFetchResponse(200, {})
+
+    await rawApi.put(
+      '/events/1',
+      {},
+      {
+        syncBase: {
+          objectType: 'event',
+          objectId: '1',
+          values: { name: 'Café' },
+        },
+      }
+    )
+
+    const init = vi.mocked(fetch).mock.calls[0]![1]!
+    const header = (init.headers as Record<string, string>)['Sync-Base']!
+    expect(JSON.parse(decodeURIComponent(header))).toEqual({
+      objectType: 'event',
+      objectId: '1',
+      values: { name: 'Café' },
+    })
+  })
+
+  it('[SYNC-G-107] sends the client and mutation numbers of a queued command', async () => {
+    mockFetchResponse(200, {})
+
+    await rawApi.put(
+      '/events/1',
+      {},
+      {
+        syncMutation: { clientId: 'c-1', mutationId: 7, ackedMutationId: 6 },
+      }
+    )
+
+    const init = vi.mocked(fetch).mock.calls[0]![1]!
+    expect(init.headers).toMatchObject({
+      'Sync-Client-ID': 'c-1',
+      'Sync-Mutation-ID': '7',
+      'Sync-Acked-Mutation-ID': '6',
+    })
   })
 })
 
@@ -227,7 +344,7 @@ describe('ApiClient 426 interceptor', () => {
     vi.unstubAllGlobals()
   })
 
-  it('switches into the update-required flow on 426', async () => {
+  it('[SYNC-G-802] switches into the update-required flow on 426', async () => {
     mockFetchResponse(426, { error: 'Client update required' }, false)
 
     await expect(rawApi.get('/events')).rejects.toMatchObject({ status: 426 })
@@ -280,6 +397,7 @@ describe('api.get workspace-scope snapshot', () => {
       status: 200,
       statusText: '200',
       json: vi.fn().mockResolvedValue({ objects: [] }),
+      headers: new Headers(),
     })
     await inFlight
 
@@ -297,5 +415,299 @@ describe('api.get workspace-scope snapshot', () => {
 
     expect(mockProcessPoolResponse).toHaveBeenCalledOnce()
     expect(mockProcessPoolResponse.mock.calls[0]![1]).toBeUndefined()
+  })
+})
+
+describe('rawApi requests and failures', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    mockShowError.mockClear()
+    mockHandleSessionExpired.mockClear()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  function sent(): { url: string; init: RequestInit } {
+    const [url, init] = vi.mocked(fetch).mock.calls[0]!
+    return { url: url as string, init: init! }
+  }
+
+  function sentHeaders(): Record<string, string> {
+    return sent().init.headers as Record<string, string>
+  }
+
+  async function failure(promise: Promise<unknown>): Promise<ApiError> {
+    return (await promise.catch((e: unknown) => e)) as ApiError
+  }
+
+  it.each([
+    ['get', 'GET', undefined],
+    ['post', 'POST', '{"a":1}'],
+    ['put', 'PUT', '{"a":1}'],
+    ['patch', 'PATCH', '{"a":1}'],
+    ['delete', 'DELETE', undefined],
+  ] as const)(
+    '%s sends a JSON %s under /api, with the CSRF header',
+    async (name, method, body) => {
+      mockFetchResponse(200, { ok: true })
+
+      const response =
+        name === 'get' || name === 'delete'
+          ? await rawApi[name]('/things/1')
+          : await rawApi[name]('/things/1', { a: 1 })
+
+      expect(response).toEqual({ data: { ok: true }, status: 200 })
+      expect(sent().url).toBe('/api/things/1')
+      expect(sent().init.method).toBe(method)
+      expect(sent().init.body).toBe(body)
+      expect(sentHeaders()).toMatchObject({
+        'Content-Type': 'application/json',
+        'X-CSRF-Protection': '1',
+      })
+    }
+  )
+
+  it('leaves out the acknowledged mutation when there is none', async () => {
+    mockFetchResponse(200, {})
+
+    await rawApi.post(
+      '/x',
+      {},
+      {
+        syncMutation: { clientId: 'c-1', mutationId: 3 },
+      }
+    )
+
+    expect(sentHeaders()).not.toHaveProperty('Sync-Acked-Mutation-ID')
+  })
+
+  it('names the client on sign-out', async () => {
+    mockFetchResponse(200, {})
+
+    await rawApi.post('/auth/logout', {}, { syncClientId: 'c-1' })
+
+    expect(sentHeaders()['Sync-Client-ID']).toBe('c-1')
+  })
+
+  it('returns the scopes a mutation changed', async () => {
+    mockFetchResponse(200, {}, true, {
+      'Sync-Mutation-Scopes': 'workspace:ws-1,user:u-1',
+    })
+
+    expect(await rawApi.post('/x', {})).toEqual({
+      data: {},
+      status: 200,
+      syncScopes: ['workspace:ws-1', 'user:u-1'],
+    })
+  })
+
+  it.each([
+    [
+      400,
+      'Something was wrong with that request. Check your input and try again.',
+    ],
+    [401, 'You need to log in to continue.'],
+    [403, "You don't have permission to do that."],
+    [404, "That couldn't be found. It may have been deleted."],
+    [422, 'Check your input and try again.'],
+    [500, 'Something went wrong on our end. Try again in a moment.'],
+    [502, 'The server is temporarily unavailable. Try again in a moment.'],
+    [503, 'The server is temporarily unavailable. Try again in a moment.'],
+    [504, 'The server is temporarily unavailable. Try again in a moment.'],
+    [418, 'Something went wrong. Please try again.'],
+  ])(
+    'toasts a %i without a message of its own as "%s"',
+    async (status, message) => {
+      mockFetchResponse(status, {}, false)
+
+      const error = await failure(rawApi.post('/auth/verify', {}))
+
+      expect(mockShowError).toHaveBeenCalledWith(message)
+      expect(error).toEqual({ message: String(status), status })
+    }
+  )
+
+  it.each([
+    ['no body', null],
+    ['a body without an error', { detail: 'x' }],
+    ['an error that is not text', { error: { code: 1 } }],
+  ])(
+    'falls back to the status when the server sends %s',
+    async (_label, body) => {
+      mockFetchResponse(500, body, false)
+
+      const error = await failure(rawApi.get('/x'))
+
+      expect(error.message).toBe('500')
+      expect(mockShowError).toHaveBeenCalledWith(
+        'Something went wrong on our end. Try again in a moment.'
+      )
+    }
+  )
+
+  it('falls back to the status when the error body is not JSON', async () => {
+    mockFetchResponse(500, null, false)
+    const response = await vi.mocked(fetch)('')
+    vi.mocked(response.json).mockRejectedValue(new SyntaxError('not JSON'))
+
+    const error = await failure(rawApi.get('/x'))
+
+    expect(error).toEqual({ message: '500', status: 500 })
+  })
+
+  it('toasts a DELETE that failed for another reason than being gone', async () => {
+    mockFetchResponse(500, { error: 'Boom' }, false)
+
+    await failure(rawApi.delete('/things/1'))
+
+    expect(mockShowError).toHaveBeenCalledWith('Boom')
+  })
+
+  it('stays quiet when asked to', async () => {
+    mockFetchResponse(500, { error: 'Boom' }, false)
+
+    const error = await failure(rawApi.post('/x', {}, { silent: true }))
+
+    expect(error.message).toBe('Boom')
+    expect(mockShowError).not.toHaveBeenCalled()
+  })
+
+  it('expires the session on a 401 from an auth path with a query', async () => {
+    mockFetchResponse(401, {}, false)
+    await failure(rawApi.get('/auth/verify?token=abc'))
+    expect(mockHandleSessionExpired).not.toHaveBeenCalled()
+
+    mockFetchResponse(401, {}, false)
+    await failure(rawApi.get('/events/auth/me'))
+    expect(mockHandleSessionExpired).toHaveBeenCalledOnce()
+  })
+
+  it('does not toast a queued command that the server asked to retry', async () => {
+    mockFetchResponse(503, {}, false, { 'Retry-After': '5' })
+
+    await failure(
+      rawApi.post('/x', {}, { syncMutation: { clientId: 'c', mutationId: 1 } })
+    )
+
+    expect(mockShowError).not.toHaveBeenCalled()
+  })
+
+  it('toasts a queued command that failed for good', async () => {
+    mockFetchResponse(422, { error: 'Nope' }, false)
+
+    await failure(
+      rawApi.post('/x', {}, { syncMutation: { clientId: 'c', mutationId: 1 } })
+    )
+
+    expect(mockShowError).toHaveBeenCalledWith('Nope')
+  })
+
+  it('toasts a retry hint on a request nobody will retry', async () => {
+    mockFetchResponse(503, { error: 'Busy' }, false, { 'Retry-After': '5' })
+
+    await failure(rawApi.post('/x', {}))
+
+    expect(mockShowError).toHaveBeenCalledWith('Busy')
+  })
+
+  it('leaves out who changed it first when the server does not say', async () => {
+    mockFetchResponse(422, { error: 'Nope' }, false)
+
+    expect(await failure(rawApi.post('/x', {}))).not.toHaveProperty(
+      'conflictBy'
+    )
+  })
+
+  it.each([
+    ['seconds', '2', 2000],
+    ['negative seconds', '-5', 0],
+    ['an HTTP date', 'Thu, 01 Jan 2026 00:00:30 GMT', 30_000],
+    ['an HTTP date in the past', 'Wed, 31 Dec 2025 23:59:00 GMT', 0],
+  ])('reads a Retry-After in %s', async (_label, header, ms) => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))
+    mockFetchResponse(503, {}, false, { 'Retry-After': header })
+
+    expect((await failure(rawApi.get('/x'))).retryAfterMs).toBe(ms)
+  })
+
+  it('ignores a Retry-After it cannot read', async () => {
+    mockFetchResponse(503, {}, false, { 'Retry-After': 'soon' })
+
+    expect(await failure(rawApi.get('/x'))).not.toHaveProperty('retryAfterMs')
+  })
+})
+
+describe('an answer without a body', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  // The sync reports route answers 204: treating that as a failure made the
+  // reporter resend every batch it had already delivered
+  it('[SYNC-G-1102] takes a 204 as success, with nothing to read', async () => {
+    const json = vi.fn().mockRejectedValue(new SyntaxError('Unexpected end'))
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 204,
+        json,
+        headers: new Headers(),
+      })
+    )
+
+    const response = await rawApi.post('/sync/reports', {})
+
+    expect(response).toEqual({ data: undefined, status: 204 })
+    expect(json).not.toHaveBeenCalled()
+  })
+})
+
+describe('request time limit', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  // A request on a connection that has stopped delivering would otherwise
+  // hold the queue until the browser gives up
+  it('[SYNC-G-1006] gives up on a request that gets no answer within 15 seconds', async () => {
+    const limit = new AbortController()
+    const timeout = vi
+      .spyOn(AbortSignal, 'timeout')
+      .mockReturnValue(limit.signal)
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        (_url: string, init: RequestInit) =>
+          new Promise((_resolve, reject) => {
+            init.signal!.addEventListener('abort', () =>
+              reject(init.signal!.reason)
+            )
+          })
+      )
+    )
+
+    const request = rawApi.get('/x').catch((e: unknown) => e)
+    limit.abort(new DOMException('timed out', 'TimeoutError'))
+
+    expect(timeout).toHaveBeenCalledWith(15_000)
+    expect(await request).toMatchObject({ name: 'TimeoutError' })
   })
 })

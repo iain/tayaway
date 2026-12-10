@@ -42,7 +42,7 @@ async function queueTaskListCreate(page: Page, name: string): Promise<void> {
   await expect(
     page.getByText('Task list will be created when back online')
   ).toBeVisible({ timeout: 10_000 })
-  await expect(page.getByText(name)).toBeVisible()
+  await expect(page.getByRole('main').getByText(name)).toBeVisible()
   await expect(page.getByTestId('pending-changes-pill')).toBeVisible({
     timeout: 10_000,
   })
@@ -55,7 +55,7 @@ test.describe('Offline command queue', () => {
     await apiContext.dispose()
   })
 
-  test('replays a queued change on its own once the network recovers', async ({
+  test('[SYNC-G-104] replays a queued change on its own once the network recovers', async ({
     page,
     playwright,
   }) => {
@@ -76,21 +76,18 @@ test.describe('Offline command queue', () => {
     await expect(page.getByTestId('pending-changes-pill')).toBeHidden({
       timeout: 20_000,
     })
-    await expect(page.getByText('Offline Retry List')).toBeVisible()
+    await expect(page.getByRole('main').getByText('Offline Retry List')).toBeVisible()
 
     // The replay reached the server, not just the local pool.
     const workspaceId = await getWorkspaceId(apiContext)
     const response = await apiContext.get(
       `${API_BASE}/api/task-lists?workspace_id=${workspaceId}`
     )
-    const lists = getObjectsByType(
-      (await response.json()).objects,
-      'taskList'
-    )
+    const lists = getObjectsByType((await response.json()).objects, 'taskList')
     expect(lists.map((l) => l.name)).toContain('Offline Retry List')
   })
 
-  test('rolls back the optimistic change when the replay is permanently rejected', async ({
+  test('[SYNC-G-601] rolls back the optimistic change when the replay is permanently rejected, and keeps the report until dismissed', async ({
     page,
     playwright,
   }) => {
@@ -123,8 +120,16 @@ test.describe('Offline command queue', () => {
     await expect(
       page.getByText(/offline task list change couldn't be saved/)
     ).toBeVisible({ timeout: 20_000 })
-    await expect(page.getByText('Doomed List')).toBeHidden()
-    await expect(page.getByTestId('pending-changes-pill')).toBeHidden()
+    await expect(page.getByRole('main').getByText('Doomed List')).toBeHidden()
+
+    // The failure stays listed, with its reason, until it is dismissed
+    const pill = page.getByTestId('pending-changes-pill')
+    await expect(pill).toHaveText(/1 change couldn't be saved/)
+    await pill.click()
+    const panel = page.getByTestId('sync-status-panel')
+    await expect(panel).toContainText('Validation failed')
+    await panel.getByTestId('dismiss-rejection').click()
+    await expect(pill).toBeHidden()
 
     await page.unroute('**/api/task-lists')
   })

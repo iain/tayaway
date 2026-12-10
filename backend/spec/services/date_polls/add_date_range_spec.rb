@@ -24,7 +24,7 @@ RSpec.describe DatePolls::AddDateRange do
     )
 
     expect(result.failure?).to be true
-    expect(result.failure.message).to eq("not_event_owner")
+    expect(result.failure.reason).to eq("not_event_owner")
   end
 
   # The poll's own payload carries its option list and the close permission

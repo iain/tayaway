@@ -4,6 +4,7 @@
 class Settlement < Data.define(:id, :event_id, :user_id, :previous_settlement_id, :rsvp_snapshot, :created_at, :updated_at)
   class << self
     include Findable
+    include ManyFindable
 
     def find(id)
       dataset.where(id: id).first

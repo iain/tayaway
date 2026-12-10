@@ -227,6 +227,68 @@ module TestFactories
       DB[:chore_assignments].where(id: id).first
     end
 
+    def expense(event: nil, user: nil, amount: 10, description: nil, id: SecureRandom.uuid)
+      event ||= self.event
+      user ||= self.user
+      description ||= "Expense #{next_sequence(:expense)}"
+      now = Time.now
+      DB[:expenses].insert(
+        id: id,
+        event_id: event[:id],
+        user_id: user[:id],
+        amount: amount,
+        description: description,
+        start_date: Date.today,
+        end_date: Date.today,
+        created_at: now,
+        updated_at: now
+      )
+      DB[:expenses].where(id: id).first
+    end
+
+    def expense_participant(expense: nil, user: nil, factor: 1, id: SecureRandom.uuid)
+      expense ||= self.expense
+      user ||= self.user
+      now = Time.now
+      DB[:expense_participants].insert(
+        id: id,
+        expense_id: expense[:id],
+        user_id: user[:id],
+        factor: factor,
+        created_at: now,
+        updated_at: now
+      )
+      DB[:expense_participants].where(id: id).first
+    end
+
+    def settlement(event: nil, user: nil, previous: nil, id: SecureRandom.uuid)
+      event ||= self.event
+      user ||= self.user
+      now = Time.now
+      DB[:settlements].insert(id: id, event_id: event[:id], user_id: user[:id], previous_settlement_id: previous&.[](:id),
+                              created_at: now, updated_at: now
+      )
+      DB[:settlements].where(id: id).first
+    end
+
+    def settlement_transfer(settlement: nil, from_user: nil, to_user: nil, amount: 10, paid_at: nil, id: SecureRandom.uuid)
+      settlement ||= self.settlement
+      from_user ||= self.user
+      now = Time.now
+      DB[:settlement_transfers].insert(
+        id: id,
+        settlement_id: settlement[:id],
+        from_user_id: from_user[:id],
+        to_user_id: to_user&.[](:id),
+        amount: amount,
+        paid_at: paid_at,
+        paid_by_user_id: paid_at && from_user[:id],
+        created_at: now,
+        updated_at: now
+      )
+      DB[:settlement_transfers].where(id: id).first
+    end
+
     def workspace_invite(workspace: nil, invited_by: nil, email: nil, name: nil, token: SecureRandom.hex(32), expires_at: Time.now + (7 * 24 * 60 * 60), accepted_at: nil, last_reminded_at: nil, id: SecureRandom.uuid)
       workspace ||= self.workspace
       invited_by ||= self.user

@@ -1,0 +1,637 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+import { nextTick } from 'vue'
+import { Scope } from '@/api/scope'
+
+const ws = vi.hoisted(() => ({
+  state: 'authenticated',
+  roundTripMs: 100 as number | null,
+  lastContactAt: 0 as number | null,
+  hasSynced: true,
+  possiblyStale: false,
+  reconnect: vi.fn(),
+  rebuildFromServer: vi.fn(),
+  cursorEntries: vi.fn(() => [['workspace:ws-1', 'cursor-1']]),
+  getClientId: vi.fn(() => 'client-1' as string | null),
+  syncProblems: [] as unknown[],
+  caughtUpScopes: ['workspace:ws-1', 'personal'] as string[],
+  gitSha: 'abc123' as string | null,
+  userId: 'me' as string | null,
+  changedBy: {} as Record<string, { userId: string; at: number }>,
+}))
+const queue = vi.hoisted(() => ({
+  pendingCount: 0,
+  awaitingCount: 0,
+  retryScheduled: false,
+  isProcessing: false,
+  rejections: [] as Record<string, unknown>[],
+  pendingList: [] as Record<string, unknown>[],
+  processQueue: vi.fn(),
+}))
+const pool = vi.hoisted(() => ({
+  hasPending: vi.fn(() => false),
+  isTemp: vi.fn(() => false),
+}))
+
+vi.mock('./websocket', async () => {
+  const { reactive } = await import('vue')
+  const store = reactive(ws)
+  return { useWebSocketStore: () => store }
+})
+vi.mock('./commandQueue', async () => {
+  const { reactive } = await import('vue')
+  const store = reactive(queue)
+  return { useCommandQueueStore: () => store }
+})
+vi.mock('./objectPool', () => ({ useObjectPoolStore: () => pool }))
+
+const storage = vi.hoisted(() => ({
+  checkStorage: vi.fn(async () => ({
+    persisted: true,
+    atRisk: false,
+    lost: false,
+  })),
+}))
+vi.mock('@/api/storageHealth', () => storage)
+
+const poolDb = vi.hoisted(() => ({ clearServerData: vi.fn(async () => {}) }))
+vi.mock('@/api/poolDb', () => poolDb)
+
+const toasts = vi.hoisted(() => ({ showError: vi.fn() }))
+const reporter = vi.hoisted(() => ({ reportSyncEvent: vi.fn() }))
+vi.mock('@/api/syncReporter', () => reporter)
+vi.mock('./notifications', () => ({ useNotificationsStore: () => toasts }))
+
+import { useSyncStatusStore } from './syncStatus'
+import { useWebSocketStore as realWebSocketStore } from './websocket'
+import { useCommandQueueStore as realCommandQueueStore } from './commandQueue'
+
+// The mocks above stand in for the stores, with writable fields
+const useWebSocketStore = realWebSocketStore as unknown as () => typeof ws
+const useCommandQueueStore =
+  realCommandQueueStore as unknown as () => typeof queue
+
+describe('syncStatus store', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    setActivePinia(createPinia())
+    const socket = useWebSocketStore()
+    socket.state = 'authenticated'
+    socket.roundTripMs = 100
+    socket.hasSynced = true
+    socket.possiblyStale = false
+    socket.syncProblems = []
+    socket.caughtUpScopes = ['workspace:ws-1', 'personal']
+    const commands = useCommandQueueStore()
+    commands.pendingCount = 0
+    commands.awaitingCount = 0
+    commands.retryScheduled = false
+    commands.isProcessing = false
+    commands.rejections = []
+    commands.pendingList = []
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  describe('connection quality', () => {
+    it('[SYNC-G-1002] is offline without a working socket', async () => {
+      const status = useSyncStatusStore()
+      useWebSocketStore().state = 'disconnected'
+      await nextTick()
+
+      expect(status.connection).toBe('offline')
+    })
+
+    it('[SYNC-G-1002] is degraded when the server answers slowly', async () => {
+      const status = useSyncStatusStore()
+      useWebSocketStore().roundTripMs = 5_000
+      await nextTick()
+
+      expect(status.connection).toBe('degraded')
+    })
+
+    it('[SYNC-G-1002] is degraded while requests keep failing on a working socket', async () => {
+      const status = useSyncStatusStore()
+      useCommandQueueStore().retryScheduled = true
+      await nextTick()
+
+      expect(status.connection).toBe('degraded')
+    })
+
+    it('[SYNC-G-1010] returns to connected only after a hold period', async () => {
+      const status = useSyncStatusStore()
+      useWebSocketStore().roundTripMs = 5_000
+      await nextTick()
+      useWebSocketStore().roundTripMs = 100
+      await nextTick()
+
+      await vi.advanceTimersByTimeAsync(9_000)
+      expect(status.connection).toBe('degraded')
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(status.connection).toBe('connected')
+    })
+
+    it('[SYNC-G-1010] holds longer after repeated degradations', async () => {
+      const status = useSyncStatusStore()
+      const socket = useWebSocketStore()
+      socket.roundTripMs = 5_000
+      await nextTick()
+      socket.roundTripMs = 100
+      await nextTick()
+      await vi.advanceTimersByTimeAsync(10_000)
+      socket.roundTripMs = 5_000
+      await nextTick()
+      socket.roundTripMs = 100
+      await nextTick()
+
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(status.connection).toBe('degraded')
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(status.connection).toBe('connected')
+    })
+
+    it('[SYNC-G-1002] is connected at the slow threshold and without a measurement', async () => {
+      const status = useSyncStatusStore()
+      const socket = useWebSocketStore()
+      socket.roundTripMs = 3_000
+      await nextTick()
+      expect(status.connection).toBe('connected')
+
+      socket.roundTripMs = null
+      await nextTick()
+      expect(status.connection).toBe('connected')
+    })
+
+    async function degradeAndRecover(): Promise<void> {
+      const socket = useWebSocketStore()
+      socket.roundTripMs = 5_000
+      await nextTick()
+      socket.roundTripMs = 100
+      await nextTick()
+    }
+
+    it('[SYNC-G-1010] starts the hold again when it degrades during one', async () => {
+      const status = useSyncStatusStore()
+      await degradeAndRecover()
+      await vi.advanceTimersByTimeAsync(5_000)
+      useWebSocketStore().roundTripMs = 5_000
+      await nextTick()
+      await vi.advanceTimersByTimeAsync(1_000)
+      useWebSocketStore().roundTripMs = 100
+      await nextTick()
+
+      // A flap, so this hold lasts 20 seconds
+      await vi.advanceTimersByTimeAsync(19_000)
+      expect(status.connection).toBe('degraded')
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(status.connection).toBe('connected')
+    })
+
+    it('[SYNC-G-1010] holds for the usual time again after five calm minutes', async () => {
+      const status = useSyncStatusStore()
+      await degradeAndRecover()
+      await vi.advanceTimersByTimeAsync(10_000)
+      await degradeAndRecover()
+      await vi.advanceTimersByTimeAsync(20_000)
+      expect(status.connection).toBe('connected')
+
+      // Five minutes after the last degradation, to the millisecond
+      await vi.advanceTimersByTimeAsync(5 * 60_000 - 20_000)
+      await degradeAndRecover()
+
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(status.connection).toBe('connected')
+    })
+
+    it('[SYNC-G-1002] retries at once when asked', () => {
+      const status = useSyncStatusStore()
+
+      status.retryNow()
+
+      expect(useWebSocketStore().reconnect).toHaveBeenCalled()
+      expect(useCommandQueueStore().processQueue).toHaveBeenCalled()
+    })
+  })
+
+  describe('[SYNC-G-1001] pending changes pill', () => {
+    it('stays up between retries instead of hiding and coming back', async () => {
+      const status = useSyncStatusStore()
+      const commands = useCommandQueueStore()
+      commands.pendingCount = 1
+      commands.isProcessing = true
+      await nextTick()
+      expect(status.showPendingPill).toBe(true)
+
+      // The drain failed and the retry isn't armed yet
+      commands.isProcessing = false
+      await nextTick()
+      expect(status.showPendingPill).toBe(true)
+    })
+
+    it('shows queued work while offline', async () => {
+      const status = useSyncStatusStore()
+      useCommandQueueStore().pendingCount = 1
+      useWebSocketStore().state = 'disconnected'
+      await nextTick()
+
+      expect(status.showPendingPill).toBe(true)
+    })
+
+    it('[SYNC-G-601] shows a failed change, even with nothing pending', async () => {
+      const status = useSyncStatusStore()
+      useCommandQueueStore().rejections = [{ id: 'r' }]
+      await nextTick()
+
+      expect(status.showPendingPill).toBe(true)
+    })
+
+    it('[SYNC-G-110] shows a stuck change while online', async () => {
+      const status = useSyncStatusStore()
+      const commands = useCommandQueueStore()
+      commands.pendingCount = 2
+      commands.pendingList = [{ stuck: false }, { stuck: true }]
+      await nextTick()
+
+      expect(status.showPendingPill).toBe(true)
+    })
+
+    it('stays down for a change sent directly while online', async () => {
+      const status = useSyncStatusStore()
+      useCommandQueueStore().pendingCount = 1
+      await nextTick()
+
+      expect(status.showPendingPill).toBe(false)
+    })
+
+    it('goes once nothing is pending', async () => {
+      const status = useSyncStatusStore()
+      const commands = useCommandQueueStore()
+      commands.pendingCount = 1
+      useWebSocketStore().state = 'disconnected'
+      await nextTick()
+      commands.pendingCount = 0
+      await nextTick()
+
+      expect(status.showPendingPill).toBe(false)
+    })
+  })
+
+  describe('[SYNC-G-1005] freshness', () => {
+    it('is up to date when connected and caught up', () => {
+      expect(useSyncStatusStore().possiblyOutOfDate).toBe(false)
+    })
+
+    it('may be out of date offline, separately from pending changes', async () => {
+      const status = useSyncStatusStore()
+      useWebSocketStore().state = 'disconnected'
+      await nextTick()
+
+      expect(status.possiblyOutOfDate).toBe(true)
+      expect(status.hasPendingChanges).toBe(false)
+    })
+
+    it.each([
+      ['queued', { pendingCount: 1 }],
+      ['awaiting confirmation', { awaitingCount: 1 }],
+    ])('has pending changes while one is %s', async (_what, counts) => {
+      const status = useSyncStatusStore()
+      Object.assign(useCommandQueueStore(), counts)
+      await nextTick()
+
+      expect(status.hasPendingChanges).toBe(true)
+    })
+
+    it('tells per data set whether what is shown may be out of date', async () => {
+      const status = useSyncStatusStore()
+      useWebSocketStore().syncProblems = [
+        { scope: 'personal', objectType: 'notification', id: 'n-1' },
+        { scope: 'workspace:ws-3', objectType: 'event', id: 'e-1' },
+      ]
+      await nextTick()
+
+      expect(status.outOfDate(Scope.workspace('ws-1'))).toBe(false)
+      expect(status.outOfDate(Scope.workspace('ws-2'))).toBe(true)
+      expect(status.outOfDate(Scope.personal())).toBe(true)
+
+      useWebSocketStore().state = 'disconnected'
+      await nextTick()
+
+      expect(status.outOfDate(Scope.workspace('ws-1'))).toBe(true)
+    })
+
+    it('may be out of date when a change could not be applied', async () => {
+      const status = useSyncStatusStore()
+      useWebSocketStore().possiblyStale = true
+      await nextTick()
+
+      expect(status.possiblyOutOfDate).toBe(true)
+    })
+  })
+
+  describe('[SYNC-G-1009] everything saved', () => {
+    it('holds when nothing is pending and everything is downloaded', () => {
+      expect(useSyncStatusStore().everythingSaved).toBe(true)
+    })
+
+    it('does not hold while a change awaits confirmation', async () => {
+      const status = useSyncStatusStore()
+      useCommandQueueStore().awaitingCount = 1
+      await nextTick()
+
+      expect(status.everythingSaved).toBe(false)
+    })
+
+    it('does not hold while a rejection is unacknowledged', async () => {
+      const status = useSyncStatusStore()
+      useCommandQueueStore().rejections = [{ id: 'r' }]
+      await nextTick()
+
+      expect(status.everythingSaved).toBe(false)
+    })
+
+    it('does not hold the moment the socket drops', () => {
+      const status = useSyncStatusStore()
+
+      useWebSocketStore().state = 'disconnected'
+
+      expect(status.everythingSaved).toBe(false)
+    })
+
+    it('can be waited for when it already holds', async () => {
+      await expect(
+        useSyncStatusStore().waitUntilSaved()
+      ).resolves.toBeUndefined()
+    })
+
+    it('is waited for until it holds', async () => {
+      const status = useSyncStatusStore()
+      useCommandQueueStore().pendingCount = 1
+      await nextTick()
+      let resolved = false
+
+      void status.waitUntilSaved().then(() => (resolved = true))
+      await vi.advanceTimersByTimeAsync(0)
+
+      expect(resolved).toBe(false)
+    })
+
+    it('can be waited for', async () => {
+      const status = useSyncStatusStore()
+      useCommandQueueStore().pendingCount = 1
+      await nextTick()
+      const saved = status.waitUntilSaved()
+
+      useCommandQueueStore().pendingCount = 0
+
+      await expect(saved).resolves.toBeUndefined()
+    })
+  })
+
+  describe('[SYNC-G-806] [SYNC-G-1104] diagnostics', () => {
+    it('describes the sync state, with the ids that trace each command, without the content of changes', () => {
+      const status = useSyncStatusStore()
+      useCommandQueueStore().pendingList = [
+        {
+          id: 'a',
+          label: 'event',
+          method: 'PUT',
+          path: '/api/events/1',
+          state: 'queued',
+          attempts: 2,
+          stuck: false,
+          held: false,
+          mutationId: 7,
+        },
+      ]
+      useCommandQueueStore().rejections = [
+        {
+          id: 'r',
+          mutationId: 5,
+          label: 'expense',
+          reason: 'Too large',
+          method: 'POST',
+          path: '/api/expenses',
+          body: { description: 'secret' },
+          rejectedAt: 1,
+        },
+      ]
+
+      const snapshot = status.diagnostics()
+
+      expect(snapshot).toMatchObject({
+        connection: 'connected',
+        gitSha: 'abc123',
+        cursors: { 'workspace:ws-1': 'cursor-1' },
+        clientId: 'client-1',
+        pending: [
+          {
+            id: 'a',
+            method: 'PUT',
+            state: 'queued',
+            attempts: 2,
+            mutationId: 7,
+          },
+        ],
+        rejections: [{ id: 'r', reason: 'Too large', mutationId: 5 }],
+      })
+      expect(JSON.stringify(snapshot)).not.toContain('secret')
+    })
+  })
+
+  describe('[SYNC-G-804] repair', () => {
+    it('discards the local copy and rebuilds it from the server, keeping the queue', async () => {
+      await useSyncStatusStore().repair()
+
+      expect(poolDb.clearServerData).toHaveBeenCalled()
+      expect(useWebSocketStore().rebuildFromServer).toHaveBeenCalled()
+      expect(useCommandQueueStore().processQueue).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('[SYNC-G-105] storage', () => {
+    it('says when offline changes are at risk', async () => {
+      storage.checkStorage.mockResolvedValueOnce({
+        persisted: false,
+        atRisk: true,
+        lost: false,
+      })
+      const status = useSyncStatusStore()
+
+      await status.checkStorage()
+
+      expect(status.storageAtRisk).toBe(true)
+      expect(toasts.showError).not.toHaveBeenCalled()
+    })
+
+    it('assumes storage is safe until checked', () => {
+      expect(useSyncStatusStore().storageAtRisk).toBe(false)
+    })
+
+    it('tells the user when the device deleted unsent changes', async () => {
+      storage.checkStorage.mockResolvedValueOnce({
+        persisted: true,
+        atRisk: false,
+        lost: true,
+      })
+
+      await useSyncStatusStore().checkStorage()
+
+      expect(toasts.showError).toHaveBeenCalledWith(
+        "This device deleted the app's stored data, so changes made here that hadn't been sent may be lost."
+      )
+      expect(reporter.reportSyncEvent).toHaveBeenCalledWith('storage_lost', {})
+    })
+  })
+
+  describe('[SYNC-G-1001] changed by someone else', () => {
+    beforeEach(() => localStorage.clear())
+
+    it('says an object changed since the user last looked, and by whom', () => {
+      const status = useSyncStatusStore()
+      useWebSocketStore().changedBy = {
+        'evt-1': { userId: 'them', at: Date.now() },
+      }
+
+      expect(status.objectState('event', 'evt-1')).toMatchObject({
+        changedByOthers: true,
+        changedBy: 'them',
+      })
+    })
+
+    it('forgets it once the user has looked', () => {
+      const status = useSyncStatusStore()
+      useWebSocketStore().changedBy = {
+        'evt-1': { userId: 'them', at: Date.now() - 1000 },
+      }
+
+      status.markViewed('event', 'evt-1')
+
+      expect(status.objectState('event', 'evt-1').changedByOthers).toBe(false)
+    })
+
+    it('counts a change made the moment the user looked as seen', () => {
+      const status = useSyncStatusStore()
+      status.markViewed('event', 'evt-1')
+      useWebSocketStore().changedBy = {
+        'evt-1': { userId: 'them', at: Date.now() },
+      }
+
+      expect(status.objectState('event', 'evt-1').changedByOthers).toBe(false)
+    })
+
+    it('remembers what the user looked at on this device', () => {
+      useSyncStatusStore().markViewed('event', 'evt-1')
+      setActivePinia(createPinia())
+      useWebSocketStore().changedBy = {
+        'evt-1': { userId: 'them', at: Date.now() - 1000 },
+      }
+
+      expect(
+        useSyncStatusStore().objectState('event', 'evt-1').changedByOthers
+      ).toBe(false)
+      expect(
+        JSON.parse(localStorage.getItem('tayaway_last_viewed') ?? '{}')
+      ).toEqual({ 'event:evt-1': Date.now() })
+    })
+
+    it('starts afresh when what it remembered is unreadable', () => {
+      localStorage.setItem('tayaway_last_viewed', '{not json')
+      useWebSocketStore().changedBy = {
+        'evt-1': { userId: 'them', at: Date.now() },
+      }
+
+      expect(
+        useSyncStatusStore().objectState('event', 'evt-1').changedByOthers
+      ).toBe(true)
+    })
+
+    it("doesn't count the user's own changes", () => {
+      const status = useSyncStatusStore()
+      useWebSocketStore().changedBy = {
+        'evt-1': { userId: 'me', at: Date.now() },
+      }
+
+      expect(status.objectState('event', 'evt-1').changedByOthers).toBe(false)
+    })
+  })
+
+  describe('[SYNC-G-508] contested', () => {
+    it('says a change to an object is not certain until confirmed', () => {
+      useCommandQueueStore().pendingList = [
+        {
+          id: 'c',
+          objectType: 'choreAssignment',
+          objectId: 'ca-1',
+          contested: true,
+        },
+      ]
+
+      expect(
+        useSyncStatusStore().objectState('choreAssignment', 'ca-1').contested
+      ).toBe(true)
+      useCommandQueueStore().pendingList = []
+    })
+
+    it('says nothing is contested by changes to other objects', () => {
+      useCommandQueueStore().pendingList = [
+        { objectType: 'choreAssignment', objectId: 'ca-1', contested: false },
+        { objectType: 'choreAssignment', objectId: 'ca-2', contested: true },
+        { objectType: 'event', objectId: 'ca-1', contested: true },
+      ]
+
+      expect(
+        useSyncStatusStore().objectState('choreAssignment', 'ca-1').contested
+      ).toBe(false)
+    })
+
+    it('finds the contested change among others', () => {
+      useCommandQueueStore().pendingList = [
+        { objectType: 'choreAssignment', objectId: 'ca-2', contested: true },
+        { objectType: 'choreAssignment', objectId: 'ca-1', contested: true },
+      ]
+
+      expect(
+        useSyncStatusStore().objectState('choreAssignment', 'ca-1').contested
+      ).toBe(true)
+    })
+  })
+
+  describe('[SYNC-G-1001] per object', () => {
+    it('says whether an object has pending changes or a failed one', () => {
+      const status = useSyncStatusStore()
+      pool.hasPending.mockReturnValueOnce(true)
+      useCommandQueueStore().rejections = [
+        { id: 'r', objectType: 'event', objectId: 'evt-2' },
+      ]
+
+      expect(status.objectState('event', 'evt-1')).toMatchObject({
+        pending: true,
+        failed: false,
+      })
+      expect(status.objectState('event', 'evt-2')).toMatchObject({
+        pending: false,
+        failed: true,
+      })
+    })
+
+    it('tells failed changes apart by type and id', () => {
+      const status = useSyncStatusStore()
+      useCommandQueueStore().rejections = [
+        { id: 'r1', objectType: 'expense', objectId: 'evt-1' },
+        { id: 'r2', objectType: 'event', objectId: 'evt-2' },
+      ]
+
+      expect(status.objectState('event', 'evt-1').failed).toBe(false)
+      expect(status.objectState('event', 'evt-2').failed).toBe(true)
+    })
+
+    it('says when the server was last heard from', () => {
+      const status = useSyncStatusStore()
+      useWebSocketStore().lastContactAt = 1234
+
+      expect(status.lastContactAt).toBe(1234)
+    })
+  })
+})

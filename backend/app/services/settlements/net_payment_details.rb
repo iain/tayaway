@@ -42,7 +42,7 @@ module Settlements
         end
 
         if net[:from_user_id] != membership.user_id.to_s
-          return Failure(ServiceError.forbidden("not_sender"))
+          return Failure(Policy.refused(:not_sender))
         end
 
         if (net[:amount] - expected_amount.to_f).abs >= WorkspaceNet::BALANCE_EPSILON

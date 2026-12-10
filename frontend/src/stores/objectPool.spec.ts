@@ -1,8 +1,14 @@
 import { Scope } from '@/api/scope'
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import type { ObjectType } from '@/types/pool'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { watchEffect } from 'vue'
-import { useObjectPoolStore } from './objectPool'
+import {
+  useObjectPoolStore,
+  onPoolChange,
+  offPoolChange,
+  type PoolChange,
+} from './objectPool'
 import {
   makeEvent,
   makeAttendance,
@@ -20,11 +26,51 @@ import {
   makeTaskList,
   makeMember,
   makeWorkspace,
+  makeGuest,
 } from '@/test/factories'
 
 describe('objectPool store', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
+  })
+
+  describe('the scope of an object imported without one', () => {
+    it('keeps an object in the scopes it is already in', () => {
+      const pool = useObjectPoolStore()
+      pool.importObjects([makeEvent()], { scope: Scope.personal() })
+
+      pool.importObjects([makeEvent({ updatedAt: '2026-01-02T00:00:00.000Z' })])
+
+      expect(pool.scopesOf('evt-1')).toEqual([Scope.personal()])
+    })
+
+    it("files a new object under its own workspace, not the user's current one", async () => {
+      const { useWorkspaceStore } = await import('./workspace')
+      useWorkspaceStore().initialize(['ws-current'])
+      const pool = useObjectPoolStore()
+
+      pool.importObjects([makeEvent({ workspaceId: 'ws-home' })])
+
+      expect(pool.scopesOf('evt-1')).toEqual([Scope.workspace('ws-home')])
+    })
+
+    it("files an object that names no workspace under the user's current one", async () => {
+      const { useWorkspaceStore } = await import('./workspace')
+      useWorkspaceStore().initialize(['ws-current'])
+      const pool = useObjectPoolStore()
+
+      pool.importObjects([makeDateRange()])
+
+      expect(pool.scopesOf('dr-1')).toEqual([Scope.workspace('ws-current')])
+    })
+
+    it('refuses an object it cannot place in any workspace', () => {
+      const pool = useObjectPoolStore()
+
+      expect(() => pool.importObjects([makeDateRange()])).toThrow(
+        'no scope could be derived for dateRange:dr-1'
+      )
+    })
   })
 
   describe('importObjects', () => {
@@ -145,26 +191,25 @@ describe('objectPool store', () => {
       expect(pool.get('taskItem', 'item-1')).toEqual(item)
     })
 
-    it('clears pending updates when server object is newer', () => {
+    // Newer server state may be someone else's edit that doesn't include
+    // this change yet; only the change's own confirmation ends it.
+    it('[SYNC-G-403] keeps a pending update when newer server state arrives', () => {
       const pool = useObjectPoolStore()
       const event = makeEvent({ updatedAt: '2026-01-01T00:00:00.000Z' })
       pool.importObjects([event], { scope: Scope.workspace('test') })
 
       pool.addPending('event', 'evt-1', { name: 'Optimistic' })
-      expect(pool.hasPending('event', 'evt-1')).toBe(true)
-
-      // Import a server object newer than the pending update
       const serverUpdate = makeEvent({
         updatedAt: '2099-01-01T00:00:00.000Z',
         name: 'Server',
       })
       pool.importObjects([serverUpdate], { scope: Scope.workspace('test') })
 
-      expect(pool.hasPending('event', 'evt-1')).toBe(false)
-      expect(pool.get('event', 'evt-1')?.name).toBe('Server')
+      expect(pool.hasPending('event', 'evt-1')).toBe(true)
+      expect(pool.get('event', 'evt-1')?.name).toBe('Optimistic')
     })
 
-    it('preserves pending updates when they are newer than server object', () => {
+    it('[SYNC-G-402] preserves pending updates when they are newer than server object', () => {
       const pool = useObjectPoolStore()
       const event = makeEvent({ updatedAt: '2026-01-01T00:00:00.000Z' })
       pool.importObjects([event], { scope: Scope.workspace('test') })
@@ -311,6 +356,84 @@ describe('objectPool store', () => {
       pool.remove('event', 'evt-1')
 
       expect(pool.hasPending('event', 'evt-1')).toBe(false)
+    })
+
+    it('takes the object out of every scope and tells persistence which', () => {
+      const pool = useObjectPoolStore()
+      pool.importObjects([makeMember()], { scope: Scope.personal() })
+      pool.importObjects([makeMember()], { scope: Scope.workspace('ws-1') })
+      const changes: unknown[] = []
+      const listen = (change: unknown) => changes.push(change)
+      onPoolChange(listen)
+
+      pool.remove('member', 'mem-1')
+      offPoolChange(listen)
+
+      expect(pool.scopesOf('mem-1')).toEqual([])
+      expect(pool.serverObjectsIn(Scope.personal())).toEqual([])
+      expect(changes).toEqual([
+        {
+          type: 'remove',
+          objectType: 'member',
+          id: 'mem-1',
+          scopes: [Scope.personal(), Scope.workspace('ws-1')],
+        },
+      ])
+    })
+
+    it('ignores an object of a type it does not know', () => {
+      const pool = useObjectPoolStore()
+
+      expect(() =>
+        pool.remove('unknownType' as ObjectType, 'x-1')
+      ).not.toThrow()
+    })
+
+    it('forgets that a removed object was an unconfirmed create', () => {
+      const pool = useObjectPoolStore()
+      pool.set(makeEvent({ id: 'temp-1' }), { isTemp: true })
+
+      pool.remove('event', 'temp-1')
+
+      expect(pool.isTemp('temp-1')).toBe(false)
+    })
+
+    it('leaves a removed child out of its old parent once it moves', () => {
+      const pool = useObjectPoolStore()
+      const scope = Scope.workspace('ws-1')
+      pool.importObjects(
+        [
+          makeEvent({ id: 'evt-a' }),
+          makeEvent({ id: 'evt-b' }),
+          makeAttendance({ id: 'att-1', eventId: 'evt-a' }),
+        ],
+        { scope }
+      )
+
+      pool.remove('attendance', 'att-1')
+      pool.importObjects([makeAttendance({ id: 'att-1', eventId: 'evt-b' })], {
+        scope,
+      })
+
+      expect(pool.cascadeOf('event', 'evt-a').map((e) => e.object.id)).toEqual([
+        'evt-a',
+      ])
+    })
+
+    it("forgets a removed object's pending changes", () => {
+      const pool = useObjectPoolStore()
+      const scope = Scope.workspace('ws-1')
+      pool.importObjects([makeEvent()], { scope })
+      const old = pool.addPending('event', 'evt-1', { name: 'Old' })
+      pool.remove('event', 'evt-1')
+      pool.importObjects([makeEvent()], { scope })
+      pool.addPending('event', 'evt-1', { name: 'New' })
+      const version = pool.getVersion('event')
+
+      pool.removePending(old)
+
+      expect(pool.getVersion('event')).toBe(version)
+      expect(pool.get('event', 'evt-1')?.name).toBe('New')
     })
   })
 
@@ -499,21 +622,6 @@ describe('objectPool store', () => {
       expect(pool.get('event', 'evt-3')?.name).toBe('New')
     })
 
-    it('clears pending updates older than server data', () => {
-      const pool = useObjectPoolStore()
-      pool.importObjects([makeEvent()], { scope: Scope.workspace('test') })
-      pool.addPending('event', 'evt-1', { name: 'Pending' })
-
-      // Replace with a server object whose updatedAt is in the future,
-      // so the pending update (created at Date.now()) is older
-      const futureDate = new Date(Date.now() + 60_000).toISOString()
-      pool.replaceScope(Scope.workspace('test'), [
-        makeEvent({ updatedAt: futureDate }),
-      ])
-
-      expect(pool.hasPending('event', 'evt-1')).toBe(false)
-    })
-
     it('preserves pending updates newer than server data', () => {
       const pool = useObjectPoolStore()
       pool.importObjects([makeEvent()], { scope: Scope.workspace('test') })
@@ -527,7 +635,7 @@ describe('objectPool store', () => {
       expect(pool.hasPending('event', 'evt-1')).toBe(true)
     })
 
-    it('preserves temp objects absent from server payload (queued create)', () => {
+    it('[SYNC-G-402] preserves temp objects absent from server payload (queued create)', () => {
       const pool = useObjectPoolStore()
       // Simulate an optimistic create: object inserted directly via set(),
       // no server confirmation yet (create command still in queue)
@@ -542,6 +650,97 @@ describe('objectPool store', () => {
       expect(pool.get('event', 'temp-1')?.name).toBe('Temp Event')
       // Server object is present
       expect(pool.get('event', 'evt-2')?.name).toBe('Server Event')
+    })
+
+    it('[SYNC-G-304] forgets a temp object whose create a whole load includes and leaves unconfirmed: deleted since', async () => {
+      const pool = useObjectPoolStore()
+      const scope = Scope.workspace('test')
+      for (const id of ['unsent', 'processed', 'later']) {
+        pool.set(makeEvent({ id }), { scope, isTemp: true })
+      }
+      pool.markTempSent('processed', 4)
+      pool.markTempSent('later', 5)
+
+      pool.replaceScope(scope, [])
+      pool.forgetProcessedCreates(scope, 4)
+
+      expect(
+        pool
+          .getAll('event')
+          .map((event) => event.id)
+          .sort()
+      ).toEqual(['later', 'unsent'])
+    })
+
+    it('[SYNC-G-304] forgets only creates in the scope that loaded', async () => {
+      const pool = useObjectPoolStore()
+      pool.set(makeEvent({ id: 'elsewhere' }), {
+        scope: Scope.workspace('other'),
+        isTemp: true,
+      })
+      pool.markTempSent('elsewhere', 4)
+
+      pool.forgetProcessedCreates(Scope.workspace('test'), 4)
+
+      expect(pool.get('event', 'elsewhere')).toBeDefined()
+    })
+
+    it('[SYNC-G-304] leaves no unconfirmed work behind for a temp object it drops', async () => {
+      const pool = useObjectPoolStore()
+      const scope = Scope.workspace('test')
+      pool.set(makeEvent({ id: 'processed' }), { scope, isTemp: true })
+      pool.markTempSent('processed', 4)
+
+      pool.replaceScope(scope, [])
+      pool.forgetProcessedCreates(scope, 4)
+
+      expect(pool.hasUnconfirmedWork()).toBe(false)
+    })
+
+    it('[SYNC-G-304] tells what shows the objects when it forgets one', () => {
+      const pool = useObjectPoolStore()
+      const scope = Scope.workspace('test')
+      pool.set(makeEvent({ id: 'processed' }), { scope, isTemp: true })
+      pool.markTempSent('processed', 4)
+      const version = pool.getVersion('event')
+
+      pool.forgetProcessedCreates(scope, 4)
+
+      expect(pool.getVersion('event')).not.toBe(version)
+    })
+
+    it('[SYNC-G-304] numbering an object that is no temp leaves no unconfirmed work', () => {
+      const pool = useObjectPoolStore()
+      pool.importObjects([makeEvent({ id: 'answered' })], {
+        scope: Scope.workspace('test'),
+      })
+
+      pool.markTempSent('answered', 4)
+
+      expect(pool.hasUnconfirmedWork()).toBe(false)
+    })
+
+    it('[SYNC-G-304] numbers only a temp mark it has: a create the server answered is no temp', async () => {
+      const pool = useObjectPoolStore()
+      const scope = Scope.workspace('test')
+      pool.set(makeEvent({ id: 'answered' }), { scope })
+
+      pool.markTempSent('answered', 4)
+      pool.replaceScope(scope, [makeEvent({ id: 'answered' })])
+      pool.forgetProcessedCreates(scope, 4)
+
+      expect(pool.get('event', 'answered')).toBeDefined()
+    })
+
+    it('[SYNC-G-402] keeps the queued changes on a temp object it preserves', () => {
+      const pool = useObjectPoolStore()
+      const tempEvent = makeEvent({ id: 'temp-1', name: 'Temp Event' })
+      pool.set(tempEvent, { scope: Scope.workspace('test'), isTemp: true })
+      pool.addPending('event', 'temp-1', { name: 'Renamed' })
+
+      pool.replaceScope(Scope.workspace('test'), [makeEvent({ id: 'evt-2' })])
+
+      expect(pool.get('event', 'temp-1')?.name).toBe('Renamed')
     })
 
     it('removes server-imported objects that are absent from the server payload', () => {
@@ -594,86 +793,16 @@ describe('objectPool store', () => {
       expect(pool.get('event', 'temp-1')).toBeUndefined()
     })
 
-    it('processes large payloads in chunks, resolving after all objects are inserted', async () => {
-      vi.useFakeTimers()
+    it('[SYNC-G-307] applies a large payload in one step', () => {
       const pool = useObjectPoolStore()
-
-      // Create 1200 events — exceeds the 200-object chunk size threshold
       const events = Array.from({ length: 1200 }, (_, i) =>
         makeEvent({ id: `evt-${i}`, name: `Event ${i}` })
       )
 
-      const promise = pool.replaceScope(Scope.workspace('test'), events)
+      pool.replaceScope(Scope.workspace('test'), events)
 
-      // Before timers run: the first chunk (0–199) is inserted synchronously
-      // in the same call frame as the clear, so consumers never see an empty pool
       expect(pool.get('event', 'evt-0')?.name).toBe('Event 0')
-      expect(pool.get('event', 'evt-199')?.name).toBe('Event 199')
-      // Objects beyond the first chunk are not yet inserted
-      expect(pool.get('event', 'evt-200')).toBeUndefined()
-
-      // Run all pending timers (each remaining chunk schedules a setTimeout)
-      await vi.runAllTimersAsync()
-      await promise
-
-      // All objects are inserted after all chunks complete
-      expect(pool.get('event', 'evt-0')?.name).toBe('Event 0')
-      expect(pool.get('event', 'evt-599')?.name).toBe('Event 599')
       expect(pool.get('event', 'evt-1199')?.name).toBe('Event 1199')
-
-      vi.useRealTimers()
-    })
-
-    // Chunks after the first yield to the event loop, so broadcasts can merge
-    // into the pool mid-replace. A later chunk must not clobber those with the
-    // sync's (older) copy.
-    it('keeps a newer object merged by a broadcast during a chunked replace', async () => {
-      vi.useFakeTimers()
-      const pool = useObjectPoolStore()
-
-      const events = Array.from({ length: 250 }, (_, i) =>
-        makeEvent({ id: `evt-${i}`, name: `Event ${i}` })
-      )
-      const promise = pool.replaceScope(Scope.workspace('test'), events)
-
-      // evt-220 sits in the second chunk; a broadcast lands first with a
-      // newer copy
-      pool.importObjects(
-        [
-          makeEvent({
-            id: 'evt-220',
-            name: 'Renamed live',
-            updatedAt: '2026-01-02T00:00:00.000Z',
-          }),
-        ],
-        { scope: Scope.workspace('test') }
-      )
-
-      await vi.runAllTimersAsync()
-      await promise
-
-      expect(pool.get('event', 'evt-220')?.name).toBe('Renamed live')
-      vi.useRealTimers()
-    })
-
-    it('does not resurrect an object deleted during a chunked replace', async () => {
-      vi.useFakeTimers()
-      const pool = useObjectPoolStore()
-
-      const events = Array.from({ length: 250 }, (_, i) =>
-        makeEvent({ id: `evt-${i}`, name: `Event ${i}` })
-      )
-      const promise = pool.replaceScope(Scope.workspace('test'), events)
-
-      // A delete broadcast for an object in the second chunk lands mid-replace
-      pool.cascadeRemove('event', 'evt-220')
-
-      await vi.runAllTimersAsync()
-      await promise
-
-      expect(pool.get('event', 'evt-220')).toBeUndefined()
-      expect(pool.scopesOf('evt-220')).toEqual([])
-      vi.useRealTimers()
     })
 
     // The workspace sync's copy of a multi-scope object (own member row)
@@ -684,7 +813,7 @@ describe('objectPool store', () => {
       const pool = useObjectPoolStore()
       pool.importObjects([makeMember()], { scope: Scope.personal() })
 
-      await pool.replaceScope(Scope.workspace('test'), [
+      pool.replaceScope(Scope.workspace('test'), [
         makeMember({ permissions: { member: ['update'] } }),
       ])
 
@@ -763,9 +892,7 @@ describe('objectPool store', () => {
       // A workspace full-sync arrives for workspace:A's scope, carrying just
       // ws-A's data. The personal scope (which holds both workspace rows) is
       // not affected — both workspaces still appear in the pool.
-      await pool.replaceScope(Scope.workspace('A'), [
-        makeEvent({ id: 'evt-1' }),
-      ])
+      pool.replaceScope(Scope.workspace('A'), [makeEvent({ id: 'evt-1' })])
 
       expect(pool.get('workspace', 'ws-A')).toBeDefined()
       expect(pool.get('workspace', 'ws-B')).toBeDefined()
@@ -783,7 +910,7 @@ describe('objectPool store', () => {
 
       // Replacing workspace:A with an empty payload removes the row from
       // workspace:A's scope but leaves it in `personal`.
-      await pool.replaceScope(Scope.workspace('A'), [])
+      pool.replaceScope(Scope.workspace('A'), [])
 
       expect(pool.get('member', 'mem-a')).toBeDefined()
       expect(pool.scopesOf('mem-a')).toEqual([Scope.personal()])
@@ -796,7 +923,7 @@ describe('objectPool store', () => {
         { scope: Scope.workspace('A') }
       )
 
-      await pool.replaceScope(Scope.workspace('A'), [makeEvent({ id: 'kept' })])
+      pool.replaceScope(Scope.workspace('A'), [makeEvent({ id: 'kept' })])
 
       expect(pool.get('event', 'gone')).toBeUndefined()
       expect(pool.get('event', 'kept')).toBeDefined()
@@ -812,7 +939,7 @@ describe('objectPool store', () => {
 
       // Server replay no longer lists 'gone' — drop both the object and any
       // pending overlay so the pending update can't linger as a zombie.
-      await pool.replaceScope(Scope.workspace('A'), [])
+      pool.replaceScope(Scope.workspace('A'), [])
 
       expect(pool.get('event', 'gone')).toBeUndefined()
       expect(pool.hasPending('event', 'gone')).toBe(false)
@@ -830,7 +957,7 @@ describe('objectPool store', () => {
       })
 
       pool.markTemp('temp-1')
-      await pool.replaceScope(Scope.workspace('A'), [])
+      pool.replaceScope(Scope.workspace('A'), [])
 
       expect(pool.get('event', 'temp-1')).toBeDefined()
     })
@@ -850,7 +977,7 @@ describe('objectPool store', () => {
         scope: Scope.workspace('A'),
         fromCache: true,
       })
-      await pool.replaceScope(Scope.workspace('A'), [])
+      pool.replaceScope(Scope.workspace('A'), [])
 
       expect(pool.get('event', 'temp-1')).toBeDefined()
     })
@@ -866,7 +993,7 @@ describe('objectPool store', () => {
       pool.importObjects([makeEvent()], { scope: Scope.workspace('A') })
       expect(pool.get('event', 'evt-1')).toBeUndefined()
 
-      await pool.replaceScope(Scope.workspace('A'), [makeEvent()])
+      pool.replaceScope(Scope.workspace('A'), [makeEvent()])
       expect(pool.get('event', 'evt-1')).toBeUndefined()
 
       pool.clearPendingDestroy(['evt-1'])
@@ -936,7 +1063,6 @@ describe('objectPool store', () => {
               objectType: 'event' as const,
               objectId: 'evt-1',
               changes: { name: 'Cached Pending' },
-              timestamp: Date.now(),
             },
           ],
         ],
@@ -1425,7 +1551,7 @@ describe('objectPool store', () => {
       )
 
       // Replace with a different set
-      await pool.replaceScope(Scope.workspace('test'), [
+      pool.replaceScope(Scope.workspace('test'), [
         makeEvent({ id: 'evt-1' }),
         makeAttendance({ id: 'r1', eventId: 'evt-1' }),
         makeAttendance({ id: 'r2', eventId: 'evt-1' }),
@@ -1548,6 +1674,873 @@ describe('objectPool store', () => {
       const all = pool.getAll('event')
       expect(all).toHaveLength(2)
       expect(all.map((e) => e.name).sort()).toEqual(['Alpha', 'Beta'])
+    })
+  })
+})
+
+// Sync Engine v2: doc/sync/spec.md. The pool decides confirmation by comparing
+// the server's updatedAt with the phone's clock, which SYNC-P-7 rules out.
+describe('[SYNC-G-403] pending state ends only on confirmation', () => {
+  const scope = Scope.workspace('test')
+  const HOUR = 60 * 60 * 1000
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.useFakeTimers()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  // The command queue confirms a change when its request succeeds; server
+  // state arriving on its own never does, whatever the clocks say.
+  it('clears a pending change once its mutation is confirmed, even when the phone clock runs an hour ahead', () => {
+    const serverNow = new Date('2026-06-01T12:00:00.000Z').getTime()
+    vi.setSystemTime(serverNow + HOUR)
+    const pool = useObjectPoolStore()
+    pool.importObjects(
+      [makeEvent({ updatedAt: '2026-06-01T11:00:00.000Z', name: 'Original' })],
+      { scope }
+    )
+
+    const pendingId = pool.addPending('event', 'evt-1', { name: 'Renamed' })
+    pool.importObjects(
+      [makeEvent({ updatedAt: '2026-06-01T12:00:01.000Z', name: 'Renamed' })],
+      { scope }
+    )
+    expect(pool.hasPending('event', 'evt-1')).toBe(true)
+
+    pool.removePending(pendingId)
+    expect(pool.hasPending('event', 'evt-1')).toBe(false)
+    expect(pool.get('event', 'evt-1')?.name).toBe('Renamed')
+  })
+
+  it('[SYNC-G-402] keeps a change pending when older server state arrives, even when the phone clock runs an hour behind', () => {
+    const serverNow = new Date('2026-06-01T12:00:00.000Z').getTime()
+    vi.setSystemTime(serverNow - HOUR)
+    const pool = useObjectPoolStore()
+    pool.importObjects(
+      [
+        makeEvent({
+          updatedAt: '2026-06-01T11:00:00.000Z',
+          name: 'Original',
+        }),
+      ],
+      { scope }
+    )
+
+    pool.addPending('event', 'evt-1', { name: 'Renamed' })
+    // Someone else's edit, applied before the server has seen the rename.
+    pool.importObjects(
+      [
+        makeEvent({
+          updatedAt: '2026-06-01T11:59:59.000Z',
+          name: 'Original',
+          description: 'Edited by someone else',
+        }),
+      ],
+      { scope }
+    )
+
+    expect(pool.hasPending('event', 'evt-1')).toBe(true)
+  })
+})
+
+// Local state is server state with pending intents replayed on top
+// (doc/sync/protocol-redesign.md, section 5): an intent is recomputed
+// against the latest server state, not kept as a stale snapshot.
+describe('[SYNC-G-404] pending intents are recomputed', () => {
+  const scope = Scope.workspace('test')
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  it('adds a date range on top of ranges others added meanwhile', () => {
+    const pool = useObjectPoolStore()
+    pool.importObjects([makeDatePoll({ id: 'poll-1', dateRangeIds: ['a'] })], {
+      scope,
+    })
+    pool.addPending(
+      'datePoll',
+      'poll-1',
+      { dateRangeIds: ['a', 'mine'] },
+      { name: 'datePoll.addDateRange', args: { dateRangeId: 'mine' } }
+    )
+
+    pool.importObjects(
+      [
+        makeDatePoll({
+          id: 'poll-1',
+          dateRangeIds: ['a', 'theirs'],
+          updatedAt: '2099-01-01T00:00:00.000Z',
+        }),
+      ],
+      { scope }
+    )
+
+    expect(pool.get('datePoll', 'poll-1')?.dateRangeIds).toEqual([
+      'a',
+      'theirs',
+      'mine',
+    ])
+  })
+
+  it('removes a date range from whatever the server holds now', () => {
+    const pool = useObjectPoolStore()
+    pool.importObjects(
+      [makeDatePoll({ id: 'poll-1', dateRangeIds: ['a', 'b'] })],
+      { scope }
+    )
+    pool.addPending(
+      'datePoll',
+      'poll-1',
+      { dateRangeIds: ['b'] },
+      { name: 'datePoll.removeDateRange', args: { dateRangeId: 'a' } }
+    )
+
+    pool.importObjects(
+      [
+        makeDatePoll({
+          id: 'poll-1',
+          dateRangeIds: ['a', 'b', 'c'],
+          updatedAt: '2099-01-01T00:00:00.000Z',
+        }),
+      ],
+      { scope }
+    )
+
+    expect(pool.get('datePoll', 'poll-1')?.dateRangeIds).toEqual(['b', 'c'])
+  })
+
+  it('[SYNC-G-405] gives the same result every time, without touching server state', () => {
+    const pool = useObjectPoolStore()
+    pool.importObjects([makeDatePoll({ id: 'poll-1', dateRangeIds: ['a'] })], {
+      scope,
+    })
+    pool.addPending(
+      'datePoll',
+      'poll-1',
+      { dateRangeIds: ['a', 'mine'] },
+      { name: 'datePoll.addDateRange', args: { dateRangeId: 'mine' } }
+    )
+
+    const first = pool.get('datePoll', 'poll-1')?.dateRangeIds
+    const second = pool.get('datePoll', 'poll-1')?.dateRangeIds
+
+    expect(second).toEqual(first)
+    expect(pool.getServer('datePoll', 'poll-1')?.dateRangeIds).toEqual(['a'])
+  })
+
+  it('falls back to the recorded changes for an intent this build does not know', () => {
+    const pool = useObjectPoolStore()
+    pool.importObjects([makeDatePoll({ id: 'poll-1', dateRangeIds: ['a'] })], {
+      scope,
+    })
+    pool.addPending(
+      'datePoll',
+      'poll-1',
+      { dateRangeIds: ['a', 'x'] },
+      { name: 'datePoll.fromTheFuture', args: {} }
+    )
+
+    expect(pool.get('datePoll', 'poll-1')?.dateRangeIds).toEqual(['a', 'x'])
+  })
+
+  it('[SYNC-G-405] keeps a change pending, as recorded, when recomputing it fails here', () => {
+    const pool = useObjectPoolStore()
+    pool.importObjects([makeDatePoll({ id: 'poll-1', dateRangeIds: ['a'] })], {
+      scope,
+    })
+    pool.addPending(
+      'datePoll',
+      'poll-1',
+      { dateRangeIds: ['a', 'x'] },
+      { name: 'datePoll.addDateRange', args: null }
+    )
+
+    expect(pool.get('datePoll', 'poll-1')?.dateRangeIds).toEqual(['a', 'x'])
+    expect(pool.hasPending('datePoll', 'poll-1')).toBe(true)
+  })
+})
+
+describe('[SYNC-G-801] a reset keeps unsynced work', () => {
+  const scope = Scope.workspace('test')
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  it('keeps pending changes and unconfirmed creates when the scope is replaced', () => {
+    const pool = useObjectPoolStore()
+    pool.importObjects([makeEvent({ id: 'evt-1', name: 'Server' })], { scope })
+    pool.addPending('event', 'evt-1', { name: 'Mine' })
+    pool.set(makeEvent({ id: 'evt-new', name: 'Not sent yet' }), {
+      scope,
+      isTemp: true,
+    })
+
+    pool.applyUpdate(scope, {
+      kind: 'replace',
+      objects: [makeEvent({ id: 'evt-1', name: 'Server, reset' })],
+    })
+
+    expect(pool.get('event', 'evt-1')?.name).toBe('Mine')
+    expect(pool.get('event', 'evt-new')?.name).toBe('Not sent yet')
+  })
+})
+
+describe('objectPool store — what it tells and keeps', () => {
+  let changes: PoolChange[]
+  const listen = (change: PoolChange) => changes.push(change)
+  const ws1 = Scope.workspace('ws-1')
+  const ws2 = Scope.workspace('ws-2')
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    changes = []
+    onPoolChange(listen)
+  })
+
+  afterEach(() => {
+    offPoolChange(listen)
+    vi.useRealTimers()
+  })
+
+  function kinds(): string[] {
+    return changes.map((c) => c.type)
+  }
+
+  it('tells listeners of an import once per scope, and nothing after they stop listening', () => {
+    const pool = useObjectPoolStore()
+
+    pool.importObjects([makeEvent({ id: 'e-1', workspaceId: 'ws-1' })], {
+      scope: ws1,
+    })
+    pool.importObjects([
+      makeEvent({ id: 'e-2', workspaceId: 'ws-1' }),
+      makeEvent({ id: 'e-3', workspaceId: 'ws-2' }),
+      makeEvent({ id: 'e-4', workspaceId: 'ws-2' }),
+    ])
+
+    expect(changes).toEqual([
+      {
+        type: 'import',
+        scope: ws1,
+        objects: [expect.objectContaining({ id: 'e-1' })],
+      },
+      {
+        type: 'import',
+        scope: ws1,
+        objects: [expect.objectContaining({ id: 'e-2' })],
+      },
+      {
+        type: 'import',
+        scope: ws2,
+        objects: [
+          expect.objectContaining({ id: 'e-3' }),
+          expect.objectContaining({ id: 'e-4' }),
+        ],
+      },
+    ])
+    offPoolChange(listen)
+    pool.importObjects([makeEvent({ id: 'e-5' })], { scope: ws1 })
+    expect(changes).toHaveLength(3)
+  })
+
+  it('ignores an object of a type it does not know, wherever it comes in', () => {
+    const pool = useObjectPoolStore()
+    const odd = {
+      id: 'x-1',
+      objectType: 'hologram',
+      updatedAt: '2026-01-01T00:00:00Z',
+    }
+
+    pool.importObjects([odd as never], { scope: ws1 })
+    pool.set(odd as never, { scope: ws1 })
+    pool.replaceScope(ws1, [odd as never])
+
+    expect(pool.get('hologram' as ObjectType, 'x-1')).toBeUndefined()
+    expect(pool.getServer('hologram' as ObjectType, 'x-1')).toBeUndefined()
+    expect(pool.getAll('hologram' as ObjectType)).toEqual([])
+    expect(pool.scopesOf('x-1')).toEqual([])
+  })
+
+  it('tells listeners of a set in every scope the object is in', () => {
+    const pool = useObjectPoolStore()
+    pool.importObjects([makeMember({ id: 'm-1' })], { scope: ws1 })
+    pool.importObjects([makeMember({ id: 'm-1' })], { scope: Scope.personal() })
+    changes = []
+
+    pool.set(makeMember({ id: 'm-1', name: 'New' }))
+
+    expect(changes).toEqual([
+      {
+        type: 'set',
+        scope: ws1,
+        object: expect.objectContaining({ name: 'New' }),
+      },
+      {
+        type: 'set',
+        scope: Scope.personal(),
+        object: expect.objectContaining({ name: 'New' }),
+      },
+    ])
+  })
+
+  it('sets an object into the scope given, or the one it belongs to', () => {
+    const pool = useObjectPoolStore()
+
+    pool.set(makeEvent({ id: 'e-1', workspaceId: 'ws-2' }), { scope: ws1 })
+    pool.set(makeEvent({ id: 'e-2', workspaceId: 'ws-2' }))
+
+    expect(pool.scopesOf('e-1')).toEqual([ws1])
+    expect(pool.scopesOf('e-2')).toEqual([ws2])
+    expect(changes.map((c) => (c as { scope: Scope }).scope)).toEqual([
+      ws1,
+      ws2,
+    ])
+  })
+
+  it('marks a set object as unconfirmed only when asked', () => {
+    const pool = useObjectPoolStore()
+
+    pool.set(makeEvent({ id: 'e-1' }), { scope: ws1 })
+    pool.set(makeEvent({ id: 'e-2' }), { scope: ws1, isTemp: true })
+
+    expect(pool.isTemp('e-1')).toBe(false)
+    expect(pool.isTemp('e-2')).toBe(true)
+  })
+
+  it.each([
+    [
+      'import',
+      (
+        pool: ReturnType<typeof useObjectPoolStore>,
+        att: ReturnType<typeof makeAttendance>
+      ) => pool.importObjects([att], { scope: ws1 }),
+    ],
+    [
+      'set',
+      (
+        pool: ReturnType<typeof useObjectPoolStore>,
+        att: ReturnType<typeof makeAttendance>
+      ) => pool.set(att, { scope: ws1 }),
+    ],
+    [
+      'replace',
+      (
+        pool: ReturnType<typeof useObjectPoolStore>,
+        att: ReturnType<typeof makeAttendance>
+      ) =>
+        pool.replaceScope(ws1, [
+          makeEvent({ id: 'evt-1' }),
+          makeEvent({ id: 'evt-2' }),
+          att,
+        ]),
+    ],
+  ])(
+    '[SYNC-G-303] files a child that moved parent by %s under its new parent only',
+    (_, move) => {
+      const pool = useObjectPoolStore()
+      pool.importObjects(
+        [
+          makeEvent({ id: 'evt-1' }),
+          makeEvent({ id: 'evt-2' }),
+          makeAttendance({ id: 'att-1', eventId: 'evt-1' }),
+        ],
+        { scope: ws1 }
+      )
+      pool.importObjects([makeAttendance({ id: 'att-1', eventId: 'evt-1' })], {
+        scope: Scope.personal(),
+      })
+
+      move(
+        pool,
+        makeAttendance({
+          id: 'att-1',
+          eventId: 'evt-2',
+          updatedAt: '2026-02-01T00:00:00.000Z',
+        })
+      )
+      pool.cascadeRemove('event', 'evt-1')
+
+      expect(pool.get('attendance', 'att-1')).toBeDefined()
+    }
+  )
+
+  it("[SYNC-G-303] takes a workspace's guests with it", () => {
+    const pool = useObjectPoolStore()
+    pool.importObjects([makeWorkspace({ id: 'ws-1' }), makeGuest()], {
+      scope: ws1,
+    })
+
+    pool.cascadeRemove('workspace', 'ws-1')
+
+    expect(pool.get('guest', 'guest-1')).toBeUndefined()
+  })
+
+  it('[SYNC-G-303] tells listeners of each object a cascade removed, with its scopes', () => {
+    const pool = useObjectPoolStore()
+    pool.importObjects([makeEvent(), makeAttendance()], { scope: ws1 })
+    changes = []
+
+    pool.cascadeRemove('event', 'evt-1')
+
+    expect(changes).toEqual(
+      expect.arrayContaining([
+        { type: 'remove', objectType: 'event', id: 'evt-1', scopes: [ws1] },
+        {
+          type: 'remove',
+          objectType: 'attendance',
+          id: 'att-1',
+          scopes: [ws1],
+        },
+      ])
+    )
+    expect(changes).toHaveLength(2)
+  })
+
+  it('[SYNC-G-303] forgets the pending changes and temp marks of what a cascade removed', () => {
+    const pool = useObjectPoolStore()
+    pool.importObjects([makeEvent()], { scope: ws1 })
+    pool.set(makeAttendance(), { scope: ws1, isTemp: true })
+    const pendingId = pool.addPending('event', 'evt-1', { name: 'Draft' })
+
+    pool.cascadeRemove('event', 'evt-1')
+    pool.removePending(pendingId)
+
+    expect(pool.hasUnconfirmedWork()).toBe(false)
+    expect(pool.isTemp('att-1')).toBe(false)
+  })
+
+  it('changes no version for a cascade that found nothing', () => {
+    const pool = useObjectPoolStore()
+    const before = pool.getVersion('event')
+
+    pool.cascadeRemove('event', 'nope')
+    pool.removeMany('event', [])
+
+    expect(pool.getVersion('event')).toBe(before)
+  })
+
+  it('collects an object with all its children, however deep', () => {
+    const pool = useObjectPoolStore()
+    pool.importObjects(
+      [makeEvent(), makeDatePoll(), makeDateRange(), makeVote()],
+      { scope: ws1 }
+    )
+
+    expect(
+      pool
+        .cascadeOf('event', 'evt-1')
+        .map((e) => e.object.id)
+        .sort()
+    ).toEqual(['dr-1', 'evt-1', 'poll-1', 'vote-1'].sort())
+    expect(pool.cascadeOf('event', 'nope')).toEqual([])
+  })
+
+  it('tells listeners of each object removed, with its scopes', () => {
+    const pool = useObjectPoolStore()
+    pool.importObjects(
+      [makeTaskItem({ id: 't-1' }), makeTaskItem({ id: 't-2' })],
+      {
+        scope: ws1,
+      }
+    )
+    const pendingId = pool.addPending('taskItem', 't-1', { content: 'Draft' })
+    pool.set(makeTaskItem({ id: 't-2' }), { scope: ws1, isTemp: true })
+    changes = []
+
+    pool.removeMany('taskItem', ['t-1', 't-2'])
+    pool.removePending(pendingId)
+
+    expect(changes).toEqual([
+      { type: 'remove', objectType: 'taskItem', id: 't-1', scopes: [ws1] },
+      { type: 'remove', objectType: 'taskItem', id: 't-2', scopes: [ws1] },
+    ])
+    expect(pool.hasUnconfirmedWork()).toBe(false)
+  })
+
+  it('[SYNC-G-701] tells listeners a scope was cleared, and forgets what only it held', () => {
+    const pool = useObjectPoolStore()
+    pool.importObjects([makeEvent()], { scope: ws1 })
+    pool.set(makeTaskItem({ id: 't-1' }), { scope: ws1, isTemp: true })
+    pool.addPending('event', 'evt-1', { name: 'Draft' })
+    const before = pool.getVersion('event')
+
+    pool.clearScope(ws1)
+
+    expect(kinds()).toContain('clearScope')
+    expect(pool.getVersion('event')).toBe(before + 1)
+    expect(pool.hasUnconfirmedWork()).toBe(false)
+    expect(pool.serverObjectsIn(ws1)).toEqual([])
+    expect(pool.scopesOf('evt-1')).toEqual([])
+  })
+
+  it('[SYNC-G-701] keeps an unconfirmed create that is still in another scope', () => {
+    const pool = useObjectPoolStore()
+    pool.set(makeMember({ id: 'm-1' }), { scope: ws1, isTemp: true })
+    pool.set(makeMember({ id: 'm-1' }), { scope: Scope.personal() })
+
+    pool.clearScope(ws1)
+
+    expect(pool.isTemp('m-1')).toBe(true)
+    expect(pool.serverObjectsIn(ws1)).toEqual([])
+    expect(pool.scopesOf('m-1')).toEqual([Scope.personal()])
+  })
+
+  it('[SYNC-G-701] changes no version clearing a scope that held nothing of its own', () => {
+    const pool = useObjectPoolStore()
+    pool.importObjects([makeMember({ id: 'm-1' })], { scope: ws1 })
+    pool.importObjects([makeMember({ id: 'm-1' })], { scope: Scope.personal() })
+    const before = pool.getVersion('member')
+
+    pool.clearScope(ws1)
+    pool.clearScope(ws2)
+
+    expect(pool.getVersion('member')).toBe(before)
+    expect(pool.scopesOf('m-1')).toEqual([Scope.personal()])
+    expect(pool.serverObjectsIn(ws1)).toEqual([])
+  })
+
+  it('[SYNC-G-701] forgets where a child dropped with its scope was filed', () => {
+    const pool = useObjectPoolStore()
+    pool.importObjects([makeAttendance()], { scope: ws1 })
+    pool.clearScope(ws1)
+
+    pool.importObjects(
+      [makeEvent({ id: 'evt-1' }), makeAttendance({ eventId: 'evt-2' })],
+      { scope: ws2 }
+    )
+    pool.cascadeRemove('event', 'evt-1')
+
+    expect(pool.get('attendance', 'att-1')).toBeDefined()
+  })
+
+  it("[SYNC-G-701] drops an object from a cleared scope's cascade index", () => {
+    const pool = useObjectPoolStore()
+    pool.importObjects([makeEvent(), makeAttendance()], { scope: ws1 })
+    pool.importObjects([makeEvent()], { scope: ws2 })
+
+    pool.clearScope(ws1)
+    pool.importObjects([makeAttendance({ id: 'att-2' })], { scope: ws2 })
+    pool.cascadeRemove('event', 'evt-1')
+
+    expect(pool.get('attendance', 'att-2')).toBeUndefined()
+  })
+
+  it('knows when local work is unconfirmed, whatever kind it is', () => {
+    const pool = useObjectPoolStore()
+    expect(pool.hasUnconfirmedWork()).toBe(false)
+
+    const pendingId = pool.addPending('event', 'evt-1', { name: 'Draft' })
+    expect(pool.hasUnconfirmedWork()).toBe(true)
+    pool.removePending(pendingId)
+    expect(pool.hasUnconfirmedWork()).toBe(false)
+
+    pool.markTemp('evt-1')
+    expect(pool.hasUnconfirmedWork()).toBe(true)
+    pool.importObjects([makeEvent()], { scope: ws1 })
+    expect(pool.hasUnconfirmedWork()).toBe(false)
+
+    pool.markPendingDestroy(['evt-1'])
+    expect(pool.hasUnconfirmedWork()).toBe(true)
+  })
+
+  it('removes one pending change, keeps the others, and does nothing twice', () => {
+    const pool = useObjectPoolStore()
+    pool.importObjects([makeEvent({ name: 'Server' })], { scope: ws1 })
+    const first = pool.addPending('event', 'evt-1', { name: 'First' })
+    pool.addPending('event', 'evt-1', { description: 'Second' })
+    const before = pool.getVersion('event')
+
+    pool.removePending(first)
+    pool.removePending(first)
+    pool.removePending('never-added')
+
+    expect(pool.get('event', 'evt-1')).toMatchObject({
+      name: 'Server',
+      description: 'Second',
+    })
+    expect(pool.hasPending('event', 'evt-1')).toBe(true)
+    expect(pool.getVersion('event')).toBe(before + 1)
+  })
+
+  it('gives each pending change its own id', () => {
+    const pool = useObjectPoolStore()
+
+    const first = pool.newPendingId()
+    const second = pool.newPendingId()
+
+    expect(first).not.toBe(second)
+    expect(first).toMatch(/^pending_\d+_\d+$/)
+  })
+
+  it('counts only server copies in a scope, not unconfirmed creates or other scopes', () => {
+    const pool = useObjectPoolStore()
+    pool.importObjects([makeEvent({ id: 'e-1' })], { scope: ws1 })
+    pool.importObjects([makeEvent({ id: 'e-2' })], { scope: ws2 })
+    pool.set(makeEvent({ id: 'e-3' }), { scope: ws1, isTemp: true })
+
+    expect(pool.serverObjectsIn(ws1).map((o) => o.id)).toEqual(['e-1'])
+  })
+
+  it('[SYNC-G-404] takes an import with permissions over a same-version copy without, and only that', () => {
+    const pool = useObjectPoolStore()
+    const at = '2026-01-01T00:00:00.000Z'
+    pool.importObjects([makeEvent({ updatedAt: at, permissions: undefined })], {
+      scope: ws1,
+    })
+
+    pool.importObjects(
+      [
+        makeEvent({
+          updatedAt: '2025-12-31T00:00:00.000Z',
+          name: 'Older',
+          permissions: { canEdit: true } as never,
+        }),
+      ],
+      { scope: ws1 }
+    )
+    expect(pool.get('event', 'evt-1')!.name).not.toBe('Older')
+
+    pool.importObjects([makeEvent({ updatedAt: at, name: 'Bare' })], {
+      scope: ws1,
+    })
+    expect(pool.get('event', 'evt-1')!.name).not.toBe('Bare')
+
+    pool.importObjects(
+      [
+        makeEvent({
+          updatedAt: at,
+          name: 'Allowed',
+          permissions: { canEdit: true } as never,
+        }),
+      ],
+      { scope: ws1 }
+    )
+    expect(pool.get('event', 'evt-1')!.name).toBe('Allowed')
+
+    pool.importObjects(
+      [
+        makeEvent({
+          updatedAt: at,
+          name: 'Again',
+          permissions: { canEdit: false } as never,
+        }),
+      ],
+      { scope: ws1 }
+    )
+    expect(pool.get('event', 'evt-1')!.name).toBe('Allowed')
+  })
+
+  it('restores a removed object to where it was, or where it belongs', () => {
+    const pool = useObjectPoolStore()
+
+    pool.restore([
+      { object: makeEvent({ id: 'e-1', workspaceId: 'ws-1' }), scopes: [ws2] },
+      { object: makeEvent({ id: 'e-2', workspaceId: 'ws-1' }), scopes: [] },
+    ])
+
+    expect(pool.scopesOf('e-1')).toEqual([ws2])
+    expect(pool.scopesOf('e-2')).toEqual([ws1])
+  })
+
+  it('counts the objects of each type', () => {
+    const pool = useObjectPoolStore()
+    pool.importObjects([makeEvent({ id: 'e-1' }), makeEvent({ id: 'e-2' })], {
+      scope: ws1,
+    })
+
+    expect(pool.stats.event).toBe(2)
+    expect(pool.stats.vote).toBe(0)
+  })
+
+  it('reads through a transform once one is set, even for a list it already built', () => {
+    const pool = useObjectPoolStore()
+    pool.importObjects([makeEvent({ name: 'plain' })], { scope: ws1 })
+    expect(pool.getAll('event')[0]!.name).toBe('plain')
+
+    pool.setReadTransform(((_type: ObjectType, obj: { name?: string }) => ({
+      ...obj,
+      name: obj.name?.toUpperCase(),
+    })) as never)
+
+    expect(pool.getAll('event')[0]!.name).toBe('PLAIN')
+  })
+
+  it('[SYNC-G-404] restores pending changes from the cache, so they can be removed later', () => {
+    const pool = useObjectPoolStore()
+    pool.importObjects([makeEvent({ name: 'Server' })], { scope: ws1 })
+    const before = pool.getVersion('event')
+
+    pool.restorePendingUpdates(
+      new Map([
+        [
+          'event:evt-1',
+          [
+            {
+              id: 'p-1',
+              objectType: 'event',
+              objectId: 'evt-1',
+              changes: { name: 'Cached' },
+            },
+          ],
+        ],
+      ]) as never
+    )
+    expect(pool.get('event', 'evt-1')!.name).toBe('Cached')
+    expect(pool.getVersion('event')).toBe(before + 1)
+
+    pool.removePending('p-1')
+    expect(pool.get('event', 'evt-1')!.name).toBe('Server')
+  })
+
+  it('merges an update into the scope given', () => {
+    const pool = useObjectPoolStore()
+
+    pool.applyUpdate(ws2, {
+      kind: 'merge',
+      objects: [makeEvent({ workspaceId: 'ws-1' })],
+    })
+
+    expect(pool.scopesOf('evt-1')).toEqual([ws2])
+  })
+
+  it('forgets everything on a reset', () => {
+    const pool = useObjectPoolStore()
+    pool.importObjects(
+      [makeEvent({ id: 'e-1' }), makeAttendance({ eventId: 'e-1' })],
+      {
+        scope: ws1,
+      }
+    )
+    expect(pool.getAll('event').map((e) => e.id)).toEqual(['e-1'])
+    pool.set(makeTaskItem(), { scope: ws1, isTemp: true })
+    const pendingId = pool.addPending('event', 'e-1', { name: 'Draft' })
+    pool.markPendingDestroy(['e-9'])
+
+    pool.$reset()
+
+    expect(pool.hasUnconfirmedWork()).toBe(false)
+    expect(pool.scopesOf('e-1')).toEqual([])
+    expect(pool.serverObjectsIn(ws1)).toEqual([])
+    pool.importObjects([makeEvent({ id: 'e-2' })], { scope: ws1 })
+    expect(pool.getAll('event').map((e) => e.id)).toEqual(['e-2'])
+    pool.importObjects([makeEvent({ id: 'e-9' })], { scope: ws1 })
+    expect(pool.get('event', 'e-9')).toBeDefined()
+    pool.addPending('event', 'e-2', { name: 'Kept' })
+    pool.removePending(pendingId)
+    expect(pool.get('event', 'e-2')!.name).toBe('Kept')
+    pool.importObjects(
+      [makeEvent({ id: 'e-1' }), makeAttendance({ eventId: 'e-2' })],
+      { scope: ws1 }
+    )
+    pool.cascadeRemove('event', 'e-1')
+    expect(pool.get('attendance', 'att-1')).toBeDefined()
+    expect(() => pool.clearScope(ws1)).not.toThrow()
+  })
+
+  it('[SYNC-G-303] forgets where a cascade-removed child was filed', () => {
+    const pool = useObjectPoolStore()
+    pool.importObjects([makeEvent({ id: 'evt-1' }), makeAttendance()], {
+      scope: ws1,
+    })
+    pool.cascadeRemove('event', 'evt-1')
+
+    pool.importObjects(
+      [makeEvent({ id: 'evt-1' }), makeAttendance({ eventId: 'evt-2' })],
+      { scope: ws1 }
+    )
+    pool.cascadeRemove('event', 'evt-1')
+
+    expect(pool.get('attendance', 'att-1')).toBeDefined()
+  })
+
+  it('drops a deletion of a type it does not know', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const pool = useObjectPoolStore()
+
+    expect(pool.cascadeRemove('hologram' as ObjectType, 'x-1')).toEqual([])
+  })
+
+  it('shows no pending change for an object it does not hold', () => {
+    const pool = useObjectPoolStore()
+
+    pool.addPending('event', 'nope', { name: 'Draft' })
+
+    expect(pool.get('event', 'nope')).toBeUndefined()
+  })
+
+  describe('replacing a scope', () => {
+    const at = (iso: string) => new Date(iso).getTime()
+
+    it('[SYNC-G-403] keeps a pending change however the phone clock compares with the server copy', () => {
+      vi.useFakeTimers({
+        now: at('2026-01-01T00:00:00.000Z'),
+        toFake: ['Date'],
+      })
+      const pool = useObjectPoolStore()
+      pool.importObjects([makeEvent({ name: 'Old' })], { scope: ws1 })
+      pool.addPending('event', 'evt-1', { name: 'Mine' })
+
+      pool.replaceScope(ws1, [
+        makeEvent({ name: 'Server', updatedAt: '2026-01-02T00:00:00.000Z' }),
+      ])
+
+      expect(pool.get('event', 'evt-1')?.name).toBe('Mine')
+    })
+
+    it('[SYNC-G-403] drops every pending change to an object the server no longer has', () => {
+      const pool = useObjectPoolStore()
+      pool.importObjects([makeEvent()], { scope: ws1 })
+      pool.addPending('event', 'evt-1', { name: 'Draft' })
+
+      pool.replaceScope(ws1, [])
+
+      expect(pool.hasUnconfirmedWork()).toBe(false)
+    })
+
+    it('keeps an unconfirmed create of this scope, and confirms one the server sent', () => {
+      const pool = useObjectPoolStore()
+      pool.set(makeEvent({ id: 'e-new' }), { scope: ws1, isTemp: true })
+      pool.set(makeEvent({ id: 'e-sent' }), { scope: ws1, isTemp: true })
+      pool.set(makeEvent({ id: 'e-other' }), { scope: ws2, isTemp: true })
+
+      pool.replaceScope(ws1, [makeEvent({ id: 'e-sent' })])
+
+      expect(pool.get('event', 'e-new')).toBeDefined()
+      expect(pool.isTemp('e-new')).toBe(true)
+      expect(pool.isTemp('e-sent')).toBe(false)
+      expect(pool.scopesOf('e-other')).toEqual([ws2])
+    })
+
+    it('changes the version of what it dropped and of what it brought', () => {
+      const pool = useObjectPoolStore()
+      pool.importObjects([makeEvent()], { scope: ws1 })
+      const events = pool.getVersion('event')
+      const votes = pool.getVersion('vote')
+
+      pool.replaceScope(ws1, [makeVote()])
+
+      expect(pool.getVersion('event')).toBe(events + 1)
+      expect(pool.getVersion('vote')).toBe(votes + 1)
+    })
+
+    it('tells listeners once, with the server objects, however large the replace', () => {
+      const pool = useObjectPoolStore()
+      const objects = Array.from({ length: 400 }, (_, i) =>
+        makeEvent({ id: `e-${i}` })
+      )
+      const before = pool.getVersion('event')
+
+      pool.replaceScope(ws1, objects)
+
+      expect(pool.getAll('event')).toHaveLength(400)
+      expect(changes).toEqual([{ type: 'replaceScope', scope: ws1, objects }])
+      expect(pool.getVersion('event')).toBe(before + 1)
     })
   })
 })

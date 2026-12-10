@@ -1,54 +1,26 @@
 # frozen_string_literal: true
 
-require "json"
-
-# Service module for broadcasting changes via PostgreSQL NOTIFY.
-# Sends minimal payloads (type + id, plus topics for deletes) to stay
-# under pg_notify's 8KB limit. The Listener fetches the full object,
-# asks the registry for its topic set, and dispatches.
-#
-# Updates carry no topic info — the Listener loads the object and asks
-# `entry.topics_for(obj)`. Deletes do carry topics because the object is
-# gone by the time the Listener fires and can no longer be queried;
-# topics ride the wire as their string form (Topic#to_json serializes
-# as `"workspace:<id>"` / `"user:<id>"`).
+# Announces a row to clients that need a fresh copy even when its data
+# didn't change: some services re-announce a row so clients recompute
+# permissions derived from other rows (a predecessor settlement after a
+# delete). Clients only hear about rows in the change log, and a touch of
+# updated_at fires the row's deferred change-log trigger at commit, with the
+# request's mutation tag, and makes clients accept the new copy. Rows that
+# did change are logged by the trigger anyway; announcing them too is
+# harmless. Deletions are always logged by the trigger.
 #
 # @example
-#   Broadcaster.object_changed("event", event_id)
-#   Broadcaster.object_changed("member", membership_id)
-#   Broadcaster.object_deleted("notification", id, topics: [Topic.user(user_id)])
-#   Broadcaster.object_deleted("event", id, topics: [Topic.workspace(workspace_id)])
+#   Broadcaster.object_changed("settlement", predecessor_id)
 module Broadcaster
-  CHANNEL = "tayaway_objects"
-
   class << self
     def object_changed(object_type, object_id)
-      notify(
-        objectType: object_type,
-        objectId: object_id.to_s,
-        action: "update"
-      )
-    end
+      entry = ObjectRegistry::BY_KEY[object_type.to_s]
+      return unless entry
 
-    def object_deleted(object_type, object_id, topics:)
-      topics = Array(topics)
-      raise ArgumentError, "Broadcaster: object_deleted needs at least one topic" if topics.empty?
-      raise ArgumentError, "Broadcaster: object_deleted topics: must be Topic instances" unless topics.all?(Topic)
-
-      notify(
-        objectType: object_type,
-        objectId: object_id.to_s,
-        action: "delete",
-        topics: topics
-      )
-    end
-
-    private
-
-    def notify(**payload)
-      DB.notify(CHANNEL, payload: payload.to_json)
-    rescue StandardError => e
-      APP_LOGGER.error { "[Broadcaster] Error sending notification: #{e.class}: #{e.message}\n#{e.backtrace&.first(5)&.join("\n")}" }
+      # updated_at, not the key: an update that sets the key takes a lock
+      # that conflicts with concurrent inserts of child rows
+      table = Object.const_get(entry.model).table_name
+      DB[table].where(id: object_id.to_s).update(updated_at: Sequel::CURRENT_TIMESTAMP)
     end
   end
 end

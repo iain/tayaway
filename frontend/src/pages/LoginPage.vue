@@ -2,14 +2,17 @@
 import { ref, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { useCommandQueueStore } from '@/stores/commandQueue'
 import { FormInput } from '@/components/form'
 import AppButton from '@/components/common/AppButton.vue'
 import { KeyIcon } from '@heroicons/vue/24/outline'
 import appIcon from '@/assets/app-icon.svg'
+import { useOnlineOnly } from '@/composables/useOnlineOnly'
 
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
+const { available: online, reason: offlineReason } = useOnlineOnly('signIn')
 
 const email = ref('')
 const message = ref('')
@@ -19,6 +22,8 @@ const loading = ref(false)
 const passkeyLoading = ref(false)
 const passkeyAvailable = ref(false)
 const sessionRevoked = route.query.reason === 'session_revoked'
+// An expired session keeps the queue for this user's next sign-in.
+const keptChanges = ref(0)
 
 const abortController = ref<AbortController | null>(null)
 
@@ -63,6 +68,10 @@ async function handlePasskeyLogin() {
 }
 
 onMounted(async () => {
+  if (sessionRevoked) {
+    keptChanges.value = await useCommandQueueStore().storedCount()
+  }
+
   // Check if WebAuthn is available
   if (!window.PublicKeyCredential) return
   passkeyAvailable.value = true
@@ -117,6 +126,19 @@ onUnmounted(() => {
         <p class="text-sm text-amber-400">
           Your session was ended from another device. Log in again to continue.
         </p>
+        <p
+          v-if="keptChanges > 0"
+          data-testid="kept-changes"
+          class="mt-2 text-sm text-amber-400"
+        >
+          Your
+          {{
+            keptChanges === 1
+              ? '1 unsent change is'
+              : `${keptChanges} unsent changes are`
+          }}
+          kept on this device and will be sent after you log in.
+        </p>
       </div>
 
       <form class="space-y-6" @submit.prevent="handleSubmit">
@@ -137,13 +159,20 @@ onUnmounted(() => {
           type="submit"
           data-testid="submit-button"
           variant="amber"
-          :disabled="!email"
+          :disabled="!email || !online"
           :loading="loading"
           loading-label="Sending..."
           full-width
         >
           Send login link
         </AppButton>
+        <p
+          v-if="offlineReason"
+          data-testid="online-only-reason"
+          class="text-ink-muted text-center text-sm"
+        >
+          {{ offlineReason }}
+        </p>
       </form>
 
       <div v-if="passkeyAvailable" class="mt-4">
@@ -156,6 +185,7 @@ onUnmounted(() => {
         <AppButton
           data-testid="passkey-login-button"
           variant="secondary"
+          :disabled="!online"
           :loading="passkeyLoading"
           loading-label="Authenticating..."
           full-width

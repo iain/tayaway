@@ -9,6 +9,7 @@ class App < Roda
   # triplets every auth / CSRF / protocol-version refusal returns. See
   # lib/security_headers.rb for why these moved out of the edge's vhost.
   use SecurityHeaders
+  use ApiCacheControl
 
   plugin :json
   plugin :json_parser, content_type_regexp: /\Aapplication\/json\b/i
@@ -120,7 +121,7 @@ class App < Roda
       "[CSRF] Missing or invalid X-CSRF-Protection header on " \
         "#{request.request_method} #{request.path_info} from #{request.ip}"
     end
-    request.halt [403, { "Content-Type" => "application/json" }, ['{"error":"Forbidden"}']]
+    request.halt [403, { "content-type" => "application/json" }, ['{"error":"Forbidden"}']]
   end
 
   # /api paths that no versioned client build calls, so the gate below would
@@ -145,14 +146,14 @@ class App < Roda
       error: "Client update required",
       minSupportedVersion: ClientProtocol::MIN_SUPPORTED_VERSION
     }
-    request.halt [426, { "Content-Type" => "application/json" }, [body.to_json]]
+    request.halt [426, { "content-type" => "application/json" }, [body.to_json]]
   end
 
   def require_auth
     user = current_user
     unless user
       APP_LOGGER.warn { "[Auth] Unauthorized request: #{request.request_method} #{request.path_info} from #{request.ip}" }
-      request.halt [401, { "Content-Type" => "application/json" }, ['{"error":"Authorization required"}']]
+      request.halt [401, { "content-type" => "application/json" }, ['{"error":"Authorization required"}']]
     end
 
     verify_csrf_header!
@@ -162,7 +163,7 @@ class App < Roda
   def require_session
     session = current_session
     unless session
-      request.halt [401, { "Content-Type" => "application/json" }, ['{"error":"Authorization required"}']]
+      request.halt [401, { "content-type" => "application/json" }, ['{"error":"Authorization required"}']]
     end
 
     verify_csrf_header!
@@ -185,7 +186,7 @@ class App < Roda
     return if membership && %w[admin owner].include?(membership.role)
 
     APP_LOGGER.warn { "[Auth] Forbidden: user #{current_user.id} lacks admin/owner role for workspace #{workspace_id} on #{request.request_method} #{request.path_info}" }
-    request.halt [403, { "Content-Type" => "application/json" }, ['{"error":"Admin or owner role required"}']]
+    request.halt [403, { "content-type" => "application/json" }, ['{"error":"Admin or owner role required"}']]
   end
 
   route do |r|
@@ -198,7 +199,6 @@ class App < Roda
       if r.path_info.start_with?("/api") && !VERSION_EXEMPT_PATHS.include?(r.path_info)
         verify_client_version!
       end
-
       r.hash_routes
 
       if STATIC_DIR.directory?
@@ -208,7 +208,7 @@ class App < Roda
         unless r.path_info.start_with?("/api", "/ws")
           index_path = STATIC_DIR.join("index.html")
           if index_path.file?
-            r.halt [200, { "Content-Type" => "text/html", "Cache-Control" => "no-cache, no-store, must-revalidate" }, [index_path.read]]
+            r.halt [200, { "content-type" => "text/html", "cache-control" => "no-cache, no-store, must-revalidate" }, [index_path.read]]
           end
         end
       end

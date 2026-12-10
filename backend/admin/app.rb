@@ -60,7 +60,7 @@ class AdminApp < Roda
     APP_LOGGER.warn do
       "[AdminApp] Missing X-CSRF-Protection header on #{request.request_method} #{request.path_info}"
     end
-    request.halt [403, { "Content-Type" => "application/json" }, ['{"error":"Forbidden"}']]
+    request.halt [403, { "content-type" => "application/json" }, ['{"error":"Forbidden"}']]
   end
 
   def set_admin_cookie(token, expires_at)
@@ -195,7 +195,7 @@ class AdminApp < Roda
     r.post "logout" do
       session = current_admin_session
       unless session
-        request.halt [401, { "Content-Type" => "application/json" }, ['{"error":"Authorization required"}']]
+        request.halt [401, { "content-type" => "application/json" }, ['{"error":"Authorization required"}']]
       end
 
       Admin::State.db[:admin_sessions].where(id: session.id).delete
@@ -268,6 +268,7 @@ class AdminApp < Roda
         @jobs = Admin::Stats.jobs
         @users = Admin::Stats.users
         @versions = Admin::Stats.client_versions
+        @sync = Admin::SyncStats.call
         @csp_summary = Admin::Stats.csp_summary
         view "dashboard"
       elsif Admin::State.db[:admin_credentials].empty?

@@ -7,14 +7,6 @@ module Websocket
   # defining private methods on App from route files (which risks name collisions).
   module MessageHandler
     class << self
-      def safe_parse_time(value)
-        return nil unless value
-
-        Time.parse(value)
-      rescue ArgumentError
-        nil
-      end
-
       def handle(connection, connection_id, user_id, raw_message)
         data = JSON.parse(raw_message, symbolize_names: true)
         type = data[:type]
@@ -28,7 +20,7 @@ module Websocket
           # last_pong_at here the server prunes every connection roughly
           # 90 s after it opens, which silently breaks broadcast routing
           # while the WebSocket itself stays open.
-          if Websocket::ConnectionManager.instance.update_last_pong(connection_id)
+          if ConnectionManager.instance.update_last_pong(connection_id)
             connection.write({ type: "pong", gitSha: APP_CONFIG.git_sha }.to_json)
           else
             # A ping from a connection that is no longer registered means
@@ -38,14 +30,31 @@ module Websocket
             # the client reconnects and gets a fresh sync.
             close_connection(connection)
           end
-        when "switch_workspace"
-          switch_workspace(connection, user_id, data[:workspaceId], data[:since])
+        when "pull"
+          manager = ConnectionManager.instance
+          manager.set_client_id(connection_id, data[:clientId].to_s) if data[:clientId]
+          PullDelivery.pull(
+            manager, connection_id, data[:scope].to_s,
+            cursor: data[:cursor],
+            # evilution:equivalent: true is a singleton, so equal?(true) is == true
+            verify: data[:verify] == true,
+            # evilution:equivalent: true is a singleton, so equal?(true) is == true
+            first_load: data[:firstLoad] == true,
+            focus_event_id: data[:focusEventId],
+            request_id: data[:requestId]
+          )
+        when "unfollow"
+          manager = ConnectionManager.instance
+          # Under the pull lock, so a poke's pull running now can't store
+          # its cursor afterwards and follow the scope again
+          manager.with_pull_lock(connection_id) { manager.unfollow(connection_id, data[:scope].to_s) }
         else
           connection.write({ type: "error", message: "Unknown message type" }.to_json)
         end
       rescue JSON::ParserError
         connection.write({ type: "error", message: "Invalid JSON" }.to_json)
       rescue StandardError => e
+        # evilution:equivalent: a StandardError's to_s is its message
         APP_LOGGER.error { "[WebSocket] MessageHandler error: #{e.message}" }
         connection.write({ type: "error", message: "Internal error" }.to_json)
       end
@@ -55,28 +64,7 @@ module Websocket
       def close_connection(connection)
         connection.close(Protocol::WebSocket::Error::GOING_AWAY, "not registered")
       rescue StandardError
-        nil
-      end
-
-      # The connection is already subscribed to every workspace the user
-      # belongs to (subscribed at auth), so switching is purely "send me a
-      # fresh sync for this workspace". No subscription change, no
-      # membership update — both were established at auth time.
-      def switch_workspace(connection, user_id, workspace_id, since = nil)
-        unless workspace_id
-          connection.write({ type: "error", message: "Missing workspaceId" }.to_json)
-          return
-        end
-
-        membership = WorkspaceMembership.find_by_workspace_and_user(workspace_id, user_id)
-        unless membership
-          connection.write({ type: "error", message: "Not a member of this workspace" }.to_json)
-          return
-        end
-
-        since_time = safe_parse_time(since)
-        result = Sync::WorkspaceSync.call(workspace_id: workspace_id, since: since_time, membership: membership)
-        connection.write({ type: "sync", data: result }.to_json)
+        # Already gone, which is what closing it was for
       end
     end
   end

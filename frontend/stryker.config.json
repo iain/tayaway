@@ -1,0 +1,45 @@
+{
+  "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+  "testRunner": "vitest",
+  "plugins": ["@stryker-mutator/vitest-runner"],
+  "vitest": {
+    "configFile": "vitest.config.ts"
+  },
+  "checkers": [],
+  "mutate": [
+    "src/api/accountSwitch.ts",
+    "src/api/client.ts",
+    "src/api/commandDb.ts",
+    "src/api/poolDb.ts",
+    "src/api/poolPersistence.ts",
+    "src/api/sessionExpired.ts",
+    "src/api/teardownSession.ts",
+    "src/components/sync/syncStatusText.ts",
+    "src/components/tasks/taskItemMeta.ts",
+    "src/composables/useCollectionReady.ts",
+    "src/composables/useMutation.ts",
+    "src/composables/useOnlineOnly.ts",
+    "src/composables/useSignOut.ts",
+    "src/composables/useUndoDelete.ts",
+    "src/stores/commandQueue.ts",
+    "src/stores/events.ts",
+    "src/stores/objectPool.ts",
+    "src/stores/syncStatus.ts",
+    "src/stores/websocket.ts",
+    "src/utils/once.ts"
+  ],
+  "reporters": ["clear-text", "json", "progress"],
+  "jsonReporter": {
+    "fileName": "../tmp/sync-coverage/stryker.json"
+  },
+  "tempDirName": "../tmp/stryker",
+  "concurrency": 6,
+  "thresholds": {
+    "high": 100,
+    "low": 100,
+    "break": null
+  },
+  "incremental": true,
+  "incrementalFile": "../tmp/stryker/incremental.json",
+  "disableBail": true
+}

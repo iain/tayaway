@@ -1,6 +1,7 @@
 import { openDB, type IDBPDatabase } from 'idb'
 import type { RemovedEntry } from '@/stores/objectPool'
-import type { ObjectType } from '@/types/pool'
+import type { ObjectType, PoolObject } from '@/types/pool'
+import type { Scope } from '@/api/scope'
 
 // What to undo in the object pool if this command permanently fails on
 // replay. Threaded into enqueue by useMutation and written atomically with
@@ -10,13 +11,36 @@ import type { ObjectType } from '@/types/pool'
 // the replay happens after an app restart — pending overlays keep their
 // ids across restarts via poolDb. Must be structured-cloneable: no Vue
 // reactive proxies.
+// What `objectPool.addPending` was given: the changes, and the intent they
+// are recomputed from against the latest server state (SYNC-G-404)
+export type PendingOverlay = {
+  changes: Record<string, unknown>
+  intent?: { name: string; args: unknown }
+}
+
 export type OptimisticRef =
-  | { kind: 'create'; objectType: ObjectType; objectId: string }
+  | {
+      kind: 'create'
+      objectType: ObjectType
+      objectId: string
+      // What the user saw and where the pool filed it, so the queue can
+      // show it again when the pool cache is gone. Absent on rows from
+      // before the fields existed.
+      object?: PoolObject
+      scopes?: Scope[]
+    }
   | {
       kind: 'update'
       objectType: ObjectType
       objectId: string
       pendingId: string
+      // What the change means and the touched fields as the user saw them
+      // (SYNC-G-408), for replay and overwrite detection
+      intent?: { name: string; version: number; args: unknown }
+      base?: Record<string, unknown>
+      // The pool's overlay, so the queue can show it again when the pool
+      // cache is gone. Absent on rows from before the field existed.
+      overlay?: PendingOverlay
     }
   | { kind: 'destroy'; removed: RemovedEntry[] }
 
@@ -44,6 +68,49 @@ export interface StoredCommand {
   // replay; this stamp is what a future migration keys off to translate or
   // drop them. Absent on rows from before the field existed.
   protocolVersion?: number
+  // Held back until this time (local clock) so an undo can still cancel
+  // it; stored at once so it survives a reload meanwhile (SYNC-G-101).
+  notBefore?: number
+  // Mutation numbers (doc/sync/protocol-redesign.md, section 3), given on
+  // first send by assignMutationId and resent unchanged ever after
+  clientId?: string
+  mutationId?: number
+  // The user who queued it; never sent under anyone else's session
+  // (SYNC-G-106, SYNC-G-113). Absent on rows from before the field existed.
+  issuerUserId?: string | null
+  // Its success depends on a rule across objects (the last spot), so it is
+  // shown as not certain until confirmed (SYNC-G-508)
+  contested?: boolean
+}
+
+// A command the server rejected, kept until the user acknowledges it, with
+// its request so it can be retried or copied (OQ-9, SYNC-G-601)
+export interface Rejection {
+  id: string
+  label: string | null
+  reason: string
+  method: StoredCommand['method']
+  path: string
+  body?: unknown
+  objectType?: string
+  objectId?: string
+  // The rejected command's number, if it was sent (SYNC-G-1104)
+  mutationId?: number
+  rejectedAt: number
+}
+
+// The client's identity and its last mutation number. One record, cleared
+// with the queue, so a new queue (sign-out, another user) is a new client.
+interface ClientMeta {
+  key: 'client'
+  clientId: string
+  lastMutationId: number
+}
+
+// See storageHealth.ts
+interface StorageMarker {
+  key: 'marker'
+  marker: string
 }
 
 interface CommandQueueDB {
@@ -52,37 +119,43 @@ interface CommandQueueDB {
     value: StoredCommand
     indexes: { workspaceId: string }
   }
+  meta: {
+    key: string
+    value: ClientMeta | StorageMarker
+  }
+  rejections: {
+    key: string
+    value: Rejection
+  }
 }
 
 let dbPromise: Promise<IDBPDatabase<CommandQueueDB>> | null = null
 
 function getDb(): Promise<IDBPDatabase<CommandQueueDB>> {
   if (!dbPromise) {
-    dbPromise = openDB<CommandQueueDB>('tayaway-command-queue', 4, {
-      upgrade(db, oldVersion, _newVersion, transaction) {
-        if (oldVersion < 1) {
+    dbPromise = openDB<CommandQueueDB>('tayaway-command-queue', 6, {
+      // Brings whatever an older build left to the current shape
+      upgrade(db, _oldVersion, _newVersion, transaction) {
+        if (!db.objectStoreNames.contains('commands')) {
           db.createObjectStore('commands', { keyPath: 'id' })
         }
-        if (oldVersion >= 1 && oldVersion < 2) {
-          const store = transaction.objectStore('commands')
-          if (store.indexNames.contains('status')) {
-            store.deleteIndex('status')
+        const commands = transaction.objectStore('commands')
+        // createdAt: getPendingCommands sorts in memory via byQueueOrder
+        // (the index couldn't express the seq tiebreak), so nobody may
+        // reach for it and reintroduce random-tie ordering
+        for (const dead of ['status', 'createdAt']) {
+          if (commands.indexNames.contains(dead)) {
+            commands.deleteIndex(dead)
           }
         }
-        if (oldVersion < 3) {
-          const store = transaction.objectStore('commands')
-          if (!store.indexNames.contains('workspaceId')) {
-            store.createIndex('workspaceId', 'workspaceId')
-          }
+        if (!commands.indexNames.contains('workspaceId')) {
+          commands.createIndex('workspaceId', 'workspaceId')
         }
-        if (oldVersion >= 1 && oldVersion < 4) {
-          // getPendingCommands sorts in memory via byQueueOrder now (the
-          // index couldn't express the seq tiebreak); drop the dead index
-          // so nobody reaches for it and reintroduces random-tie ordering.
-          const store = transaction.objectStore('commands')
-          if (store.indexNames.contains('createdAt')) {
-            store.deleteIndex('createdAt')
-          }
+        if (!db.objectStoreNames.contains('meta')) {
+          db.createObjectStore('meta', { keyPath: 'key' })
+        }
+        if (!db.objectStoreNames.contains('rejections')) {
+          db.createObjectStore('rejections', { keyPath: 'id' })
         }
       },
     })
@@ -124,12 +197,89 @@ export async function getPendingCommands(): Promise<StoredCommand[]> {
   return commands.sort(byQueueOrder)
 }
 
+export async function getCommand(
+  id: string
+): Promise<StoredCommand | undefined> {
+  const db = await getDb()
+  return db.get('commands', id)
+}
+
+// Gives a command its mutation numbers if it has none yet, in one
+// transaction with the counter, and returns them. Called right before a
+// command is first sent, so numbers follow send order: a command held back
+// (an undo window) gets its number when it is released.
+export async function assignMutationId(
+  id: string
+): Promise<{ clientId: string; mutationId: number }> {
+  const db = await getDb()
+  const tx = db.transaction(['commands', 'meta'], 'readwrite')
+  const command = await tx.objectStore('commands').get(id)
+  if (command?.clientId && command.mutationId) {
+    await tx.done
+    return { clientId: command.clientId, mutationId: command.mutationId }
+  }
+  const meta: ClientMeta = ((await tx.objectStore('meta').get('client')) as
+    ClientMeta | undefined) ?? {
+    key: 'client',
+    clientId: crypto.randomUUID(),
+    lastMutationId: 0,
+  }
+  meta.lastMutationId += 1
+  await tx.objectStore('meta').put(meta)
+  if (command) {
+    await tx.objectStore('commands').put({
+      ...command,
+      clientId: meta.clientId,
+      mutationId: meta.lastMutationId,
+    })
+  }
+  await tx.done
+  return { clientId: meta.clientId, mutationId: meta.lastMutationId }
+}
+
+// The client ID, if this queue has numbered a command yet
+export async function currentClientId(): Promise<string | undefined> {
+  const db = await getDb()
+  return ((await db.get('meta', 'client')) as ClientMeta | undefined)?.clientId
+}
+
+export async function getStorageMarker(): Promise<string | undefined> {
+  const db = await getDb()
+  return ((await db.get('meta', 'marker')) as StorageMarker | undefined)?.marker
+}
+
+export async function setStorageMarker(marker: string): Promise<void> {
+  const db = await getDb()
+  await db.put('meta', { key: 'marker', marker })
+}
+
 export async function count(): Promise<number> {
   const db = await getDb()
   return db.count('commands')
 }
 
+export async function addRejection(rejection: Rejection): Promise<void> {
+  const db = await getDb()
+  await db.put('rejections', rejection)
+}
+
+export async function removeRejection(id: string): Promise<void> {
+  const db = await getDb()
+  await db.delete('rejections', id)
+}
+
+export async function getRejections(): Promise<Rejection[]> {
+  const db = await getDb()
+  const all = await db.getAll('rejections')
+  return all.sort((a, b) => a.rejectedAt - b.rejectedAt)
+}
+
+// Everything this user's queue holds, rejections included (SYNC-G-106)
 export async function clearAll(): Promise<void> {
   const db = await getDb()
-  await db.clear('commands')
+  const tx = db.transaction(['commands', 'meta', 'rejections'], 'readwrite')
+  await tx.objectStore('commands').clear()
+  await tx.objectStore('meta').clear()
+  await tx.objectStore('rejections').clear()
+  await tx.done
 }

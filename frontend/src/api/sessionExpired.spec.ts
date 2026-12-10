@@ -3,12 +3,13 @@ import { createPinia, setActivePinia } from 'pinia'
 
 const mockReset = vi.fn()
 const mockRouterPush = vi.fn()
-const mockDisconnect = vi.fn()
+const mockWebSocketReset = vi.fn()
 const mockCommandQueueReset = vi.fn()
 const mockPoolDbClearAll = vi.fn()
 const mockPoolReset = vi.fn()
 const mockWorkspaceReset = vi.fn()
 const mockStopPersisting = vi.fn()
+const mockFinishLostSignOut = vi.fn(async () => false)
 
 let mockIsAuthenticated = true
 
@@ -18,6 +19,7 @@ vi.mock('@/stores/auth', () => ({
       return mockIsAuthenticated
     },
     $reset: mockReset,
+    finishLostSignOut: mockFinishLostSignOut,
   }),
 }))
 
@@ -29,7 +31,7 @@ vi.mock('@/api/poolPersistence', () => ({
 
 vi.mock('@/stores/websocket', () => ({
   useWebSocketStore: () => ({
-    disconnect: mockDisconnect,
+    $reset: mockWebSocketReset,
   }),
 }))
 
@@ -100,14 +102,24 @@ describe('handleSessionExpired', () => {
     expect(mockStopPersisting).toHaveBeenCalledOnce()
   })
 
-  it('disconnects WebSocket', async () => {
+  it('resets the WebSocket store', async () => {
     await callHandler()
-    expect(mockDisconnect).toHaveBeenCalledOnce()
+    expect(mockWebSocketReset).toHaveBeenCalledOnce()
   })
 
-  it('resets the command queue', async () => {
+  // The queue keeps a command the server refused with 401; the same user
+  // signing in again resumes it.
+  it('[SYNC-G-108] keeps queued changes for after the user signs in again', async () => {
     await callHandler()
-    expect(mockCommandQueueReset).toHaveBeenCalledOnce()
+    expect(mockCommandQueueReset).not.toHaveBeenCalled()
+  })
+
+  // The marker is how the next sign-in tells whether the kept queue belongs
+  // to the user signing in.
+  it('[SYNC-G-106] remembers whose queue it kept', async () => {
+    localStorage.setItem('tayaway_last_user_id', 'user-1')
+    await callHandler()
+    expect(localStorage.getItem('tayaway_last_user_id')).toBe('user-1')
   })
 
   it('clears IndexedDB pool cache', async () => {
@@ -143,10 +155,17 @@ describe('handleSessionExpired', () => {
     })
   })
 
+  it('[SYNC-G-106] finishes a sign-out the server carried out though its answer was lost', async () => {
+    mockFinishLostSignOut.mockResolvedValueOnce(true)
+    await callHandler()
+    expect(mockRouterPush).toHaveBeenCalledWith({ name: 'login' })
+    expect(mockStopPersisting).not.toHaveBeenCalled()
+  })
+
   it('does nothing when already logged out', async () => {
     mockIsAuthenticated = false
     await callHandler()
-    expect(mockDisconnect).not.toHaveBeenCalled()
+    expect(mockWebSocketReset).not.toHaveBeenCalled()
     expect(mockRouterPush).not.toHaveBeenCalled()
   })
 

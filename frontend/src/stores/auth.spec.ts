@@ -11,13 +11,33 @@ vi.mock('@/api/poolPersistence', () => ({
   },
 }))
 
+const queueMocks = vi.hoisted(() => ({
+  clientId: vi.fn(async (): Promise<string | undefined> => undefined),
+  initialize: vi.fn(),
+  sendEverythingNow: vi.fn(async () => {}),
+  storedCount: vi.fn(async () => 0),
+  storedCommandIds: vi.fn(async (): Promise<string[]> => []),
+}))
+
+const notificationMocks = vi.hoisted(() => ({
+  showError: vi.fn(),
+}))
+
+vi.mock('./notifications', () => ({
+  useNotificationsStore: () => notificationMocks,
+}))
+
 // Stub out stores that auth.ts imports but are irrelevant to initialize()
 vi.mock('./commandQueue', () => ({
   useCommandQueueStore: vi.fn(() => ({
     enqueue: vi.fn(),
     reset: vi.fn(),
     pendingCount: 0,
-    processQueue: vi.fn(),
+    sendEverythingNow: queueMocks.sendEverythingNow,
+    initialize: queueMocks.initialize,
+    storedCount: queueMocks.storedCount,
+    clientId: queueMocks.clientId,
+    storedCommandIds: queueMocks.storedCommandIds,
   })),
 }))
 
@@ -35,6 +55,7 @@ vi.mock('./websocket', () => ({
   useWebSocketStore: vi.fn(() => ({
     connect: vi.fn(),
     disconnect: vi.fn(),
+    $reset: vi.fn(),
   })),
 }))
 
@@ -218,6 +239,7 @@ describe('auth store – protocol version gate', () => {
   it('sends X-Client-Version on the /auth/me probe', async () => {
     vi.mocked(fetch).mockResolvedValue({
       ok: true,
+      headers: new Headers(),
       status: 200,
       json: async () => CACHED_USER,
     } as unknown as Response)
@@ -240,6 +262,7 @@ describe('auth store – protocol version gate', () => {
     seedCache()
     vi.mocked(fetch).mockResolvedValue({
       ok: false,
+      headers: new Headers(),
       status: 426,
       json: async () => ({ error: 'Client update required' }),
     } as unknown as Response)
@@ -286,25 +309,45 @@ describe('auth store – cached user TTL', () => {
     expect(store.user).toMatchObject({ id: 'user-1' })
   })
 
-  it('treats an expired cached user (beyond TTL) as unauthenticated when the server is unreachable', async () => {
+  it('treats an expired cached user (beyond TTL) as unauthenticated once the server answers, however long it was unreachable', async () => {
     seedCache(Date.now() - AUTH_USER_TTL_MS - 1000) // just over 24h ago
-    vi.mocked(fetch).mockRejectedValue(new TypeError('Failed to fetch'))
+    vi.useFakeTimers()
+    vi.mocked(fetch)
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 401,
+        headers: new Headers(),
+      } as Response)
 
     const { useAuthStore } = await import('./auth')
     const store = useAuthStore()
-    await store.initialize()
+    const initializing = store.initialize()
+    await vi.runAllTimersAsync()
+    await initializing
+    vi.useRealTimers()
 
     expect(store.user).toBeNull()
     expect(localStorage.getItem(AUTH_USER_KEY)).toBeNull()
   })
 
-  it('clears a legacy cache entry (no cachedAt) and treats user as unauthenticated when the server is unreachable', async () => {
+  it('clears a legacy cache entry (no cachedAt) and treats user as unauthenticated once the server answers, however long it was unreachable', async () => {
     seedLegacyCache()
-    vi.mocked(fetch).mockRejectedValue(new TypeError('Failed to fetch'))
+    vi.useFakeTimers()
+    vi.mocked(fetch)
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 401,
+        headers: new Headers(),
+      } as Response)
 
     const { useAuthStore } = await import('./auth')
     const store = useAuthStore()
-    await store.initialize()
+    const initializing = store.initialize()
+    await vi.runAllTimersAsync()
+    await initializing
+    vi.useRealTimers()
 
     expect(store.user).toBeNull()
     expect(localStorage.getItem(AUTH_USER_KEY)).toBeNull()
@@ -314,6 +357,7 @@ describe('auth store – cached user TTL', () => {
     const before = Date.now()
     vi.mocked(fetch).mockResolvedValue({
       ok: true,
+      headers: new Headers(),
       status: 200,
       json: async () => ({
         user_id: 'user-1',
@@ -346,6 +390,7 @@ describe('auth store – logout()', () => {
     vi.stubGlobal('fetch', vi.fn())
     localStorage.clear()
     mockStopPersisting.mockClear()
+    queueMocks.sendEverythingNow.mockClear()
   })
 
   afterEach(() => {
@@ -355,6 +400,7 @@ describe('auth store – logout()', () => {
   it('calls stopPersisting() during logout', async () => {
     vi.mocked(fetch).mockResolvedValue({
       ok: true,
+      headers: new Headers(),
       status: 200,
       json: async () => ({}),
     } as Response)
@@ -366,14 +412,147 @@ describe('auth store – logout()', () => {
     expect(mockStopPersisting).toHaveBeenCalledOnce()
   })
 
-  it('calls stopPersisting() even when the logout API call fails', async () => {
+  it('[SYNC-G-106] sends queued changes before signing out', async () => {
+    vi.mocked(fetch).mockResolvedValue({
+      ok: true,
+      headers: new Headers(),
+      status: 200,
+      json: async () => ({}),
+    } as Response)
+
+    const { useAuthStore } = await import('./auth')
+    await useAuthStore().logout()
+
+    expect(queueMocks.sendEverythingNow).toHaveBeenCalledOnce()
+  })
+
+  it('tells the server which client signs out, so it can forget its mutation numbers', async () => {
+    queueMocks.clientId.mockResolvedValueOnce('client-9')
+    vi.mocked(fetch).mockResolvedValue({
+      ok: true,
+      headers: new Headers(),
+      status: 200,
+      json: async () => ({}),
+    } as Response)
+
+    const { useAuthStore } = await import('./auth')
+    await useAuthStore().logout()
+
+    const [url, init] = vi.mocked(fetch).mock.calls[0]!
+    expect(String(url)).toMatch(/\/auth\/logout$/)
+    expect(init!.headers).toMatchObject({ 'Sync-Client-ID': 'client-9' })
+  })
+
+  it('[SYNC-G-106] refuses to sign out while changes are still unsent', async () => {
+    queueMocks.storedCount.mockResolvedValueOnce(2)
+
+    const { useAuthStore, UnsentChangesError } = await import('./auth')
+    const store = useAuthStore()
+
+    await expect(store.logout()).rejects.toEqual(new UnsentChangesError(2))
+    expect(fetch).not.toHaveBeenCalled()
+    expect(mockStopPersisting).not.toHaveBeenCalled()
+  })
+
+  it('[SYNC-G-106] signs out and discards unsent changes once the user confirmed', async () => {
+    queueMocks.storedCount.mockResolvedValue(2)
+    vi.mocked(fetch).mockResolvedValue({
+      ok: true,
+      headers: new Headers(),
+      status: 200,
+      json: async () => ({}),
+    } as Response)
+
+    const { useAuthStore } = await import('./auth')
+    await useAuthStore().logout({ discardUnsent: true })
+
+    expect(mockStopPersisting).toHaveBeenCalledOnce()
+    queueMocks.storedCount.mockResolvedValue(0)
+  })
+
+  it('[SYNC-G-106] stays signed in, keeping everything, when the server never heard the sign-out', async () => {
     vi.mocked(fetch).mockRejectedValue(new TypeError('Failed to fetch'))
+
+    const { useAuthStore, SignOutFailedError } = await import('./auth')
+    const store = useAuthStore()
+    store.user = { id: 'u1', email: 'a@example.com', name: 'A' } as never
+
+    await expect(store.logout({ discardUnsent: true })).rejects.toBeInstanceOf(
+      SignOutFailedError
+    )
+    expect(mockStopPersisting).not.toHaveBeenCalled()
+    expect(store.user).not.toBeNull()
+  })
+
+  it('[SYNC-G-106] stays signed in when the server fails the sign-out', async () => {
+    vi.mocked(fetch).mockResolvedValue({
+      ok: false,
+      headers: new Headers(),
+      status: 503,
+      statusText: 'Service Unavailable',
+      json: async () => ({}),
+    } as Response)
+
+    const { useAuthStore, SignOutFailedError } = await import('./auth')
+    const store = useAuthStore()
+
+    await expect(store.logout()).rejects.toBeInstanceOf(SignOutFailedError)
+    expect(mockStopPersisting).not.toHaveBeenCalled()
+  })
+
+  it('[SYNC-G-106] finishes a sign-out the server carried out though its answer was lost', async () => {
+    queueMocks.storedCommandIds.mockResolvedValue(['c1', 'c2'])
+    vi.mocked(fetch).mockRejectedValue(new TypeError('Failed to fetch'))
+    const { useAuthStore } = await import('./auth')
+    const store = useAuthStore()
+    store.user = { id: 'u1', email: 'a@example.com', name: 'A' } as never
+    await store.logout({ discardUnsent: true }).catch(() => {})
+
+    const finished = await store.finishLostSignOut()
+
+    expect(finished).toBe(true)
+    expect(mockStopPersisting).toHaveBeenCalledOnce()
+    expect(store.user).toBeNull()
+    queueMocks.storedCommandIds.mockResolvedValue([])
+  })
+
+  it('[SYNC-G-103] leaves changes made after a lost sign-out to the session expiry', async () => {
+    queueMocks.storedCommandIds.mockResolvedValue(['c1'])
+    vi.mocked(fetch).mockRejectedValue(new TypeError('Failed to fetch'))
+    const { useAuthStore } = await import('./auth')
+    const store = useAuthStore()
+    await store.logout({ discardUnsent: true }).catch(() => {})
+    queueMocks.storedCommandIds.mockResolvedValue(['c1', 'c3'])
+
+    const finished = await store.finishLostSignOut()
+
+    expect(finished).toBe(false)
+    expect(mockStopPersisting).not.toHaveBeenCalled()
+    queueMocks.storedCommandIds.mockResolvedValue([])
+  })
+
+  it('has no sign-out to finish when none was lost', async () => {
+    const { useAuthStore } = await import('./auth')
+
+    expect(await useAuthStore().finishLostSignOut()).toBe(false)
+    expect(mockStopPersisting).not.toHaveBeenCalled()
+  })
+
+  it('signs out locally when the server says the session is already gone', async () => {
+    vi.mocked(fetch).mockResolvedValue({
+      ok: false,
+      headers: new Headers(),
+      status: 401,
+      statusText: 'Unauthorized',
+      json: async () => ({}),
+    } as Response)
 
     const { useAuthStore } = await import('./auth')
     const store = useAuthStore()
-    await store.logout().catch(() => {})
+    await store.logout()
 
     expect(mockStopPersisting).toHaveBeenCalledOnce()
+    expect(store.user).toBeNull()
   })
 })
 
@@ -442,7 +621,7 @@ describe('auth store – initialize() with cached user (background validation)',
     await store.initialize()
 
     // Simulate server returning 401 after navigation has already rendered
-    resolveFetch({ ok: false, status: 401 } as Response)
+    resolveFetch({ ok: false, status: 401, headers: new Headers() } as Response)
 
     // Flush microtasks so the .then() chain inside validateInBackground runs
     await new Promise((resolve) => setTimeout(resolve, 0))
@@ -468,7 +647,7 @@ describe('auth store – initialize() with cached user (background validation)',
     const store = useAuthStore()
     await store.initialize()
 
-    resolveFetch({ ok: false, status: 403 } as Response)
+    resolveFetch({ ok: false, status: 403, headers: new Headers() } as Response)
     await new Promise((resolve) => setTimeout(resolve, 0))
 
     expect(store.user).toBeNull()
@@ -511,7 +690,7 @@ describe('auth store – initialize() with cached user (background validation)',
     const store = useAuthStore()
     await store.initialize()
 
-    resolveFetch({ ok: false, status: 503 } as Response)
+    resolveFetch({ ok: false, status: 503, headers: new Headers() } as Response)
     await new Promise((resolve) => setTimeout(resolve, 0))
 
     expect(store.user).toMatchObject({ id: 'user-1' })
@@ -530,6 +709,8 @@ describe('auth store – completeLogin() user switch', () => {
     localStorage.clear()
     mockStopPersisting.mockClear()
     mockStartPersisting.mockClear()
+    queueMocks.initialize.mockClear()
+    notificationMocks.showError.mockClear()
   })
 
   afterEach(() => {
@@ -541,7 +722,12 @@ describe('auth store – completeLogin() user switch', () => {
     vi.mocked(fetch).mockImplementation(async (input) => {
       const url = String(input)
       const body = url.includes('/auth/me') ? me : {}
-      return { ok: true, status: 200, json: async () => body } as Response
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        json: async () => body,
+      } as Response
     })
   }
 
@@ -561,6 +747,37 @@ describe('auth store – completeLogin() user switch', () => {
 
     expect(mockStopPersisting).toHaveBeenCalledOnce()
     expect(store.user).toMatchObject({ id: 'user-2' })
+  })
+
+  it('[SYNC-G-108] resumes the queue kept from an expired session', async () => {
+    // After a reload the queue store starts empty; the rows are only in
+    // IndexedDB, so signing in must read them back.
+    localStorage.setItem(LAST_USER_ID_KEY, 'user-1')
+    stubLoginFetch({
+      user_id: 'user-1',
+      email: 'user@example.com',
+      name: 'Test User',
+    })
+    const { useAuthStore } = await import('./auth')
+    const store = useAuthStore()
+
+    await store.verifyToken('tok')
+
+    expect(queueMocks.initialize).toHaveBeenCalledOnce()
+  })
+
+  it('[SYNC-G-103] reports the changes it discards when a different user signs in', async () => {
+    localStorage.setItem(LAST_USER_ID_KEY, 'user-1')
+    queueMocks.storedCount.mockResolvedValueOnce(3)
+    stubLoginFetch(ME_USER_2)
+    const { useAuthStore } = await import('./auth')
+    const store = useAuthStore()
+
+    await store.verifyToken('tok')
+
+    expect(notificationMocks.showError).toHaveBeenCalledWith(
+      '3 unsent changes from the account previously signed in on this device were discarded.'
+    )
   })
 
   it('keeps client state when the same user re-authenticates', async () => {
@@ -601,5 +818,65 @@ describe('auth store – completeLogin() user switch', () => {
     expect(mockStartPersisting).toHaveBeenCalled()
     expect(localStorage.getItem(LAST_USER_ID_KEY)).toBe('user-2')
     expect(mockStopPersisting).not.toHaveBeenCalled()
+  })
+})
+
+// A first launch has nothing cached, so the app can't start until the
+// server says who the user is: a lost answer must not decide it
+describe('auth store – initialize() without a usable cached user', () => {
+  const ME = {
+    ok: true,
+    headers: new Headers(),
+    status: 200,
+    json: async () => ({
+      user_id: 'user-1',
+      email: 'user@example.com',
+      name: 'Test User',
+    }),
+  } as Response
+
+  beforeEach(() => {
+    vi.resetModules()
+    setActivePinia(createPinia())
+    vi.stubGlobal('fetch', vi.fn())
+    localStorage.clear()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  it('asks the server once for calls made at the same time', async () => {
+    vi.mocked(fetch).mockResolvedValue(ME)
+
+    const { useAuthStore } = await import('./auth')
+    const store = useAuthStore()
+    await Promise.all([store.initialize(), store.initialize()])
+
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(store.user).toMatchObject({ id: 'user-1' })
+  })
+
+  it('keeps asking until the server answers', async () => {
+    vi.useFakeTimers()
+    vi.mocked(fetch)
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 503,
+        headers: new Headers(),
+      } as Response)
+      .mockResolvedValueOnce(ME)
+
+    const { useAuthStore } = await import('./auth')
+    const store = useAuthStore()
+    const initializing = store.initialize()
+    await vi.runAllTimersAsync()
+    await initializing
+
+    expect(fetch).toHaveBeenCalledTimes(3)
+    expect(store.user).toMatchObject({ id: 'user-1' })
+    expect(store.initialized).toBe(true)
   })
 })

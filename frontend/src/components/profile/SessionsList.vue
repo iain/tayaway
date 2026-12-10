@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, onUnmounted, watch } from 'vue'
 import { rawApi } from '@/api/client'
 import TimeAnchor from '@/components/common/TimeAnchor.vue'
 import type { Session, SessionsResponse } from '@/types'
@@ -9,12 +9,16 @@ import { formatDateShort } from '@/utils/date'
 import BaseCard from '@/components/common/BaseCard.vue'
 import AppBadge from '@/components/common/AppBadge.vue'
 import TextButton from '@/components/common/TextButton.vue'
+import { useOnlineOnly } from '@/composables/useOnlineOnly'
 
 defineProps<{
   bare?: boolean
 }>()
 
 const notifications = useNotificationsStore()
+// Revoking goes straight to the server (SYNC-G-706)
+const { available: online, reason: offlineReason } =
+  useOnlineOnly('manageSessions')
 const { locale } = useLocale()
 const sessions = ref<Session[]>([])
 const loading = ref(true)
@@ -130,7 +134,16 @@ defineExpose({
   endAllOtherSessions,
 })
 
-onMounted(fetchSessions)
+// Offline the list can't be read: it says so, and loads once back online
+watch(
+  online,
+  (isOnline) => {
+    if (isOnline && loading.value) {
+      void fetchSessions()
+    }
+  },
+  { immediate: true }
+)
 
 onUnmounted(() => {
   for (const [id, { timer }] of pendingRevokes.value) {
@@ -160,7 +173,15 @@ onUnmounted(() => {
         </div>
 
         <div
-          v-if="loading"
+          v-if="loading && offlineReason"
+          data-testid="online-only-reason"
+          class="text-ink-muted py-4 text-sm"
+        >
+          {{ offlineReason }}
+        </div>
+
+        <div
+          v-else-if="loading"
           role="status"
           aria-live="polite"
           class="text-ink-muted py-4 text-sm"
@@ -212,6 +233,8 @@ onUnmounted(() => {
                 v-if="!session.current"
                 variant="danger"
                 class="ml-4 shrink-0"
+                :disabled="!online"
+                :title="offlineReason ?? undefined"
                 @click="endSession(session.id)"
               >
                 Revoke
@@ -219,6 +242,10 @@ onUnmounted(() => {
             </li>
           </ul>
         </template>
+
+        <p v-if="offlineReason" class="text-ink-muted text-xs">
+          {{ offlineReason }}
+        </p>
 
         <p v-if="hasGeolocation" class="text-ink-muted text-xs">
           IP Geolocation by

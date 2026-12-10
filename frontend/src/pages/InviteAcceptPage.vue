@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { rawApi } from '@/api/client'
 import type { InviteInfoResponse } from '@/types'
 import AppButton from '@/components/common/AppButton.vue'
 import appIcon from '@/assets/app-icon.svg'
+import { useOnlineOnly } from '@/composables/useOnlineOnly'
 
 const route = useRoute()
 
@@ -16,7 +17,22 @@ const email = ref('')
 const error = ref(token ? '' : 'Invalid invitation link. Missing token.')
 const accepted = ref(false)
 
-onMounted(async () => {
+// Offline the invite can't be looked up: say so rather than call it
+// invalid, and look it up once back online (SYNC-G-706)
+const { available: online, reason: offlineReason } =
+  useOnlineOnly('acceptInvite')
+
+watch(
+  online,
+  (isOnline) => {
+    if (isOnline && loading.value) {
+      void loadInvite()
+    }
+  },
+  { immediate: true }
+)
+
+async function loadInvite(): Promise<void> {
   if (!token) {
     loading.value = false
     return
@@ -34,7 +50,7 @@ onMounted(async () => {
   } finally {
     loading.value = false
   }
-})
+}
 
 async function handleAccept() {
   if (!token) return
@@ -59,8 +75,12 @@ async function handleAccept() {
     <div class="w-full max-w-md px-6 text-center">
       <img :src="appIcon" alt="Tayaway" class="mx-auto mb-8 size-16" />
 
+      <div v-if="loading && offlineReason" data-testid="online-only-reason">
+        <p class="text-ink-muted">{{ offlineReason }}</p>
+      </div>
+
       <!-- Loading state -->
-      <div v-if="loading">
+      <div v-else-if="loading">
         <p class="text-ink-muted">Loading invitation...</p>
       </div>
 
@@ -93,12 +113,20 @@ async function handleAccept() {
           data-testid="accept-invite"
           variant="amber"
           :loading="accepting"
+          :disabled="!online"
           loading-label="Accepting..."
           full-width
           @click="handleAccept"
         >
           Accept invitation
         </AppButton>
+        <p
+          v-if="offlineReason"
+          data-testid="online-only-reason"
+          class="text-ink-muted mt-4 text-sm"
+        >
+          {{ offlineReason }}
+        </p>
       </div>
     </div>
   </main>

@@ -5,6 +5,7 @@ import { BellAlertIcon } from '@heroicons/vue/24/outline'
 import { rawApi } from '@/api/client'
 import { useNotificationsStore } from '@/stores/notifications'
 import { usePushSubscription } from '@/composables/usePushSubscription'
+import { useOnlineOnly } from '@/composables/useOnlineOnly'
 import AppButton from '@/components/common/AppButton.vue'
 import TextButton from '@/components/common/TextButton.vue'
 
@@ -14,6 +15,9 @@ const STORAGE_KEY = 'tayaway:home:chore-push-nudge-dismissed'
 
 const router = useRouter()
 const push = usePushSubscription()
+const { available: online, reason: offlineReason } = useOnlineOnly(
+  'managePushNotifications'
+)
 
 function loadDismissed(): boolean {
   try {
@@ -95,6 +99,7 @@ async function enable(): Promise<void> {
         <AppButton
           size="sm"
           :loading="push.subscribing.value"
+          :disabled="!online"
           loading-label="Enabling…"
           data-testid="chore-push-enable"
           @click="enable"
@@ -110,5 +115,12 @@ async function enable(): Promise<void> {
         </TextButton>
       </div>
     </div>
+    <p
+      v-if="offlineReason"
+      data-testid="online-only-reason"
+      class="text-ink-muted mt-2 text-xs"
+    >
+      {{ offlineReason }}
+    </p>
   </div>
 </template>

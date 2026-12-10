@@ -1,5 +1,6 @@
-import { ref, computed, triggerRef, toRaw } from 'vue'
+import { ref, computed, toRaw } from 'vue'
 import { defineStore } from 'pinia'
+import { applyIntent, type IntentRef } from '@/api/intents'
 import {
   OBJECT_TYPES,
   type ObjectType,
@@ -44,12 +45,6 @@ function upgradesPermissions(
     existing.permissions == null
   )
 }
-
-// Maximum objects inserted per synchronous chunk in replaceScope().
-// The first chunk is always processed synchronously (in the same call frame
-// as the clear) so consumers never observe an empty pool. Subsequent chunks
-// are scheduled via setTimeout(0) to yield to the browser between each batch.
-const REPLACE_CHUNK_SIZE = 200
 
 /**
  * A scope is the delivery channel an object came from. Every object in the
@@ -111,12 +106,20 @@ export interface PoolChangeClearScope {
   scope: Scope
 }
 
+// The user lost the scope (SYNC-G-701): unlike a cleared scope, which a
+// workspace switch only sets aside, its stored copy goes too
+export interface PoolChangeForgetScope {
+  type: 'forgetScope'
+  scope: Scope
+}
+
 export type PoolChange =
   | PoolChangeImport
   | PoolChangeSet
   | PoolChangeRemove
   | PoolChangeReplaceScope
   | PoolChangeClearScope
+  | PoolChangeForgetScope
 
 type PoolChangeCallback = (change: PoolChange) => void
 
@@ -137,6 +140,19 @@ function notifyChange(change: PoolChange): void {
 }
 
 // Create empty storage maps from OBJECT_TYPES
+// A pending update's effect on `current`: recomputed from its intent when
+// it has one this build knows (SYNC-G-404), else the recorded changes
+function changesOf(
+  update: PendingUpdate,
+  current: PoolObject
+): Partial<PoolObject> {
+  if (update.intent) {
+    const recomputed = applyIntent(update.intent, current)
+    if (recomputed) return recomputed
+  }
+  return update.changes as Partial<PoolObject>
+}
+
 function createEmptyStorage(): Map<ObjectType, Map<string, PoolObject>> {
   return new Map(OBJECT_TYPES.map((type) => [type, new Map()]))
 }
@@ -188,27 +204,16 @@ for (const [, rules] of Object.entries(CASCADE_RULES) as [
       foreignKey: rule.foreignKey,
       indexKey: `${rule.childType}:${rule.foreignKey}`,
     }
-    if (!CHILD_RULE_REFS[rule.childType]) {
-      CHILD_RULE_REFS[rule.childType] = []
-    }
-    CHILD_RULE_REFS[rule.childType]!.push(ref)
+    // Stryker disable next-line ArrayDeclaration: a ref without a foreign key matches no parent
+    const refs = CHILD_RULE_REFS[rule.childType] ?? []
+    refs.push(ref)
+    CHILD_RULE_REFS[rule.childType] = refs
   }
 }
 
 function createEmptyReverseIndex(): ReverseIndex {
-  const index: ReverseIndex = new Map()
-  for (const rules of Object.values(CASCADE_RULES) as {
-    childType: ObjectType
-    foreignKey: string
-  }[][]) {
-    for (const rule of rules) {
-      const key: ReverseIndexKey = `${rule.childType}:${rule.foreignKey}`
-      if (!index.has(key)) {
-        index.set(key, new Map())
-      }
-    }
-  }
-  return index
+  const refs = Object.values(CHILD_RULE_REFS).flat()
+  return new Map(refs.map((ref) => [ref.indexKey, new Map()]))
 }
 
 // Add a child object to the reverse index
@@ -218,15 +223,12 @@ function reverseIndexAdd(index: ReverseIndex, obj: PoolObject): void {
   const raw = obj as unknown as Record<string, unknown>
   for (const ref of refs) {
     const parentId = raw[ref.foreignKey] as string | null | undefined
+    // Stryker disable next-line ConditionalExpression: nothing looks up children of no parent
     if (!parentId) continue
-    const parentMap = index.get(ref.indexKey)
-    if (!parentMap) continue
-    let childSet = parentMap.get(parentId)
-    if (!childSet) {
-      childSet = new Set()
-      parentMap.set(parentId, childSet)
-    }
+    const parentMap = index.get(ref.indexKey)!
+    const childSet = parentMap.get(parentId) ?? new Set()
     childSet.add(obj.id)
+    parentMap.set(parentId, childSet)
   }
 }
 
@@ -238,14 +240,14 @@ function reverseIndexRemove(index: ReverseIndex, obj: PoolObject): void {
   const raw = obj as unknown as Record<string, unknown>
   for (const ref of refs) {
     const parentId = raw[ref.foreignKey] as string | null | undefined
+    // Stryker disable next-line ConditionalExpression: nothing looks up children of no parent
     if (!parentId) continue
-    const parentMap = index.get(ref.indexKey)
-    if (!parentMap) continue
-    const childSet = parentMap.get(parentId)
-    if (childSet) {
-      childSet.delete(obj.id)
-      if (childSet.size === 0) parentMap.delete(parentId)
-    }
+    const parentMap = index.get(ref.indexKey)!
+    // Every object in the pool was added to the index
+    const childSet = parentMap.get(parentId)!
+    childSet.delete(obj.id)
+    // Stryker disable next-line ConditionalExpression,CallExpression,EqualityOperator: memory only; an empty set reads as none
+    if (childSet.size === 0) parentMap.delete(parentId)
   }
 }
 
@@ -257,7 +259,7 @@ function reverseIndexChildren(
   parentId: string
 ): Set<string> {
   const key: ReverseIndexKey = `${childType}:${foreignKey}`
-  return index.get(key)?.get(parentId) ?? new Set()
+  return index.get(key)!.get(parentId) ?? new Set()
 }
 
 export type ReadTransform = <T extends ObjectType>(
@@ -265,6 +267,7 @@ export type ReadTransform = <T extends ObjectType>(
   obj: ObjectTypeMap[T]
 ) => ObjectTypeMap[T]
 
+// Stryker disable next-line StringLiteral: the id only names the store in devtools
 export const useObjectPoolStore = defineStore('objectPool', () => {
   // Storage: Map<ObjectType, Map<id, object>>
   const objects = ref(createEmptyStorage())
@@ -282,6 +285,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
 
   function setReadTransform(transform: ReadTransform): void {
     readTransform.value = transform
+    // Stryker disable next-line UpdateOperator: any change of version empties the cache
     transformVersion++
   }
 
@@ -303,8 +307,10 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
   // server confirms the object via importObjects() or replaceScope(). Used by
   // replaceScope() to distinguish temp objects (which must survive a full
   // sync) from server-confirmed objects that have since been deleted on the
-  // server.
-  const tempObjectIds = new Set<string>()
+  // server. Each maps to its create's mutation number once sent, null
+  // before: a reset that includes that mutation and lacks the object means
+  // it was deleted since (SYNC-G-304).
+  const tempObjectIds = new Map<string, number | null>()
 
   // Ids whose optimistic destroy is still queued for replay. Imports and
   // replace re-inserts skip them: a reconciliation full sync re-delivers
@@ -323,18 +329,6 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
   function clearPendingDestroy(objectIds: string[]): void {
     for (const id of objectIds) {
       pendingDestroyIds.delete(id)
-    }
-  }
-
-  // Ids removed while a chunked replaceScope() is yielding between chunks.
-  // remove/removeMany/cascadeRemove feed every in-flight replace's tracker
-  // so later chunks don't resurrect an object a delete broadcast (or an
-  // optimistic delete) removed mid-replace. Usually empty.
-  const replaceRemovalTrackers = new Set<Set<string>>()
-
-  function noteRemovalDuringReplace(id: string): void {
-    for (const tracker of replaceRemovalTrackers) {
-      tracker.add(id)
     }
   }
 
@@ -369,28 +363,24 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     idsInScope.add(id)
   }
 
+  function leaveScope(id: string, scope: Scope): void {
+    const idsInScope = scopeToIds.get(scope)!
+    idsInScope.delete(id)
+    // Stryker disable next-line ConditionalExpression,CallExpression,EqualityOperator: memory only; an empty set reads as none
+    if (idsInScope.size === 0) scopeToIds.delete(scope)
+  }
+
+  // Only for an object in other scopes too
   function removeObjectScope(id: string, scope: Scope): void {
-    const set = objectScopes.get(id)
-    if (set) {
-      set.delete(scope)
-      if (set.size === 0) objectScopes.delete(id)
-    }
-    const idsInScope = scopeToIds.get(scope)
-    if (idsInScope) {
-      idsInScope.delete(id)
-      if (idsInScope.size === 0) scopeToIds.delete(scope)
-    }
+    objectScopes.get(id)!.delete(scope)
+    leaveScope(id, scope)
   }
 
   function dropObjectFromAllScopes(id: string): void {
     const set = objectScopes.get(id)
     if (!set) return
     for (const scope of set) {
-      const idsInScope = scopeToIds.get(scope)
-      if (idsInScope) {
-        idsInScope.delete(id)
-        if (idsInScope.size === 0) scopeToIds.delete(scope)
-      }
+      leaveScope(id, scope)
     }
     objectScopes.delete(id)
   }
@@ -401,9 +391,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
   }
 
   // Per-type version counters to limit reactivity invalidation scope
-  const typeVersions = ref(
-    new Map<ObjectType, number>(OBJECT_TYPES.map((type) => [type, 0]))
-  )
+  const typeVersions = ref(new Map<ObjectType, number>())
 
   // Memoization cache for getAll: type → { typeVersion, transformVersion, result }
   // Bounded by the number of object types — no memory leak risk.
@@ -416,26 +404,6 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     for (const type of types) {
       typeVersions.value.set(type, (typeVersions.value.get(type) ?? 0) + 1)
     }
-    triggerRef(typeVersions)
-  }
-
-  // Microtask-debounce state for importObjects().
-  // When multiple importObjects() calls arrive in the same event loop tick
-  // (e.g. during a WebSocket sync burst), we increment version counters eagerly
-  // so the final values are correct, but defer all triggerRef() calls until the
-  // microtask queue drains. This coalesces N Vue reactivity triggers into one
-  // per burst, eliminating redundant recomputation of pool consumers.
-  let importTriggerScheduled = false
-
-  function scheduleImportTrigger(): void {
-    if (importTriggerScheduled) return
-    importTriggerScheduled = true
-    queueMicrotask(() => {
-      importTriggerScheduled = false
-      triggerRef(typeVersions)
-      triggerRef(objects)
-      triggerRef(pendingUpdates)
-    })
   }
 
   // Return the current version number for a specific type.
@@ -456,8 +424,9 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
   //      dateRange / vote whose own row doesn't carry workspaceId
   // Throws if none of the above is available — better loud than misrouting.
   function deriveScope(obj: PoolObject): Scope {
+    // The pool drops an object's scope set once it empties
     const existing = objectScopes.get(obj.id)
-    if (existing && existing.size > 0) {
+    if (existing) {
       return existing.values().next().value as Scope
     }
     const objWsId = (obj as { workspaceId?: string | null }).workspaceId
@@ -487,7 +456,6 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     opts?: { scope?: Scope; fromCache?: boolean }
   ): void {
     const explicitScope = opts?.scope
-    let changed = false
     // Group imported objects by their resolved scope so we can emit one
     // import change per scope (persistence layer routes per-scope buckets).
     const importedByScope = new Map<Scope, PoolObject[]>()
@@ -498,26 +466,10 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
 
       const scope = explicitScope ?? deriveScope(obj)
       const existing = typeMap.get(obj.id)
-      const pendingKey = `${obj.objectType}:${obj.id}`
-      const hadPending = pendingUpdates.value.has(pendingKey)
-
-      // Clear pending updates only when the server response postdates them.
-      // If any pending update was created AFTER the server object's updatedAt,
-      // the update represents a newer user action and must be preserved.
-      // This prevents a concurrent addItem response (with an older updatedAt)
-      // from clearing a completedAt update made after the item was created.
-      if (hadPending) {
-        const pending = pendingUpdates.value.get(pendingKey)!
-        const serverMs = new Date(obj.updatedAt).getTime()
-        const hasPendingNewerThanServer = pending.some(
-          (u) => u.timestamp > serverMs
-        )
-        if (!hasPendingNewerThanServer) {
-          for (const u of pending) pendingIdToKey.delete(u.id)
-          pendingUpdates.value.delete(pendingKey)
-          changed = true
-        }
-      }
+      // Pending updates are never cleared here: server state arriving says
+      // nothing about whether it includes them, and comparing the phone's
+      // clock with the server's was wrong both ways (SYNC-G-403). The
+      // command queue clears them when their command is confirmed.
 
       // Server has confirmed this object — it's no longer an unconfirmed
       // temp object. Cache hydration re-imports (startup, workspace
@@ -549,26 +501,10 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
         const bucket = importedByScope.get(scope) ?? []
         bucket.push(obj)
         importedByScope.set(scope, bucket)
-        changed = true
       }
-    }
-    // Trigger reactivity for nested Map changes — deferred to a microtask so
-    // that multiple importObjects() calls within the same event loop tick
-    // (e.g. during a WebSocket sync burst) coalesce into a single Vue trigger.
-    if (changed) {
-      // Increment per-type version counters eagerly so getAll() cache
-      // invalidation is correct when the deferred triggerRef() fires.
-      for (const objs of importedByScope.values()) {
-        for (const obj of objs) {
-          typeVersions.value.set(
-            obj.objectType,
-            (typeVersions.value.get(obj.objectType) ?? 0) + 1
-          )
-        }
-      }
-      scheduleImportTrigger()
     }
     for (const [scope, objs] of importedByScope) {
+      bumpVersion(...objs.map((obj) => obj.objectType))
       notifyChange({ type: 'import', scope, objects: objs })
     }
   }
@@ -591,9 +527,9 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     const pending = pendingUpdates.value.get(pendingKey)
     if (!pending?.length) return applyTransform(type, server)
 
-    // Merge all pending changes onto the server data
+    // Replay the pending changes on the server data, in order
     const merged = pending.reduce(
-      (acc, update) => ({ ...acc, ...update.changes }),
+      (acc, update) => ({ ...acc, ...changesOf(update, acc) }),
       { ...server }
     )
     return applyTransform(type, merged)
@@ -634,8 +570,8 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
       const pending = pendingUpdates.value.get(pendingKey)
       if (!pending?.length) return applyTransform(type, obj as ObjectTypeMap[T])
 
-      const merged = pending.reduce<Record<string, unknown>>(
-        (acc, update) => ({ ...acc, ...update.changes }),
+      const merged = pending.reduce<PoolObject>(
+        (acc, update) => ({ ...acc, ...changesOf(update, acc) }) as PoolObject,
         { ...obj }
       ) as unknown as ObjectTypeMap[T]
       return applyTransform(type, merged)
@@ -675,9 +611,11 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
   function addPending<T extends ObjectType>(
     objectType: T,
     objectId: string,
-    changes: Partial<ObjectTypeMap[T]>
+    changes: Partial<ObjectTypeMap[T]>,
+    intent?: IntentRef,
+    // Given when the caller links the id to a command before applying it
+    pendingId: string = generatePendingId()
   ): string {
-    const pendingId = generatePendingId()
     const pendingKey = `${objectType}:${objectId}`
 
     const update: PendingUpdate<T> = {
@@ -685,16 +623,20 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
       objectType,
       objectId,
       changes,
-      timestamp: Date.now(),
+      ...(intent ? { intent } : {}),
     }
 
     const existing = pendingUpdates.value.get(pendingKey) || []
     pendingUpdates.value.set(pendingKey, [...existing, update as PendingUpdate])
     pendingIdToKey.set(pendingId, pendingKey)
     bumpVersion(objectType)
-    triggerRef(pendingUpdates)
 
     return pendingId
+  }
+
+  // An id for a pending update that isn't applied yet
+  function newPendingId(): string {
+    return generatePendingId()
   }
 
   // Remove a specific pending update (for rollback)
@@ -704,9 +646,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
 
     pendingIdToKey.delete(pendingId)
 
-    const updates = pendingUpdates.value.get(key)
-    if (!updates) return
-
+    const updates = pendingUpdates.value.get(key)!
     const filtered = updates.filter((u) => u.id !== pendingId)
     if (filtered.length === 0) {
       pendingUpdates.value.delete(key)
@@ -715,14 +655,58 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     }
 
     bumpVersion(key.split(':')[0] as ObjectType)
-    triggerRef(pendingUpdates)
+  }
+
+  // The server's copies of a scope's objects, without local changes or
+  // unconfirmed creates: what a checksum of the scope should match
+  function serverObjectsIn(scope: Scope): PoolObject[] {
+    const ids = scopeToIds.get(scope)
+    const found: PoolObject[] = []
+    if (!ids) return found
+    for (const typeMap of objects.value.values()) {
+      for (const [id, object] of typeMap) {
+        if (ids.has(id) && !tempObjectIds.has(id)) found.push(object)
+      }
+    }
+    return found
+  }
+
+  // Local changes the server hasn't confirmed yet, which make local
+  // server state differ from the server's on purpose
+  function hasUnconfirmedWork(): boolean {
+    return (
+      pendingUpdates.value.size > 0 ||
+      tempObjectIds.size > 0 ||
+      pendingDestroyIds.size > 0
+    )
+  }
+
+  // An optimistic create the server hasn't confirmed yet
+  function isTemp(objectId: string): boolean {
+    return tempObjectIds.has(objectId)
+  }
+
+  function isKnownType(objectType: string): boolean {
+    return objects.value.has(objectType as ObjectType)
+  }
+
+  // Drops every pending update not in `keep` (see commandQueue.initialize)
+  function retainPending(keep: Set<string>): void {
+    for (const pendingId of [...pendingIdToKey.keys()]) {
+      if (!keep.has(pendingId)) {
+        removePending(pendingId)
+      }
+    }
+  }
+
+  function hasPendingUpdate(pendingId: string): boolean {
+    return pendingIdToKey.has(pendingId)
   }
 
   // Check if an object has pending updates
   function hasPending(objectType: ObjectType, objectId: string): boolean {
-    const pendingKey = `${objectType}:${objectId}`
-    const pending = pendingUpdates.value.get(pendingKey)
-    return Boolean(pending && pending.length > 0)
+    // A key is removed with its last update
+    return pendingUpdates.value.has(`${objectType}:${objectId}`)
   }
 
   // Set an object directly. Scope resolution mirrors `importObjects`:
@@ -749,7 +733,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     if (existing) reverseIndexRemove(cascadeIndex, existing)
     reverseIndexAdd(cascadeIndex, object)
     typeMap.set(object.id, object)
-    if (opts?.isTemp) tempObjectIds.add(object.id)
+    if (opts?.isTemp) tempObjectIds.set(object.id, null)
 
     // Resolve target scopes: explicit beats existing beats derivation.
     let scopes: Scope[]
@@ -757,8 +741,9 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
       addObjectScope(object.id, opts.scope)
       scopes = [opts.scope]
     } else {
+      // An object's scope set is removed with its last scope
       const existingScopes = objectScopes.get(object.id)
-      if (existingScopes && existingScopes.size > 0) {
+      if (existingScopes) {
         scopes = Array.from(existingScopes)
       } else {
         const derived = deriveScope(object)
@@ -768,7 +753,6 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     }
 
     bumpVersion(object.objectType)
-    triggerRef(objects)
     // Emit one event per scope so persistence routes to every IDB bucket
     // the object belongs to. For the common single-scope case this is just
     // one event; for a multi-scope object (own member row) an update fans
@@ -782,8 +766,34 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
   // preserves it. Used on startup: tempObjectIds is in-memory, so a queued
   // create's object hydrated from the cache would otherwise be dropped by
   // the next full sync while its command is still waiting to replay.
-  function markTemp(objectId: string): void {
-    tempObjectIds.add(objectId)
+  function markTemp(objectId: string, mutationId: number | null = null): void {
+    tempObjectIds.set(objectId, mutationId)
+  }
+
+  // Records the mutation number its create was sent with
+  function markTempSent(objectId: string, mutationId: number): void {
+    if (tempObjectIds.has(objectId)) {
+      tempObjectIds.set(objectId, mutationId)
+    }
+  }
+
+  // Once a whole load of `scope` including this client's mutations up to
+  // `confirmedUpTo` has applied, a create among them that it didn't confirm
+  // was deleted since (SYNC-G-304)
+  function forgetProcessedCreates(scope: Scope, confirmedUpTo: number): void {
+    const inScope = new Set(idsIn(scope))
+    for (const [objectId, mutationId] of [...tempObjectIds]) {
+      const object = findAnywhere(objectId)
+      if (
+        object &&
+        inScope.has(objectId) &&
+        mutationId !== null &&
+        mutationId <= confirmedUpTo
+      ) {
+        forget(object.objectType, objectId)
+        bumpVersion(object.objectType)
+      }
+    }
   }
 
   // Restore a batch of previously-removed entries to the pool. Each entry
@@ -797,8 +807,8 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
   function restore(entries: RemovedEntry[]): void {
     for (const entry of entries) {
       const existing = objects.value
-        .get(entry.object.objectType)
-        ?.get(entry.object.id)
+        .get(entry.object.objectType)!
+        .get(entry.object.id)
       if (existing && !isNewer(entry.object.updatedAt, existing.updatedAt)) {
         continue
       }
@@ -810,74 +820,74 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     }
   }
 
+  // Takes one object out of the pool with its scopes, pending changes and
+  // temp mark, and returns the scopes it was in
+  function forget(objectType: ObjectType, objectId: string): Scope[] {
+    const scopes = scopesOf(objectId)
+    const typeMap = objects.value.get(objectType)
+    const existing = typeMap?.get(objectId)
+    if (existing) {
+      reverseIndexRemove(cascadeIndex, existing)
+      typeMap!.delete(objectId)
+    }
+    dropObjectFromAllScopes(objectId)
+    clearPendingFor(objectType, objectId)
+    tempObjectIds.delete(objectId)
+    return scopes
+  }
+
   // Remove an object from the pool across all scopes it belonged to.
   // The emitted change carries those scopes so persistence can clean up
   // every IDB bucket the object lived in.
   function remove(objectType: ObjectType, objectId: string): void {
-    noteRemovalDuringReplace(objectId)
-    const scopes = scopesOf(objectId)
-    const typeMap = objects.value.get(objectType)
-    if (typeMap) {
-      const existing = typeMap.get(objectId)
-      if (existing) reverseIndexRemove(cascadeIndex, existing)
-      typeMap.delete(objectId)
-    }
-    dropObjectFromAllScopes(objectId)
-    // Also clear any pending updates and temp tracking
-    const removedKey = `${objectType}:${objectId}`
-    const removedPending = pendingUpdates.value.get(removedKey)
-    if (removedPending) {
-      for (const u of removedPending) pendingIdToKey.delete(u.id)
-    }
-    pendingUpdates.value.delete(removedKey)
-    tempObjectIds.delete(objectId)
-    bumpVersion(objectType)
-    triggerRef(objects)
-    triggerRef(pendingUpdates)
-    notifyChange({ type: 'remove', objectType, id: objectId, scopes })
+    removeMany(objectType, [objectId])
   }
 
-  // Batch remove: removes multiple objects of the same type with a single
-  // reactivity trigger instead of one per object.
   function removeMany(objectType: ObjectType, objectIds: string[]): void {
-    const typeMap = objects.value.get(objectType)
-    const removedScopes = new Map<string, Scope[]>()
-    for (const objectId of objectIds) {
-      noteRemovalDuringReplace(objectId)
-      removedScopes.set(objectId, scopesOf(objectId))
-      if (typeMap) {
-        const existing = typeMap.get(objectId)
-        if (existing) reverseIndexRemove(cascadeIndex, existing)
-        typeMap.delete(objectId)
-      }
-      dropObjectFromAllScopes(objectId)
-      const removedKey = `${objectType}:${objectId}`
-      const removedPending = pendingUpdates.value.get(removedKey)
-      if (removedPending) {
-        for (const u of removedPending) pendingIdToKey.delete(u.id)
-      }
-      pendingUpdates.value.delete(removedKey)
-      tempObjectIds.delete(objectId)
-    }
+    const removedScopes = objectIds.map((id) => forget(objectType, id))
     if (objectIds.length > 0) {
       bumpVersion(objectType)
-      triggerRef(objects)
-      triggerRef(pendingUpdates)
-      for (const id of objectIds) {
-        notifyChange({
-          type: 'remove',
-          objectType,
-          id,
-          scopes: removedScopes.get(id) ?? [],
-        })
-      }
     }
+    objectIds.forEach((id, i) => {
+      notifyChange({
+        type: 'remove',
+        objectType,
+        id,
+        scopes: removedScopes[i]!,
+      })
+    })
   }
 
   // Cascade-remove an object and all its children, returning every removed
   // entry (object + its prior scope set). Rollback callers thread those
   // scopes back into pool.set() so the restored objects re-enter the same
   // channels they came from.
+  // What cascadeRemove would remove, leaving the pool as it is
+  function cascadeOf(objectType: ObjectType, objectId: string): RemovedEntry[] {
+    const found: RemovedEntry[] = []
+
+    function collect(type: ObjectType, id: string): void {
+      const obj = objects.value.get(type)!.get(id)
+      if (obj) {
+        found.push({ object: toRaw(obj), scopes: scopesOf(id) })
+      }
+      for (const rule of CASCADE_RULES[type] ?? []) {
+        const childIds = reverseIndexChildren(
+          cascadeIndex,
+          rule.childType,
+          rule.foreignKey,
+          id
+        )
+        for (const childId of childIds) {
+          collect(rule.childType, childId)
+        }
+      }
+    }
+
+    collect(objectType, objectId)
+    return found
+  }
+
   function cascadeRemove(
     objectType: ObjectType,
     objectId: string
@@ -886,14 +896,12 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     const typesChanged = new Set<ObjectType>()
 
     function removeRecursive(type: ObjectType, id: string): void {
-      // Track even when the object isn't in the pool (yet): a delete
-      // broadcast can land before a chunked replace inserts the object.
-      noteRemovalDuringReplace(id)
       const typeMap = objects.value.get(type)
       if (!typeMap) {
         // Storage pre-creates a map per known type, so a missing map means
         // the server sent a type the pool can't resolve. Dropping such a
         // deletion silently is how snake_case sync tombstones went unnoticed.
+        // Stryker disable next-line CallExpression,StringLiteral: logging only
         console.warn(`[pool] dropping deletion for unknown type "${type}"`)
         return
       }
@@ -907,21 +915,13 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
         reverseIndexRemove(cascadeIndex, obj)
         typeMap.delete(id)
         dropObjectFromAllScopes(id)
-        const cascadeKey = `${type}:${id}`
-        const cascadePending = pendingUpdates.value.get(cascadeKey)
-        if (cascadePending) {
-          for (const u of cascadePending) pendingIdToKey.delete(u.id)
-        }
-        pendingUpdates.value.delete(cascadeKey)
+        clearPendingFor(type, id)
         tempObjectIds.delete(id)
         typesChanged.add(type)
       }
 
       // Find and remove children using the reverse index for O(1) lookups
-      const rules = CASCADE_RULES[type]
-      if (!rules) return
-
-      for (const rule of rules) {
+      for (const rule of CASCADE_RULES[type] ?? []) {
         // Snapshot child IDs before iterating — removeRecursive modifies the index
         const childIds = Array.from(
           reverseIndexChildren(
@@ -939,18 +939,14 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
 
     removeRecursive(objectType, objectId)
 
-    if (typesChanged.size > 0) {
-      bumpVersion(...typesChanged)
-      triggerRef(objects)
-      triggerRef(pendingUpdates)
-      for (const entry of removed) {
-        notifyChange({
-          type: 'remove',
-          objectType: entry.object.objectType,
-          id: entry.object.id,
-          scopes: entry.scopes,
-        })
-      }
+    bumpVersion(...typesChanged)
+    for (const entry of removed) {
+      notifyChange({
+        type: 'remove',
+        objectType: entry.object.objectType,
+        id: entry.object.id,
+        scopes: entry.scopes,
+      })
     }
 
     return removed
@@ -960,7 +956,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
   const stats = computed(() => {
     const result = {} as Record<ObjectType, number>
     for (const type of OBJECT_TYPES) {
-      result[type] = objects.value.get(type)?.size ?? 0
+      result[type] = objects.value.get(type)!.size
     }
     return result
   })
@@ -972,42 +968,54 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
   // scoped data (the workspace selector, own memberships, notifications)
   // in place because those objects also live in `personal`.
   function clearScope(scope: Scope): void {
+    dropScope(scope)
+    notifyChange({ type: 'clearScope', scope })
+  }
+
+  function forgetScope(scope: Scope): void {
+    dropScope(scope)
+    notifyChange({ type: 'forgetScope', scope })
+  }
+
+  function dropScope(scope: Scope): void {
     const changedTypes = new Set<ObjectType>()
-    const idsInScope = scopeToIds.get(scope)
-    if (idsInScope) {
-      // Snapshot because removeObjectScope/dropObjectFromAllScopes mutate
-      // scopeToIds underneath us.
-      for (const id of Array.from(idsInScope)) {
-        const scopes = objectScopes.get(id)
-        if (!scopes) continue
-        if (scopes.size > 1) {
-          // Object also lives in another scope — strip just this one.
-          removeObjectScope(id, scope)
-          continue
-        }
-        // Last scope — fully remove the object.
-        dropObjectFromAllScopes(id)
+    for (const id of idsIn(scope)) {
+      const dropped = leaveOrDrop(id, scope)
+      if (dropped) {
         tempObjectIds.delete(id)
-        for (const [type, typeMap] of objects.value) {
-          const existing = typeMap.get(id)
-          if (existing) {
-            reverseIndexRemove(cascadeIndex, existing)
-            typeMap.delete(id)
-            changedTypes.add(type)
-            // We know the type, so build the exact pending key directly
-            // instead of scanning every key for a suffix match.
-            clearPendingFor(type, id)
-            break
-          }
-        }
+        changedTypes.add(dropped)
+        clearPendingFor(dropped, id)
       }
     }
-    if (changedTypes.size > 0) {
-      bumpVersion(...changedTypes)
-      triggerRef(objects)
-      triggerRef(pendingUpdates)
+    bumpVersion(...changedTypes)
+  }
+
+  // A copy, since leaving a scope changes its set
+  function idsIn(scope: Scope): string[] {
+    return Array.from(scopeToIds.get(scope) ?? [])
+  }
+
+  // Takes an object out of one scope, and out of the pool when that was
+  // its last. Returns the type of an object it took out of the pool.
+  function leaveOrDrop(id: string, scope: Scope): ObjectType | undefined {
+    if (objectScopes.get(id)!.size > 1) {
+      removeObjectScope(id, scope)
+      return undefined
     }
-    notifyChange({ type: 'clearScope', scope })
+    dropObjectFromAllScopes(id)
+    // Only objects in the pool are filed under a scope
+    const existing = findAnywhere(id)!
+    reverseIndexRemove(cascadeIndex, existing)
+    objects.value.get(existing.objectType)!.delete(id)
+    return existing.objectType
+  }
+
+  function findAnywhere(id: string): PoolObject | undefined {
+    for (const typeMap of objects.value.values()) {
+      const found = typeMap.get(id)
+      if (found) return found
+    }
+    return undefined
   }
 
   function clearPendingFor(type: ObjectType, id: string): void {
@@ -1023,59 +1031,33 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
   // commands), and temp objects in this scope that aren't yet in the server
   // payload (their create commands are still queued).
   //
-  // Objects are inserted in chunks of REPLACE_CHUNK_SIZE. The clear and the
-  // first chunk run in the same synchronous call frame so consumers never
-  // observe an empty pool. Subsequent chunks yield via setTimeout(0).
-  function replaceScope(
-    scope: Scope,
-    poolObjects: PoolObject[]
-  ): Promise<void> {
+  // All in one synchronous step, however large: the app must never see part
+  // of a reset (SYNC-G-307, SYNC-G-311), as of a merge.
+  function replaceScope(scope: Scope, poolObjects: PoolObject[]): void {
     const serverIds = new Set<string>()
     for (const obj of poolObjects) {
       serverIds.add(obj.id)
     }
 
-    // Build index of incoming server timestamps for pending-update comparison
-    const serverTimestamps = new Map<string, number>()
-    for (const obj of poolObjects) {
-      serverTimestamps.set(
-        `${obj.objectType}:${obj.id}`,
-        new Date(obj.updatedAt).getTime()
-      )
-    }
-
-    // Preserve pending updates that postdate the server data
-    for (const [key, updates] of pendingUpdates.value) {
-      const serverMs = serverTimestamps.get(key) ?? 0
-      const newer = updates.filter((u) => u.timestamp > serverMs)
-      const stale = updates.filter((u) => u.timestamp <= serverMs)
-      for (const u of stale) pendingIdToKey.delete(u.id)
-      if (newer.length === 0) {
-        pendingUpdates.value.delete(key)
-      } else {
-        pendingUpdates.value.set(key, newer)
-      }
-    }
+    // Pending updates stay, as they do for any server state (see
+    // importObjects): only their command's confirmation ends them. The
+    // phone's clock says nothing about whether the server copy includes
+    // them (SYNC-P-7, SYNC-G-403).
 
     // Snapshot temp objects in this scope that aren't in the server payload —
     // their create commands are still queued and the object must survive.
     // Temp objects confirmed by the server drop their temp flag.
-    const idsInScope = scopeToIds.get(scope)
-    const tempObjectsToPreserve: PoolObject[] = []
-    for (const id of Array.from(tempObjectIds)) {
-      if (serverIds.has(id)) {
-        tempObjectIds.delete(id)
-        continue
-      }
-      if (!idsInScope?.has(id)) continue
-      for (const typeMap of objects.value.values()) {
-        const obj = typeMap.get(id)
-        if (obj) {
-          tempObjectsToPreserve.push(obj)
-          break
-        }
-      }
+    for (const id of serverIds) {
+      tempObjectIds.delete(id)
     }
+    const idsInScope = new Set(idsIn(scope))
+    const tempIdsToPreserve = [...tempObjectIds.keys()].filter((id) =>
+      idsInScope.has(id)
+    )
+    const tempObjectsToPreserve = tempIdsToPreserve.map((id) =>
+      findAnywhere(id)!
+    )
+    const returningIds = new Set([...serverIds, ...tempIdsToPreserve])
 
     // Remove `scope` from every object that carries it. Multi-scope objects
     // (e.g. own member row in both `personal` and `workspace:A`) stay; only
@@ -1084,31 +1066,16 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     // would linger orphaned in pendingUpdates with no server object to
     // overlay, and resurrect if the same id reappeared.
     const changedTypes = new Set<ObjectType>()
-    if (idsInScope) {
-      // Snapshot because removeObjectScope/dropObjectFromAllScopes mutate
-      // scopeToIds underneath us.
-      for (const id of Array.from(idsInScope)) {
-        const scopes = objectScopes.get(id)
-        if (!scopes) continue
-        if (scopes.size > 1) {
-          removeObjectScope(id, scope)
-          continue
-        }
-        dropObjectFromAllScopes(id)
-        for (const [type, typeMap] of objects.value) {
-          const existing = typeMap.get(id)
-          if (existing) {
-            reverseIndexRemove(cascadeIndex, existing)
-            typeMap.delete(id)
-            changedTypes.add(type)
-            // Only drop pending overlays for objects that aren't coming back
-            // in this replay — objects that will be re-inserted below keep
-            // their (newer-than-server) pending updates from the reconcile
-            // pass above.
-            if (!serverIds.has(id)) clearPendingFor(type, id)
-            break
-          }
-        }
+    for (const id of idsIn(scope)) {
+      const dropped = leaveOrDrop(id, scope)
+      // Stryker disable next-line ConditionalExpression: a kept object has no type to bump or overlay to drop
+      if (dropped) {
+        changedTypes.add(dropped)
+        // Only drop pending overlays for objects that aren't coming back
+        // in this replay: server objects and preserved temps are
+        // re-inserted below and keep their (newer-than-server) pending
+        // updates from the reconcile pass above.
+        if (!returningIds.has(id)) clearPendingFor(dropped, id)
       }
     }
 
@@ -1116,18 +1083,11 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     // (re-tagged with `scope` since they were already in this scope).
     const allObjects: PoolObject[] = [...poolObjects, ...tempObjectsToPreserve]
 
-    // Ids removed while this replace is in flight — later chunks skip them
-    // so a delete that lands between chunks isn't resurrected.
-    const removedDuringReplace = new Set<string>()
-
-    // Insert one payload object. The pool isn't frozen during a replace: a
-    // broadcast can merge a newer copy before this object's chunk runs, and
-    // multi-scope objects survive the clear above. Apply the same rule as
+    // Multi-scope objects survive the clear above. Apply the same rule as
     // importObjects — newer updatedAt wins, and a same-version copy still
     // wins when it adds viewer permissions. Scope membership is recorded
     // either way: the object is in this scope per the server.
     function insertFromPayload(obj: PoolObject): void {
-      if (removedDuringReplace.has(obj.id)) return
       if (pendingDestroyIds.has(obj.id)) return
       const typeMap = objects.value.get(obj.objectType)
       if (!typeMap) return
@@ -1145,46 +1105,11 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
       addObjectScope(obj.id, scope)
     }
 
-    const firstChunk = allObjects.slice(0, REPLACE_CHUNK_SIZE)
-    for (const obj of firstChunk) {
+    for (const obj of allObjects) {
       insertFromPayload(obj)
     }
-
-    if (allObjects.length <= REPLACE_CHUNK_SIZE) {
-      if (changedTypes.size > 0) bumpVersion(...changedTypes)
-      triggerRef(objects)
-      triggerRef(pendingUpdates)
-      notifyChange({ type: 'replaceScope', scope, objects: poolObjects })
-      return Promise.resolve()
-    }
-
-    replaceRemovalTrackers.add(removedDuringReplace)
-
-    return new Promise<void>((resolve) => {
-      let offset = REPLACE_CHUNK_SIZE
-
-      function processNextChunk(): void {
-        const chunk = allObjects.slice(offset, offset + REPLACE_CHUNK_SIZE)
-        offset += REPLACE_CHUNK_SIZE
-
-        for (const obj of chunk) {
-          insertFromPayload(obj)
-        }
-
-        if (offset < allObjects.length) {
-          setTimeout(processNextChunk, 0)
-        } else {
-          replaceRemovalTrackers.delete(removedDuringReplace)
-          if (changedTypes.size > 0) bumpVersion(...changedTypes)
-          triggerRef(objects)
-          triggerRef(pendingUpdates)
-          notifyChange({ type: 'replaceScope', scope, objects: poolObjects })
-          resolve()
-        }
-      }
-
-      setTimeout(processNextChunk, 0)
-    })
+    bumpVersion(...changedTypes)
+    notifyChange({ type: 'replaceScope', scope, objects: poolObjects })
   }
 
   /**
@@ -1194,9 +1119,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
    */
   function applyUpdate(scope: Scope, update: PoolUpdate): void {
     if (update.kind === 'replace') {
-      // replaceScope returns a Promise but its async work (chunked rebuild)
-      // is fire-and-forget at the WebSocket level today.
-      void replaceScope(scope, update.objects)
+      replaceScope(scope, update.objects)
       return
     }
     if (update.objects?.length) {
@@ -1211,7 +1134,6 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
 
   // Restore pending updates from cache (used on startup)
   function restorePendingUpdates(cached: Map<string, PendingUpdate[]>): void {
-    if (cached.size === 0) return
     const restoredTypes = new Set<ObjectType>()
     for (const [key, updates] of cached) {
       pendingUpdates.value.set(key, updates)
@@ -1219,7 +1141,6 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
       restoredTypes.add(key.split(':')[0] as ObjectType)
     }
     bumpVersion(...restoredTypes)
-    triggerRef(pendingUpdates)
   }
 
   // Reset the store
@@ -1230,8 +1151,6 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     tempObjectIds.clear()
     objectScopes.clear()
     scopeToIds.clear()
-    getAllCache.clear()
-    replaceRemovalTrackers.clear()
     pendingDestroyIds.clear()
     for (const parentMap of cascadeIndex.values()) {
       parentMap.clear()
@@ -1254,22 +1173,34 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     findBy,
     getMany,
     addPending,
+    newPendingId,
     removePending,
+    retainPending,
+    isKnownType,
+    isTemp,
+    serverObjectsIn,
+    hasUnconfirmedWork,
     hasPending,
+    hasPendingUpdate,
     set,
     markTemp,
+    markTempSent,
+    forgetProcessedCreates,
     markPendingDestroy,
     clearPendingDestroy,
     restore,
     remove,
     removeMany,
+    cascadeOf,
     cascadeRemove,
     replaceScope,
     clearScope,
+    forgetScope,
     applyUpdate,
     restorePendingUpdates,
     setReadTransform,
     scopesOf,
+    deriveScope,
     $reset,
   }
 })
