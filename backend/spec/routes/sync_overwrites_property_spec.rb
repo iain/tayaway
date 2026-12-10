@@ -4,10 +4,11 @@ require "spec_helper"
 
 # Three members rename one event from their own devices, each device
 # sending the name as it last saw it (Sync-Base), or no base at all, as a
-# build from before bases did. Devices sync at random, and members leave
-# and come back. Whoever set the current name through an update with a base
-# hears that it was replaced, with their value, exactly when someone who
-# hadn't seen it replaces it while they are still a member (SYNC-G-504).
+# build from before bases did. Devices sync at random, send a rename again
+# when its answer was lost, and members leave and come back. Whoever set
+# the current name through an update with a base hears that it was
+# replaced, with their value, exactly when someone who hadn't seen it
+# replaces it while they are still a member (SYNC-G-504).
 RSpec.describe "Overwrite notices over generated histories" do
   def app = Rack::Lint.new(super)
 
@@ -18,6 +19,7 @@ RSpec.describe "Overwrite notices over generated histories" do
     Pbt.one_of(
       Pbt.tuple(Pbt.constant(:rename), member, Pbt.nat(max: 2), Pbt.boolean),
       Pbt.tuple(Pbt.constant(:sync), member),
+      Pbt.tuple(Pbt.constant(:resend), member),
       Pbt.tuple(Pbt.constant(:leave_or_rejoin), member)
     )
   end
@@ -29,7 +31,7 @@ RSpec.describe "Overwrite notices over generated histories" do
     event = TestFactories.event(workspace: workspace, user: users.first)
     { workspace: workspace, event: event, users: users,
       sessions: users.map { |user| TestFactories.session(user: user) },
-      clients: Array.new(members) { SecureRandom.uuid }, mutations: Array.new(members, 0) }
+      clients: Array.new(members) { SecureRandom.uuid }, mutations: Array.new(members, 0), last: Array.new(members) }
   end
 
   def event_name(world)
@@ -38,15 +40,26 @@ RSpec.describe "Overwrite notices over generated histories" do
 
   def rename(world, member, name, seen)
     world[:mutations][member] += 1
+    send_rename(world, member, name, seen, world[:mutations][member])
+  end
+
+  # The same request again, as a device sends it when its answer was lost
+  def resend(world, member)
+    name, seen, mutation, status = world[:last][member]
+    expect(send_rename(world, member, name, seen, mutation)).to eq(status)
+  end
+
+  def send_rename(world, member, name, seen, mutation)
     headers = { "HTTP_COOKIE" => "session_token=#{world[:sessions][member][:token]}",
                 "HTTP_X_CSRF_PROTECTION" => "1", "CONTENT_TYPE" => "application/json",
                 "HTTP_X_CLIENT_VERSION" => "3", "HTTP_SYNC_CLIENT_ID" => world[:clients][member],
-                "HTTP_SYNC_MUTATION_ID" => world[:mutations][member].to_s }
+                "HTTP_SYNC_MUTATION_ID" => mutation.to_s }
     if seen
       base = { objectType: "event", objectId: world[:event][:id], values: { name: seen } }
       headers["HTTP_SYNC_BASE"] = URI.encode_www_form_component(base.to_json)
     end
     put "/api/events/#{world[:event][:id]}", { name: name }.to_json, headers
+    world[:last][member] = [name, seen, mutation, last_response.status]
     last_response.status
   end
 
@@ -108,6 +121,10 @@ RSpec.describe "Overwrite notices over generated histories" do
           end
         elsif action == :sync
           model[:seen][member] = model[:name]
+        elsif action == :resend
+          if world[:last][member]
+            resend(world, member)
+          end
         elsif model[:members].include?(member)
           leave_or_rejoin(world, member)
           model[:members].delete(member)

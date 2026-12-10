@@ -84,9 +84,11 @@ module SyncOverwrites
       end
     end
 
-    # A row that doesn't exist is in no workspace, so it is never seen
+    # A row that doesn't exist is in no workspace, so it is never seen. The
+    # row stays locked until the mutation commits, so a concurrent one
+    # judges against this one's values, not the ones both read.
     def seen_by(entry:, id:, values:, user:)
-      workspace_id = DB[Object.const_get(entry.model).table_name].where(id: id).get(WORKSPACE_COLUMN[entry.key])
+      workspace_id = DB[Object.const_get(entry.model).table_name].where(id: id).for_update.get(WORKSPACE_COLUMN[entry.key])
       if member?(workspace_id, user.id)
         Success(Seen.new(entry: entry, id: id, workspace_id: workspace_id, values: values, before: serialized(entry, id)))
       else

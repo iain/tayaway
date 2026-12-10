@@ -42,6 +42,21 @@ RSpec.describe SyncOverwrites do
 
   # SYNC-G-604: the likely cause of a rejection is whoever set the value
   # the rejected change didn't see
+  # A concurrent mutation of the same object then waits, and judges against
+  # this one's values rather than the ones both read
+  it "[SYNC-G-504] locks the object it reads what the user saw against" do
+    sql = []
+    logger = Object.new
+    logger.define_singleton_method(:info) { |message| sql << message.to_s }
+    %i[debug warn error].each { |level| logger.define_singleton_method(level) { |*| nil } }
+    DB.loggers << logger
+
+    described_class.before(seen_request({ role: "admin" }), User.find(me[:id]))
+
+    DB.loggers.delete(logger)
+    expect(sql).to include(a_string_matching(/FROM "workspace_memberships" WHERE \("id" = .*FOR UPDATE/))
+  end
+
   it "names the user who set the value a rejected change didn't see" do
     change_role(workspace_author, "member", seen: "admin")
     change_role(user_scope_author, "admin", seen: "member")

@@ -316,6 +316,50 @@ RSpec.describe "Sync mutation numbers" do
       expect(overwrite_notices.first[:data].to_s).to include("Mine")
     end
 
+    # Both read the event before either writes; the second must still judge
+    # against the name the first set, not the one they both read
+    it "tells a user whose value a racing change replaced, and what it was", :committed do
+      # Its writer threads outlive a timed-out mutant and stall evilution's
+      # in-process runs; it runs in every normal suite run
+      skip "not under mutation testing" if ENV.key?("MUTATION_RUN")
+
+      allow(Events::Update).to receive(:call).and_wrap_original do |original, **args|
+        Thread.current[:writer].pause
+        original.call(**args)
+      end
+      send_it = lambda do |token, name|
+        lambda do |writer|
+          Thread.current[:writer] = writer
+          env = headers.merge("HTTP_COOKIE" => "session_token=#{token}", "HTTP_SYNC_CLIENT_ID" => SecureRandom.uuid,
+                              "HTTP_SYNC_MUTATION_ID" => "1", input: { name: name }.to_json
+          ).merge(base_header("event", event[:id], { name: "Original" }))
+          Rack::MockRequest.new(app).put("/api/events/#{event[:id]}", env)
+        end
+      end
+      interleaving = SyncInterleaving.new(mine: send_it.call(session[:token], "Mine"),
+                                          theirs: send_it.call(other_session[:token], "Theirs")
+                                         )
+
+      interleaving.advance(:mine)
+      interleaving.advance(:theirs)
+      interleaving.finish
+
+      expect(event_name).to eq("Theirs")
+      expect(overwrite_notices.map { |notice| notice[:data]["body"] }).to eq(["Your name was “Mine”."])
+    end
+
+    it "puts the user's value back when they send it again as a new change, telling nobody" do
+      rename_as_me("Mine")
+      rename_as_other("Theirs", seen: "Original")
+
+      rename("Mine", mutation_id: 2, extra: base_header("event", event[:id], { name: "Theirs" }))
+
+      expect(last_response.status).to eq(200)
+      expect(event_name).to eq("Mine")
+      expect(overwrite_notices.size).to eq(1)
+      expect(overwrite_notices(other)).to be_empty
+    end
+
     it "says nothing to an author who has since left the workspace" do
       rename_as_me("Mine")
       DB[:workspace_memberships].where(workspace_id: workspace[:id], user_id: user[:id]).delete
