@@ -90,6 +90,13 @@ Each step ends with its pilot ID meeting its bar.
 
 Then the workstreams bring the remaining IDs up with the framework, data safety first.
 
+## Lessons
+
+- **A property that starts the command queue waits for its drain, or holds it still.** One run's unawaited drain wrote its client id into the next run's fresh stores, a flake that took a fixed seed to find (`loadDiagnostics.spec.ts`; the app's single store can't do this). Make the test tab a non-sender, or await the drain, before taking the next run's snapshot.
+- **A wait loop never greps for its own command.** `while pgrep -f "stryker run"` matches the loop's own command line and never ends. Run the job with `run_in_background` and wait for its completion notice.
+- **Lint doesn't parse the e2e files.** A broken import in five scenario specs passed `mise run lint` and failed only in CI. After editing `e2e/`, run `aube exec playwright test -c ../playwright.config.ts --list` from `frontend/`: it loads every file.
+- **A targeted run overwrites its results file in `tmp/sync-coverage/`.** Run the full suites, the simulation suite (`mise run '//frontend:sim'`, not part of `mise run ci`) included, before `mise run sync:coverage`.
+
 ## Decisions
 
 - **The simulation runs against the real server**, with a fresh user and workspace per history. Revised from a model server after measuring it (below).
