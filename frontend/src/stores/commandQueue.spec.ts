@@ -2317,6 +2317,37 @@ describe('commandQueue store — held commands', () => {
     expect(store.pendingCount).toBe(1)
   })
 
+  it('[SYNC-G-806] lists a held command with its details as soon as it is stored', async () => {
+    const store = useCommandQueueStore()
+    vi.mocked(addCommand).mockResolvedValueOnce('cmd-held')
+    vi.mocked(getPendingCommands).mockImplementationOnce(
+      () => new Promise(() => {})
+    )
+    let listed: unknown[] = []
+
+    void store.hold(
+      'DELETE',
+      '/api/expenses/exp-1',
+      5_000,
+      undefined,
+      undefined,
+      {
+        onStored: () => {
+          listed = [...store.pendingList]
+        },
+      }
+    )
+    await vi.waitFor(() => expect(listed).toHaveLength(1))
+
+    expect(listed[0]).toMatchObject({
+      id: 'cmd-held',
+      method: 'DELETE',
+      path: '/api/expenses/exp-1',
+      state: 'queued',
+      held: true,
+    })
+  })
+
   it('[SYNC-G-101] tells the caller once the held command is stored', async () => {
     const store = useCommandQueueStore()
     const order: string[] = []
