@@ -19,9 +19,18 @@ export type Device = {
   WebSocket: typeof WebSocket
   indexedDB: IDBFactory
   localStorage: Storage
+  // How the start talks to the other tabs of its browser (see Browser)
+  BroadcastChannel?: typeof BroadcastChannel
+  locks?: LockManager
 }
 
-const GLOBALS = ['fetch', 'WebSocket', 'indexedDB', 'localStorage'] as const
+const GLOBALS = [
+  'fetch',
+  'WebSocket',
+  'indexedDB',
+  'localStorage',
+  'BroadcastChannel',
+] as const
 
 const running = new AsyncLocalStorage<Device>()
 const real: Device = {
@@ -31,6 +40,11 @@ const real: Device = {
   localStorage: globalThis.localStorage,
 }
 let latest: Device = real
+
+// The start whose code is running, or the latest
+export function currentDevice(): Device {
+  return running.getStore() ?? latest
+}
 
 // Code the harness calls outside any start, such as the test body, gets
 // the latest start's device
@@ -46,10 +60,14 @@ for (const target of new Set([globalThis, window])) {
   for (const name of GLOBALS) {
     Object.defineProperty(target, name, {
       configurable: true,
-      get: () => (running.getStore() ?? latest)[name],
+      get: () => currentDevice()[name],
     })
   }
 }
+Object.defineProperty(navigator, 'locks', {
+  configurable: true,
+  get: () => currentDevice().locks,
+})
 
 // A crashed page's listeners die with it, but every start adds its own to
 // the one jsdom document and window: each listener runs only while the
@@ -96,10 +114,14 @@ Object.defineProperty(document, 'visibilityState', {
   get: () => visibility,
 })
 
-// The user leaves the app and comes back to it
-export function hideAndShow(): void {
+// The user leaves the app and comes back to it: the latest start, or the
+// one on `device` where several run side by side
+export function hideAndShow(device: Device = latest): void {
+  const before = latest
+  latest = device
   visibility = 'hidden'
   document.dispatchEvent(new Event('visibilitychange'))
   visibility = 'visible'
   document.dispatchEvent(new Event('visibilitychange'))
+  latest = before
 }

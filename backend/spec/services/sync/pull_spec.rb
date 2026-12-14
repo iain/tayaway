@@ -99,6 +99,24 @@ RSpec.describe Sync::Pull do
     expect(message[:changedBy]).to eq(list[:id].to_s => other[:id].to_s)
   end
 
+  it "[SYNC-G-902] sends a change from the user's other device as one from anyone: the object, who made it, and no confirmation" do
+    cursor = pull(nil)[:to]
+    this_device = SecureRandom.uuid
+    other_device = SecureRandom.uuid
+    DB[:sync_clients].insert(client_id: this_device, user_id: user[:id], last_mutation_id: 4)
+    DB[:sync_clients].insert(client_id: other_device, user_id: user[:id], last_mutation_id: 9)
+    DB.run("SET LOCAL sync.client_id = '#{other_device}'")
+    DB.run("SET LOCAL sync.mutation_id = '9'")
+    list = TestFactories.task_list(workspace: workspace, user: user)
+
+    message = call(cursor: cursor, client_id: this_device).value!
+
+    expect(object_ids(message, "taskList")).to eq([list[:id].to_s])
+    expect(message[:changedBy]).to eq(list[:id].to_s => user[:id].to_s)
+    expect(message[:confirmedMutations]).to eq([])
+    expect(call(client_id: this_device).value![:confirmedUpTo]).to eq(4)
+  end
+
   # A client that catches up from its cursor ends up where a client that
   # resets does, holding what the server holds
   it "[SYNC-G-301] [SYNC-G-315] reaches the same state by catching up as by resetting" do

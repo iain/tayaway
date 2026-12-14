@@ -14,11 +14,12 @@ import {
 } from './storage'
 import type { DatabaseDump } from './storage'
 import { CrashPoints } from './crashPoints'
-import { startDevice, within } from './setup'
+import { hideAndShow, startDevice, within } from './setup'
 import type { Device } from './setup'
 import type { SimUser } from './server'
 import type { PoolObject } from '@/types/pool'
 import type { StoredCommand } from '@/api/commandDb'
+import { Browser } from './browser'
 
 const COMMAND_QUEUE = 'tayaway-command-queue'
 const SYNC_REPORTS = 'tayaway_sync_reports'
@@ -47,6 +48,7 @@ async function loadApp() {
     taskLists,
     syncStatus,
     startSync,
+    tabs,
   ] = await Promise.all([
     import('pinia'),
     import('@/stores/auth'),
@@ -57,6 +59,7 @@ async function loadApp() {
     import('@/stores/taskLists'),
     import('@/stores/syncStatus'),
     import('@/api/startSync'),
+    import('@/api/tabCoordinator'),
   ])
   pinia.setActivePinia(pinia.createPinia())
   return {
@@ -68,6 +71,8 @@ async function loadApp() {
     taskLists: taskLists.useTaskListsStore(),
     syncStatus: syncStatus.useSyncStatusStore(),
     startSync: startSync.startSync,
+    // This start's place among the tabs of its browser
+    tabs: tabs.tabCoordinator,
   }
 }
 
@@ -87,16 +92,36 @@ export class SimClient {
   readonly reportsSent: SentReport[] = []
   // Every mutation any start of the app sent again after its success
   // reached it (SYNC-G-111)
-  readonly ledger = new MutationLedger()
+  readonly ledger: MutationLedger
   private indexedDb: IDBFactory = new IDBFactory()
   private storage: Storage = memoryStorage()
+  // Where the app runs. A client given a browser is one tab of it, sharing
+  // its storage with the others; one without has a browser to itself,
+  // without Web Locks, so it sends as soon as it starts
+  private browser: Browser
+  private readonly tab: boolean
 
-  private constructor(user: SimUser) {
+  private constructor(user: SimUser, browser?: Browser) {
     this.user = user
+    if (browser) {
+      this.browser = browser
+      this.tab = true
+      this.indexedDb = browser.indexedDb
+      this.storage = browser.storage
+      this.ledger = browser.ledger
+    } else {
+      this.browser = new Browser({ webLocks: false })
+      this.tab = false
+      this.ledger = new MutationLedger()
+    }
   }
 
-  static async start(user: SimUser): Promise<SimClient> {
-    const client = new SimClient(user)
+  // With `browser`, opens a tab of it
+  static async start(
+    user: SimUser,
+    { browser }: { browser?: Browser } = {}
+  ): Promise<SimClient> {
+    const client = new SimClient(user, browser)
     await client.boot()
     return client
   }
@@ -134,12 +159,16 @@ export class SimClient {
     if (crashAfter !== null) {
       this.armCrash(crashAfter)
     }
+    if (this.device) {
+      this.browser.close(this.device)
+    }
     this.device = {
       fetch: this.transport.fetch,
       WebSocket: this.transport.WebSocket,
       indexedDB: this.crashPoints.factory,
       localStorage: this.storage,
     }
+    this.browser.open(this.device)
     this.transport.device = this.device
     startDevice(this.device)
     this.app = await this.run(loadApp)
@@ -177,7 +206,8 @@ export class SimClient {
 
   // Kills the app wherever it is, and starts it again from what it stored,
   // less the databases it is told to forget. With `crashAfter`, a crash is
-  // armed for the new start as it starts
+  // armed for the new start as it starts. A tab closes and opens again on
+  // what its browser holds, which its other tabs may go on changing
   async crash({
     forget = [] as string[],
     blockWrites = false,
@@ -186,8 +216,12 @@ export class SimClient {
   } = {}): Promise<void> {
     this.crashPoints.disarm()
     this.transport.kill()
-    this.indexedDb = await copyIndexedDb(this.indexedDb, forget)
-    this.storage = memoryStorage(storageEntries(this.storage))
+    if (this.tab) {
+      this.close()
+    } else {
+      this.indexedDb = await copyIndexedDb(this.indexedDb, forget)
+      this.storage = memoryStorage(storageEntries(this.storage))
+    }
     // The server finishes what it was sent, whether the client lives or not
     await this.transport.drained()
     await this.boot({ blockWrites, crashAfter, settle })
@@ -210,7 +244,22 @@ export class SimClient {
         storage: storageEntries(this.storage),
       }
       this.transport.kill()
+      if (this.tab) {
+        this.close()
+      }
     })
+  }
+
+  // Closes the tab for good, wherever its code is
+  close(): void {
+    this.crashPoints.kill()
+    this.transport.kill()
+    this.browser.close(this.device)
+  }
+
+  // The user leaves this start of the app and comes back to it
+  hideAndShow(): void {
+    hideAndShow(this.device)
   }
 
   disarm(): void {
@@ -230,8 +279,10 @@ export class SimClient {
     const disk = await this.crashPoints.diskAtStrike()
     const { shown, storage } = this.atStrike!
     this.atStrike = null
-    this.indexedDb = await loadIndexedDb(disk)
-    this.storage = memoryStorage(storage)
+    if (!this.tab) {
+      this.indexedDb = await loadIndexedDb(disk)
+      this.storage = memoryStorage(storage)
+    }
     await this.transport.drained()
     await this.boot()
     return { shown, commands: commandsOn(disk) }

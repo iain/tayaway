@@ -53,6 +53,9 @@ export function createTabCoordinator(): TabCoordinator {
       return new Promise<never>(() => {})
     })
   } else {
+    // Every browser the build targets has Web Locks (Chrome 69, Firefox 96,
+    // Safari 15.4); without them, as in an older browser, each tab sends,
+    // which is only safe with one tab open
     sender = true
   }
 

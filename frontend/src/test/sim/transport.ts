@@ -115,6 +115,8 @@ export class Transport {
   private ledger: MutationLedger
   // The start of the app this transport serves; deliveries run as it
   device?: Device
+  // How many requests carrying a mutation number this start sent
+  mutationsSent = 0
 
   // With writes blocked, every request that isn't a GET fails before it
   // reaches the server, so the server's state can't change. The sync
@@ -256,6 +258,7 @@ export class Transport {
     const mutation = mutationOf(headers)
     if (mutation) {
       this.ledger.sent(mutation)
+      this.mutationsSent += 1
     }
     this.inFlight += 1
     // A write's push can arrive before its response; under load it can

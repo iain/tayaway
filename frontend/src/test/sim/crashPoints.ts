@@ -27,6 +27,7 @@ export class CrashPoints {
   private countdown: number | null = null
   private onStrike: () => void = () => {}
   private reads: Promise<DatabaseDump>[] | null = null
+  private killed = false
 
   constructor(real: IDBFactory) {
     this.real = real
@@ -58,6 +59,12 @@ export class CrashPoints {
     this.countdown = null
   }
 
+  // The start's tab is gone: whatever of its code still runs can't open a
+  // database or begin a transaction any more, as a closed tab's can't
+  kill(): void {
+    this.killed = true
+  }
+
   get armed(): boolean {
     return this.countdown !== null
   }
@@ -82,7 +89,7 @@ export class CrashPoints {
   }
 
   private open(name: string, version?: number): IDBOpenDBRequest {
-    if (this.struck) {
+    if (this.struck || this.killed) {
       return deadRequest()
     }
     const request = this.real.open(name, version)
@@ -93,7 +100,7 @@ export class CrashPoints {
   }
 
   private deleteDatabase(name: string): IDBOpenDBRequest {
-    if (this.struck) {
+    if (this.struck || this.killed) {
       return deadRequest()
     }
     return this.real.deleteDatabase(name)
@@ -115,14 +122,14 @@ export class CrashPoints {
   }
 
   private beforeTransaction(): void {
-    if (this.countdown === null) {
-      return
-    }
-    if (this.countdown > 0) {
+    if (this.countdown !== null && this.countdown > 0) {
       this.countdown -= 1
-    } else {
+    } else if (this.countdown !== null) {
       this.countdown = null
       this.strike()
+    }
+    if (this.killed) {
+      throw new DOMException('The tab is gone', 'InvalidStateError')
     }
   }
 
