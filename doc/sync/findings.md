@@ -112,7 +112,7 @@ Things learned while building Sync Engine v2 that aren't obvious from the code, 
 ## Reset and versioning (workstream 6, part)
 
 - **Repair clears server data, not pending overlays.** `poolDb.clearAll` also wipes the persisted overlays, which would have hidden queued changes after a reload. Repair uses a narrower `clearServerData`, forgets the cursors, and pulls every followed scope from scratch; the replacements keep overlays and unconfirmed creates, which a probe test confirms.
-- **The server resets clients by rotating epochs.** `Sync::ForceReset` is the same mechanism the backup-restore step uses, scoped to everyone, one workspace, or one user (their own scope and their workspaces, which also resets their co-members: harmless, only slower). Selecting by client version isn't offered; the protocol version gate already handles old clients.
+- **The server resets clients by rotating epochs.** `Sync::ForceReset` is the same mechanism the backup-restore step uses, scoped to everyone, one workspace, or one user (their own scope and their workspaces, which also resets their co-members: harmless, only slower). Selecting by client version can't rotate an epoch, since clients on other versions share the scope: each client's version is recorded on `sync_clients` when it pulls, and `ForceReset.protocol(version)` marks those clients' scopes in `sync_client_resets`; `Sync::Pull` resets a marked client until it pulls from the cursor its reset gave, so a lost answer resets it again.
 
 ## Visibility (workstream 6, part)
 
