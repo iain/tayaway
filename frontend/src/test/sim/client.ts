@@ -101,16 +101,18 @@ export class SimClient {
     return client
   }
 
-  // Starts on a device that already holds what an earlier build stored
+  // Starts on a device that already holds what an earlier build stored.
+  // With `crashAfter`, a crash is armed for that start (see armCrash)
   static async startFrom(
     user: SimUser,
     indexedDb: IDBFactory,
-    storage: Storage
+    storage: Storage,
+    crashAfter: number | null = null
   ): Promise<SimClient> {
     const client = new SimClient(user)
     client.indexedDb = indexedDb
     client.storage = storage
-    await client.boot()
+    await client.boot({ crashAfter })
     return client
   }
 

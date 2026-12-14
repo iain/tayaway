@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { nextTick } from 'vue'
 import { Scope } from '@/api/scope'
+import fc from 'fast-check'
 
 const ws = vi.hoisted(() => ({
   state: 'authenticated',
@@ -437,6 +438,98 @@ describe('syncStatus store', () => {
         rejections: [{ id: 'r', reason: 'Too large', mutationId: 5 }],
       })
       expect(JSON.stringify(snapshot)).not.toContain('secret')
+    })
+  })
+
+  describe('[SYNC-G-806] diagnostics of any sync state', () => {
+    // Content a user typed, which no snapshot may carry
+    const SECRET = 'typed-by-the-user'
+    const idArb = fc.uuid()
+    const methodArb = fc.constantFrom('POST', 'PUT', 'PATCH', 'DELETE')
+    const pendingArb = fc.record({
+      id: idArb,
+      label: fc.constant(SECRET),
+      method: methodArb,
+      path: idArb.map((id) => `/task-lists/${id}`),
+      state: fc.constantFrom('queued', 'sent', 'awaiting'),
+      attempts: fc.nat({ max: 20 }),
+      stuck: fc.boolean(),
+      held: fc.boolean(),
+      mutationId: fc.option(fc.nat({ max: 1000 }), { nil: undefined }),
+      body: fc.constant({ name: SECRET }),
+    })
+    const rejectionArb = fc.record({
+      id: idArb,
+      label: fc.constant(SECRET),
+      reason: fc.constantFrom('Too large', 'Not found'),
+      method: methodArb,
+      path: idArb.map((id) => `/events/${id}`),
+      body: fc.constant({ description: SECRET }),
+      mutationId: fc.option(fc.nat({ max: 1000 }), { nil: undefined }),
+      rejectedAt: fc.nat(),
+    })
+    const stateArb = fc.record({
+      pending: fc.array(pendingArb, { maxLength: 6 }),
+      rejections: fc.array(rejectionArb, { maxLength: 4 }),
+      awaiting: fc.nat({ max: 6 }),
+      cursors: fc.array(fc.tuple(idArb.map(Scope.workspace), fc.string()), {
+        maxLength: 3,
+      }),
+      problems: fc.array(
+        fc.record({
+          scope: idArb.map(Scope.workspace),
+          objectType: fc.constantFrom('event', 'hologram'),
+          id: idArb,
+          error: fc.constant('apply failed'),
+        }),
+        { maxLength: 3 }
+      ),
+      clientId: fc.option(idArb, { nil: null }),
+    })
+
+    it('[SYNC-G-806 property] traces every queued, rejected and unapplied change and every cursor, without what the user typed', () => {
+      fc.assert(
+        fc.property(stateArb, (state) => {
+          setActivePinia(createPinia())
+          const socket = useWebSocketStore()
+          const commands = useCommandQueueStore()
+          commands.pendingList = state.pending
+          commands.rejections = state.rejections
+          commands.awaitingCount = state.awaiting
+          socket.syncProblems = state.problems
+          socket.cursorEntries.mockReturnValueOnce(state.cursors)
+          socket.getClientId.mockReturnValueOnce(state.clientId)
+
+          const snapshot = useSyncStatusStore().diagnostics()
+
+          expect(snapshot.pending).toEqual(
+            state.pending.map((c) => ({
+              id: c.id,
+              method: c.method,
+              path: c.path,
+              state: c.state,
+              attempts: c.attempts,
+              stuck: c.stuck,
+              mutationId: c.mutationId,
+            }))
+          )
+          expect(snapshot.rejections).toEqual(
+            state.rejections.map((r) => ({
+              id: r.id,
+              method: r.method,
+              path: r.path,
+              reason: r.reason,
+              rejectedAt: r.rejectedAt,
+              mutationId: r.mutationId,
+            }))
+          )
+          expect(snapshot.awaitingConfirmation).toBe(state.awaiting)
+          expect(snapshot.cursors).toEqual(Object.fromEntries(state.cursors))
+          expect(snapshot.problems).toEqual(state.problems)
+          expect(snapshot.clientId).toBe(state.clientId)
+          expect(JSON.stringify(snapshot)).not.toContain(SECRET)
+        })
+      )
     })
   })
 

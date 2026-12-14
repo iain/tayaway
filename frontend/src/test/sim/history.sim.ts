@@ -39,6 +39,9 @@ type Event =
   // The user leaves the app, which flushes the cache, and comes back, which
   // pulls or reconnects
   | { kind: 'hide' }
+  // SYNC-G-801, SYNC-G-804: the user reloads everything from the server,
+  // whatever is queued or on its way, and may again before it is done
+  | { kind: 'repair' }
 
 type Step =
   | { kind: 'create'; name: string }
@@ -65,9 +68,6 @@ type Step =
   | { kind: 'crashSoon'; after: number }
   // Crashes, and arms a crash for the start that follows, while it starts
   | { kind: 'crashWhileStarting'; after: number }
-  // SYNC-G-801, SYNC-G-804: the user reloads everything from the server,
-  // whatever is queued or on its way
-  | { kind: 'repair' }
   // SYNC-G-801, SYNC-G-805: an operator makes every client of the user
   // reset on its next sync
   | { kind: 'forceReset' }
@@ -111,7 +111,8 @@ const eventArb: fc.Arbitrary<Event> = fc.oneof(
   },
   { weight: 1, arbitrary: fc.constant({ kind: 'break' as const }) },
   { weight: 2, arbitrary: fc.constant({ kind: 'pull' as const }) },
-  { weight: 1, arbitrary: fc.constant({ kind: 'hide' as const }) }
+  { weight: 1, arbitrary: fc.constant({ kind: 'hide' as const }) },
+  { weight: 1, arbitrary: fc.constant({ kind: 'repair' as const }) }
 )
 
 const editArb: fc.Arbitrary<Step> = fc.oneof(
@@ -174,7 +175,6 @@ const stepArb: fc.Arbitrary<Step> = fc.oneof(
       after: fc.nat({ max: 12 }),
     }),
   },
-  { weight: 2, arbitrary: fc.constant({ kind: 'repair' as const }) },
   { weight: 2, arbitrary: fc.constant({ kind: 'forceReset' as const }) }
 )
 
@@ -367,7 +367,9 @@ function act(
 }
 
 function isEvent(step: Step): step is Event {
-  return ['deliver', 'drop', 'break', 'pull', 'hide'].includes(step.kind)
+  return ['deliver', 'drop', 'break', 'pull', 'hide', 'repair'].includes(
+    step.kind
+  )
 }
 
 function happen(client: SimClient, workspaceId: string, event: Event): void {
@@ -381,6 +383,10 @@ function happen(client: SimClient, workspaceId: string, event: Event): void {
     client.run(() =>
       client.app.websocket.pullScope(Scope.workspace(workspaceId))
     )
+  } else if (event.kind === 'repair') {
+    if (client.app.auth.isAuthenticated) {
+      void client.run(() => client.app.syncStatus.repair())
+    }
   } else {
     hideAndShow()
   }
@@ -441,10 +447,6 @@ async function run(
     await client.crash({ crashAfter: step.after })
   } else if (step.kind === 'forceReset') {
     await forceReset(elsewhere.user)
-  } else if (step.kind === 'repair') {
-    if (client.app.auth.isAuthenticated) {
-      void client.run(() => client.app.syncStatus.repair())
-    }
   } else if (client.app.auth.isAuthenticated) {
     // Until the app finds the session ended, the user edits on; once it
     // has, they are on the login page and edit nothing
@@ -510,6 +512,25 @@ async function settle(
   }
 }
 
+// SYNC-G-806: whatever happened, the snapshot for a bug report lists
+// every change the queue holds and none of the names the user typed. Only
+// names with a character JSON can't otherwise hold are looked for: a short
+// ASCII one could be part of an id.
+async function checkDiagnostics(
+  client: SimClient,
+  model: Model
+): Promise<void> {
+  const snapshot = client.app.syncStatus.diagnostics()
+  const pending = snapshot.pending as { id: string }[]
+  const stored = await client.storedCommands()
+  expect(pending.map((command) => command.id).sort()).toEqual(
+    stored.map((command) => command.id).sort()
+  )
+  const text = JSON.stringify(snapshot)
+  const typed = [...model.values()].filter((name) => /[^\x00-\x7f]/.test(name))
+  expect(typed.filter((name) => text.includes(name))).toEqual([])
+}
+
 function byKey(objects: PoolObject[]): string[] {
   return objects.map((object) => JSON.stringify(object)).sort()
 }
@@ -546,6 +567,7 @@ async function checkHistory(steps: Step[]): Promise<void> {
       expect(withoutGone(shown(client, workspaceId), elsewhere)).toEqual(
         withoutGone(model, elsewhere)
       )
+      await checkDiagnostics(client, model)
     }
   }
   // SYNC-G-108: changes made before the app found the session ended are
@@ -655,7 +677,7 @@ const leaveAfterCreateArb: fc.Arbitrary<Step[]> = fc
 
 describe('generated histories against the real server', () => {
   it(
-    '[SYNC-G-101 property] [SYNC-G-111 property] [SYNC-G-801 property] [SYNC-G-804 property] [SYNC-G-805 property] [SYNC-G-114 property] [SYNC-G-202 property] [SYNC-G-203 property] [SYNC-G-301 property] [SYNC-G-303 property] [SYNC-G-304 property] [SYNC-G-305 property] [SYNC-G-315 property] [SYNC-G-316 property] [SYNC-G-319 property] [SYNC-G-402 property] [SYNC-G-404 property] [SYNC-G-407 property] [SYNC-G-408 property] keeps every accepted edit and shows it throughout, whatever its size, wherever the app crashes, however its requests overlap and whenever the user or an operator reloads from the server, and loads the same state however it syncs',
+    '[SYNC-G-101 property] [SYNC-G-111 property] [SYNC-G-801 property] [SYNC-G-804 property] [SYNC-G-805 property] [SYNC-G-806 property] [SYNC-G-114 property] [SYNC-G-202 property] [SYNC-G-203 property] [SYNC-G-301 property] [SYNC-G-303 property] [SYNC-G-304 property] [SYNC-G-305 property] [SYNC-G-315 property] [SYNC-G-316 property] [SYNC-G-319 property] [SYNC-G-402 property] [SYNC-G-404 property] [SYNC-G-407 property] [SYNC-G-408 property] keeps every accepted edit and shows it throughout, whatever its size, wherever the app crashes, however its requests overlap and whenever the user or an operator reloads from the server, and loads the same state however it syncs',
     async () => {
       await fc.assert(
         fc.asyncProperty(fc.array(stepArb, { maxLength: 25 }), checkHistory),

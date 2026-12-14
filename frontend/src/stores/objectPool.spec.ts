@@ -1949,7 +1949,7 @@ describe('objectPool store — what it tells and keeps', () => {
     expect(changes).toHaveLength(3)
   })
 
-  it('ignores an object of a type it does not know, wherever it comes in', () => {
+  it('[SYNC-G-802] ignores an object of a type it does not know, wherever it comes in', () => {
     const pool = useObjectPoolStore()
     const odd = {
       id: 'x-1',
@@ -1965,6 +1965,17 @@ describe('objectPool store — what it tells and keeps', () => {
     expect(pool.getServer('hologram' as ObjectType, 'x-1')).toBeUndefined()
     expect(pool.getAll('hologram' as ObjectType)).toEqual([])
     expect(pool.scopesOf('x-1')).toEqual([])
+  })
+
+  it('[SYNC-G-802] takes in an object with a field it does not know, wherever it comes in', () => {
+    const pool = useObjectPoolStore()
+    const newer = { ...makeEvent({ name: 'Newer' }), hologram: { colour: 1 } }
+
+    pool.importObjects([newer], { scope: ws1 })
+    pool.set({ ...newer, name: 'Set' }, { scope: ws1 })
+    pool.replaceScope(ws1, [{ ...newer, name: 'Replaced' }])
+
+    expect(pool.get('event', newer.id)?.name).toBe('Replaced')
   })
 
   it('tells listeners of a set in every scope the object is in', () => {

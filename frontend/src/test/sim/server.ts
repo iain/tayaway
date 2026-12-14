@@ -126,3 +126,18 @@ export async function forceReset(user: SimUser): Promise<void> {
     throw new Error(`force-reset: ${response.status} ${await response.text()}`)
   }
 }
+
+// SYNC-G-803: the change log as the nightly prune leaves it `days` from now
+export async function compactChangeLog(days: number): Promise<void> {
+  const response = await realFetch(
+    `${SIM_SERVER}/api/test/compact-change-log`,
+    {
+      method: 'POST',
+      headers: API_HEADERS,
+      body: JSON.stringify({ days_later: days }),
+    }
+  )
+  if (!response.ok) {
+    throw new Error(`compaction: ${response.status} ${await response.text()}`)
+  }
+}

@@ -69,6 +69,46 @@ RSpec.describe "Sync mutation numbers" do
     expect(event_name).to eq("Theirs")
   end
 
+  # A client sends a change and loses the answer, goes away for any number
+  # of days, during which the nightly maintenance runs and its session may
+  # expire, then comes back signed in, resends it and sends the next
+  it "[SYNC-G-803 property] [SYNC-G-102 property] loses and doubles no queued change, however long the client was away" do
+    day = 86_400
+    days_away = Pbt.one_of(Pbt.integer(min: 0, max: 400), Pbt.constant_from(29, 30, 31, Session::EXPIRY_DAYS))
+    SyncProperty.assert(days_away, num_runs: 30) do |days|
+      DB.run("SET CONSTRAINTS ALL IMMEDIATE")
+      away = TestFactories.event(workspace: workspace, user: user, name: "Original")
+      scope = "workspace:#{workspace[:id]}"
+      cursor = Sync::Pull.call(scope: scope, cursor: nil, user_id: user[:id], client_id: client_id, verify: false,
+                               now: Time.now
+      ).value![:to]
+      queued = lambda do |name, mutation_id, cookie|
+        put "/api/events/#{away[:id]}", { name: name }.to_json,
+            headers.merge("HTTP_COOKIE" => cookie, "HTTP_SYNC_CLIENT_ID" => client_id,
+                          "HTTP_SYNC_MUTATION_ID" => mutation_id.to_s
+            )
+        last_response
+      end
+      first = queued.call("Mine", 1, "session_token=#{TestFactories.session(user: user)[:token]}")
+      DB[:events].where(id: away[:id]).update(name: "Theirs")
+      back = Time.now + (days * day)
+      Maintenance::PruneExpired.call(now: back)
+      cookie = "session_token=#{TestFactories.session(user: user)[:token]}"
+
+      resent = queued.call("Mine", 1, cookie)
+      expect([resent.status, resent.body]).to eq([first.status, first.body])
+      expect(DB[:events].where(id: away[:id]).get(:name)).to eq("Theirs")
+      expect(queued.call("Later", 2, cookie).headers["Sync-Mutation-Outcome"]).to eq("applied")
+      caught_up = Sync::Pull.call(scope: scope, cursor: cursor, user_id: user[:id], client_id: client_id,
+                                  verify: false, now: back
+      ).value!
+      names = caught_up[:objects].select { |object| object[:id] == away[:id] }.map { |object| object[:name] }
+      expect(names).to eq(["Later"])
+      # A reset confirms every mutation the server processed
+      expect(caught_up[:reset] || caught_up[:confirmedMutations].include?(2)).to be(true)
+    end
+  end
+
   it "[SYNC-G-109] runs a mutation's side effects once, however often it is resent" do
     TestFactories.attendance(event: event, user: user)
     allow(Expenses::OnAdded).to receive(:call)
