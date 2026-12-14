@@ -125,6 +125,7 @@ vi.mock('@/router', () => ({
 }))
 
 import { rawApi } from '@/api/client'
+import { processPoolResponse } from '@/api/processPoolResponse'
 import {
   addCommand,
   removeCommand,
@@ -257,7 +258,8 @@ describe('commandQueue store', () => {
       const { processPoolResponse } = await import('@/api/processPoolResponse')
       expect(processPoolResponse).toHaveBeenCalledWith(
         answer,
-        Scope.workspace('ws-A')
+        Scope.workspace('ws-A'),
+        expect.any(Function)
       )
       localStorage.removeItem('current_workspace_id')
     })
@@ -3057,6 +3059,104 @@ describe('commandQueue store — confirmation by tag', () => {
     await vi.advanceTimersByTimeAsync(60_000)
 
     expect(pool.hasPending('event', 'evt-1')).toBe(true)
+  })
+
+  describe('[SYNC-G-303] a response that comes after the stream moved past it', () => {
+    const scope = Scope.workspace('ws-1')
+    const created = makeEvent({ id: 'evt-new' })
+
+    // The create's first response was lost; the stream brought the create,
+    // then another device's delete, before the resend's stored answer came
+    async function createAnsweredAfterDelete({
+      included = 0,
+      resent = false,
+      loaded = false,
+    } = {}) {
+      const store = useCommandQueueStore()
+      const pool = useObjectPoolStore()
+      const actual = await vi.importActual<
+        typeof import('@/api/processPoolResponse')
+      >('@/api/processPoolResponse')
+      vi.mocked(processPoolResponse).mockImplementationOnce(
+        actual.processPoolResponse
+      )
+      pool.set(created, { scope, isTemp: true })
+      mockedApi.post.mockImplementationOnce(async (_path, _body, options) => {
+        const upTo = options.syncMutation.mutationId + included
+        if (loaded) {
+          // A whole load, as after a restart, that lacks it
+          pool.replaceScope(scope, [])
+          pool.forgetProcessedCreates(scope, upTo)
+          emitSyncApplied({
+            scope,
+            confirmedMutations: [],
+            confirmedUpTo: upTo,
+            reset: true,
+          })
+        } else {
+          pool.applyUpdate(scope, {
+            kind: 'merge',
+            objects: [],
+            deleted: [{ objectType: 'event', id: 'evt-new' }],
+          })
+          emitSyncApplied({
+            scope,
+            confirmedMutations: [upTo],
+            reset: false,
+          })
+        }
+        return {
+          data: { objects: [created], objectScopes: { 'evt-new': [scope] } },
+          status: 200,
+          syncScopes: [scope],
+        }
+      })
+      const optimistic = {
+        kind: 'create' as const,
+        objectType: 'event' as const,
+        objectId: 'evt-new',
+      }
+      if (resent) {
+        vi.mocked(getPendingCommands).mockResolvedValueOnce([
+          {
+            id: 'cmd-a',
+            method: 'POST',
+            path: '/api/events',
+            body: { id: 'evt-new' },
+            createdAt: 1,
+            protocolVersion: 3,
+            optimistic,
+          },
+        ])
+        await store.processQueue()
+      } else {
+        await store.enqueue(
+          'POST',
+          '/api/events',
+          { id: 'evt-new' },
+          optimistic
+        )
+      }
+      return pool.get('event', 'evt-new')
+    }
+
+    it('keeps the object deleted once the stream included the create', async () => {
+      expect(await createAnsweredAfterDelete()).toBeUndefined()
+    })
+
+    it('keeps it deleted when the answer is to a resend from the queue', async () => {
+      expect(await createAnsweredAfterDelete({ resent: true })).toBeUndefined()
+    })
+
+    it('keeps it deleted when a whole load included the create', async () => {
+      expect(await createAnsweredAfterDelete({ loaded: true })).toBeUndefined()
+    })
+
+    // Only a stream that included the create holds newer state than its
+    // answer
+    it('shows the answer when the stream included only earlier changes', async () => {
+      expect(await createAnsweredAfterDelete({ included: -1 })).toBeDefined()
+    })
   })
 })
 

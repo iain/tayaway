@@ -1550,6 +1550,21 @@ describe('useWebSocketStore — pulling scopes', () => {
     ])
   })
 
+  // So a create's answer that comes after it can't bring back what the
+  // load lacked (SYNC-G-303)
+  it('[SYNC-G-303] reports how far a whole load includes this client', async () => {
+    const { onSyncApplied } = await import('@/api/syncEvents')
+    const seen: { confirmedUpTo?: number }[] = []
+    const stop = onSyncApplied((event) => seen.push(event))
+    await store.connect()
+    authenticate()
+
+    receive(syncMessage({ confirmedUpTo: 3 }))
+    stop()
+
+    expect(seen.map((event) => event.confirmedUpTo)).toEqual([3])
+  })
+
   // The server names the user, not the device, behind a change: a change
   // from the user's other device reads as any other member's would
   it("[SYNC-G-902] applies a change from the user's other device as anyone's, confirming nothing of this one's", async () => {

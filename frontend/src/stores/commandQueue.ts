@@ -612,10 +612,21 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     return (confirmedUpTo.get(scope) ?? 0) >= mutationId
   }
 
+  // The scopes whose sync messages already include the request, so hold
+  // newer state than its response
+  function overtakenFor(options: SendOptions): (scope: string) => boolean {
+    const mutationId = options.syncMutation.mutationId
+    return (scope) => alreadyConfirmed(scope, mutationId)
+  }
+
   function confirmFromSync(event: SyncApplied): void {
     confirmedUpTo.set(
       event.scope,
-      Math.max(confirmedUpTo.get(event.scope) ?? 0, ...event.confirmedMutations)
+      Math.max(
+        confirmedUpTo.get(event.scope) ?? 0,
+        event.confirmedUpTo ?? 0,
+        ...event.confirmedMutations
+      )
     )
     for (const [mutationId, awaiting] of awaitingConfirmation) {
       if (event.reset || event.confirmedMutations.includes(mutationId)) {
@@ -951,7 +962,8 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
         path,
         body,
         options,
-        workspaceId
+        workspaceId,
+        overtakenFor(options)
       )
       if (sentIn !== session) return response
       settled(options)
@@ -1138,7 +1150,8 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
               command.path,
               command.body,
               options,
-              command.workspaceId
+              command.workspaceId,
+              overtakenFor(options)
             )
             if (drainedIn !== session) break
             settled(options)
@@ -1371,7 +1384,8 @@ async function executeRequest<T>(
   path: string,
   body: unknown,
   opts: MutationOptions,
-  workspaceId?: string | null
+  workspaceId: string | null | undefined,
+  overtaken: (serverScope: string) => boolean
 ): Promise<ApiResponse<T>> {
   let response: ApiResponse<T>
   try {
@@ -1401,6 +1415,6 @@ async function executeRequest<T>(
   // workspace switch between enqueue and replay doesn't misroute the
   // response into the new workspace's scope.
   const scope = workspaceId ? Scope.workspace(workspaceId) : undefined
-  processPoolResponse(response.data, scope)
+  processPoolResponse(response.data, scope, overtaken)
   return response
 }

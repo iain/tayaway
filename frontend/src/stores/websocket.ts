@@ -264,14 +264,6 @@ export const useWebSocketStore = defineStore('websocket', () => {
   }
 
   function setClientId(id: string): void {
-    process.stderr.write(
-      id +
-        ' ' +
-        clientId +
-        ' ' +
-        (new Error().stack ?? '').split('\n').slice(2, 5).join(' | ') +
-        '\n'
-    )
     if (id !== clientId) {
       clientId = id
       // Tell the server now, before the first mutation's changes arrive
@@ -743,6 +735,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
         scope: message.scope,
         confirmedMutations: message.confirmedMutations ?? [],
         reset: message.reset,
+        confirmedUpTo: message.confirmedUpTo,
       })
     }
   }

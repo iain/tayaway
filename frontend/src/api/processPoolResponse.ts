@@ -28,11 +28,19 @@ interface DeletedObject {
  * current workspace. A mutation's response names the scopes the server
  * logged each object under (`objectScopes`); those objects go there
  * instead, so a new workspace isn't filed under the one it was made in.
+ * Nothing goes into a scope whose sync stream has `overtaken` the
+ * response: the stream's state is newer, and may lack an object deleted
+ * since (SYNC-G-303).
  *
  * Endpoints that deliver personal data (notifications) bypass this path
  * and route through rawApi + an explicit pool.importObjects(Scope.personal()).
  */
-export function processPoolResponse(data: unknown, scope?: Scope): void {
+export function processPoolResponse(
+  data: unknown,
+  scope?: Scope,
+  // Stryker disable next-line ArrowFunction: undefined is as falsy as false
+  overtaken: (serverScope: string) => boolean = () => false
+): void {
   if (!data || typeof data !== 'object') return
 
   const pool = useObjectPoolStore()
@@ -48,15 +56,19 @@ export function processPoolResponse(data: unknown, scope?: Scope): void {
     for (const object of objects) {
       const scopes = placed.get(object.id)
       if (scopes) {
-        for (const scope of scopes) {
-          pool.importObjects([object], { scope })
+        for (const { scope, named } of scopes) {
+          if (!overtaken(named)) {
+            pool.importObjects([object], { scope })
+          }
         }
       } else {
         unplaced.push(object)
       }
     }
     if (resolvedScope) {
-      pool.importObjects(unplaced, { scope: resolvedScope })
+      if (!overtaken(resolvedScope)) {
+        pool.importObjects(unplaced, { scope: resolvedScope })
+      }
     } else if (unplaced.length > 0) {
       // No active workspace and no explicit scope — dropping the payload
       // silently would hide bugs (e.g. a REST call firing before
@@ -82,16 +94,23 @@ function defaultScope(): Scope | null {
   return wsId ? Scope.workspace(wsId) : null
 }
 
+// A scope an object goes in, and the server's name for it
+type PlacedIn = { scope: Scope; named: string }
+
 // Where a mutation's response says the server changed each object it
 // returns (SYNC-G-315), by object id
-function objectScopesOf(data: object): Map<string, Scope[]> {
-  const placed = new Map<string, Scope[]>()
+function objectScopesOf(data: object): Map<string, PlacedIn[]> {
+  const placed = new Map<string, PlacedIn[]>()
   const named = (data as { objectScopes?: Record<string, string[]> })
     .objectScopes
   for (const [id, rawScopes] of Object.entries(named ?? {})) {
-    const scopes = rawScopes
-      .map((raw) => Scope.fromServer(raw))
-      .filter((scope): scope is Scope => scope !== null)
+    const scopes: PlacedIn[] = []
+    for (const raw of rawScopes) {
+      const scope = Scope.fromServer(raw)
+      if (scope) {
+        scopes.push({ scope, named: raw })
+      }
+    }
     if (scopes.length > 0) {
       placed.set(id, scopes)
     }

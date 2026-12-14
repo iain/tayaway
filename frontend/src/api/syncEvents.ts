@@ -9,6 +9,8 @@ export interface SyncApplied {
   confirmedMutations: number[]
   // A reset includes everything, so it confirms every mutation in scope
   reset: boolean
+  // How far a whole load includes the listening client's mutations
+  confirmedUpTo?: number
 }
 
 type Listener = (event: SyncApplied) => void
