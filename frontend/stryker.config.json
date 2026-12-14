@@ -12,6 +12,7 @@
     "src/api/commandDb.ts",
     "src/api/poolDb.ts",
     "src/api/poolPersistence.ts",
+    "src/api/processPoolResponse.ts",
     "src/api/sessionExpired.ts",
     "src/api/teardownSession.ts",
     "src/components/sync/syncStatusText.ts",
