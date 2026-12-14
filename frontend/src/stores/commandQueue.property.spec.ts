@@ -572,8 +572,11 @@ class World {
   }
 
   // SYNC-G-508: a contested change is shown as not certain for as long
-  // as it is queued, and no other change is
+  // as it is queued, and no other change is. A restart while signed out
+  // doesn't start the queue: the app shows the sign-in page, not changes.
   async checkContested(): Promise<void> {
+    if (!this.started) return
+
     for (const command of await getPendingCommands()) {
       const edit = (command.body as { edit: number }).edit
       const shown = this.queue.pendingList.find(
