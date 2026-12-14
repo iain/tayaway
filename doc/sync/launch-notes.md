@@ -22,15 +22,16 @@ Nothing of this PR has been deployed. It ships as one deploy: maintenance mode, 
 
 ## Now
 
-Not ready yet. State on 2026-12-14: the 28 Probed guarantees went to sub-agents in six groups, all committed and pushed; about twenty product bugs found on the way are fixed (Findings, and the commit log since 2026-12-10). Operators can reset the clients of one protocol version (`SYNC-G-805`, migration 067); the diagnostic snapshot has connection history and counts and loads into a test harness (`SYNC-G-806`). Migrations 066 and 067 are additive; the runbook covers 055 to 067.
+Ready for the owner. State on 2026-12-14 (late): every done criterion holds, on the commit that carries this note.
 
-On now: a deleted list coming back on a device that missed a message, found by the devices simulation (seed 1063373249; spec-candidates.md). A fix is uncommitted in the working tree, in the command queue, the socket store and pool processing, and is being checked with 40 simulation histories.
+- `mise run sync:coverage`: 124 Covered, 4 Not met by recorded decision (`SYNC-G-509`, `SYNC-G-1106`, `SYNC-S-014`, `SYNC-S-028`), nothing Probed, Unknown or failing.
+- `mise run ci` green: 2,444 backend examples (0 failures, 1 pending), 1,990 frontend tests, 331 e2e. The simulation suite, which CI doesn't run: 49 of 49, no unhandled errors, and three full runs in a row green before that.
+- Full Stryker (`--force`, then incremental for the last fixes): 3,522 killed, 80 timed out, 0 survived, 0 uncovered; its one error is a mutant (`objectPool.ts:217`) that breaks the module load before any test runs, so it is detected. Full evilution (`--no-incremental`): 8,503 killed, 7 timed out, 1,909 marked equivalent, 0 survived.
+- The PR description carries these numbers.
 
-Next, in order:
-1. Review and commit that fix.
-2. Full `mise run ci`, the simulation suite (`mise run '//frontend:sim'`), full Stryker (`cd frontend && aube exec stryker run --force`) and full evilution (`mise run '//backend:mutation' -- --no-incremental`); survivors to Sonnet sub-agents.
-3. `mise run sync:coverage`: every ID Covered except the four Not met by decision.
-4. This section, Left and the PR description with the final numbers.
+What remains is the owner's: the list at the end of this file. Spec candidates found on the way wait in [spec-candidates.md](spec-candidates.md).
+
+Done since (2026-12-14): the final runs found the `protocol-rack` advisory, two product bugs (a stale pool after a session expiry, a pending list lagging its queue), 23 mutants in pool response processing that no full run had mutated, and five simulation harness defects. All fixed (Findings).
 
 Done since (2026-12-10, night): the two flakes of the first full CI run were a real focus bug in the task list (fixed) and a test racing passkey autofill (fixed), and a repeat found the impaired project's page-load timeout too tight (Findings). The full evilution run found ten survivors in the guest-first fix of `Sync::Prioritize`, Stryker two in the tolerant apply: killed by a test, simplified away or marked with why. Long tasks now go to one sub-agent each, run one at a time, while this session runs checks and commits (they share the test database, the simulation server and the e2e ports).
 
@@ -44,15 +45,15 @@ Done before that (2026-12-09): the full evilution run without its cache has no s
 2. ~~Fold phase E (PR #645) into this branch~~: `MIN_SUPPORTED_VERSION` 3, broadcasts, topics and `deleted_items` writes gone, gone-lookups from `sync_changes`. Renumber its migration 060, which collides with this branch's.
 3. ~~Remove what only protocol 2 needed~~, on both sides: the timestamp catch-up path, the protocol version gate's old branches (`PARTIAL_EVENT_UPDATE_VERSION`, protocol 2 request shapes), idempotency keys for rows queued before mutation numbers, the upgrade simulation's protocol 2 fixtures, `deleted_items` (dropped by a migration).
 4. ~~Clean up after an older version on first start~~: its pool cache, command queue and localStorage keys, with a notice if it discards unsent changes.
-5. Coverage sweep:
+5. ~~Coverage sweep~~ (done: every ID Covered or Not met by decision):
    - property tests for the remaining Probed IDs: simulation steps for sign-out and user switch, server rejections, session expiry, a second user, fake timers (G-103 to G-110, G-115, G-601 to G-604, G-402 to G-408, G-801, G-804); fast-check model tests for G-1002 to G-1011;
    - reviewer points 1, 3 and 5 per ID in the inventory's Meets column;
    - Playwright scenario tests, ~~S-022 first~~;
    - ~~check the personal scope's checksum too~~ (G-313 says per scope; only the workspace was checked);
    - ~~the open G-320 question~~ (the simulation reached the flush-cursor fix's window too rarely; a `leaveAndCrash` step reaches it);
    - ~~put `compact_change_log.rb` under evilution~~ (and thirteen other unmapped sync files).
-6. Roadmap tidy-up.
-7. Before launch: full `mise run ci`, full Stryker and evilution runs, `mise run sync:coverage`, PR description from `git diff main...HEAD`, runbook, announcement.
+6. ~~Roadmap tidy-up~~ (286fb3eb, f2f575f3).
+7. ~~Before launch~~: full `mise run ci`, full Stryker and evilution runs, `mise run sync:coverage`, PR description from `git diff main...HEAD`, runbook, announcement.
 
 ## Decisions
 
@@ -147,6 +148,16 @@ Findings go in [findings.md](findings.md); this list only points at the ones fro
 
 - A deep link's first part held a going guest's attendance but not the guest, while saying the event had arrived whole, so the RSVP list could show an attendance without its guest until the rest came (`SYNC-G-306` property over first loads, 2026-12-09). What the event's objects refer to now comes first too.
 
+- A replayed answer could bring back a list deleted since: a device that missed the delete's message got its own create's stored answer on resend and put the list back (devices simulation, seed 1063373249, 2026-12-14). Pool processing now skips what the scope has moved past. The same day a debug `process.stderr.write` left in the socket store broke the app in a browser; ESLint now forbids `process` in app code.
+
+- After a session expired the app went on listing the previous user's objects: resetting the pool didn't bump its per-type versions, so memoized lists and the screens reading them stayed stale (history simulation, 2026-12-14, `SYNC-G-106`).
+
+- The pending list in the diagnostics snapshot only followed IndexedDB on a later re-read, so a rejected direct send or a cancelled held command stayed listed after it was gone (history simulation, 2026-12-14, `SYNC-G-806`). A command is now listed when stored and unlisted when removed.
+
+- `protocol-rack` 0.23.0 got a high advisory on 2026-12-13 (GHSA-rqf6-ghmm-r36j, connections left open on a failed body read); updated to 0.23.1.
+
+- Simulation harness, fixed 2026-12-14: a crashed start's timers and dynamic imports reached the next start's module registry (the "useAuthStore is not a function" rejections); the quiet check ignored IndexedDB work, so a step under load ended before the app had sent anything; a crash in a "together" step was settled against no edit; a closed tab's stop signal ("The tab is gone") reached vitest as an unhandled error. Three full simulation runs in a row then passed. Under extreme CPU load (ten busy loops on top of Stryker) the harness's 40 ms quiet window still isn't enough; ordinary load is fine.
+
 ## Open questions for the owner
 
 - Spec candidates found during the launch work wait in [spec-candidates.md](spec-candidates.md): a guarantee that sync never takes the user's place, a scenario for a delete on another device while this one missed a message, the Web Locks platform assumption, and how slow a first load may be on a bad network. The owner promotes them into spec.md later, with tests tagged then.
@@ -155,12 +166,11 @@ Findings go in [findings.md](findings.md); this list only points at the ones fro
 
 ## Left
 
-- Guarantees with no tagged test at all: none, confirmed by the report of 2026-12-10, except `SYNC-G-509`, `SYNC-G-1106`, `SYNC-S-014` and `SYNC-S-028`, Not met by recorded decision.
-- Optional, not needed for launch: the 28 Probed guarantees and their missing reviewer points, from the report of 2026-12-10: G-105: 2, 3; G-112: 2, 3; G-301: 4; G-307: 2; G-311: 2; G-314: 2, 3; G-406: 1–3; G-503: 2–4; G-504: 1, 3, 5; G-506: 1, 3; G-507: 2–4; G-508: 2, 3; G-510: 1, 2, 5; G-602: 2, 3; G-604: 2, 3, 5; G-702: 2, 3, 5; G-703: 2; G-801: 1, 3; G-802: 1–3; G-803: 2, 4; G-804: 3; G-805: 1, 3, 5; G-806: 1–3; G-807: 1–3; G-808: 2, 4; G-901: 1–3; G-902: 2–4; G-1012: 4. The simulation suite isn't part of `mise run ci`: run `mise run '//frontend:sim'` before `sync:coverage`, or the history simulation's point 2 for G-801, G-804 and G-805 drops out. One sub-agent per guarantee.
-- Mutation testing: the full Stryker run of 2026-12-09 (afternoon, `--force`) left 12 survivors and 2 uncovered mutants, all in code changed that day: the catch-up and arrival checks, online-only gating, naming a change, dropping a lost scope's buffered writes. Ten are killed by new or tightened tests; four are marked with why (JSON drops an undefined requestId, a message without one finds no waiter, resolving twice does nothing, a log line). The incremental rerun: 3,329 killed, none survived; its one error is a mutant (`objectPool.ts:214`) that breaks a module load before any test runs, so it is detected. The full evilution run of the afternoon (9,018 mutants) left 25 survivors, all in code changed that day: the first-load split (`Sync::Prioritize`), a split answer's request name, and the guest host lookup. Tests now kill the real ones (a field holding an id that isn't a reference, an integer focus, the request name on the real last part, a lookup missing either condition); `refers_to_any?` became a plain if/else that needs no nil or string handling. The rest are marked with why (fetch on keys always present, select and filter, flat_map and map! on strings, `private`, merge!). Its 30 timeouts are mutants that make the loop in `Prioritize.under` never end, plus the known `WRITE_CONCURRENCY = 0`: each hangs, so it is caught. A rerun of the three files confirms.
-- Mutation testing of the evening's fixes: incremental Stryker left 5 survivors and evilution on `Sync::Pull` 10, all in the new code. Tests now kill the real ones (a rename sent after a create overwriting the create's number, forgetting without telling the screens, numbering a non-temp, another client of the same user, an id that isn't a UUID); the rest went with simpler code (a dead delete, a redundant check, `to_s` on strings). Reruns: Stryker 3,342 killed, none survived; evilution's last survivors were the UUID guard's, killed since.
-- Simulation harness, fixed 2026-12-09: the transport counted every sync message as the answer to a pull, so a first load's two parts used up the next scope's count and a check could run before that scope's reset arrived (one run in five of a seed with no task lists, where only permissions differed). Only a pull's last part counts now. Likewise a delete made from the other device now waits for its poke, so a reload check doesn't compare against a state the poke was about to change. And a crash now forgets the successes its app got but never settled, as the `SYNC-G-111` decision intends; the ledger is shared across starts, so the next start's first quiet had counted them, and the resend the crash made correct as a fault (seen once the expiry steps made such crashes common). Its debug log also summarises sync messages (scope, reset, parts, each object's version and whether it has permissions) instead of their first 60 characters.
-- Simulation harness leak: a run's app keeps its timers after the run, and callbacks that lose their async context (fake-indexeddb's scheduler) fall back to the latest device. So an old app can send its client id with the next run's user signed in, and the server rightly refuses it (403 "This client belongs to another user", an unhandled rejection in the log). Killing the old transport doesn't reach that path. Harmless to results so far, but a hang there would fail a run by timeout, as one 40-run history run did once. Fix in the harness: carry the device through fake-indexeddb's callbacks, or give each run a fresh module realm.
+Nothing for launch. Optional, after it:
+
+- Promote the entries of [spec-candidates.md](spec-candidates.md) into spec.md and tag their tests.
+- The simulation harness assumes the app reacts within 40 ms of its last IndexedDB work; under extreme CPU load (ten busy loops on top of Stryker) that fails. Ordinary load, including a full Stryker run alongside, is fine.
+- History of the sweep (mutation runs, harness fixes) is in Findings and the commit log.
 
 ## Deploy runbook
 
