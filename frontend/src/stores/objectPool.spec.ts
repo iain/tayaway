@@ -2,7 +2,7 @@ import { Scope } from '@/api/scope'
 import type { ObjectType } from '@/types/pool'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { watchEffect } from 'vue'
+import { computed, watchEffect } from 'vue'
 import {
   useObjectPoolStore,
   onPoolChange,
@@ -1216,6 +1216,19 @@ describe('objectPool store', () => {
 
       expect(pool.get('event', 'evt-1')).toBeUndefined()
       expect(pool.hasPending('event', 'evt-1')).toBe(false)
+    })
+
+    it('[SYNC-G-106] [SYNC-G-305] lists nothing of what it held, and tells what read it', () => {
+      const pool = useObjectPoolStore()
+      pool.importObjects([makeEvent()], { scope: Scope.workspace('test') })
+      expect(pool.getAll('event')).toHaveLength(1)
+      const events = computed(() => pool.getAll('event'))
+      expect(events.value).toHaveLength(1)
+
+      pool.$reset()
+
+      expect(events.value).toEqual([])
+      expect(pool.getAll('event')).toEqual([])
     })
   })
 

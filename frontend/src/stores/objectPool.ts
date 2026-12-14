@@ -1188,6 +1188,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     for (const parentMap of cascadeIndex.values()) {
       parentMap.clear()
     }
+    bumpVersion(...OBJECT_TYPES)
   }
 
   return {
