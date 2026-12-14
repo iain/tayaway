@@ -12,6 +12,7 @@
 // writes lands after what was read.
 import { IDBOpenDBRequest } from 'fake-indexeddb'
 import { dumpDatabase, readStores } from './storage'
+import { workedOnStorage } from './setup'
 import type { DatabaseDump } from './storage'
 
 // A request that never succeeds or fails, as one made by a dead page
@@ -112,7 +113,10 @@ export class CrashPoints {
     const close = db.close.bind(db)
     db.transaction = ((...args: Parameters<IDBDatabase['transaction']>) => {
       this.beforeTransaction()
-      return transaction(...args)
+      workedOnStorage()
+      const begun = transaction(...args)
+      begun.addEventListener('complete', workedOnStorage)
+      return begun
     }) as IDBDatabase['transaction']
     db.close = () => {
       this.connections.delete(db)

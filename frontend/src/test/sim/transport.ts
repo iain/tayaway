@@ -9,7 +9,7 @@
 // be. A socket's events arrive in order, and a socket loses messages only
 // by breaking: dropping its next event closes it.
 import { cookiesOf, SIM_SERVER } from './server'
-import { realFetch, RealWebSocket, within } from './setup'
+import { lastStorageWork, realFetch, RealWebSocket, within } from './setup'
 import type { Device } from './setup'
 
 export type Delivery = {
@@ -165,9 +165,10 @@ export class Transport {
     }
   }
 
-  // Waits until no request is in flight and nothing has arrived for a while
-  // Always yields at least once, so the client's own IndexedDB and timer
-  // work gets to run between deliveries
+  // Waits until no request is in flight and neither has anything arrived
+  // nor has the app worked on its storage for a while. Always yields at
+  // least once, so the client's own IndexedDB and timer work gets to run
+  // between deliveries
   async quiet(): Promise<void> {
     do {
       await new Promise((resolve) => setTimeout(resolve, 5))
@@ -175,10 +176,18 @@ export class Transport {
       this.inFlight > 0 ||
       this.awaitingPull() ||
       this.awaitingPush() ||
-      Date.now() - this.lastArrival < QUIET_MS
+      Date.now() - this.lastActivity() < QUIET_MS
     )
     if (!this.dead) {
       this.ledger.settle()
+    }
+  }
+
+  private lastActivity(): number {
+    if (this.device) {
+      return Math.max(this.lastArrival, lastStorageWork(this.device))
+    } else {
+      return this.lastArrival
     }
   }
 

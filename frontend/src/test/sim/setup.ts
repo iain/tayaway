@@ -40,6 +40,7 @@ const real: Device = {
   localStorage: globalThis.localStorage,
 }
 let latest: Device = real
+let registryOwner: Device = real
 
 // The start whose code is running, or the latest
 export function currentDevice(): Device {
@@ -47,9 +48,24 @@ export function currentDevice(): Device {
 }
 
 // Code the harness calls outside any start, such as the test body, gets
-// the latest start's device
+// the latest start's device. The latest start owns the module registry,
+// which it has just reset to load its own modules
 export function startDevice(device: Device): void {
   latest = device
+  registryOwner = device
+}
+
+// When each start last began work on its storage: under load the app takes
+// a while from one IndexedDB transaction to the next, or to the request it
+// sends after them, and is not quiet meanwhile
+const storageWork = new WeakMap<Device, number>()
+
+export function workedOnStorage(): void {
+  storageWork.set(currentDevice(), Date.now())
+}
+
+export function lastStorageWork(device: Device): number {
+  return storageWork.get(device) ?? 0
 }
 
 export function within<T>(device: Device, fn: () => T): T {
@@ -73,6 +89,48 @@ function whileAlive<A extends unknown[]>(
     if (device === undefined || !ended.has(device)) {
       callback(...args)
     }
+  }
+}
+
+// Every start loads the app's modules again into the one module registry
+// of the test (vi.resetModules), but a page has its own. What a start's
+// code imports comes from the modules that start loaded: once a later
+// start owns the registry, an earlier start that lives on gets its own
+// copy back, and one that crashed gets nothing, as a dead page loads
+// nothing more. Only a module a live start never loaded comes from the
+// registry, as before.
+type ModuleRunner = {
+  cachedRequest(
+    url: string,
+    mod: { id: string },
+    ...rest: unknown[]
+  ): Promise<unknown>
+}
+const NEVER = new Promise<never>(() => {})
+const loaded = new WeakMap<Device, Map<string, Promise<unknown>>>()
+
+function modulesOf(device: Device): Map<string, Promise<unknown>> {
+  if (!loaded.has(device)) loaded.set(device, new Map())
+  return loaded.get(device)!
+}
+
+const runner = (
+  globalThis as unknown as { __vitest_mocker__: { moduleRunner: ModuleRunner } }
+).__vitest_mocker__.moduleRunner
+const cachedRequest = runner.cachedRequest.bind(runner)
+runner.cachedRequest = (url, mod, ...rest) => {
+  const device = running.getStore() ?? latest
+  const own = modulesOf(device).get(mod.id)
+  if (ended.has(device)) {
+    return NEVER
+  } else if (device !== registryOwner && own) {
+    return own
+  } else {
+    const exports = cachedRequest(url, mod, ...rest)
+    if (device === registryOwner) {
+      modulesOf(device).set(mod.id, exports)
+    }
+    return exports
   }
 }
 

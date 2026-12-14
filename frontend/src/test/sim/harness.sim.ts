@@ -66,4 +66,64 @@ describe('the sync simulation harness', () => {
 
     expect(fired).toEqual(['live start'])
   })
+
+  // A page loads its modules for itself: a start's code, crashed or not,
+  // must not load the modules of the start that came after it
+  it('gives a crashed start no module once it died', async () => {
+    const { user } = await signUp()
+    const client = await SimClient.start(user)
+    let resume!: () => void
+    const resumed = new Promise<void>((resolve) => {
+      resume = resolve
+    })
+    const imported = client.run(async () => {
+      await resumed
+      await import('@/stores/auth')
+      return 'loaded'
+    })
+
+    await client.crash()
+    resume()
+
+    expect(await Promise.race([imported, idle(100)])).toBe('never')
+  })
+
+  it("gives a start that lives on its own modules, not a later start's", async () => {
+    const { user } = await signUp()
+    const first = await SimClient.start(user)
+    await SimClient.start(user)
+
+    const pool = await first.run(async () => {
+      const { useObjectPoolStore } = await import('@/stores/objectPool')
+      return useObjectPoolStore()
+    })
+
+    expect(pool).toBe(first.app.pool)
+  })
+
+  // Under load the app takes a while between one step of its work and the
+  // next; it is not quiet while it is still at work on its storage
+  it('is not quiet while the app works on its storage before it sends', async () => {
+    const { user } = await signUp()
+    const client = await SimClient.start(user)
+    void client.run(async () => {
+      const { getPendingCommands } = await import('@/api/commandDb')
+      await getPendingCommands()
+      await idle(20)
+      await getPendingCommands()
+      await idle(20)
+      await fetch('/api/auth/me')
+    })
+
+    await client.transport.quiet()
+
+    expect(client.transport.pending.map((delivery) => delivery.label)).toEqual([
+      'GET /api/auth/me',
+    ])
+  })
 })
+
+async function idle(ms: number): Promise<'never'> {
+  await new Promise((resolve) => setTimeout(resolve, ms))
+  return 'never'
+}

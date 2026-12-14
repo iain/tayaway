@@ -268,19 +268,38 @@ export async function run(
   step: Step
 ): Promise<void> {
   if (step.kind === 'together') {
-    const begun: Begun[] = []
+    let begun: Begun[] = []
     for (const one of step.steps) {
+      const client = clients[one.on]
+      // A crash that struck since cut short the edits begun on it before
+      if (client.struck) {
+        await finish(client, one.on, editsOn(begun, client), workspaceId)
+        begun = begun.filter((earlier) => earlier.client !== client)
+      }
       begun.push(await begin(clients, model, workspaceId, one))
     }
-    for (const one of begun) {
-      await finish(one, workspaceId)
+    for (const client of new Set(begun.map((one) => one.client))) {
+      const on = clients.indexOf(client)
+      await finish(client, on, editsOn(begun, client), workspaceId)
     }
   } else {
-    await finish(await begin(clients, model, workspaceId, step), workspaceId)
+    const { client, on, edit } = await begin(clients, model, workspaceId, step)
+    await finish(
+      client,
+      on,
+      editsOn([{ client, on, edit }], client),
+      workspaceId
+    )
   }
 }
 
 type Begun = { client: SimClient; on: number; edit: Edit | null }
+
+function editsOn(begun: Begun[], client: SimClient): Edit[] {
+  return begun
+    .filter((one) => one.client === client)
+    .flatMap((one) => (one.edit ? [one.edit] : []))
+}
 
 async function begin(
   clients: SimClient[],
@@ -315,30 +334,37 @@ async function begin(
   return { client, on: step.on, edit }
 }
 
-// Waits for the client to go quiet and show the step's edit, and takes the
-// edit in, as far as a crash that struck lets it
+// Waits for the client to go quiet and show the edits begun on it, and
+// takes them in, as far as a crash that struck lets it: a crash cuts short
+// every edit begun on the client before it struck, whichever step it
+// struck in
 async function finish(
-  { client, on, edit }: Begun,
+  client: SimClient,
+  on: number,
+  edits: Edit[],
   workspaceId: string
 ): Promise<void> {
   await client.transport.quiet()
-  if (edit) {
-    const shown = edit
-    await until(
-      () =>
-        client.struck ||
-        shown.shownIn(listsIn(client.app.pool.getAll('taskList'), workspaceId))
-    )
-  }
+  await until(
+    () =>
+      client.struck ||
+      edits.every((edit) =>
+        edit.shownIn(listsIn(client.app.pool.getAll('taskList'), workspaceId))
+      )
+  )
   if (client.struck) {
     debug(`crash struck on ${on}`)
     const strike = await client.finishCrash()
-    const shownThen = edit?.shownIn(listsIn(strike.shown, workspaceId))
-    if (shownThen || edit?.carriedBy(strike.commands)) {
-      edit!.accept()
+    for (const edit of edits) {
+      const shownThen = edit.shownIn(listsIn(strike.shown, workspaceId))
+      if (shownThen || edit.carriedBy(strike.commands)) {
+        edit.accept()
+      }
     }
   } else {
-    edit?.accept()
+    for (const edit of edits) {
+      edit.accept()
+    }
   }
 }
 

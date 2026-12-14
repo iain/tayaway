@@ -20,6 +20,15 @@ const config = mergeConfig(
       // Each start of a simulated client loads its own pinia, so a crashed
       // start's code can't reach the active pinia of the one replacing it
       server: { deps: { inline: ['pinia'] } },
+      // A closed tab's code stops in a browser; the simulation stops it at
+      // its next IndexedDB transaction by throwing (see crashPoints.ts),
+      // and what that leaves unhandled no page could see
+      onUnhandledError(error) {
+        return !(
+          error.name === 'InvalidStateError' &&
+          error.message === 'The tab is gone'
+        )
+      },
     },
   })
 )

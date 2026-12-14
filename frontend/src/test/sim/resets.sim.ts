@@ -101,6 +101,24 @@ function idOfCreate(client: SimClient, name: string): string {
   return drawn
 }
 
+// How long the app may take to show a tap: it shows one once it has stored
+// its command, which under load takes a while
+const TAP_SHOWN_MS = 1_000
+
+function listShown(client: SimClient, id: string): PoolTaskList | undefined {
+  const lists = client.app.pool.getAll('taskList') as PoolTaskList[]
+  return lists.find((list) => list.id === id)
+}
+
+// Waits until the tap shows, or long enough that it never will (an edit of
+// a list the app no longer has)
+async function taken(shown: () => boolean): Promise<void> {
+  const started = Date.now()
+  while (!shown() && Date.now() - started < TAP_SHOWN_MS) {
+    await new Promise((resolve) => setTimeout(resolve, 5))
+  }
+}
+
 async function step(
   client: SimClient,
   user: SimUser,
@@ -109,13 +127,16 @@ async function step(
 ): Promise<void> {
   const app = client.app
   if (current.kind === 'create') {
-    created.push(idOfCreate(client, current.name))
+    const id = idOfCreate(client, current.name)
+    created.push(id)
+    await taken(() => listShown(client, id) !== undefined)
   } else if (current.kind === 'rename') {
     const id = picked(created, current.pick)
     if (id) {
       client.run(() => {
         app.taskLists.updateTaskList(id, current.name).catch(() => {})
       })
+      await taken(() => listShown(client, id)?.name === current.name)
     }
   } else if (current.kind === 'delete') {
     const id = picked(created, current.pick)
@@ -123,6 +144,7 @@ async function step(
       client.run(() => {
         app.taskLists.deleteTaskList(id).catch(() => {})
       })
+      await taken(() => listShown(client, id) === undefined)
     }
   } else if (current.kind === 'deleteElsewhere') {
     const id = picked(created, current.pick)
