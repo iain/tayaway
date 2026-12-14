@@ -40,8 +40,11 @@ async function freshStores(): Promise<void> {
 
 describe('[SYNC-G-806] loading a diagnostic snapshot into a test harness', () => {
   beforeEach(async () => {
+    // Another tab sends, so a loaded queue stays as reported: a drain
+    // would change it under the assertion, and one left running would
+    // number its commands into the next run's fresh stores
     setTabCoordinatorForTests({
-      isSender: () => true,
+      isSender: () => false,
       post: () => {},
       onMessage: () => {},
       onBecomeSender: () => {},
@@ -118,7 +121,8 @@ describe('[SYNC-G-806] loading a diagnostic snapshot into a test harness', () =>
       roundTripMs: fc.option(fc.nat({ max: 10_000 }), { nil: null }),
       hasSynced: fc.boolean(),
       storageAtRisk: fc.boolean(),
-      clientId: idArb,
+      // As crypto.randomUUID makes them
+      clientId: fc.uuid({ version: 4 }),
       cursors: fc.dictionary(
         idArb.map((id) => `workspace:${id}`),
         fc.string({ minLength: 1 }),
