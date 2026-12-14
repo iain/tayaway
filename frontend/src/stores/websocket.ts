@@ -264,6 +264,9 @@ export const useWebSocketStore = defineStore('websocket', () => {
   // back whole and replaces the local copy
   function rebuildFromServer(): void {
     cursors.clear()
+    // Caught up again once each rebuild has arrived whole (SYNC-G-801)
+    // Stryker disable next-line ArrayDeclaration: no scope has that name
+    caughtUpScopes.value = []
     pullFollowedScopes()
   }
 

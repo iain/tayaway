@@ -1544,6 +1544,23 @@ describe('useWebSocketStore — pulling scopes', () => {
     ])
   })
 
+  // A rebuild arrives as a first load, in parts; until the last, what the
+  // pool holds is part of the data set
+  it('[SYNC-G-801] [SYNC-G-804] counts a rebuilt scope caught up only once all of it has arrived', async () => {
+    await store.connect()
+    authenticate()
+    receive(syncMessage({ to: 'c1' }))
+    expect(store.caughtUpScopes).toContain('workspace:ws-1')
+
+    store.rebuildFromServer()
+    expect(store.caughtUpScopes).not.toContain('workspace:ws-1')
+    receive(syncMessage({ to: null, complete: false }))
+    expect(store.caughtUpScopes).not.toContain('workspace:ws-1')
+
+    receive(syncMessage({ reset: false, to: 'c2' }))
+    expect(store.caughtUpScopes).toContain('workspace:ws-1')
+  })
+
   describe('one message', () => {
     async function followed() {
       await store.connect()
@@ -2428,6 +2445,26 @@ describe('useWebSocketStore — pulling scopes', () => {
     expect(console.warn).toHaveBeenCalledWith(
       '[WebSocket] Invalid JSON received'
     )
+  })
+
+  // A newer server may send kinds this build has never heard of
+  it('[SYNC-G-802] ignores a message kind it does not know, and syncs on', async () => {
+    await store.connect()
+    authenticate()
+
+    receive({ type: 'hologram', scope: 'workspace:ws-1', objects: [{}] })
+    receive(
+      syncMessage({
+        to: 'cursor-after',
+        objects: [makeEvent({ name: 'After' })],
+      })
+    )
+
+    expect(reporter.reportSyncEvent).not.toHaveBeenCalledWith(
+      'unhandled',
+      expect.anything()
+    )
+    expect(useObjectPoolStore().get('event', 'evt-1')?.name).toBe('After')
   })
 
   it('logs an error the server sends', async () => {
