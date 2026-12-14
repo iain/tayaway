@@ -196,9 +196,9 @@ function confirmOptimistic(
 ): void {
   const pool = useObjectPoolStore()
   for (const ref of optimisticRefs(optimistic)) {
-    // Stryker disable next-line ConditionalExpression: other refs carry no pending id, and removePending ignores a missing one
+    // Stryker disable next-line ConditionalExpression: other refs carry no pending id, and confirmPending ignores a missing one
     if (ref.kind === 'update') {
-      pool.removePending(ref.pendingId)
+      pool.confirmPending(ref.pendingId)
     }
   }
 }

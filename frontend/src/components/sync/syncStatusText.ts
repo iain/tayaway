@@ -1,4 +1,4 @@
-import type { ConnectionQuality } from '@/stores/syncStatus'
+import type { ConnectionQuality, SyncDiagnostics } from '@/stores/syncStatus'
 
 // The words the sync status panel uses for what it shows
 
@@ -54,6 +54,6 @@ export function progressText(progress: {
 
 // What the user copies into a bug report (SYNC-G-1105): readable, and only
 // what the diagnostics hold, never the content of a change
-export function diagnosticsText(diagnostics: Record<string, unknown>): string {
+export function diagnosticsText(diagnostics: SyncDiagnostics): string {
   return JSON.stringify(diagnostics, null, 2)
 }

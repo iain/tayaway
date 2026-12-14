@@ -209,6 +209,36 @@ describe('objectPool store', () => {
       expect(pool.get('event', 'evt-1')?.name).toBe('Optimistic')
     })
 
+    it('[SYNC-G-806] counts a correction when a confirmed change shows the server value instead of the one shown', () => {
+      const pool = useObjectPoolStore()
+      pool.importObjects([makeEvent({ name: 'Before' })], {
+        scope: Scope.workspace('test'),
+      })
+      const trimmed = pool.addPending('event', 'evt-1', { name: ' Mine ' })
+      const kept = pool.addPending('event', 'evt-1', { name: 'Mine' })
+      pool.importObjects(
+        [makeEvent({ name: 'Mine', updatedAt: '2099-01-01T00:00:00.000Z' })],
+        { scope: Scope.workspace('test') }
+      )
+
+      pool.confirmPending(trimmed)
+      expect(pool.corrections).toBe(0)
+      pool.confirmPending(kept)
+      expect(pool.corrections).toBe(0)
+
+      const corrected = pool.addPending('event', 'evt-1', { name: ' Again ' })
+      pool.importObjects(
+        [makeEvent({ name: 'Again', updatedAt: '2099-01-02T00:00:00.000Z' })],
+        { scope: Scope.workspace('test') }
+      )
+      pool.confirmPending(corrected)
+
+      expect(pool.hasPending('event', 'evt-1')).toBe(false)
+      expect(pool.corrections).toBe(1)
+      pool.confirmPending(corrected)
+      expect(pool.corrections).toBe(1)
+    })
+
     it('[SYNC-G-402] preserves pending updates when they are newer than server object', () => {
       const pool = useObjectPoolStore()
       const event = makeEvent({ updatedAt: '2026-01-01T00:00:00.000Z' })

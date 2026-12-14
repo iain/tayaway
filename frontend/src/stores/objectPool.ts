@@ -657,6 +657,27 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     bumpVersion(key.split(':')[0] as ObjectType)
   }
 
+  // How often a confirmed change left the object showing the server's
+  // value instead of the one the user saw, for diagnostics (SYNC-G-806)
+  const corrections = ref(0)
+
+  // The command behind an overlay was confirmed, so the server's state
+  // includes it: drop the overlay, and count a correction when that changes
+  // what the user sees (a later overlay of the same field hides it)
+  function confirmPending(pendingId: string): void {
+    const key = pendingIdToKey.get(pendingId)
+    if (!key) return
+
+    const separator = key.indexOf(':')
+    const type = key.slice(0, separator) as ObjectType
+    const id = key.slice(separator + 1)
+    const shown = JSON.stringify(get(type, id))
+    removePending(pendingId)
+    if (JSON.stringify(get(type, id)) !== shown) {
+      corrections.value++
+    }
+  }
+
   // The server's copies of a scope's objects, without local changes or
   // unconfirmed creates: what a checksum of the scope should match
   function serverObjectsIn(scope: Scope): PoolObject[] {
@@ -1152,6 +1173,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     objectScopes.clear()
     scopeToIds.clear()
     pendingDestroyIds.clear()
+    corrections.value = 0
     for (const parentMap of cascadeIndex.values()) {
       parentMap.clear()
     }
@@ -1163,6 +1185,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     pendingUpdates,
     typeVersions,
     stats,
+    corrections,
 
     // Methods
     getVersion,
@@ -1175,6 +1198,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     addPending,
     newPendingId,
     removePending,
+    confirmPending,
     retainPending,
     isKnownType,
     isTemp,

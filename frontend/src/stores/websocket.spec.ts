@@ -1418,6 +1418,21 @@ describe('useWebSocketStore — pulling scopes', () => {
     expect(store.possiblyStale).toBe(false)
   })
 
+  it('[SYNC-G-806] counts each overwrite report it receives once', async () => {
+    await store.connect()
+    authenticate()
+    const overwritten = makeNotification({
+      id: 'n-over',
+      kind: 'change_overwritten',
+    })
+    const other = makeNotification({ id: 'n-other' })
+
+    receive(syncMessage({ scope: 'user:u1', objects: [overwritten, other] }))
+    receive(syncMessage({ scope: 'user:u1', to: 'c2', objects: [overwritten] }))
+
+    expect(store.overwrites).toBe(1)
+  })
+
   it('puts its own scope in the personal part of the pool', async () => {
     await store.connect()
     authenticate()
@@ -3006,6 +3021,69 @@ describe('useWebSocketStore — pong timeout', () => {
     await vi.advanceTimersByTimeAsync(8_000)
 
     expect(closeSpy).not.toHaveBeenCalled()
+  })
+
+  it('[SYNC-G-806] keeps a history of recent connects, disconnects and stalls, with times and causes', async () => {
+    vi.setSystemTime(1_000)
+    const { useWebSocketStore } = await import('./websocket')
+    const store = useWebSocketStore()
+    const authenticate = () =>
+      lastSocket.onmessage!({
+        data: JSON.stringify({
+          type: 'authenticated',
+          userId: 'u1',
+          workspaceIds: ['ws-1'],
+        }),
+      } as MessageEvent)
+    await store.connect()
+    authenticate()
+    await vi.advanceTimersByTimeAsync(15_000)
+    authenticate()
+    lastSocket.onclose!({ code: 1006, reason: '' } as CloseEvent)
+
+    expect(store.connectionHistory).toEqual([
+      { at: 1_000, event: 'connecting', cause: 'connect' },
+      { at: 1_000, event: 'connected', cause: 'authenticated' },
+      { at: 16_000, event: 'stalled', cause: 'no pong' },
+      { at: 16_000, event: 'connecting', cause: 'connect' },
+      { at: 16_000, event: 'connected', cause: 'authenticated' },
+      { at: 16_000, event: 'disconnected', cause: 'closed 1006' },
+    ])
+  })
+
+  it('[SYNC-G-806] records why a connection ended: an error, going offline, no ticket', async () => {
+    const { rawApi } = await import('@/api/client')
+    const { useWebSocketStore } = await import('./websocket')
+    const store = useWebSocketStore()
+    await store.connect()
+    lastSocket.onerror!(new Event('error'))
+    await store.connect()
+    window.dispatchEvent(new Event('offline'))
+    vi.mocked(rawApi.post).mockRejectedValueOnce(new Error('Network error'))
+    await store.connect()
+
+    expect(
+      store.connectionHistory
+        .filter((e) => e.event === 'disconnected')
+        .map((e) => e.cause)
+    ).toEqual(['error', 'offline', 'no ticket'])
+  })
+
+  it('[SYNC-G-806] keeps only the most recent connection events', async () => {
+    const { useWebSocketStore } = await import('./websocket')
+    const store = useWebSocketStore()
+    for (let i = 0; i < 60; i++) {
+      await store.connect()
+      lastSocket.onclose!({ code: 4000 + i, reason: '' } as CloseEvent)
+    }
+
+    expect(store.connectionHistory).toHaveLength(50)
+    expect(store.connectionHistory.at(-1)).toMatchObject({
+      event: 'disconnected',
+      cause: 'closed 4059',
+    })
+    store.$reset()
+    expect(store.connectionHistory).toEqual([])
   })
 })
 

@@ -1,7 +1,8 @@
 import { computed, ref, watch, watchEffect } from 'vue'
 import { defineStore } from 'pinia'
-import { useWebSocketStore } from './websocket'
-import { useCommandQueueStore } from './commandQueue'
+import { useWebSocketStore, type ConnectionEvent } from './websocket'
+import { useCommandQueueStore, type PendingSummary } from './commandQueue'
+import type { Rejection } from '@/api/commandDb'
 import { useObjectPoolStore } from './objectPool'
 import type { ObjectType } from '@/types/pool'
 import { Scope } from '@/api/scope'
@@ -14,6 +15,34 @@ import { PROTOCOL_VERSION } from '@/api/protocolVersion'
 // connection hold.
 
 export type ConnectionQuality = 'connected' | 'degraded' | 'offline'
+
+// SYNC-G-806: what a bug report carries; src/test/loadDiagnostics.ts loads
+// one into a test harness
+export interface SyncDiagnostics {
+  generatedAt: string
+  protocolVersion: number
+  gitSha: string | null
+  connection: ConnectionQuality
+  lastContactAt: number | null
+  roundTripMs: number | null
+  hasSynced: boolean
+  possiblyStale: boolean
+  storageAtRisk: boolean
+  clientId: string | null
+  cursors: Record<string, string>
+  pending: Pick<
+    PendingSummary,
+    'id' | 'method' | 'path' | 'state' | 'attempts' | 'stuck' | 'mutationId'
+  >[]
+  awaitingConfirmation: number
+  rejections: Pick<
+    Rejection,
+    'id' | 'method' | 'path' | 'reason' | 'rejectedAt' | 'mutationId'
+  >[]
+  problems: { scope: string; objectType: string; id: string; error: string }[]
+  connectionHistory: ConnectionEvent[]
+  counts: { corrections: number; overwrites: number; rejections: number }
+}
 
 // OQ-12: degraded when acknowledgements are slow; back to connected only
 // after a hold period, doubling on each flap up to a maximum
@@ -198,7 +227,7 @@ export const useSyncStatusStore = defineStore('syncStatus', () => {
 
   // SYNC-G-806: a snapshot of sync state for a bug report (SYNC-G-1105).
   // Ids, paths and states only: never the content of a change.
-  function diagnostics(): Record<string, unknown> {
+  function diagnostics(): SyncDiagnostics {
     return {
       generatedAt: new Date().toISOString(),
       protocolVersion: PROTOCOL_VERSION,
@@ -232,6 +261,14 @@ export const useSyncStatusStore = defineStore('syncStatus', () => {
         mutationId: r.mutationId,
       })),
       problems: socket.syncProblems,
+      connectionHistory: socket.connectionHistory,
+      // Corrections and overwrites since the app started; rejections the
+      // user hasn't acknowledged yet
+      counts: {
+        corrections: useObjectPoolStore().corrections,
+        overwrites: socket.overwrites,
+        rejections: queue.rejections.length,
+      },
     }
   }
 

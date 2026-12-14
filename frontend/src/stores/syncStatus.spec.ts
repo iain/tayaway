@@ -19,6 +19,8 @@ const ws = vi.hoisted(() => ({
   gitSha: 'abc123' as string | null,
   userId: 'me' as string | null,
   changedBy: {} as Record<string, { userId: string; at: number }>,
+  connectionHistory: [] as { at: number; event: string; cause: string }[],
+  overwrites: 0,
 }))
 const queue = vi.hoisted(() => ({
   pendingCount: 0,
@@ -32,6 +34,7 @@ const queue = vi.hoisted(() => ({
 const pool = vi.hoisted(() => ({
   hasPending: vi.fn(() => false),
   isTemp: vi.fn(() => false),
+  corrections: 0,
 }))
 
 vi.mock('./websocket', async () => {
@@ -485,6 +488,26 @@ describe('syncStatus store', () => {
         { maxLength: 3 }
       ),
       clientId: fc.option(idArb, { nil: null }),
+      connectionHistory: fc.array(
+        fc.record({
+          at: fc.nat(),
+          event: fc.constantFrom(
+            'connecting',
+            'connected',
+            'disconnected',
+            'stalled'
+          ),
+          cause: fc.constantFrom(
+            'connect',
+            'authenticated',
+            'closed 1006',
+            'no pong'
+          ),
+        }),
+        { maxLength: 5 }
+      ),
+      corrections: fc.nat({ max: 50 }),
+      overwrites: fc.nat({ max: 50 }),
     })
 
     it('[SYNC-G-806 property] traces every queued, rejected and unapplied change and every cursor, without what the user typed', () => {
@@ -499,6 +522,9 @@ describe('syncStatus store', () => {
           socket.syncProblems = state.problems
           socket.cursorEntries.mockReturnValueOnce(state.cursors)
           socket.getClientId.mockReturnValueOnce(state.clientId)
+          socket.connectionHistory = state.connectionHistory
+          socket.overwrites = state.overwrites
+          pool.corrections = state.corrections
 
           const snapshot = useSyncStatusStore().diagnostics()
 
@@ -527,6 +553,12 @@ describe('syncStatus store', () => {
           expect(snapshot.cursors).toEqual(Object.fromEntries(state.cursors))
           expect(snapshot.problems).toEqual(state.problems)
           expect(snapshot.clientId).toBe(state.clientId)
+          expect(snapshot.connectionHistory).toEqual(state.connectionHistory)
+          expect(snapshot.counts).toEqual({
+            corrections: state.corrections,
+            overwrites: state.overwrites,
+            rejections: state.rejections.length,
+          })
           expect(JSON.stringify(snapshot)).not.toContain(SECRET)
         })
       )

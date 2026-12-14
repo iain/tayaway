@@ -2896,6 +2896,27 @@ describe('commandQueue store — confirmation by tag', () => {
     expect(pool.hasPending('event', 'evt-1')).toBe(false)
   })
 
+  it('[SYNC-G-806] counts a correction when the confirmed state differs from what the change showed', async () => {
+    const { pool, mutationId } = await renameConfirmedBy(['workspace:ws-1'])
+    pool.importObjects(
+      [
+        makeEvent({
+          name: 'Renamed by someone',
+          updatedAt: '2099-01-01T00:00:00.000Z',
+        }),
+      ],
+      { scope: Scope.workspace('ws-1') }
+    )
+
+    emitSyncApplied({
+      scope: 'workspace:ws-1',
+      confirmedMutations: [mutationId],
+      reset: false,
+    })
+
+    expect(pool.corrections).toBe(1)
+  })
+
   it('[SYNC-G-403] is not confirmed by a message that does not include it', async () => {
     const { pool } = await renameConfirmedBy(['workspace:ws-1'])
 

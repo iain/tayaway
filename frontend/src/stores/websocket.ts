@@ -62,6 +62,14 @@ interface ServerMessage {
   message?: string
 }
 
+export interface ConnectionEvent {
+  at: number
+  event: 'connecting' | 'connected' | 'disconnected' | 'stalled'
+  cause: string
+}
+
+const CONNECTION_HISTORY_LIMIT = 50
+
 // Stryker disable next-line StringLiteral: the id only names the store in devtools
 export const useWebSocketStore = defineStore('websocket', () => {
   const state = ref<ConnectionState>('disconnected')
@@ -79,6 +87,21 @@ export const useWebSocketStore = defineStore('websocket', () => {
   // (SYNC-G-1004); per device, not persisted
   const changedBy = ref<Record<string, { userId: string; at: number }>>({})
   const hasCachedData = ref(false)
+  // Recent connection events with their causes, for diagnostics
+  // (SYNC-G-806); the most recent CONNECTION_HISTORY_LIMIT, not persisted
+  const connectionHistory = ref<ConnectionEvent[]>([])
+  // Overwrite reports (SYNC-G-504) received, for diagnostics
+  const overwrites = ref(0)
+
+  function recordConnection(
+    event: ConnectionEvent['event'],
+    cause: string
+  ): void {
+    connectionHistory.value = [
+      ...connectionHistory.value,
+      { at: Date.now(), event, cause },
+    ].slice(-CONNECTION_HISTORY_LIMIT)
+  }
   // Set to true when ticket fetch fails so the loading screen exits and the
   // connection badge becomes visible even before a first successful sync.
   const connectionFailed = ref(false)
@@ -386,6 +409,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     if (state.value !== 'disconnected') return
 
     state.value = 'connecting'
+    recordConnection('connecting', 'connect')
     connectionFailed.value = false
 
     // Register online + visibility listeners for this connection attempt.
@@ -416,6 +440,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
         console.warn(
           `[WebSocket] Closed — code: ${event.code}, reason: ${event.reason || '(none)'}, reconnect attempt: ${reconnectAttempts + 1}`
         )
+        recordConnection('disconnected', `closed ${event.code}`)
         cleanup()
         scheduleReconnect()
       }
@@ -425,9 +450,11 @@ export const useWebSocketStore = defineStore('websocket', () => {
         // Reset state so the close handler (or reconnect logic) can proceed.
         // Without this, a socket error without a close event leaves state stuck.
         state.value = 'disconnected'
+        recordConnection('disconnected', 'error')
       }
     } catch (e) {
       state.value = 'disconnected'
+      recordConnection('disconnected', 'no ticket')
       // 401 from ws-ticket means session expired — the API client
       // triggers handleSessionExpired, so just bail out here
       if ((e as { status?: unknown } | null | undefined)?.status === 401) {
@@ -546,6 +573,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
 
   function handleAuthenticated(message: AuthenticatedMessage): void {
     state.value = 'authenticated'
+    recordConnection('connected', 'authenticated')
     reconnectAttempts = 0
     caughtUpScopes.value = []
     gitSha.value = null
@@ -650,6 +678,12 @@ export const useWebSocketStore = defineStore('websocket', () => {
     if (message.reset) {
       clearProblems(message.scope)
     }
+    overwrites.value += message.objects.filter(
+      (o) =>
+        o.objectType === 'notification' &&
+        (o as { kind?: unknown }).kind === 'change_overwritten' &&
+        pool.getServer('notification', o.id) === undefined
+    ).length
     const known = message.objects.filter((o) => {
       if (pool.isKnownType(o.objectType)) return true
       recordProblem(message.scope, o, 'unknown object type')
@@ -842,6 +876,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
         '[WebSocket] Pong timeout — connection looks half-open, reconnecting'
       )
       pongTimeout = undefined
+      recordConnection('stalled', 'no pong')
       reconnect()
     }, PONG_TIMEOUT_MS)
   }
@@ -913,6 +948,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
   // The `online` event (or the backoff) brings it back.
   const onOffline = (): void => {
     if (socket) {
+      recordConnection('disconnected', 'offline')
       closeQuietly()
       cleanup()
       scheduleReconnect()
@@ -1001,6 +1037,8 @@ export const useWebSocketStore = defineStore('websocket', () => {
     fullSyncTimestamps.clear()
     cursors.clear()
     syncProblems.value = []
+    connectionHistory.value = []
+    overwrites.value = 0
     changedBy.value = {}
     incomplete.value = {}
     // Stryker disable next-line ArrayDeclaration: no scope has that name
@@ -1030,6 +1068,8 @@ export const useWebSocketStore = defineStore('websocket', () => {
     restoreFullSyncTimestamp,
     syncProblems,
     possiblyStale,
+    connectionHistory,
+    overwrites,
     caughtUpScopes,
     catchUp,
     lastContactAt,
