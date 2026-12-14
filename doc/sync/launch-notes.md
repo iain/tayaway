@@ -1,6 +1,20 @@
 # Sync Engine v2: launch notes
 
-The running log for taking Sync Engine v2 (branch `docs/sync-engine-spec`, PR #644, with phase E from PR #645) to a version that can be announced and launched. Any session should be able to resume from this file alone: read **Now**, then **Plan**.
+The running log for taking Sync Engine v2 (branch `docs/sync-engine-spec`, PR #644, with phase E from PR #645) to a version that can be announced and launched. Any session should be able to resume from this file alone: read **Goal**, then **Now**.
+
+## Goal
+
+Bring Sync Engine v2 to a version the owner can announce and launch, then stop. Work from spec.md, inventory.md, findings.md, roadmap.md and this file; fix every problem found, at the root, rather than working around old clients (see Launch shape). Don't stop to ask the owner: decide as a careful senior engineer would and record the call under Decisions with its alternatives. Only merging, pushing to `main`, deploying and anything outside this repo (the infra repo, production data, secrets) wait for the owner, under Needs the owner.
+
+**Done when all of these hold:**
+- `mise run sync:coverage` shows every guarantee and scenario Covered, except those Not met by a recorded decision. Probed (tests, but not every point of its bar) doesn't count: since 2026-12-10 the criterion is read strictly.
+- Full `mise run ci` is green, and full Stryker and evilution runs leave no unexplained survivors.
+- The PR description is up to date.
+- This file ends with a deploy runbook (maintenance mode, migrations, cache and queue reset, forced full sync, rollback), a short announcement draft for users, and the Needs the owner list.
+
+**Rules:** Conventional Commits, no attribution trailers. Push to `docs/sync-engine-spec` freely; never push to `main`; never amend or force-push pushed commits. TDD, and prove each new test can fail by breaking the code by hand and restoring it from a backup copy. Test output goes to a scratchpad file, never piped into `tail`, `head` or `grep`; runs over two minutes go in the background. Before committing frontend changes: the full frontend suite, `aube exec vue-tsc -b` and `mise run lint`. `export LANG=en_US.UTF-8` for backend runs. Inventory statuses: Believed met, Not met or Unknown only. Code style per CLAUDE.md. Keep this file current and commit it with the work.
+
+**How the work runs (owner's preferences, 2026-12-09 and 2026-12-14):** the session coordinates (checks, commits, pushes, this file) and gives each self-contained task to one sub-agent at a time; they share the test database, the simulation server and the e2e ports. Sub-agents use Sonnet for routine work and Opus for root-cause debugging and design calls. Output stays compact: verdicts and failure lines only.
 
 ## Launch shape
 
@@ -8,7 +22,15 @@ Nothing of this PR has been deployed. It ships as one deploy: maintenance mode, 
 
 ## Now
 
-Ready for the owner. State on 2026-12-10, early morning: full `mise run ci` green (2,381 backend examples, 1,941 frontend tests, 331 e2e, no flakes); full Stryker (3,327 killed, 92 timed out, none survived) and full evilution without its cache (7,451 killed, 6 timed out, 1,734 marked equivalent, none survived); `sync:coverage`: 96 Covered, 28 Probed, 4 Not met by decision, no errors, and no ID without tests. The PR description is current. What remains is the owner's (Needs the owner), plus the optional Probed points under Left.
+Not ready yet. State on 2026-12-14: the 28 Probed guarantees went to sub-agents in six groups, all committed and pushed; about twenty product bugs found on the way are fixed (Findings, and the commit log since 2026-12-10). Operators can reset the clients of one protocol version (`SYNC-G-805`, migration 067); the diagnostic snapshot has connection history and counts and loads into a test harness (`SYNC-G-806`). Migrations 066 and 067 are additive; the runbook covers 055 to 067.
+
+On now: a deleted list coming back on a device that missed a message, found by the devices simulation (seed 1063373249; spec-candidates.md). A fix is uncommitted in the working tree, in the command queue, the socket store and pool processing, and is being checked with 40 simulation histories.
+
+Next, in order:
+1. Review and commit that fix.
+2. Full `mise run ci`, the simulation suite (`mise run '//frontend:sim'`), full Stryker (`cd frontend && aube exec stryker run --force`) and full evilution (`mise run '//backend:mutation' -- --no-incremental`); survivors to Sonnet sub-agents.
+3. `mise run sync:coverage`: every ID Covered except the four Not met by decision.
+4. This section, Left and the PR description with the final numbers.
 
 Done since (2026-12-10, night): the two flakes of the first full CI run were a real focus bug in the task list (fixed) and a test racing passkey autofill (fixed), and a repeat found the impaired project's page-load timeout too tight (Findings). The full evilution run found ten survivors in the guest-first fix of `Sync::Prioritize`, Stryker two in the tolerant apply: killed by a test, simplified away or marked with why. Long tasks now go to one sub-agent each, run one at a time, while this session runs checks and commits (they share the test database, the simulation server and the e2e ports).
 
