@@ -36,6 +36,137 @@ RSpec.describe Sync::ForceReset do
     expect(cursors.map { |scope, cursor| reset?(scope, cursor) }).to eq([true, true])
   end
 
+  describe "by client version" do
+    let(:old_client) { SecureRandom.uuid }
+    let(:new_client) { SecureRandom.uuid }
+    let(:own) { "user:#{user[:id]}" }
+    let(:shared) { "workspace:#{workspace[:id]}" }
+
+    before do
+      Sync::ClientVersion.record(client_id: old_client, user_id: user[:id], protocol_version: 3)
+      Sync::ClientVersion.record(client_id: new_client, user_id: user[:id], protocol_version: 4)
+    end
+
+    def pull(scope, cursor, client)
+      Sync::Pull.call(scope: scope, cursor: cursor, user_id: user[:id], client_id: client, verify: false,
+                      now: Time.now
+      ).value!
+    end
+
+    it "[SYNC-G-805] makes the clients on one version reset, in every scope they sync, and no others" do
+      cursors = [own, shared].product([old_client, new_client]).to_h do |scope, client|
+        [[scope, client], pull(scope, nil, client)[:to]]
+      end
+
+      expect(described_class.protocol(3)).to eq([old_client])
+      resets = cursors.to_h { |(scope, client), cursor| [[scope, client], pull(scope, cursor, client)[:reset]] }
+      expect(resets).to eq([[[own, old_client], true], [[own, new_client], false],
+                            [[shared, old_client], true], [[shared, new_client], false]].to_h
+                          )
+    end
+
+    it "[SYNC-G-805] resets a client again after a lost answer, and once it has the reset's cursor, no more" do
+      cursor = pull(shared, nil, old_client)[:to]
+      described_class.protocol(3)
+
+      lost = pull(shared, cursor, old_client)
+      again = pull(shared, cursor, old_client)
+      after = pull(shared, again[:to], old_client)
+
+      expect([lost[:reset], lost[:resetCause], again[:reset], after[:reset]]).to eq([true, "client", true, false])
+      expect(pull(shared, after[:to], old_client)[:reset]).to be(false)
+      expect(DB[:sync_client_resets].count).to eq(1)
+    end
+
+    it "[SYNC-G-805] counts a reset for another reason as the due one" do
+      described_class.protocol(3)
+
+      first = pull(shared, nil, old_client)
+
+      expect(first[:resetCause]).to eq("none")
+      expect(pull(shared, first[:to], old_client)[:reset]).to be(false)
+    end
+
+    it "[SYNC-G-805] resets a client marked again while its reset is unacknowledged" do
+      cursor = pull(shared, nil, old_client)[:to]
+      described_class.protocol(3)
+      reset = pull(shared, cursor, old_client)
+      described_class.protocol(3)
+
+      expect(pull(shared, reset[:to], old_client)[:reset]).to be(true)
+    end
+
+    # Clients on generated versions, some answers lost: exactly the clients
+    # on the version reset, each until it holds its reset's cursor
+    it "[SYNC-G-805 property] resets exactly the clients on the version, until each has its reset" do
+      SyncProperty.assert(Pbt.array(Pbt.tuple(Pbt.integer(min: 3, max: 5), Pbt.integer(min: 0, max: 2)), min: 1, max: 5),
+                          num_runs: 30
+                         ) do |clients|
+        DB[:sync_client_resets].delete
+        ids = clients.map do |(version, _lost)|
+          id = SecureRandom.uuid
+          Sync::ClientVersion.record(client_id: id, user_id: user[:id], protocol_version: version)
+          id
+        end
+        cursors = ids.map { |id| pull(shared, nil, id)[:to] }
+        described_class.protocol(4)
+
+        resets = clients.zip(ids, cursors).map do |(_version, lost), id, cursor|
+          answers = Array.new(lost + 1) { pull(shared, cursor, id) }
+          answers.map { |answer| answer[:reset] } + [pull(shared, answers.last[:to], id)[:reset]]
+        end
+
+        expected = clients.map { |(version, lost)| Array.new(lost + 1, version == 4) + [false] }
+        expect(resets).to eq(expected)
+      end
+    end
+
+    it "[SYNC-G-805] keeps the resets due to clients on other versions" do
+      new_cursor = pull(shared, nil, new_client)[:to]
+      described_class.protocol(4)
+
+      described_class.protocol(3)
+
+      expect(pull(shared, new_cursor, new_client)[:reset]).to be(true)
+    end
+
+    it "[SYNC-G-805] resets each client of a version until that client has its reset" do
+      other_client = SecureRandom.uuid
+      Sync::ClientVersion.record(client_id: other_client, user_id: user[:id], protocol_version: 3)
+      cursor = pull(shared, nil, other_client)[:to]
+      described_class.protocol(3)
+      first = pull(shared, nil, old_client)
+
+      pull(shared, first[:to], old_client)
+
+      expect(pull(shared, cursor, other_client)[:reset]).to be(true)
+    end
+
+    it "pokes each scope its clients sync, once" do
+      Sync::ClientVersion.record(client_id: SecureRandom.uuid, user_id: user[:id], protocol_version: 3)
+      pokes = []
+      allow(DB).to receive(:notify) { |_channel, payload:| pokes << payload }
+
+      described_class.protocol(3)
+
+      expect(pokes).to contain_exactly(own, shared)
+    end
+
+    it "selects nobody for a version no client is on" do
+      expect(described_class.protocol(2)).to eq([])
+      expect(DB[:sync_client_resets].count).to eq(0)
+    end
+
+    it "records the version a client last connected with, and not for another user's client" do
+      Sync::ClientVersion.record(client_id: old_client, user_id: user[:id], protocol_version: 4)
+      Sync::ClientVersion.record(client_id: new_client, user_id: TestFactories.user[:id], protocol_version: 3)
+      Sync::ClientVersion.record(client_id: "not-a-uuid", user_id: user[:id], protocol_version: 3)
+
+      expect(DB[:sync_clients].order(:protocol_version).select_map(%i[client_id user_id protocol_version]))
+        .to contain_exactly([old_client, user[:id], 4], [new_client, user[:id], 4])
+    end
+  end
+
   it "[SYNC-G-1108] resets a client once: the cursor its reset gave pulls normally" do
     scope = "workspace:#{workspace[:id]}"
     cursor = cursor_for(scope)

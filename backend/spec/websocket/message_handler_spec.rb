@@ -142,6 +142,19 @@ RSpec.describe Websocket::MessageHandler do
         expect(manager).to have_received(:set_client_id).with(connection_id, client)
       end
 
+      it "[SYNC-G-805] records the protocol version the client connected with, for version resets" do
+        user = TestFactories.user
+        registered = Websocket::ConnectionManager.instance.register(connection, user[:id], nil, protocol_version: 7)
+        client = SecureRandom.uuid
+
+        described_class.handle(connection, registered, user[:id], { type: "pull", scope: "personal", clientId: client }.to_json)
+
+        expect(DB[:sync_clients].where(client_id: client).select_map(%i[user_id protocol_version]))
+          .to eq([[user[:id], 7]])
+      ensure
+        Websocket::ConnectionManager.instance.unregister(registered)
+      end
+
       it "remembers a client given as something other than a string by its text" do
         manager = Websocket::ConnectionManager.instance
         allow(manager).to receive(:set_client_id)

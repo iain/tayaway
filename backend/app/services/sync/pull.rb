@@ -59,7 +59,8 @@ module Sync
         DB.transaction(isolation: :repeatable) do
           state = DB[:sync_scopes].where(scope: scope).first
           fields = Cursor.decode(cursor)
-          cause = reset_cause(fields, scope, state, now)
+          due = due_reset(requester.fetch(:client_id), scope)
+          cause = reset_cause(fields, scope, state, now) || due_reset_cause(due, fields)
           message = if cause.nil?
                       partial(scope, cursor, fields, membership, requester.fetch(:client_id), now)
                     else
@@ -68,6 +69,7 @@ module Sync
                         .merge(resetCause: cause, confirmedUpTo: processed_up_to(**requester))
                     end
           message[:checksum] = Checksum.of(verified(scope, membership)) if verify
+          settle(due, message) if due
           message
         end
       end
@@ -111,6 +113,34 @@ module Sync
           "policies"
         elsif now >= fields.full_due_at
           "due"
+        end
+      end
+
+      # A reset ForceReset.protocol made due for this client and scope, if any
+      def due_reset(client_id, scope)
+        if UUID::REGEX.match?(client_id)
+          DB[:sync_client_resets].where(client_id: client_id, scope: scope).first
+        end
+      end
+
+      # The due reset counts as done once the client pulls from the cursor
+      # its reset answer gave: until then a lost answer resets it again
+      def due_reset_cause(due, fields)
+        if due.nil?
+          nil
+        # evilution:equivalent: both are nil or Integers small enough to be immediates
+        elsif due.fetch(:served_due_at) != fields.full_due_at.to_i
+          "client"
+        end
+      end
+
+      def settle(due, message)
+        row = DB[:sync_client_resets].where(client_id: due.fetch(:client_id), scope: due.fetch(:scope))
+        if message.fetch(:reset)
+          # evilution:equivalent: Integer() falls back to to_i, as Time has no to_int
+          row.update(served_due_at: Cursor.decode(message.fetch(:to)).full_due_at.to_i)
+        else
+          row.delete
         end
       end
 

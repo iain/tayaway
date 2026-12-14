@@ -32,7 +32,13 @@ module Websocket
           end
         when "pull"
           manager = ConnectionManager.instance
-          manager.set_client_id(connection_id, data[:clientId].to_s) if data[:clientId]
+          if data[:clientId]
+            client_id = data[:clientId].to_s
+            manager.set_client_id(connection_id, client_id)
+            Sync::ClientVersion.record(client_id: client_id, user_id: user_id,
+                                       protocol_version: manager.protocol_version_for(connection_id)
+            )
+          end
           PullDelivery.pull(
             manager, connection_id, data[:scope].to_s,
             cursor: data[:cursor],

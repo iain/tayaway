@@ -24,12 +24,16 @@ spec_mappings:
     - spec/services/sync/pull_spec.rb
     - spec/services/sync/pull_property_spec.rb
     - spec/services/sync/pull_snapshot_spec.rb
+    - spec/services/sync/force_reset_spec.rb
   app/services/sync/change_log.rb:
     - spec/services/sync/change_log_spec.rb
     - spec/services/sync/pull_spec.rb
     - spec/services/sync/pull_property_spec.rb
   app/services/sync/force_reset.rb:
     - spec/services/sync/force_reset_spec.rb
+  app/services/sync/client_version.rb:
+    - spec/services/sync/force_reset_spec.rb
+    - spec/websocket/message_handler_spec.rb
   app/services/sync/cursor.rb:
     - spec/services/sync/cursor_spec.rb
     - spec/services/sync/pull_spec.rb
