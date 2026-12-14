@@ -264,6 +264,14 @@ export const useWebSocketStore = defineStore('websocket', () => {
   }
 
   function setClientId(id: string): void {
+    process.stderr.write(
+      id +
+        ' ' +
+        clientId +
+        ' ' +
+        (new Error().stack ?? '').split('\n').slice(2, 5).join(' | ') +
+        '\n'
+    )
     if (id !== clientId) {
       clientId = id
       // Tell the server now, before the first mutation's changes arrive
@@ -669,7 +677,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     }
 
     // Read before the message applies, to compare with
-    const roleChanged = ownRoleChanged(message.objects)
+    const roleChangedIn = workspacesWithOwnRoleChanged(message.objects)
 
     // A change this client can't apply doesn't stop the rest (SYNC-G-317):
     // it is recorded, and the scope counts as possibly out of date until a
@@ -711,12 +719,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     for (const [lostId, name] of lostNames) {
       loseAccess(lostId, name, message.changedBy?.[lostId] === userId)
     }
-    if (wsId && !message.reset && roleChanged) {
-      // Permissions ride on every object and depend on the user's role
-      // here, so a change to it means reloading the workspace (SYNC-G-702)
-      cursors.delete(message.scope)
-      pull(message.scope)
-    }
+    reloadForRoles(message, roleChangedIn)
     if (message.checksum) {
       void verifyChecksum(message.scope, scope, message.checksum)
     }
@@ -744,19 +747,41 @@ export const useWebSocketStore = defineStore('websocket', () => {
     }
   }
 
-  // A profile edit touches the user's membership rows too, and only the
-  // role matters here. A membership this client doesn't hold counts.
-  function ownRoleChanged(objects: PoolObject[]): boolean {
+  // The workspaces where the user's own role changes. A profile edit
+  // touches the user's membership rows too, and only the role matters
+  // here. A membership this client doesn't hold counts.
+  function workspacesWithOwnRoleChanged(objects: PoolObject[]): string[] {
     const pool = useObjectPoolStore()
-    return objects.some((o) => {
+    // Stryker disable next-line ArrayDeclaration: a scope with no cursor reloads nothing
+    const changed: string[] = []
+    for (const o of objects) {
       // Stryker disable next-line ConditionalExpression: other types carry no role
-      if (o.objectType !== 'member') return false
-      const member = o as PoolMember
-      return (
-        member.userId === userId &&
-        pool.get('member', member.id)?.role !== member.role
-      )
-    })
+      if (o.objectType === 'member') {
+        const member = o as PoolMember
+        if (
+          member.userId === userId &&
+          pool.get('member', member.id)?.role !== member.role
+        ) {
+          changed.push(`workspace:${member.workspaceId}`)
+        }
+      }
+    }
+    return changed
+  }
+
+  // Permissions ride on every object and depend on the user's role in the
+  // workspace, so a change to it means reloading the workspace, whichever
+  // scope brought the change: the personal scope carries the user's own
+  // membership rows too, and may bring it first (SYNC-G-702). A workspace
+  // never loaded will load whole anyway.
+  function reloadForRoles(message: PullMessage, scopes: string[]): void {
+    for (const scope of scopes) {
+      const fresh = message.reset && message.scope === scope
+      if (cursors.has(scope) && !fresh) {
+        cursors.delete(scope)
+        if (follows(scope)) pull(scope)
+      }
+    }
   }
 
   // Workspaces the user was told they lost, until one arrives again

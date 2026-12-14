@@ -851,6 +851,61 @@ describe('objectPool store', () => {
         member: ['update'],
       })
     })
+
+    // A reset after the user's role changed: the workspace row didn't
+    // change, so it comes at the same updatedAt, but with the permissions
+    // of the new role. It lives in the personal scope too, so it survives
+    // the clear.
+    it("[SYNC-G-702] takes a reset's permissions over a same-version surviving copy's", () => {
+      const pool = useObjectPoolStore()
+      const asAdmin = makeMember({ permissions: { member: ['update'] } })
+      pool.importObjects([asAdmin], { scope: Scope.personal() })
+      pool.importObjects([asAdmin], { scope: Scope.workspace('test') })
+
+      pool.replaceScope(Scope.workspace('test'), [
+        makeMember({ permissions: { member: [] } }),
+      ])
+
+      expect(pool.get('member', 'mem-1')?.permissions).toEqual({ member: [] })
+    })
+
+    // The personal scope brought a newer copy of the user's own membership
+    // before the workspace's reset arrived
+    it('[SYNC-G-702] keeps a newer surviving copy over an older reset with permissions', () => {
+      const pool = useObjectPoolStore()
+      pool.importObjects(
+        [
+          makeMember({
+            role: 'admin',
+            updatedAt: '2026-02-01T00:00:00.000Z',
+          }),
+        ],
+        { scope: Scope.personal() }
+      )
+
+      pool.replaceScope(Scope.workspace('test'), [
+        makeMember({ role: 'member', permissions: { member: [] } }),
+      ])
+
+      expect(pool.get('member', 'mem-1')?.role).toBe('admin')
+    })
+
+    it("[SYNC-G-702] keeps a surviving copy's permissions over a same-version reset without any", () => {
+      const pool = useObjectPoolStore()
+      pool.importObjects(
+        [makeMember({ permissions: { member: ['update'] } })],
+        {
+          scope: Scope.workspace('test'),
+        }
+      )
+      pool.importObjects([makeMember()], { scope: Scope.personal() })
+
+      pool.replaceScope(Scope.personal(), [makeMember()])
+
+      expect(pool.get('member', 'mem-1')?.permissions).toEqual({
+        member: ['update'],
+      })
+    })
   })
 
   describe('clearScope', () => {

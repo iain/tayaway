@@ -25,6 +25,7 @@ import {
   makeWorkspace,
   makeMember,
   makeNotification,
+  makeTaskList,
 } from '@/test/factories'
 import { checksumOf } from '@/api/checksum'
 import fc from 'fast-check'
@@ -1425,12 +1426,25 @@ describe('useWebSocketStore — pulling scopes', () => {
       id: 'n-over',
       kind: 'change_overwritten',
     })
+    const later = makeNotification({
+      id: 'n-later',
+      kind: 'change_overwritten',
+    })
     const other = makeNotification({ id: 'n-other' })
+    // Only a notification reports an overwrite, whatever else has a kind
+    const notANotification = { ...makeEvent(), kind: 'change_overwritten' }
 
-    receive(syncMessage({ scope: 'user:u1', objects: [overwritten, other] }))
-    receive(syncMessage({ scope: 'user:u1', to: 'c2', objects: [overwritten] }))
+    receive(
+      syncMessage({
+        scope: 'user:u1',
+        objects: [overwritten, other, notANotification],
+      })
+    )
+    receive(
+      syncMessage({ scope: 'user:u1', to: 'c2', objects: [overwritten, later] })
+    )
 
-    expect(store.overwrites).toBe(1)
+    expect(store.overwrites).toBe(2)
   })
 
   it('puts its own scope in the personal part of the pool', async () => {
@@ -1534,6 +1548,42 @@ describe('useWebSocketStore — pulling scopes', () => {
     expect(seen).toEqual([
       { scope: 'workspace:ws-1', confirmedMutations: [4], reset: false },
     ])
+  })
+
+  // The server names the user, not the device, behind a change: a change
+  // from the user's other device reads as any other member's would
+  it("[SYNC-G-902] applies a change from the user's other device as anyone's, confirming nothing of this one's", async () => {
+    const { onSyncApplied } = await import('@/api/syncEvents')
+    const seen: unknown[] = []
+    const stop = onSyncApplied((event) => seen.push(event))
+    await store.connect()
+    authenticate()
+    receive(syncMessage({ objects: [makeTaskList()] }))
+
+    receive(
+      syncMessage({
+        from: 'c1',
+        to: 'c2',
+        reset: false,
+        objects: [
+          makeTaskList({
+            name: 'Camping',
+            updatedAt: '2026-01-02T00:00:00.000Z',
+          }),
+        ],
+        changedBy: { 'list-1': 'u1' },
+        confirmedMutations: [],
+      })
+    )
+    stop()
+
+    expect(useObjectPoolStore().get('taskList', 'list-1')?.name).toBe('Camping')
+    expect(store.changedBy['list-1']).toMatchObject({ userId: 'u1' })
+    expect(seen.at(-1)).toEqual({
+      scope: 'workspace:ws-1',
+      confirmedMutations: [],
+      reset: false,
+    })
   })
 
   it('[SYNC-G-1004] remembers who changed each object', async () => {
@@ -2057,6 +2107,113 @@ describe('useWebSocketStore — pulling scopes', () => {
     expect(sent('pull')).toEqual([
       { type: 'pull', scope: 'workspace:ws-1', cursor: null },
     ])
+  })
+
+  // The personal scope carries the user's own membership row too; after a
+  // reconnect its catch-up can arrive first, and the workspace's then shows
+  // no change of role
+  it("[SYNC-G-702] reloads a workspace when the user's own role in it changes in their personal scope first", async () => {
+    await store.connect()
+    authenticate()
+    const asMember = makeMember({
+      userId: 'u1',
+      workspaceId: 'ws-1',
+      role: 'member',
+    })
+    receive(syncMessage({ objects: [asMember] }))
+    receive(syncMessage({ scope: 'user:u1', objects: [asMember] }))
+    lastSocket.send.mockClear()
+
+    const asAdmin = makeMember({
+      userId: 'u1',
+      workspaceId: 'ws-1',
+      role: 'admin',
+      updatedAt: '2026-07-12T11:00:00.000Z',
+    })
+    receive(
+      syncMessage({
+        scope: 'user:u1',
+        from: 'c1',
+        to: 'c2',
+        reset: false,
+        objects: [asAdmin],
+      })
+    )
+    receive(
+      syncMessage({ from: 'c1', to: 'c2', reset: false, objects: [asAdmin] })
+    )
+
+    expect(sent('pull')).toContainEqual({
+      type: 'pull',
+      scope: 'workspace:ws-1',
+      cursor: null,
+    })
+  })
+
+  it("[SYNC-G-702] reloads a workspace when a reset of the personal scope brings the user's new role in it", async () => {
+    await store.connect()
+    authenticate()
+    const asMember = makeMember({
+      userId: 'u1',
+      workspaceId: 'ws-1',
+      role: 'member',
+    })
+    receive(syncMessage({ objects: [asMember] }))
+    receive(syncMessage({ scope: 'user:u1', objects: [asMember] }))
+    lastSocket.send.mockClear()
+
+    receive(
+      syncMessage({
+        scope: 'user:u1',
+        to: 'c2',
+        objects: [
+          makeMember({
+            userId: 'u1',
+            workspaceId: 'ws-1',
+            role: 'admin',
+            updatedAt: '2026-07-12T11:00:00.000Z',
+          }),
+        ],
+      })
+    )
+
+    expect(sent('pull')).toEqual([
+      { type: 'pull', scope: 'workspace:ws-1', cursor: null },
+    ])
+  })
+
+  // Another workspace loads whole once the user switches to it
+  it("[SYNC-G-702] forgets the cursor of a workspace it doesn't follow when the user's role there changes, and pulls nothing", async () => {
+    await store.connect()
+    authenticate()
+    const elsewhere = makeMember({
+      id: 'm-2',
+      userId: 'u1',
+      workspaceId: 'ws-2',
+      role: 'member',
+    })
+    receive(syncMessage({ scope: 'workspace:ws-2', objects: [elsewhere] }))
+    receive(syncMessage({ scope: 'user:u1', objects: [elsewhere] }))
+    lastSocket.send.mockClear()
+
+    receive(
+      syncMessage({
+        scope: 'user:u1',
+        from: 'c1',
+        to: 'c2',
+        reset: false,
+        objects: [
+          {
+            ...elsewhere,
+            role: 'admin',
+            updatedAt: '2026-07-12T11:00:00.000Z',
+          },
+        ],
+      })
+    )
+
+    expect(sent('pull')).toEqual([])
+    expect(store.getCursor('workspace:ws-2')).toBeUndefined()
   })
 
   // A profile edit touches the membership row too

@@ -46,6 +46,15 @@ function upgradesPermissions(
   )
 }
 
+function resetsPermissions(
+  incoming: PoolObject,
+  existing: PoolObject
+): boolean {
+  return (
+    incoming.updatedAt === existing.updatedAt && incoming.permissions != null
+  )
+}
+
 /**
  * A scope is the delivery channel an object came from. Every object in the
  * pool belongs to one or more scopes; clearing a scope removes that scope
@@ -1104,10 +1113,12 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     // (re-tagged with `scope` since they were already in this scope).
     const allObjects: PoolObject[] = [...poolObjects, ...tempObjectsToPreserve]
 
-    // Multi-scope objects survive the clear above. Apply the same rule as
-    // importObjects — newer updatedAt wins, and a same-version copy still
-    // wins when it adds viewer permissions. Scope membership is recorded
-    // either way: the object is in this scope per the server.
+    // Multi-scope objects survive the clear above. Newer updatedAt wins, as
+    // in importObjects, and so does a same-version copy with permissions:
+    // a reset carries the user's permissions as they are now, which a
+    // change of role alters without touching the object (SYNC-G-702).
+    // Scope membership is recorded either way: the object is in this scope
+    // per the server.
     function insertFromPayload(obj: PoolObject): void {
       if (pendingDestroyIds.has(obj.id)) return
       const typeMap = objects.value.get(obj.objectType)
@@ -1116,7 +1127,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
       if (
         !existing ||
         isNewer(obj.updatedAt, existing.updatedAt) ||
-        upgradesPermissions(obj, existing)
+        resetsPermissions(obj, existing)
       ) {
         if (existing) reverseIndexRemove(cascadeIndex, existing)
         reverseIndexAdd(cascadeIndex, obj)
