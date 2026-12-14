@@ -3609,6 +3609,72 @@ describe('commandQueue store — observable state', () => {
     )
   })
 
+  it('[SYNC-G-1003] [SYNC-G-806] stops listing a command the drain sent while it sends the next', async () => {
+    const store = useCommandQueueStore()
+    websocketMocks.state = 'authenticated'
+    vi.mocked(getPendingCommands).mockResolvedValue([queued('a'), queued('b')])
+    await store.refreshPending()
+    mockedApi.put
+      .mockResolvedValueOnce(okResponse(null))
+      .mockImplementationOnce(() => new Promise(() => {}))
+
+    void store.processQueue()
+    await vi.waitFor(() => expect(mockedApi.put).toHaveBeenCalledTimes(2))
+
+    expect(store.pendingList.map((summary) => summary.id)).toEqual(['b'])
+  })
+
+  it('[SYNC-G-1003] [SYNC-G-806] lists a change as soon as it is stored', async () => {
+    const store = useCommandQueueStore()
+    vi.mocked(addCommand).mockResolvedValueOnce('c')
+    vi.mocked(getPendingCommands).mockImplementation(
+      () => new Promise(() => {})
+    )
+    mockedApi.put.mockImplementationOnce(() => new Promise(() => {}))
+    let listed: string[] = []
+
+    void store.enqueue('PUT', '/api/events/e', {}, undefined, {
+      onStored: () => {
+        listed = store.pendingList.map((summary) => summary.id)
+      },
+    })
+    await vi.waitFor(() => expect(mockedApi.put).toHaveBeenCalledOnce())
+
+    expect(listed).toEqual(['c'])
+    expect(store.pendingList.map((summary) => summary.id)).toEqual(['c'])
+  })
+
+  it('[SYNC-G-1003] [SYNC-G-806] lists nothing once the queue is deleted', async () => {
+    const store = useCommandQueueStore()
+    vi.mocked(getPendingCommands).mockResolvedValue([queued('a')])
+    await store.refreshPending()
+
+    await store.reset()
+
+    expect(store.pendingList).toEqual([])
+  })
+
+  it('[SYNC-G-1003] [SYNC-G-806] stops listing a command the server rejected', async () => {
+    const store = useCommandQueueStore()
+    websocketMocks.state = 'authenticated'
+    vi.mocked(addCommand).mockResolvedValueOnce('r')
+    vi.mocked(getPendingCommands).mockImplementation(async () => {
+      if (vi.mocked(removeCommand).mock.calls.length > 0) {
+        return []
+      } else {
+        return [queued('r')]
+      }
+    })
+    mockedApi.put.mockRejectedValueOnce({ status: 422, message: 'No' })
+
+    await expect(store.enqueue('PUT', '/api/events/e', {})).rejects.toEqual({
+      status: 422,
+      message: 'No',
+    })
+
+    expect(store.pendingList).toEqual([])
+  })
+
   it('[SYNC-G-1104] lists a sent command with its number', async () => {
     const store = useCommandQueueStore()
     vi.mocked(getPendingCommands).mockResolvedValue([

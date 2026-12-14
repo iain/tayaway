@@ -398,27 +398,40 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     showPending(await getPendingCommands())
   }
   function showPending(rows: StoredCommand[]): void {
-    pendingList.value = rows.map((row) => {
-      const state = states.value[row.id] ?? (row.mutationId ? 'sent' : 'queued')
-      setState(row.id, state)
-      const target = optimisticRefs(row.optimistic).find(
-        (ref) => ref.kind !== 'destroy'
-      ) as { objectType: string; objectId: string } | undefined
-      return {
-        contested: row.contested === true,
-        objectType: target?.objectType,
-        objectId: target?.objectId,
-        id: row.id,
-        label: describeTarget(optimisticRefs(row.optimistic)),
-        method: row.method,
-        path: row.path,
-        state,
-        attempts: attempts.get(row.id)?.count ?? 0,
-        stuck: isStuck(row.id),
-        held: isHeld(row),
-        mutationId: row.mutationId,
-      }
-    })
+    pendingList.value = rows.map(summaryOf)
+  }
+  function summaryOf(
+    row: Omit<StoredCommand, 'createdAt' | 'seq'>
+  ): PendingSummary {
+    const state = states.value[row.id] ?? unsentState(row)
+    setState(row.id, state)
+    const target = optimisticRefs(row.optimistic).find(
+      (ref) => ref.kind !== 'destroy'
+    ) as { objectType: string; objectId: string } | undefined
+    return {
+      contested: row.contested === true,
+      objectType: target?.objectType,
+      objectId: target?.objectId,
+      id: row.id,
+      label: describeTarget(optimisticRefs(row.optimistic)),
+      method: row.method,
+      path: row.path,
+      state,
+      attempts: attempts.get(row.id)?.count ?? 0,
+      stuck: isStuck(row.id),
+      held: isHeld(row),
+      mutationId: row.mutationId,
+    }
+  }
+
+  // A command is listed as soon as it is stored and unlisted as soon as it
+  // is removed, so the list always shows what the queue holds (SYNC-G-806)
+  function listQueued(command: Omit<StoredCommand, 'createdAt' | 'seq'>): void {
+    pendingList.value = [...pendingList.value, summaryOf(command)]
+  }
+  async function removeQueued(id: string): Promise<void> {
+    await removeCommand(id)
+    pendingList.value = pendingList.value.filter((row) => row.id !== id)
   }
 
   // The current flush, measured against the commands there were when it
@@ -730,7 +743,16 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     }
   }
 
-  function isHeld(command: StoredCommand): boolean {
+  function unsentState(
+    command: Pick<StoredCommand, 'mutationId'>
+  ): MutationState {
+    if (command.mutationId) {
+      return 'sent'
+    }
+    return 'queued'
+  }
+
+  function isHeld(command: Pick<StoredCommand, 'notBefore'>): boolean {
     return (command.notBefore ?? 0) > Date.now()
   }
 
@@ -757,7 +779,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     optimistic?: OptimisticRef | OptimisticRef[],
     queueOptions: { onStored?: () => void } = {}
   ): Promise<string> {
-    const commandId = await addCommand({
+    const command = {
       method,
       path,
       body,
@@ -766,7 +788,9 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       protocolVersion: PROTOCOL_VERSION,
       issuerUserId: queueOwner(),
       notBefore: Date.now() + delayMs,
-    })
+    }
+    const commandId = await addCommand(command)
+    listQueued({ ...command, id: commandId })
     heldUntil.set(commandId, Date.now() + delayMs)
     pendingCount.value++
     setState(commandId, 'queued')
@@ -786,7 +810,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     if (command === undefined || !isHeld(command)) {
       return false
     }
-    await removeCommand(commandId)
+    await removeQueued(commandId)
     heldUntil.delete(commandId)
     pendingCount.value--
     clearPendingDestroysFor(command.optimistic)
@@ -838,7 +862,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
         sendable.push(command)
       } else {
         await recordRejection(command, new Error(OLDER_VERSION_REASON))
-        await removeCommand(command.id)
+        await removeQueued(command.id)
       }
     }
     return sendable
@@ -901,7 +925,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     // The rollback linkage is written atomically with the row — a linkage
     // registered after the fact leaves a window where a raced replay can
     // permanently fail with nothing to roll back.
-    const commandId = await addCommand({
+    const command = {
       method,
       path,
       body,
@@ -912,7 +936,9 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       protocolVersion: PROTOCOL_VERSION,
       issuerUserId: queueOwner(),
       ...(queueOptions.contested ? { contested: true } : {}),
-    })
+    }
+    const commandId = await addCommand(command)
+    listQueued({ ...command, id: commandId })
     pendingCount.value++
     setState(commandId, 'queued')
     queueOptions.onStored?.()
@@ -967,7 +993,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       )
       if (sentIn !== session) return response
       settled(options)
-      await removeCommand(commandId)
+      await removeQueued(commandId)
       pendingCount.value--
       retryDelayMs = BASE_RETRY_DELAY_MS
       clearPendingDestroysFor(optimistic)
@@ -1007,7 +1033,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       )
       clearPendingDestroysFor(optimistic)
       try {
-        await removeCommand(commandId)
+        await removeQueued(commandId)
         pendingCount.value--
       } catch {
         // removeCommand failed — resync count from IndexedDB to avoid drift
@@ -1159,7 +1185,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
             // Stryker disable next-line CallExpression: attempts are read only for rows still queued
             attempts.delete(command.id)
             awaitConfirmation(command.id, response, options, command.optimistic)
-            await removeCommand(command.id)
+            await removeQueued(command.id)
             heldUntil.delete(command.id)
             pendingCount.value--
             retryDelayMs = BASE_RETRY_DELAY_MS
@@ -1210,7 +1236,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
               unlinkedFailures++
             }
             try {
-              await removeCommand(command.id)
+              await removeQueued(command.id)
               heldUntil.delete(command.id)
               pendingCount.value--
             } catch {
@@ -1274,6 +1300,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   async function reset(): Promise<void> {
     $reset()
     await clearAll()
+    pendingList.value = []
   }
 
   function $reset(): void {
