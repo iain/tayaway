@@ -1695,6 +1695,36 @@ describe('commandQueue store', () => {
       }
     )
 
+    // A start that crashed after storing the report but before removing
+    // the command reports it again on the next start
+    it('[SYNC-G-807] lists a command reported again after a crash once', async () => {
+      const old = {
+        id: 'old',
+        method: 'POST' as const,
+        path: '/api/events',
+        body: {},
+        createdAt: 1,
+        protocolVersion: 2,
+      }
+      vi.mocked(getRejections).mockResolvedValueOnce([
+        {
+          id: 'old',
+          label: null,
+          reason: OLDER_VERSION_REASON,
+          method: 'POST',
+          path: '/api/events',
+          rejectedAt: 1,
+        },
+      ])
+      vi.mocked(getPendingCommands).mockResolvedValue([old])
+
+      const store = useCommandQueueStore()
+      await store.initialize()
+      await vi.waitFor(() => expect(store.isProcessing).toBe(false))
+
+      expect(store.rejections.map((rejection) => rejection.id)).toEqual(['old'])
+    })
+
     it('does not trigger processQueue when queue is empty', async () => {
       vi.mocked(getPendingCommands).mockResolvedValueOnce([])
 

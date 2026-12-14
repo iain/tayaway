@@ -459,7 +459,10 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       mutationId: command.mutationId,
       rejectedAt: Date.now(),
     }
-    rejections.value = [...rejections.value, rejection]
+    // A crash between storing a rejection and removing its command makes
+    // the next start reject it again; the store keeps one per id too
+    const others = rejections.value.filter((r) => r.id !== command.id)
+    rejections.value = [...others, rejection]
     // For operators: codes only, never the reason or the request
     const details: Record<string, string | number> = { method: command.method }
     const status = statusOf(error)
