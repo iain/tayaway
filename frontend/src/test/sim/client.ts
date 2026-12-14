@@ -14,7 +14,7 @@ import {
 } from './storage'
 import type { DatabaseDump } from './storage'
 import { CrashPoints } from './crashPoints'
-import { hideAndShow, startDevice, within } from './setup'
+import { endDevice, hideAndShow, startDevice, within } from './setup'
 import type { Device } from './setup'
 import type { SimUser } from './server'
 import type { PoolObject } from '@/types/pool'
@@ -219,6 +219,7 @@ export class SimClient {
     if (this.tab) {
       this.close()
     } else {
+      endDevice(this.device)
       this.indexedDb = await copyIndexedDb(this.indexedDb, forget)
       this.storage = memoryStorage(storageEntries(this.storage))
     }
@@ -246,6 +247,8 @@ export class SimClient {
       this.transport.kill()
       if (this.tab) {
         this.close()
+      } else {
+        endDevice(this.device)
       }
     })
   }

@@ -47,4 +47,23 @@ describe('the sync simulation harness', () => {
     ).toBe(false)
     expect(client.app.pool.getAll('taskList')).toEqual([])
   })
+
+  // A dead start's reconnect, fired while the next start loads its modules,
+  // would import them half-evaluated
+  it("runs a start's timers only while it lives", async () => {
+    const { user } = await signUp()
+    const client = await SimClient.start(user)
+    const fired: string[] = []
+    client.run(() => {
+      setTimeout(() => fired.push('crashed start'), 20)
+    })
+
+    await client.crash()
+    client.run(() => {
+      setTimeout(() => fired.push('live start'), 20)
+    })
+    await new Promise((resolve) => setTimeout(resolve, 100))
+
+    expect(fired).toEqual(['live start'])
+  })
 })

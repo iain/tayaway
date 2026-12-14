@@ -56,6 +56,47 @@ export function within<T>(device: Device, fn: () => T): T {
   return running.run(device, fn)
 }
 
+// A page's timers die with it: a crashed start's code is left with what is
+// already under way, and starts nothing new on a timer. Not for tabs: they
+// share one IndexedDB, whose callbacks can run as another tab
+const ended = new WeakSet<Device>()
+
+export function endDevice(device: Device): void {
+  ended.add(device)
+}
+
+function whileAlive<A extends unknown[]>(
+  callback: (...args: A) => void
+): (...args: A) => void {
+  const device = running.getStore()
+  return (...args) => {
+    if (device === undefined || !ended.has(device)) {
+      callback(...args)
+    }
+  }
+}
+
+for (const target of new Set([globalThis, window])) {
+  for (const name of ['setTimeout', 'setInterval'] as const) {
+    const schedule = target[name] as (...args: unknown[]) => unknown
+    Object.defineProperty(target, name, {
+      configurable: true,
+      writable: true,
+      value: (callback: unknown, ...rest: unknown[]) => {
+        if (typeof callback === 'function') {
+          return schedule.call(
+            target,
+            whileAlive(callback as () => void),
+            ...rest
+          )
+        } else {
+          return schedule.call(target, callback, ...rest)
+        }
+      },
+    })
+  }
+}
+
 for (const target of new Set([globalThis, window])) {
   for (const name of GLOBALS) {
     Object.defineProperty(target, name, {
