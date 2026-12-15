@@ -39,6 +39,14 @@ RSpec.describe Sync::Prioritize do
       )
     end
 
+    it "leaves the scope's checksum to the second part, which completes what it covers" do
+      verified = message.merge(checksum: "whole-scope")
+
+      first, second = described_class.split(verified, focus_event_id: nil)
+
+      expect([first.key?(:checksum), second[:checksum]]).to eq([false, "whole-scope"])
+    end
+
     it "puts the children of the event a deep link points at first too" do
       first, second = described_class.split(message, focus_event_id: event_id)
 

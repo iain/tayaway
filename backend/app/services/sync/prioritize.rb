@@ -27,8 +27,9 @@ module Sync
                         with_referenced(message.fetch(:objects), under(message.fetch(:objects), focus))
                       end
         core, rest = message.fetch(:objects).partition { |object| first?(object, under_focus) }
-        first = message.merge(objects: core, to: nil, complete: false, completeTypes: CORE_TYPES,
-                              completeEventId: focus
+        # The checksum covers the whole scope, which only the second part completes
+        first = message.except(:checksum).merge(objects: core, to: nil, complete: false, completeTypes: CORE_TYPES,
+                                                completeEventId: focus
         )
         second = message.merge(objects: rest, reset: false, complete: true, completeTypes: nil)
         [first, second]
