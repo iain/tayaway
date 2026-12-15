@@ -339,7 +339,7 @@ Merge rules are referred to by name at registration. Adding a rule is a protocol
 
 #### SYNC-G-601: Rejections are visible and explained
 
-When the server rejects a mutation, the client promptly undoes its local effect, without waiting for unrelated commands to drain, and tells the user which change failed and why. The report survives a reload until the user has acknowledged it (`OQ-9`). Other clients never see the effects of a rejected mutation.
+When the server rejects a mutation, the client promptly undoes its local effect, without waiting for unrelated commands to drain, and tells the user which change failed and why. The report survives a reload until the user has acknowledged it (`OQ-9`). If a different user signs in first, nobody is left to acknowledge it: it is dropped, none of it stays readable (`SYNC-G-106`), and the new user is told how many were discarded. Other clients never see the effects of a rejected mutation.
 
 #### SYNC-G-602: Mutations that depend on a rejected one are handled by a defined rule
 
@@ -716,6 +716,12 @@ Relies on: `SYNC-G-1009`, `SYNC-G-206`, `SYNC-G-1003`.
 A user makes a valid change that removes their own access to an object (for example leaving an event). The object disappears, and the user can tell that it disappeared because of their own change (`OQ-15`).
 
 Relies on: `SYNC-G-701`, `SYNC-G-705`, `SYNC-P-4`.
+
+#### SYNC-S-029: Session expires with a rejection not yet seen
+
+A change a user made offline is refused, and their session ends before they look at the refusal. A partner signs in on the same phone. The partner sees nothing of the refusal, not even after a reload, and is told that a change that couldn't be saved for the previous account was discarded.
+
+Relies on: `SYNC-G-601`, `SYNC-G-106`, `SYNC-G-103`.
 
 ## Out of scope
 
