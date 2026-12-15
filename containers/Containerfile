@@ -137,6 +137,12 @@ RUN mise exec -- ruby -e 'require "fileutils"; require "rbconfig"; \
 RUN mise exec -- gem uninstall --all --executables --ignore-dependencies \
     bootsnap msgpack
 
+# The same gem dir also holds protocol-rack 0.23.0 beside the 0.23.1 the app
+# vendors (backend/Gemfile.lock), and the scanner gates on GHSA-rqf6-ghmm-r36j
+# in the older one. Unused like the gems above; drop it once ruby ships 0.23.1
+# or later, when this step fails because there is nothing to remove.
+RUN mise exec -- gem uninstall protocol-rack --version 0.23.0 --ignore-dependencies
+
 WORKDIR /app/backend
 
 COPY --from=gem-build /app/backend/vendor ./vendor
