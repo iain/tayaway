@@ -8,8 +8,8 @@ module Sync
   # state; the first says which collections it completes, so screens can
   # tell "not loaded yet" from "empty" (SYNC-G-205, SYNC-G-206).
   module Prioritize
-    # Client types, as objects name theirs
-    CORE_TYPES = %w[workspace member event notification].freeze
+    # Client types, as objects name theirs; the registry says which are core
+    CORE_TYPES = ObjectRegistry::CORE_CLIENT_TYPES
 
     class << self
       def complete(message)

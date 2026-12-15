@@ -26,7 +26,7 @@ RSpec.describe Sync::Prioritize do
       first, = described_class.split(message, focus_event_id: nil)
 
       expect(first).to eq(scope: "workspace:x", reset: true, to: nil, complete: false,
-                          completeTypes: %w[workspace member event notification], completeEventId: nil,
+                          completeTypes: ObjectRegistry::CORE_CLIENT_TYPES, completeEventId: nil,
                           objects: objects.first(4)
       )
     end

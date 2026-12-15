@@ -10,13 +10,7 @@ import { CACHE_VERSION } from '@/api/poolDb'
 import { Scope } from '@/api/scope'
 import type { PoolChange } from '@/stores/objectPool'
 import type { PoolObject, ObjectType, PendingUpdate } from '@/types/pool'
-import { OBJECT_TYPES } from '@/types/pool'
-
-// Object types to load first — these are needed to render the app shell.
-// Members and workspace context are required by the nav/header; events are
-// the primary content type visible on the home screen.
-// Stryker disable next-line StringLiteral: event comes first among the rest of OBJECT_TYPES anyway
-const PRIORITY_TYPES: ObjectType[] = ['member', 'workspace', 'event']
+import { OBJECT_TYPES, PRIORITY_TYPES } from '@/types/pool'
 
 // Remaining types, in a sensible dependency order so parent objects always
 // arrive in the pool before their children.

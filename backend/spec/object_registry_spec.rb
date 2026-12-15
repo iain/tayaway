@@ -82,4 +82,11 @@ RSpec.describe ObjectRegistry do
       end
     end
   end
+
+  describe "core types" do
+    it "lists the types a first load sends first, as clients name them" do
+      expect(ObjectRegistry::CORE_CLIENT_TYPES).to contain_exactly("workspace", "member", "event", "notification")
+      expect(ObjectRegistry::CORE_CLIENT_TYPES).to be_frozen
+    end
+  end
 end

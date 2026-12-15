@@ -11,9 +11,12 @@
 #                User-audience types may have `policy: nil` because the
 #                recipient is the audience and there's no per-viewer
 #                permission diff to compute.
+#
+# `core` marks the types a first load sends first (Sync::Prioritize): what
+# most screens hang off.
 module ObjectRegistry
   class Entry
-    attr_reader :key, :model, :client_type, :tracks_user, :policy, :serializer_class, :audience, :merge_rules
+    attr_reader :key, :model, :client_type, :tracks_user, :policy, :serializer_class, :audience, :merge_rules, :core
 
     def initialize(
       key:,
@@ -23,6 +26,7 @@ module ObjectRegistry
       policy:,
       serializer_class:,
       audience: :workspace,
+      core: false,
       merge: MergeRules::DEFAULT
     )
       @key = key
@@ -32,6 +36,7 @@ module ObjectRegistry
       @policy = policy
       @serializer_class = serializer_class
       @audience = audience
+      @core = core
       @merge_rules = MergeRules.validate!(MergeRules::DEFAULT.merge(merge), minimum: ClientProtocol::MIN_SUPPORTED_VERSION)
     end
 
@@ -45,14 +50,14 @@ module ObjectRegistry
   end
 
   TYPES = [
-    Entry.new(key: "event", model: "Event", client_type: "event", tracks_user: true, policy: "EventPolicy", serializer_class: EventSerializer,
+    Entry.new(key: "event", model: "Event", client_type: "event", tracks_user: true, policy: "EventPolicy", serializer_class: EventSerializer, core: true,
               merge: { groups: [%i[start_date end_date], %i[location_name location_coordinates]] }
     ),
-    Entry.new(key: "workspace", model: "Workspace", client_type: "workspace", tracks_user: false, policy: "WorkspacePolicy", serializer_class: WorkspaceSerializer),
+    Entry.new(key: "workspace", model: "Workspace", client_type: "workspace", tracks_user: false, policy: "WorkspacePolicy", serializer_class: WorkspaceSerializer, core: true),
     # Memberships are logged in the workspace's scope and in the member's
     # own, with the workspace row (migration 057), so a new member's list
     # gets the workspace and a removed member's loses it.
-    Entry.new(key: "member", model: "WorkspaceMembership", client_type: "member", tracks_user: false, policy: "MemberPolicy", serializer_class: MemberSerializer),
+    Entry.new(key: "member", model: "WorkspaceMembership", client_type: "member", tracks_user: false, policy: "MemberPolicy", serializer_class: MemberSerializer, core: true),
     Entry.new(key: "date_poll", model: "DatePoll", client_type: "datePoll", tracks_user: false, policy: "DatePollPolicy", serializer_class: DatePollSerializer),
     Entry.new(key: "date_range", model: "DateRange", client_type: "dateRange", tracks_user: false, policy: "DateRangePolicy", serializer_class: DateRangeSerializer),
     Entry.new(key: "vote", model: "Vote", client_type: "vote", tracks_user: true, policy: "VotePolicy", serializer_class: VoteSerializer),
@@ -72,10 +77,11 @@ module ObjectRegistry
     Entry.new(key: "expense_participant", model: "ExpenseParticipant", client_type: "expenseParticipant", tracks_user: true, policy: "ExpenseParticipantPolicy", serializer_class: ExpenseParticipantSerializer),
     Entry.new(key: "notification", model: "Notification", client_type: "notification",
               tracks_user: true, policy: nil, serializer_class: NotificationSerializer,
-              audience: :user
+              audience: :user, core: true
     )
   ].freeze
 
   BY_KEY = TYPES.each_with_object({}) { |t, h| h[t.key] = t }.freeze
   BY_CLIENT_TYPE = TYPES.each_with_object({}) { |t, h| h[t.client_type] = t }.freeze
+  CORE_CLIENT_TYPES = TYPES.select(&:core).map(&:client_type).freeze
 end
