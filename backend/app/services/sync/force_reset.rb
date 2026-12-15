@@ -21,7 +21,7 @@ module Sync
   module ForceReset
     class << self
       def workspace(workspace_id)
-        reset(["workspace:#{workspace_id}"])
+        reset([Scope.workspace(workspace_id)])
       end
 
       def user(user_id)
@@ -54,9 +54,9 @@ module Sync
         workspace_ids = DB[:workspace_memberships].where(user_id: user_id).select_map(:workspace_id)
         # evilution:equivalent: scopes are strings, and select_map's array is fresh
         workspace_scopes = workspace_ids.map do |id|
-          "workspace:#{id}"
+          Scope.workspace(id)
         end
-        ["user:#{user_id}"] + workspace_scopes
+        [Scope.user(user_id)] + workspace_scopes
       end
 
       # Each poke goes out once the epoch change is committed, so a client

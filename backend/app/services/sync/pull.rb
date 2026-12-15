@@ -14,8 +14,6 @@ module Sync
     FULL_SYNC_INTERVAL = 24 * 60 * 60
     # Spreads the periodic full syncs of clients that synced together
     FULL_SYNC_JITTER = 2 * 60 * 60
-    # Any other id would fail the uuid cast; lowercase, as the log names scopes
-    WORKSPACE_SCOPE = /\Aworkspace:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\z/
 
     class << self
       # client_id: the requesting client's, to list which of its mutations
@@ -36,7 +34,7 @@ module Sync
       # Returns the viewer's membership for a workspace scope, nil for the
       # user's own scope.
       def authorize(scope, user_id)
-        if scope == "user:#{user_id}"
+        if scope == Scope.user(user_id)
           # evilution:equivalent: false reads as no membership, as nil does
           Success(nil)
         else
@@ -50,7 +48,7 @@ module Sync
       end
 
       def workspace_membership(scope, user_id)
-        workspace_id = scope[WORKSPACE_SCOPE, 1]
+        workspace_id = Scope.workspace_id(scope)
         WorkspaceMembership.find_by_workspace_and_user(workspace_id, user_id)
       end
 
@@ -89,7 +87,7 @@ module Sync
         if membership
           WorkspaceSync.call(membership: membership)
         else
-          PersonalSync.call(user_id: scope.delete_prefix("user:"))
+          PersonalSync.call(user_id: Scope.user_id(scope))
         end
       end
 
