@@ -15,7 +15,7 @@ class WorkspaceInviteSerializer
           acceptedAt: invite.accepted_at&.iso8601(3),
           lastRemindedAt: invite.last_reminded_at&.iso8601(3),
           createdAt: invite.created_at.iso8601(3),
-          updatedAt: invite.updated_at.iso8601(3)
+          updatedAt: invite.updated_at.iso8601(6)
         }
       end
     end

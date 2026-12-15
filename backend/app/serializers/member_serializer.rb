@@ -42,7 +42,7 @@ class MemberSerializer
         longitude: user.location_coordinates&.[](0),
         role: membership.role,
         createdAt: membership.created_at.iso8601(3),
-        updatedAt: [user.updated_at, membership.updated_at].max.iso8601(3)
+        updatedAt: [user.updated_at, membership.updated_at].max.iso8601(6)
       }
     end
   end

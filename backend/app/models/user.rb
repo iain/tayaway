@@ -18,7 +18,7 @@ class User < Data.define(:id, :email, :name, :phone_number, :birthday, :location
       latitude: location_coordinates&.[](1),
       longitude: location_coordinates&.[](0),
       createdAt: created_at.iso8601(3),
-      updatedAt: updated_at.iso8601(3)
+      updatedAt: updated_at.iso8601(6)
     }
   end
 

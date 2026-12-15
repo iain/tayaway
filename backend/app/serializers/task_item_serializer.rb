@@ -13,7 +13,7 @@ class TaskItemSerializer
           completedAt: item.completed_at&.iso8601(3),
           position: item.position,
           createdAt: item.created_at.iso8601(3),
-          updatedAt: item.updated_at.iso8601(3)
+          updatedAt: item.updated_at.iso8601(6)
         }
       end
     end

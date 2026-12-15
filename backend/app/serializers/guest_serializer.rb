@@ -12,7 +12,7 @@ class GuestSerializer
           placeholder: guest.placeholder,
           createdByUserId: guest.created_by_user_id&.to_s,
           createdAt: guest.created_at.iso8601(3),
-          updatedAt: guest.updated_at.iso8601(3)
+          updatedAt: guest.updated_at.iso8601(6)
         }
       end
     end

@@ -114,6 +114,40 @@ describe('objectPool store', () => {
       expect(pool.get('event', 'evt-1')?.name).toBe('Newer')
     })
 
+    it('tells two commits within one millisecond apart', () => {
+      const pool = useObjectPoolStore()
+      const first = makeEvent({
+        updatedAt: '2026-01-01T00:00:00.123400Z',
+        name: 'First',
+      })
+      const second = makeEvent({
+        updatedAt: '2026-01-01T00:00:00.123900Z',
+        name: 'Second',
+      })
+
+      pool.importObjects([first], { scope: Scope.workspace('test') })
+      pool.importObjects([second], { scope: Scope.workspace('test') })
+
+      expect(pool.get('event', 'evt-1')?.name).toBe('Second')
+    })
+
+    it('compares a millisecond stamp with a microsecond one by their value', () => {
+      const pool = useObjectPoolStore()
+      const cached = makeEvent({
+        updatedAt: '2026-01-01T00:00:00.123Z',
+        name: 'Cached',
+      })
+      const fresh = makeEvent({
+        updatedAt: '2026-01-01T00:00:00.123400Z',
+        name: 'Fresh',
+      })
+
+      pool.importObjects([cached], { scope: Scope.workspace('test') })
+      pool.importObjects([fresh], { scope: Scope.workspace('test') })
+
+      expect(pool.get('event', 'evt-1')?.name).toBe('Fresh')
+    })
+
     it('prefers a permissioned copy over a permissionless one at the same version', () => {
       const pool = useObjectPoolStore()
       // Personal sync delivers the workspace without permissions; the

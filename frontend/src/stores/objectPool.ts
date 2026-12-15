@@ -14,10 +14,18 @@ import { useWorkspaceStore } from './workspace'
 
 export { Scope }
 
-// Helper to compare ISO8601 timestamps
-// ISO 8601 strings with the same format are lexicographically sortable
+// The server stamps rows to the microsecond; optimistic and older cached
+// stamps have milliseconds. Padding the fraction makes them comparable as
+// strings.
+function toMicroseconds(timestamp: string): string {
+  return timestamp.replace(
+    /\.(\d+)Z$/,
+    (_, fraction: string) => `.${fraction.padEnd(6, '0')}Z`
+  )
+}
+
 function isNewer(a: string, b: string): boolean {
-  return a > b
+  return toMicroseconds(a) > toMicroseconds(b)
 }
 
 // A copy carrying viewer-scoped `permissions` is strictly more complete than

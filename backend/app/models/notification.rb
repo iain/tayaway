@@ -14,7 +14,7 @@ class Notification < Data.define(:id, :user_id, :workspace_id, :kind, :data, :re
       data: data,
       readAt: read_at&.iso8601(3),
       createdAt: created_at.iso8601(3),
-      updatedAt: updated_at.iso8601(3)
+      updatedAt: updated_at.iso8601(6)
     }
   end
 

@@ -24,7 +24,7 @@ class ChoreSerializer
           time: chore.time&.strftime("%H:%M"),
           assignmentIds: assignments.map { |a| a.id.to_s },
           createdAt: chore.created_at.iso8601(3),
-          updatedAt: chore.updated_at.iso8601(3)
+          updatedAt: chore.updated_at.iso8601(6)
         }
       end
     end

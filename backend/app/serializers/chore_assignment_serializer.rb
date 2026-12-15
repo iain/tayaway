@@ -14,7 +14,7 @@ class ChoreAssignmentSerializer
           pinned: assignment.pinned,
           note: assignment.note,
           createdAt: assignment.created_at.iso8601(3),
-          updatedAt: assignment.updated_at.iso8601(3)
+          updatedAt: assignment.updated_at.iso8601(6)
         }
       end
     end

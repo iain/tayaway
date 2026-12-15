@@ -15,7 +15,7 @@ class AttendanceSerializer
           days: attendance.days&.map(&:iso8601),
           createdByUserId: attendance.created_by_user_id&.to_s,
           createdAt: attendance.created_at.iso8601(3),
-          updatedAt: attendance.updated_at.iso8601(3)
+          updatedAt: attendance.updated_at.iso8601(6)
         }
       end
     end

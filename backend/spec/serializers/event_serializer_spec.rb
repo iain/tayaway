@@ -32,7 +32,8 @@ RSpec.describe EventSerializer do
       expect(result[:workspaceId]).to eq(workspace[:id].to_s)
       expect(result[:userId]).to eq(user[:id].to_s)
       expect(result[:createdAt]).to match(/\A\d{4}-\d{2}-\d{2}T.*\.\d{3}/)
-      expect(result[:updatedAt]).to match(/\A\d{4}-\d{2}-\d{2}T.*\.\d{3}/)
+      # To the microsecond, as the row is stamped: clients keep only a strictly newer copy
+      expect(result[:updatedAt]).to match(/\A\d{4}-\d{2}-\d{2}T[\d:]+\.\d{6}Z\z/)
       expect(result[:datePollId]).to be_nil
       expect(result[:attendanceIds]).to eq([])
     end

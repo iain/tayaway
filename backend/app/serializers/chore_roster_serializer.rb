@@ -21,7 +21,7 @@ class ChoreRosterSerializer
           userId: roster.user_id&.to_s,
           choreIds: roster_chores.map { |c| c.id.to_s },
           createdAt: roster.created_at.iso8601(3),
-          updatedAt: roster.updated_at.iso8601(3)
+          updatedAt: roster.updated_at.iso8601(6)
         }
       end
     end
