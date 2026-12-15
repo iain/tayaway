@@ -13,27 +13,43 @@ export async function leavePreviousAccount(
   userId: string
 ): Promise<void> {
   if (previousUserId !== null && previousUserId !== userId) {
-    const discarded = await useCommandQueueStore().storedCount()
+    const queue = useCommandQueueStore()
+    const unsent = await queue.storedCount()
+    const unseen = await queue.storedRejectionCount()
     await teardownSession()
-    if (discarded > 0) {
-      await reportDiscardedChanges(discarded)
-    }
+    await reportDiscardedChanges(unsent, unseen)
   }
 }
 
 // The previous account's owner isn't here to confirm, so the next best is
-// to say it happened (SYNC-G-103)
-async function reportDiscardedChanges(count: number): Promise<void> {
-  const { useNotificationsStore } = await import('@/stores/notifications')
-  let message: string
-  if (count === 1) {
-    message = '1 unsent change'
-  } else {
-    message = `${count} unsent changes`
+// to say it happened (SYNC-G-103, SYNC-G-601)
+async function reportDiscardedChanges(
+  unsent: number,
+  unseen: number
+): Promise<void> {
+  const sentences: string[] = []
+  if (unsent > 0) {
+    sentences.push(
+      `${countOf(unsent, 'unsent change')} from the account previously signed in on this device ${pastTenseOfBe(unsent)} discarded.`
+    )
   }
-  useNotificationsStore().showError(
-    `${message} from the account previously signed in on this device ${pastTenseOfBe(count)} discarded.`
-  )
+  if (unseen > 0) {
+    sentences.push(
+      `${countOf(unseen, 'change')} that couldn't be saved for the account previously signed in on this device ${pastTenseOfBe(unseen)} discarded unseen.`
+    )
+  }
+  if (sentences.length > 0) {
+    const { useNotificationsStore } = await import('@/stores/notifications')
+    useNotificationsStore().showError(sentences.join(' '))
+  }
+}
+
+function countOf(count: number, noun: string): string {
+  if (count === 1) {
+    return `1 ${noun}`
+  } else {
+    return `${count} ${noun}s`
+  }
 }
 
 function pastTenseOfBe(count: number): string {

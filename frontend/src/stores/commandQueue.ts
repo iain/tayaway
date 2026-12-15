@@ -895,6 +895,12 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     return dbCount()
   }
 
+  // Rejections nobody has dismissed, as storage holds them
+  async function storedRejectionCount(): Promise<number> {
+    const stored = await getRejections()
+    return stored.length
+  }
+
   async function storedCommandIds(): Promise<string[]> {
     const commands = await getPendingCommands()
     return commands.map((command) => command.id)
@@ -1302,6 +1308,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     $reset()
     await clearAll()
     pendingList.value = []
+    rejections.value = []
   }
 
   function $reset(): void {
@@ -1335,6 +1342,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     retryScheduled,
     initialize,
     storedCount,
+    storedRejectionCount,
     storedCommandIds,
     clientId,
     rejections,

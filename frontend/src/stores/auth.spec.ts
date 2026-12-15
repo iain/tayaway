@@ -16,6 +16,7 @@ const queueMocks = vi.hoisted(() => ({
   initialize: vi.fn(),
   sendEverythingNow: vi.fn(async () => {}),
   storedCount: vi.fn(async () => 0),
+  storedRejectionCount: vi.fn(async () => 0),
   storedCommandIds: vi.fn(async (): Promise<string[]> => []),
 }))
 
@@ -36,6 +37,7 @@ vi.mock('./commandQueue', () => ({
     sendEverythingNow: queueMocks.sendEverythingNow,
     initialize: queueMocks.initialize,
     storedCount: queueMocks.storedCount,
+    storedRejectionCount: queueMocks.storedRejectionCount,
     clientId: queueMocks.clientId,
     storedCommandIds: queueMocks.storedCommandIds,
   })),

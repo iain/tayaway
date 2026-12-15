@@ -2085,6 +2085,28 @@ describe('commandQueue store', () => {
       expect(store.pendingCount).toBe(0)
       expect(store.isProcessing).toBe(false)
     })
+
+    // The rejections shown belong to the user who left (SYNC-G-106)
+    it('stops listing the rejections of the user who left', async () => {
+      vi.mocked(getPendingCommands).mockResolvedValue([])
+      vi.mocked(getRejections).mockResolvedValueOnce([
+        {
+          id: 'refused',
+          label: null,
+          reason: 'No longer allowed',
+          method: 'PUT',
+          path: '/api/events/e1',
+          rejectedAt: 1,
+        },
+      ])
+      const store = useCommandQueueStore()
+      await store.initialize()
+      expect(store.rejections).toHaveLength(1)
+
+      await store.reset()
+
+      expect(store.rejections).toEqual([])
+    })
   })
 
   describe('$reset', () => {
@@ -5350,6 +5372,30 @@ describe('commandQueue store — more of the queue', () => {
       expect(mockedApi.put).toHaveBeenCalledTimes(1)
     }
   )
+
+  it('tells how many rejections storage holds, whether or not it started', async () => {
+    vi.mocked(getRejections).mockResolvedValueOnce([
+      {
+        id: 'a',
+        label: null,
+        reason: 'x',
+        method: 'PUT',
+        path: '/p',
+        rejectedAt: 1,
+      },
+      {
+        id: 'b',
+        label: null,
+        reason: 'x',
+        method: 'PUT',
+        path: '/p',
+        rejectedAt: 2,
+      },
+    ])
+    const store = useCommandQueueStore()
+
+    expect(await store.storedRejectionCount()).toBe(2)
+  })
 
   it('tells its client id and what storage holds, whether or not it started', async () => {
     vi.mocked(currentClientId).mockResolvedValueOnce('client-9')

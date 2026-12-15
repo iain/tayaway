@@ -81,10 +81,14 @@ vi.mock('@/api/teardownSession', async () => {
 
 import { useCommandQueueStore } from './commandQueue'
 import { leavePreviousAccount } from '@/api/accountSwitch'
-import { clearAll, getPendingCommands } from '@/api/commandDb'
+import { clearAll, getPendingCommands, getRejections } from '@/api/commandDb'
 import { PROTOCOL_VERSION } from '@/api/protocolVersion'
 
 const RUNS = Number(process.env.QUEUE_RUNS ?? 60)
+// Replays a failure: QUEUE_SEED and QUEUE_PATH from its report
+const replay = process.env.QUEUE_SEED
+  ? { seed: Number(process.env.QUEUE_SEED), path: process.env.QUEUE_PATH }
+  : {}
 const QUEUE_OWNER_KEY = 'tayaway_last_user_id'
 const USERS = ['alice', 'bob']
 
@@ -616,6 +620,9 @@ class World {
       const kept = (await getPendingCommands()).map(
         (command) => (command.body as { edit: number }).edit
       )
+      const unseen = (await getRejections()).map(
+        (rejection) => (rejection.body as { edit: number }).edit
+      )
       const toasts = app.toasts.length
       await leavePreviousAccount(previous, user)
       if (kept.length > 0 && app.toasts.length === toasts) {
@@ -623,7 +630,18 @@ class World {
           `G-103: ${kept.length} changes discarded unreported`
         )
       }
+      if (unseen.length > 0 && app.toasts.length === toasts) {
+        this.violations.push(
+          `G-601: ${unseen.length} rejections discarded unreported`
+        )
+      }
+      if (this.queue.rejections.length > 0) {
+        this.violations.push(
+          'G-106: the previous user’s rejections are still listed'
+        )
+      }
       for (const edit of kept) this.discarded.add(edit)
+      for (const edit of unseen) this.discarded.add(edit)
     }
     this.user = user
     localStorage.setItem(QUEUE_OWNER_KEY, user)
@@ -708,7 +726,7 @@ describe('the command queue over generated histories', () => {
     setTabCoordinatorForTests(null)
   })
 
-  it('[SYNC-G-102 property] [SYNC-G-103 property] [SYNC-G-104 property] [SYNC-G-106 property] [SYNC-G-107 property] [SYNC-G-108 property] [SYNC-G-111 property] [SYNC-G-113 property] [SYNC-G-115 property] [SYNC-G-401 property] [SYNC-G-603 property] applies every change once and in order, or reports it, however its requests are answered and whoever signs in', async () => {
+  it('[SYNC-G-601 property] [SYNC-S-029 property] [SYNC-G-102 property] [SYNC-G-103 property] [SYNC-G-104 property] [SYNC-G-106 property] [SYNC-G-107 property] [SYNC-G-108 property] [SYNC-G-111 property] [SYNC-G-113 property] [SYNC-G-115 property] [SYNC-G-401 property] [SYNC-G-603 property] applies every change once and in order, or reports it, however its requests are answered and whoever signs in', async () => {
     await fc.assert(
       fc.asyncProperty(fc.array(stepArb, { maxLength: 30 }), async (steps) => {
         await clearAll()
@@ -759,7 +777,25 @@ describe('the command queue over generated histories', () => {
           world.queue.$reset()
         }
       }),
-      { numRuns: RUNS }
+      {
+        numRuns: RUNS,
+        ...replay,
+        examples: [
+          // A rejection nobody dismissed, then the session ends and
+          // another user signs in (SYNC-S-029)
+          [
+            [
+              { kind: 'edit' },
+              { kind: 'edit' },
+              { kind: 'answer', pick: 0, fate: 'reject' },
+              { kind: 'revoke' },
+              { kind: 'answer', pick: 0, fate: 'ok' },
+              { kind: 'switchUser' },
+              { kind: 'restart' },
+            ],
+          ],
+        ],
+      }
     )
   }, 120_000)
 
@@ -786,7 +822,7 @@ describe('the command queue over generated histories', () => {
           }
         }
       ),
-      { numRuns: RUNS }
+      { numRuns: RUNS, ...replay }
     )
   }, 120_000)
 
@@ -835,7 +871,7 @@ describe('the command queue over generated histories', () => {
           }
         }
       ),
-      { numRuns: RUNS }
+      { numRuns: RUNS, ...replay }
     )
   }, 120_000)
 
@@ -907,7 +943,7 @@ describe('the command queue over generated histories', () => {
           }
         }
       ),
-      { numRuns: RUNS }
+      { numRuns: RUNS, ...replay }
     )
   }, 240_000)
 })
