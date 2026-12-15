@@ -1,6 +1,11 @@
 # frozen_string_literal: true
 
+require "tmpdir"
+
 ENV["MISE_ENV"] = "test"
+# Specs that write static files must not touch frontend/dist, the default,
+# which the e2e preview server serves while the specs run beside it
+ENV["STATIC_DIR"] ||= File.join(Dir.tmpdir, "tayaway-spec-static-#{Process.pid}")
 
 module Warning
   def self.warn(msg, **)
