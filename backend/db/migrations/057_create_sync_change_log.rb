@@ -1,12 +1,19 @@
 # frozen_string_literal: true
 
-# Sync Engine v2, phase A (doc/sync/protocol-redesign.md, section 1): every
-# change to synced data is written to a per-scope log, numbered at commit.
-# Invisible to clients until phase B reads from it.
+# Sync Engine v2 (doc/sync/protocol-redesign.md, section 1): every change to
+# synced data is written to a per-scope log, numbered at commit.
+#
+# A workspace row is also logged in each member's user scope: its list shows
+# every workspace the user belongs to, so a rename reaches members looking
+# elsewhere. A membership change logs the workspace row in the member's scope
+# too: a new member needs the workspace itself in their list, and one who
+# leaves needs it gone. That also covers a deleted workspace, which may have
+# lost its memberships to the cascade by the time its own deferred trigger
+# runs.
 Sequel.migration do
   # [table, registry key, how the row names its scope]
   #   workspace:  workspace:<workspace_id>
-  #   self:       workspace:<id> (the workspaces table)
+  #   self:       workspace:<id> and each member's user:<id> (the workspaces table)
   #   user:       user:<user_id>
   #   membership: both, so a user hears about being added or removed
   synced = [
@@ -60,6 +67,10 @@ Sequel.migration do
       -- Compaction keeps the latest entry per object
       CREATE INDEX sync_changes_object ON sync_changes (scope, object_type, object_id, seq);
 
+      -- Findable tells "gone" from "not found" by looking up an object's
+      -- deletion without knowing its scope, which the index above can't serve
+      CREATE INDEX sync_changes_deletions ON sync_changes (object_id, object_type) WHERE op = 'delete';
+
       -- The row lock on the scope's counter is held until commit, so a
       -- later writer to the same scope waits: a higher number is always
       -- committed after a lower one.
@@ -77,7 +88,12 @@ Sequel.migration do
       CREATE FUNCTION sync_scopes_of(row_data jsonb, kind text) RETURNS text[] AS $$
       BEGIN
         IF kind = 'self' THEN
-          RETURN ARRAY['workspace:' || (row_data ->> 'id')];
+          RETURN ARRAY['workspace:' || (row_data ->> 'id')] || ARRAY(
+            SELECT 'user:' || user_id
+            FROM workspace_memberships
+            WHERE workspace_id = (row_data ->> 'id')::uuid
+            ORDER BY user_id
+          );
         ELSIF kind = 'user' THEN
           RETURN ARRAY['user:' || (row_data ->> 'user_id')];
         ELSIF kind = 'membership' THEN
@@ -87,7 +103,7 @@ Sequel.migration do
           RETURN ARRAY['workspace:' || (row_data ->> 'workspace_id')];
         END IF;
       END;
-      $$ LANGUAGE plpgsql IMMUTABLE;
+      $$ LANGUAGE plpgsql STABLE;
 
       CREATE FUNCTION sync_log_entry(target text, object_type text, object_id uuid, op text) RETURNS void AS $$
       BEGIN
@@ -135,6 +151,12 @@ Sequel.migration do
             PERFORM sync_log_entry(target, object_type, OLD.id, 'delete');
           END IF;
         END LOOP;
+
+        IF kind = 'membership' AND TG_OP = 'INSERT' THEN
+          PERFORM sync_log_entry('user:' || NEW.user_id, 'workspace', NEW.workspace_id, 'upsert');
+        ELSIF kind = 'membership' AND TG_OP = 'DELETE' THEN
+          PERFORM sync_log_entry('user:' || OLD.user_id, 'workspace', OLD.workspace_id, 'delete');
+        END IF;
         RETURN NULL;
       END;
       $$ LANGUAGE plpgsql;

@@ -58,9 +58,9 @@ Done before that (2026-12-09): the full evilution run without its cache has no s
 ## Decisions
 
 - **2026-12-08, the checksum hashes content, with no version gate.** Hashing versions only missed same-version differences. Alternatives were documenting the limit or deferring it; the owner chose content. No gate, since protocol 3 never shipped.
-- **2026-12-08, phase E folded into this branch.** PR #645 was stacked on #644 to ship a deploy later, once the fleet had moved to protocol 3. With one deploy there is no fleet to wait for. Its commits were cherry-picked here (migration renumbered to 063); #645 can be closed unmerged. Alternative: merge #645 into this branch, which would have kept its compatibility commits only to remove them again.
+- **2026-12-08, phase E folded into this branch.** PR #645 was stacked on #644 to ship a deploy later, once the fleet had moved to protocol 3. With one deploy there is no fleet to wait for. Its commits were cherry-picked here (its migration is part of the change-log migration); #645 can be closed unmerged. Alternative: merge #645 into this branch, which would have kept its compatibility commits only to remove them again.
 - **2026-12-08, idempotency keys removed outright.** Mutation numbers already dedupe every queued command, and nothing else sent the header, so `Idempotency`, its table, its prune and its config went. A 409 "still in flight" can't happen any more: a resend waits on the client's row lock. Alternative: keep it for requests without sync headers; none of those retry. Rows queued by protocol 2 are not translated: step 4 discards and reports them.
-- **2026-12-08, one destructive migration in the maintenance window.** `064_drop_protocol_2_tables` drops `idempotency_keys` and `deleted_items` and swaps `audit_log_entries.idempotency_key_hash` for `sync_mutation` (`client:mutation`, from the request context), so audit rows still link to the queued command that made them. It must run with the old app stopped (runbook). Alternative: the two-deploy pattern of `doc/database-migrations.md`, which only buys safety for an old app that won't be running.
+- **2026-12-15, four additive migrations; the drops wait for a later deploy.** The thirteen migrations written as the work went (055 to 067) were flattened into four, in the order that leaves a state the previous release can still use after each one: `055` the client tables (new tables and the nullable `audit_log_entries.sync_mutation`), `056` `workspace_id` on the synced tables, `057` the change log with its triggers, `058` the stamping and derived-field triggers. Nothing is dropped. `idempotency_keys`, `deleted_items` and `audit_log_entries.idempotency_key_hash` stay until the release after this one, when nothing can redeploy the previous image (see "Follow-up release"). Checked: the schema equals the thirteen migrations' apart from those three objects, over seeded data too; down to 054 and up again gives the same schema; and the previous release's own backend specs pass against the migrated database. Alternatives: keep the single destructive migration in the window (replaced the 2026-12-08 decision: it left the backup as the only way back), or drop the tables in the same release behind a second deploy.
 - **2026-12-08, an older version's queue is reported, not sent.** A protocol 2 row has no mutation number, and with idempotency keys gone the server can't tell whether one already reached it (its response may have been lost before the maintenance window), and an event update from it reads an emptied description as "keep". So on first start each such row becomes a rejection: shown in the failed-changes count and the sync panel, with "send again" and "dismiss". Its pool cache was already wiped by the cache version (22), and its localStorage keys are all still in use, so nothing else needed cleaning. Alternatives: replay them blind (double-apply risk, the reason idempotency keys existed) or drop them silently (breaks `SYNC-G-103`). The announcement asks users to open the app and let changes sync before the window, so few rows should be affected.
 - **2026-12-08, commands keep their `protocolVersion` stamp.** The translation code that read it is gone, but the stamp is what a later protocol bump keys off, and what step 4 uses to recognise rows from before v2.
 
@@ -86,7 +86,7 @@ Done before that (2026-12-09): the full evilution run without its cache has no s
 - **2026-12-09, redundant announcements stay.** Many services call `Broadcaster.object_changed` for a row the same transaction just wrote (62 call sites; `TaskLists::AddItem` after its insert), so the change log gets two entries for it in one commit. Harmless, as `Broadcaster` says, and it is why an off-by-one break of `ChangeLog.changes_since` that skips the head entry still converged in the S-012 scenario: the object's first entry carried it. The change log specs catch that break. Alternative: audit the 62 calls and drop the ones for rows already written, saving an UPDATE and a log row per write, at the risk of dropping one a permission change needs; no behaviour would change.
 - **2026-12-09, a reset says how far it includes the client's mutations (`confirmedUpTo`).** The server processes a client's mutations in order and keeps the last number (`sync_clients.last_mutation_id`), so a reset includes every mutation up to it. The pool's temp marks carry the number their create was sent with, and once a whole load has applied (a reset, or a split first load's last part) it forgets a temp the load left unconfirmed whose number it includes: the object was deleted since. Not at the first part: the history simulation caught a first version that dropped a create the second part carried, with the rename queued on it. Alternatives: list in a reset the client's unacknowledged creates that are gone (a second deletion channel, only for resets), drop every sent create a reset lacks (loses one still on its way), or accept the gap until the resend's answer (catch-up and full load disagree, against `SYNC-G-304`).
 - **2026-12-09, a reset keeps every pending change; only confirmation ends one.** `replaceScope` still dropped pending updates stamped (by the phone's clock) no later than the server copy's `updatedAt` (the server's clock), a protocol 2 leftover that `importObjects` had already lost (`SYNC-P-7`, `SYNC-G-403`). A rename made a millisecond before the server touched its list vanished at the next reset while it waited to be sent. The queue ends an overlay when its command is confirmed or rejected, and `retainPending` drops orphans at start, so the reset needs no guess; `PendingUpdate.timestamp` is gone with it. Alternative: compare against the server's time of the command's send (needs the answer, which a queued command doesn't have).
-- **2026-12-09, a change to a user's row logs their member in every workspace (migration 065).** A member is serialised from the membership and the user's row, and only the membership was logged, so each service that wrote `users` had to touch every membership itself. The test sign-in route didn't, and the history simulation's new session-expiry step caught a member whose `updatedAt` the change log never carried. A trigger on `users` now touches the memberships, the same way 062 does for derived fields, and the six `object_changed("member", …)` calls are gone, with their comments about topics, the Listener and `WorkspaceSync`. Alternatives: add the announcement to the test route (fixes the symptom; the next service to write `users` forgets again), or serialise the member's `updatedAt` from the membership alone (clients would keep an old name, because a newer copy wouldn't look newer).
+- **2026-12-09, a change to a user's row logs their member in every workspace (migration 058).** A member is serialised from the membership and the user's row, and only the membership was logged, so each service that wrote `users` had to touch every membership itself. The test sign-in route didn't, and the history simulation's new session-expiry step caught a member whose `updatedAt` the change log never carried. A trigger on `users` now touches the memberships, the same way the other derived-field triggers do, and the six `object_changed("member", …)` calls are gone, with their comments about topics, the Listener and `WorkspaceSync`. Alternatives: add the announcement to the test route (fixes the symptom; the next service to write `users` forgets again), or serialise the member's `updatedAt` from the membership alone (clients would keep an old name, because a newer copy wouldn't look newer).
 - **2026-12-09, "Mark all read" names the notifications it marks.** `PUT /notifications/read-all` takes `ids`. Sent from the queue it can arrive long after the user saw their inbox, and marking everything unread then would mark what came in since. No older client sends it. Alternative: a `before` timestamp, which depends on the device's clock (`SYNC-G-318`'s concern) where ids don't.
 - **2026-12-08, full messages say why they reset (`resetCause`).** An extra field, so clients that ignore it are unaffected; the sync panel's diagnostics and the server log show it. Alternative: log the cause only on the server, which leaves a user's diagnostics unable to say why their device reloaded everything.
 
@@ -179,14 +179,14 @@ Sync Engine v2 goes out in one deploy behind a maintenance window. Nothing of it
 **Before the day**
 
 1. Send the announcement below at least a day ahead, so people open the app while online and their queued changes go out under the old version.
-2. Rehearse the migrations on a copy of production data and time them. `055` backfills `workspace_id` into every synced table with its triggers off, and `062` adds triggers that touch parents. Their run time on real data sets the window's length.
+2. Rehearse the migrations on a copy of production data and time them. `056` backfills `workspace_id` into every synced table with its triggers off, and `058` adds triggers that touch parents. Their run time on real data sets the window's length.
 3. Remove `DELETED_ITEMS_RETENTION_DAYS` and `IDEMPOTENCY_KEY_TTL_HOURS` from the production env (`vps/env/` in the infra repo). The settings are gone from the config schema.
 
 **In the window**
 
 1. Put the maintenance page up at the proxy (infra repo), so no request reaches the old app while the schema changes.
-2. Take a database backup (`pg_dump`) and keep it until the new version has run for a few days. It is the only way back after migration `064`.
-3. Deploy the merged `main`. Migrations `055` to `067` run before the app restarts, as usual. `064` is destructive: it drops `idempotency_keys` and `deleted_items` and the audit log's idempotency hash. That is allowed in this window only.
+2. Take a database backup (`pg_dump`) and keep it until the new version has run for a few days. No migration in this release is destructive, so it is a precaution, not the only way back.
+3. Deploy the merged `main`. Migrations `055` to `058` run before the app restarts, as usual. Each is one transaction, so one that fails leaves the database at the one before it, which the previous release can still use. None drops anything.
 4. Check that the app starts and `/health` answers, then sign in through the maintenance bypass, if the proxy has one, and make one change on two devices to see it sync.
 5. Take the maintenance page down.
 
@@ -203,8 +203,54 @@ Sync Engine v2 goes out in one deploy behind a maintenance window. Nothing of it
 
 **Rollback**
 
-- **During the window, before clients load the new bundle:** restore the backup, deploy the previous image, take the maintenance page down. No client has seen the new version, so nothing else is needed.
+- **During the window, before clients load the new bundle:** deploy the previous image and take the maintenance page down. The migrated schema stays: it only adds, and the previous release's backend specs pass against it. Restore the backup only if something outside Postgres damaged data. No client has seen the new version, so nothing else is needed. Deletions made while the new version ran leave no `deleted_items` row, so an old client asking for one gets 404 where it would have got 410.
 - **After clients have loaded it:** fix forward. The new bundle raised the command queue's IndexedDB version from 4 to 6, and an older bundle can't open a newer database, so a device that ran the new version would break on the old one until its site data was cleared. Rolling the server back alone doesn't work either: the new clients speak protocol 3 only. If a rollback is unavoidable, it needs a build of the old app that deletes the newer databases before opening its own. That build doesn't exist; write it before the window if the risk seems worth it.
+
+## Follow-up release
+
+Held back from this release so that the previous image can still be redeployed against the migrated database. Ship it once the new version has run for a few days and a rollback is no longer on the table.
+
+- **Migration `059_drop_protocol_2_tables`**, destructive, so it goes out on its own and only after the previous release can no longer run. Not in `db/migrations` yet:
+
+  ```ruby
+  Sequel.migration do
+    up do
+      drop_table(:idempotency_keys)
+      drop_table(:deleted_items)
+      alter_table(:audit_log_entries) do
+        drop_column :idempotency_key_hash
+      end
+    end
+
+    down do
+      alter_table(:audit_log_entries) do
+        add_column :idempotency_key_hash, String, null: true, fixed: true, size: 64
+      end
+      create_table(:deleted_items) do
+        column :id, :uuid, primary_key: true, default: Sequel.lit("gen_random_uuid()")
+        column :workspace_id, :uuid, null: false
+        String :object_type, null: false
+        column :object_id, :uuid, null: false
+        column :deleted_at, :timestamptz, null: false, default: Sequel::CURRENT_TIMESTAMP
+        column :deleted_by, :uuid, null: true
+        index %i[workspace_id deleted_at]
+        index %i[object_type object_id]
+      end
+      create_table(:idempotency_keys) do
+        String :idempotency_key_hash, null: false, fixed: true, size: 64
+        foreign_key :user_id, :users, type: :uuid, null: false, on_delete: :cascade
+        String :request_fingerprint, null: false
+        Integer :response_status, null: false
+        String :response_body, null: false, text: true
+        column :created_at, :timestamptz, null: false
+        primary_key %i[user_id idempotency_key_hash]
+        index :created_at
+      end
+    end
+  end
+  ```
+
+- Nothing else reads these tables: the code stopped using them in this release, and the settings that pruned them are gone from the config schema.
 
 ## Announcement draft
 
@@ -220,7 +266,7 @@ Sync Engine v2 goes out in one deploy behind a maintenance window. Nothing of it
 - **Push to `main` and deploy**, following the runbook above, in an announced maintenance window.
 - **Infra repo:** a maintenance page at the proxy for the window; remove `DELETED_ITEMS_RETENTION_DAYS` and `IDEMPOTENCY_KEY_TTL_HOURS` from `vps/env/`; make the restore runbook rotate epochs after a restore (`UPDATE sync_scopes SET epoch = gen_random_uuid()`), so clients reset instead of trusting cursors from after the backup; grant the admin site's read-only user `SELECT` on `sync_clients` and `sync_client_reports`.
 - **Infra repo, request size:** check the proxy allows request bodies of at least 64 KB and header lines of 8 KB. The largest valid body is about 25 KB (a 5,000-character text in four-byte characters); the app itself sets no body limit (`SYNC-G-114`).
-- **Production data:** rehearse and time migrations `055` to `067` on a copy; take and keep the backup.
+- **Production data:** rehearse and time migrations `055` to `058` on a copy; take and keep the backup.
 - **Announcement:** fill in the window and send it a day ahead.
 - **Spot-check the Meets ratings** in `inventory.md`: they are agents' judgement against spec.md's bar, and nobody else has checked them.
 - **Decide on a rollback build**, if fix-forward after the window seems too risky (see Rollback).
