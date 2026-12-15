@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { Scope } from './scope'
+import { provideActiveScopeId } from './activeScope'
 import type { ApiError } from './client'
 
 const mockHandleSessionExpired = vi.fn()
@@ -28,6 +29,7 @@ vi.mock('@/stores/workspace', () => ({
   useWorkspaceStore: vi.fn(() => workspaceStore),
   WORKSPACE_ID_STORAGE_KEY: 'tayaway:workspaceId',
 }))
+provideActiveScopeId(() => workspaceStore.currentWorkspaceId)
 
 const mockProcessPoolResponse = vi.fn()
 vi.mock('@/api/processPoolResponse', () => ({

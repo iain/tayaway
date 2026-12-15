@@ -31,7 +31,7 @@ import { onSyncApplied, type SyncApplied } from '@/api/syncEvents'
 import { tabCoordinator, type TabMessage } from '@/api/tabCoordinator'
 import { reportSyncEvent } from '@/api/syncReporter'
 import { useWebSocketStore } from './websocket'
-import { useWorkspaceStore } from './workspace'
+import { activeScopeId } from '@/api/activeScope'
 import { useObjectPoolStore } from './objectPool'
 
 export class CommandQueuedError extends Error {
@@ -785,7 +785,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       method,
       path,
       body,
-      workspaceId: useWorkspaceStore().currentWorkspaceId ?? null,
+      workspaceId: activeScopeId(),
       optimistic,
       protocolVersion: PROTOCOL_VERSION,
       issuerUserId: queueOwner(),
@@ -929,7 +929,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     // where the caller shows the change (SYNC-G-101)
     queueOptions: { contested?: boolean; onStored?: () => void } = {}
   ): Promise<ApiResponse<T>> {
-    const workspaceId = useWorkspaceStore().currentWorkspaceId ?? null
+    const workspaceId = activeScopeId()
     // The rollback linkage is written atomically with the row — a linkage
     // registered after the fact leaves a window where a raced replay can
     // permanently fail with nothing to roll back.

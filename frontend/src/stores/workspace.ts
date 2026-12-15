@@ -8,6 +8,7 @@ import type { PoolApiResponse, PoolWorkspace, PoolObject } from '@/types/pool'
 import { OBJECT_TYPES } from '@/types/pool'
 import { loadObjectsByType } from '@/api/poolDb'
 import { Scope } from '@/api/scope'
+import { provideActiveScopeId } from '@/api/activeScope'
 
 // Roles that may configure a workspace. Mirrors WorkspacePolicy#edit — the
 // same bar as managing members.
@@ -241,3 +242,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     $reset,
   }
 })
+
+// The sync engine reads the scope to stamp requests and queued commands
+provideActiveScopeId(() => useWorkspaceStore().currentWorkspaceId)
