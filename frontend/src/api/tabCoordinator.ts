@@ -43,7 +43,10 @@ export function createTabCoordinator(): TabCoordinator {
     }
   }
 
-  const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined
+  let locks: LockManager | undefined
+  if (typeof navigator !== 'undefined') {
+    locks = navigator.locks
+  }
   if (locks) {
     // Held for the tab's lifetime; the next tab in line gets it when this
     // one closes

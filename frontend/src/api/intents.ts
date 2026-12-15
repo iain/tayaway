@@ -47,9 +47,10 @@ register<{ dateRangeId: string }>(
   'datePoll.addDateRange',
   (current, { dateRangeId }) => {
     const ids = dateRangeIds(current)
-    return {
-      dateRangeIds: ids.includes(dateRangeId) ? ids : [...ids, dateRangeId],
-    } as Partial<PoolObject>
+    if (ids.includes(dateRangeId)) {
+      return { dateRangeIds: ids } as Partial<PoolObject>
+    }
+    return { dateRangeIds: [...ids, dateRangeId] } as Partial<PoolObject>
   }
 )
 

@@ -312,7 +312,8 @@ export const useWebSocketStore = defineStore('websocket', () => {
   function serverScopeOf(poolScope: Scope): string | null {
     const wsId = Scope.workspaceId(poolScope)
     if (wsId) return `workspace:${wsId}`
-    return userId ? `user:${userId}` : null
+    if (userId) return `user:${userId}`
+    return null
   }
 
   function cursorEntries(): [string, string][] {
@@ -791,9 +792,13 @@ export const useWebSocketStore = defineStore('websocket', () => {
     // Leaving the workspace in view also gets its next pull refused
     if (!lostWorkspaceIds.has(workspaceId)) {
       lostWorkspaceIds.add(workspaceId)
-      useNotificationsStore().showInfo(
-        byMe ? `You left ${name}.` : `You no longer have access to ${name}.`
-      )
+      if (byMe) {
+        useNotificationsStore().showInfo(`You left ${name}.`)
+      } else {
+        useNotificationsStore().showInfo(
+          `You no longer have access to ${name}.`
+        )
+      }
     }
     const workspaces = useWorkspaceStore()
     if (workspaces.currentWorkspaceId === workspaceId) {

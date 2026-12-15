@@ -136,9 +136,11 @@ function persistCursor(
 function storedCursorFor(scope: Scope): poolDb.StoredCursor | undefined {
   const wsStore = useWebSocketStore()
   const serverScope = wsStore.serverScopeOf(scope)
-  const cursor = serverScope ? wsStore.getCursor(serverScope) : undefined
-  if (serverScope && cursor) {
-    return { serverScope, cursor }
+  if (serverScope) {
+    const cursor = wsStore.getCursor(serverScope)
+    if (cursor) {
+      return { serverScope, cursor }
+    }
   }
   return undefined
 }
