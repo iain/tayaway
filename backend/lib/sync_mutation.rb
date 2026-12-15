@@ -56,6 +56,11 @@ module SyncMutation
         DB.rollback_on_exit(savepoint: true) unless response && settled?(response.first)
         response
       end
+    rescue Sequel::SerializationFailure
+      # Two mutations took the change log's counter locks in opposite order
+      # and the database aborted one. Nothing was kept, so the client's resend
+      # with the same number runs it again.
+      [503, JSON_HEADERS.merge("retry-after" => "1"), [JSON.dump({ error: "Please retry" })]]
     end
 
     def respond(client_id, mutation_id, request, user, &)

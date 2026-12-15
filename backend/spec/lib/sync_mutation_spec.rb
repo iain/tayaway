@@ -54,6 +54,28 @@ RSpec.describe SyncMutation do
     expect(DB[:sync_mutation_outcomes].where(client_id: client_id).get(:response_body)).to eq("{}")
   end
 
+  describe "when the database aborts the transaction as a deadlock" do
+    def deadlocked
+      answer(nil) do
+        DB[:sync_mutation_outcomes].insert(client_id: client_id, mutation_id: 9, response_status: 200, response_body: "{}")
+        raise Sequel::SerializationFailure, "deadlock detected"
+      end
+    end
+
+    it "answers 503 with Retry-After, which the client retries with the same number" do
+      status, headers, = deadlocked
+
+      expect([status, headers["retry-after"]]).to eq([503, "1"])
+    end
+
+    it "keeps nothing, so the resend runs the mutation again" do
+      deadlocked
+
+      expect(outcomes).to eq([])
+      expect(DB[:sync_clients].where(client_id: client_id).count).to eq(0)
+    end
+  end
+
   describe "which answers settle a mutation" do
     [[200, "applied"], [299, "applied"], [400, "rejected"], [499, "rejected"]].each do |status, outcome|
       it "records #{status} as #{outcome}" do
