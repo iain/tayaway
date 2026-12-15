@@ -27,8 +27,17 @@ module Websocket
       def deliver(scope, connections)
         # evilution:equivalent: each connection pulls on its own, in any order
         connections.pullers_for(scope).each do |connection_id|
-          PullDelivery.poke(connections, connection_id, scope)
+          deliver_to(connections, connection_id, scope)
         end
+      end
+
+      private
+
+      # One connection's failed pull must not keep the others from theirs
+      def deliver_to(connections, connection_id, scope)
+        PullDelivery.poke(connections, connection_id, scope)
+      rescue StandardError => e
+        APP_LOGGER.error { "[SyncPoker] Pull failed for #{scope}: #{e.class}: #{e.message}" }
       end
     end
   end
