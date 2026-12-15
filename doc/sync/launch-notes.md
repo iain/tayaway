@@ -210,45 +210,7 @@ Sync Engine v2 goes out in one deploy behind a maintenance window. Nothing of it
 
 Held back from this release so that the previous image can still be redeployed against the migrated database. Ship it once the new version has run for a few days and a rollback is no longer on the table.
 
-- **Migration `059_drop_protocol_2_tables`**, destructive, so it goes out on its own and only after the previous release can no longer run. Not in `db/migrations` yet:
-
-  ```ruby
-  Sequel.migration do
-    up do
-      drop_table(:idempotency_keys)
-      drop_table(:deleted_items)
-      alter_table(:audit_log_entries) do
-        drop_column :idempotency_key_hash
-      end
-    end
-
-    down do
-      alter_table(:audit_log_entries) do
-        add_column :idempotency_key_hash, String, null: true, fixed: true, size: 64
-      end
-      create_table(:deleted_items) do
-        column :id, :uuid, primary_key: true, default: Sequel.lit("gen_random_uuid()")
-        column :workspace_id, :uuid, null: false
-        String :object_type, null: false
-        column :object_id, :uuid, null: false
-        column :deleted_at, :timestamptz, null: false, default: Sequel::CURRENT_TIMESTAMP
-        column :deleted_by, :uuid, null: true
-        index %i[workspace_id deleted_at]
-        index %i[object_type object_id]
-      end
-      create_table(:idempotency_keys) do
-        String :idempotency_key_hash, null: false, fixed: true, size: 64
-        foreign_key :user_id, :users, type: :uuid, null: false, on_delete: :cascade
-        String :request_fingerprint, null: false
-        Integer :response_status, null: false
-        String :response_body, null: false, text: true
-        column :created_at, :timestamptz, null: false
-        primary_key %i[user_id idempotency_key_hash]
-        index :created_at
-      end
-    end
-  end
-  ```
+- **Migration `059_drop_protocol_2_tables`**, destructive, so it goes out on its own and only after the previous release can no longer run. It drops `idempotency_keys`, `deleted_items` and `audit_log_entries.idempotency_key_hash`, and its `down` recreates them empty. It lives in `db/migrations`, on its own PR stacked on this one: don't merge that PR until the new version has run for a few days. A fresh database migrated to 059 has the same schema as the thirteen migrations it replaced.
 
 - Nothing else reads these tables: the code stopped using them in this release, and the settings that pruned them are gone from the config schema.
 
