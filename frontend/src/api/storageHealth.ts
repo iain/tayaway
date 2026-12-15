@@ -1,4 +1,5 @@
 import { getStorageMarker, setStorageMarker } from '@/api/commandDb'
+import { STORAGE_NAMES } from '@/api/storageNames'
 
 // SYNC-G-105: ask for durable storage, know when offline changes are at
 // risk, and notice when the platform deleted what was stored.
@@ -21,7 +22,7 @@ const AT_RISK_QUOTA_BYTES = 120e6
 // deleted under us. (An expired session clears localStorage but keeps the
 // database, so the other direction is harmless.)
 // Stryker disable next-line StringLiteral: any key works, as long as it is the same one
-const MARKER_KEY = 'tayaway_storage_marker'
+const MARKER_KEY = STORAGE_NAMES.storageMarkerKey
 
 export async function checkStorage(): Promise<StorageHealth> {
   // Missing outside secure contexts and in older browsers

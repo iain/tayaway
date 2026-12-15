@@ -1,4 +1,5 @@
 import { rawApi } from '@/api/client'
+import { STORAGE_NAMES } from '@/api/storageNames'
 
 // Sync health reports for operators (SYNC-G-1102): codes and counts only,
 // never user content (SYNC-G-1107). Kept in localStorage so they survive
@@ -19,7 +20,7 @@ interface SyncReport {
   details: Record<string, string | number>
 }
 
-const STORAGE_KEY = 'tayaway_sync_reports'
+const STORAGE_KEY = STORAGE_NAMES.syncReportsKey
 const MAX_BACKLOG = 200
 // The server takes at most this many per call
 const BATCH = 50

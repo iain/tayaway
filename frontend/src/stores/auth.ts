@@ -28,6 +28,7 @@ import type {
   PasskeyDeleteResponse,
 } from '@/types'
 import type { PoolApiResponse } from '@/types/pool'
+import { STORAGE_NAMES } from '@/api/storageNames'
 
 /** Mask an IBAN for display: "NL02 •••• •••• 5678" */
 function maskIban(iban: string): string {
@@ -50,7 +51,7 @@ const LONGEST_RETRY_MS = 30_000
 // auth cache expiring, so the marker must too — it's how completeLogin
 // detects that a new login would inherit another user's state. Cleared by
 // teardownSession's localStorage.clear() together with the state itself.
-const LAST_USER_ID_KEY = 'tayaway_last_user_id'
+const LAST_USER_ID_KEY = STORAGE_NAMES.queueOwnerKey
 
 function cacheUser(u: AuthUser): void {
   localStorage.setItem(LAST_USER_ID_KEY, u.id)

@@ -8,6 +8,7 @@ import type { ObjectType } from '@/types/pool'
 import { Scope } from '@/api/scope'
 import { checkStorage as checkStorageHealth } from '@/api/storageHealth'
 import { PROTOCOL_VERSION } from '@/api/protocolVersion'
+import { STORAGE_NAMES } from '@/api/storageNames'
 
 // The transparency API (doc/sync/spec.md, 10xx): what the user should be
 // able to see about sync, independent of screen design. Derived from the
@@ -53,7 +54,7 @@ const MAX_HOLD_MS = 60_000
 const FLAP_WINDOW_MS = 5 * 60_000
 
 // Stryker disable next-line StringLiteral: set at load, before a mutant is active; the spec's "remembers" test kills it
-const LAST_VIEWED_KEY = 'tayaway_last_viewed'
+const LAST_VIEWED_KEY = STORAGE_NAMES.lastViewedKey
 
 function readLastViewed(): Record<string, number> {
   try {

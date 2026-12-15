@@ -2,6 +2,7 @@ import { openDB, type IDBPDatabase } from 'idb'
 import type { RemovedEntry } from '@/stores/objectPool'
 import type { ObjectType, PoolObject } from '@/types/pool'
 import type { Scope } from '@/api/scope'
+import { STORAGE_NAMES } from '@/api/storageNames'
 
 // What to undo in the object pool if this command permanently fails on
 // replay. Threaded into enqueue by useMutation and written atomically with
@@ -133,7 +134,7 @@ let dbPromise: Promise<IDBPDatabase<CommandQueueDB>> | null = null
 
 function getDb(): Promise<IDBPDatabase<CommandQueueDB>> {
   if (!dbPromise) {
-    dbPromise = openDB<CommandQueueDB>('tayaway-command-queue', 6, {
+    dbPromise = openDB<CommandQueueDB>(STORAGE_NAMES.commandDb, 6, {
       // Brings whatever an older build left to the current shape
       upgrade(db, _oldVersion, _newVersion, transaction) {
         if (!db.objectStoreNames.contains('commands')) {

@@ -8,6 +8,8 @@
 // Where Web Locks are missing every tab sends (the lock-free fallback);
 // that is only safe with one tab open.
 
+import { STORAGE_NAMES } from '@/api/storageNames'
+
 export type TabMessage =
   | { type: 'enqueued' }
   | { type: 'changed' }
@@ -25,8 +27,8 @@ export interface TabCoordinator {
   onBecomeSender(listener: () => void): void
 }
 
-const LOCK_NAME = 'tayaway-command-queue'
-const CHANNEL_NAME = 'tayaway-command-queue'
+const LOCK_NAME = STORAGE_NAMES.lockName
+const CHANNEL_NAME = STORAGE_NAMES.channelName
 
 export function createTabCoordinator(): TabCoordinator {
   let sender = false

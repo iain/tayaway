@@ -26,6 +26,7 @@ import {
   type StoredCommand,
 } from '@/api/commandDb'
 import { PROTOCOL_VERSION } from '@/api/protocolVersion'
+import { STORAGE_NAMES } from '@/api/storageNames'
 import { onSyncApplied, type SyncApplied } from '@/api/syncEvents'
 import { tabCoordinator, type TabMessage } from '@/api/tabCoordinator'
 import { reportSyncEvent } from '@/api/syncReporter'
@@ -1366,7 +1367,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
 
 // Who the queue belongs to: auth.ts keeps this marker for the signed-in
 // user, and keeps it across an expired session with the queue
-const QUEUE_OWNER_KEY = 'tayaway_last_user_id'
+const QUEUE_OWNER_KEY = STORAGE_NAMES.queueOwnerKey
 
 function queueOwner(): string | null {
   return localStorage.getItem(QUEUE_OWNER_KEY)

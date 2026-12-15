@@ -1,5 +1,7 @@
+import { STORAGE_NAMES } from '@/api/storageNames'
+
 // Who the persisted client state belongs to; see auth.ts.
-const LAST_USER_ID_KEY = 'tayaway_last_user_id'
+const LAST_USER_ID_KEY = STORAGE_NAMES.queueOwnerKey
 
 export interface TeardownOptions {
   // Session expiry keeps the queue for the same user's next sign-in

@@ -1,0 +1,20 @@
+import { describe, expect, it } from 'vitest'
+import { STORAGE_NAMES } from './storageNames'
+
+// Clients in the field keep their queue and cache under these names, so a
+// change here strands their data. A host application picks its own names
+// before its first release, never afterwards.
+describe('storage names', () => {
+  it('keeps the names deployed clients already use', () => {
+    expect(STORAGE_NAMES).toEqual({
+      commandDb: 'tayaway-command-queue',
+      poolDb: 'tayaway-pool-cache',
+      lockName: 'tayaway-command-queue',
+      channelName: 'tayaway-command-queue',
+      queueOwnerKey: 'tayaway_last_user_id',
+      syncReportsKey: 'tayaway_sync_reports',
+      storageMarkerKey: 'tayaway_storage_marker',
+      lastViewedKey: 'tayaway_last_viewed',
+    })
+  })
+})

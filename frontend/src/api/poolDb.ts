@@ -1,6 +1,7 @@
 import { openDB, type IDBPDatabase } from 'idb'
 import type { PoolObject, ObjectType, PendingUpdate } from '@/types/pool'
 import { Scope } from '@/api/scope'
+import { STORAGE_NAMES } from '@/api/storageNames'
 
 interface StoredObject {
   key: string
@@ -85,7 +86,7 @@ let dbPromise: Promise<IDBPDatabase<PoolCacheDB>> | null = null
 
 function getDb(): Promise<IDBPDatabase<PoolCacheDB>> {
   if (!dbPromise) {
-    dbPromise = openDB<PoolCacheDB>('tayaway-pool-cache', 4, {
+    dbPromise = openDB<PoolCacheDB>(STORAGE_NAMES.poolDb, 4, {
       upgrade(db, oldVersion, _newVersion, tx) {
         if (oldVersion < 1) {
           db.createObjectStore('objects', { keyPath: 'key' })
