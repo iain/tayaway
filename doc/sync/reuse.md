@@ -81,6 +81,32 @@ Everything in A is a prerequisite, because the interface between engine and host
 
 **Done when:** an implementation in another language passes the golden transcripts without reading the Ruby or TypeScript code.
 
+## Architecture follow-ups
+
+From a layering and types review of the Sync Engine v2 branch (2026-12-15). None of it blocks the launch: it works, is tested and is stable on the wire, and a refactor of this size on the eve of the deploy would risk more than it gains. They also overlap with the seams above, so most of the work is the same work.
+
+**Layering**
+
+- **`lib/` holds two sync services.** `lib/sync_mutation.rb` and `lib/sync_overwrites.rb` read and write `sync_clients`, `sync_mutation_outcomes`, `sync_changes` and `users`, and use `ClientProtocol` and `ObjectRegistry`, so they belong under `app/services/sync/`. Split `SyncMutation` while moving it: an HTTP adapter that parses headers and builds the Rack answer, and a service that locks the client, stores and replays outcomes, and logs timing.
+- **The sync tables have no models.** `Pull`, `ForceReset`, `ChangeLog`, `ClientVersion` and `RecordReports` call `DB[:sync_scopes]` and `DB[:sync_changes]` directly, so the sync schema is spread over about a dozen files. Small immutable models for scope, client and mutation outcome would put the SQL in one place, which the extraction needs anyway.
+- **The big frontend stores do several jobs.** `commandQueue.ts` (about 1,450 lines), `objectPool.ts` (about 1,250) and `websocket.ts` (about 1,100) each mix state logic, persistence, transport and reporting. Split each into a pure core, adapters (IndexedDB, tabs, network) and a thin Pinia wrapper. Start with the command queue: its property tests make it the safest to move.
+- **`api/` and `stores/` import each other.** `accountSwitch`, `poolPersistence`, `processPoolResponse` and `startSync` import stores, and stores import `api/`. `objectPool` and `workspace` import each other, a real cycle. `syncEvents` already breaks the websocket-to-queue cycle; use the same pattern. Sort `api/` into pure clients, persistence and orchestration.
+
+**Types and primitives**
+
+- **Typed sync messages on the backend.** `Pull`, `Prioritize`, `PullDelivery` and `SyncPoker` pass symbol-keyed hashes and `merge`, `except` and `fetch` on them, so a misspelt key fails silently on the wire. Use `Data.define` for the pull answer, as `Cursor::Fields` already does, and a request object for `Pull.call`, which takes six loose arguments and builds a `requester` hash.
+- **Validated incoming messages on the frontend.** `objectPool.ts` has 17 `as` casts, `websocket.ts` 7 and `commandQueue.ts` 3. Parse websocket frames and pull responses against a schema at the boundary. It is the same schema the wire specification above needs, so write it once.
+- **Branded identifiers.** `Scope` is branded on the client, but its boundary types fall back to `string` (`SyncApplied.scope`, the websocket frames, `poolDb`'s cursor). `clientId`, `mutationId`, the cursor, `workspaceId` and `user_id` are bare strings and numbers that can be swapped without the compiler noticing. On the backend, `Sync::Scope` only builds and reads plain strings. `StoredCommand.workspaceId?: string | null` has three states (absent, null, set) where two would do.
+- **Domain knowledge copied by hand.** The parent-to-child table in `objectPool.ts`, the merge groups, the permissions in `usePermission.ts` and the derived-touch rules in migration 058 each repeat what a backend policy or registry entry already says. Generate them from the registry, or test that they agree.
+
+**Order**
+
+1. Typed pull messages and the request object (small, mechanical, covered by the backend suite).
+2. Validated incoming messages on the frontend, together with the wire schemas.
+3. Move `SyncMutation` and `SyncOverwrites` out of `lib/`, and split the HTTP adapter.
+4. Split the three stores, together with the packaging work in part A.
+5. Branded identifiers and the sync models, once the shapes above have settled.
+
 ## Order of work
 
 1. Cut seams 1 to 9 inside this repository, keeping every existing test green. This is a refactor, so the outcome is unchanged behaviour.
