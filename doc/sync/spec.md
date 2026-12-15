@@ -423,7 +423,7 @@ Pending mutations replayed after a reset reach the same server state, and the sa
 
 #### SYNC-G-901: Multiple tabs don't conflict
 
-Several clients of the same user in the same browser share storage without duplicating, losing or double-applying commands (`OQ-7`). This holds on platforms without cross-tab coordination APIs, and every tab's mutations are durable, not only the leading tab's.
+Several clients of the same user in the same browser share storage without duplicating, losing or double-applying commands (`OQ-7`). Every tab's mutations are durable, not only the leading tab's. One tab sends, elected with a Web Lock; the supported browsers are the build's targets (Vite 8's default: Chrome 111, Firefox 114, Safari 16.4), all of which have Web Locks, and the app runs over HTTPS, where they're available. Without Web Locks only a single open tab is safe: every tab would send, and a tab starting again could resend another tab's create under a new number.
 
 #### SYNC-G-902: A user's other devices are just other clients
 
@@ -480,6 +480,10 @@ Progress reported under `SYNC-G-1007` is measured against the work outstanding w
 #### SYNC-G-1012: Sync responses are never served from a cache
 
 No HTTP or service-worker cache ever answers a catch-up, sync or confirmation request.
+
+#### SYNC-G-1013: A sync outcome never takes the user's place
+
+When a change settles, a reset applies or others' changes arrive, the user keeps their focus, their open editor and what they have typed but not saved. Sync may change what the page shows around them, never what they are in the middle of.
 
 ### 11xx: Operations
 
@@ -723,6 +727,18 @@ A change a user made offline is refused, and their session ends before they look
 
 Relies on: `SYNC-G-601`, `SYNC-G-106`, `SYNC-G-103`.
 
+#### SYNC-S-030: Working on while earlier changes settle
+
+On one bar of signal a user adds, renames and ticks items in a quick run, while each change takes seconds to settle and some are lost and resent. Nothing they are in the middle of is interrupted: no editor closes, no field loses what they typed or takes focus from the item they are renaming. Everything ends saved.
+
+Relies on: `SYNC-G-1013`, `SYNC-G-104`, `SYNC-G-107`.
+
+#### SYNC-S-031: Deleted on my phone while my laptop missed a message
+
+A user deletes a list on their phone. Their laptop misses a message meanwhile: it is dropped, or the connection breaks. Once both devices are quiet the list is gone from both, and it doesn't come back.
+
+Relies on: `SYNC-G-303`, `SYNC-G-301`, `SYNC-G-902`.
+
 ## Out of scope
 
 Deliberate non-goals. Revisit only by changing this list. Checked for reversibility on 2026-11-28.
@@ -796,7 +812,7 @@ Decisions the spec needs before the guarantees above can be final. Each lists th
 | OQ-4 After a rejection | Skip and continue (PowerSync, Replicache, current). Dependent mutations then fail on their own through `SYNC-G-505`; their reports are grouped. | Decided (default) | Easy: client policy. |
 | OQ-5 Merge rules | Last-writer-wins per field, server-ordered, as default; delete wins, and the losing edit is reported (`SYNC-S-004`). Collection additions already survive because members are separate objects. Counters and fractional indexing only when a feature needs them. | Decided (default) | Adding rules: easy (`SYNC-G-510`). Changing the rule of a field in use: medium, it changes behaviour for users. |
 | OQ-6 Convergence bound | Live update p95 under 2 s; catch-up of a typical workspace under 5 s. Tuned with the `SYNC-G-1101` metrics. | Decided (default) | Trivial. |
-| OQ-7 Multiple tabs | One shared IndexedDB queue; one tab, elected via Web Locks, flushes it; BroadcastChannel notifies the others; a lock-free fallback where Web Locks are missing. | Decided (default) | Easy: client-only. |
+| OQ-7 Multiple tabs | One shared IndexedDB queue; one tab, elected via Web Locks, flushes it; BroadcastChannel notifies the others; a lock-free fallback for one tab only, as every supported browser has Web Locks (`SYNC-G-901`). | Decided (default) | Easy: client-only. |
 | OQ-8 "Changed since I last looked" | The engine exposes who changed what and when; each device keeps its own "last viewed" record, not synced. | Decided (default) | Easy. |
 | OQ-9 Rejection reporting | A persistent list of failed mutations until acknowledged, keeping the payload so the user can retry or copy it. | Decided (default) | Easy. |
 | OQ-10 Overwritten values | Keep the user's value locally until acknowledged (Automerge-like). | Decided (default) | Easy, provided base values are recorded from the start (`SYNC-G-408`). |

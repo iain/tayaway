@@ -93,7 +93,7 @@ async function checkHistory(steps: Step[]): Promise<void> {
 
 describe("a user's devices against the real server", () => {
   it(
-    "[SYNC-G-902 property] brings every device's changes to the user's other device as to another member's, whatever each device's network and crashes did",
+    "[SYNC-G-902 property] [SYNC-S-031 property] brings every device's changes to the user's other device as to another member's, whatever each device's network and crashes did",
     async () => {
       await fc.assert(
         fc.asyncProperty(

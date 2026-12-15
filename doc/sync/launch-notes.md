@@ -160,7 +160,7 @@ Findings go in [findings.md](findings.md); this list only points at the ones fro
 
 ## Open questions for the owner
 
-- Spec candidates found during the launch work wait in [spec-candidates.md](spec-candidates.md): a guarantee that sync never takes the user's place, a scenario for a delete on another device while this one missed a message, the Web Locks platform assumption, and how slow a first load may be on a bad network. The owner promotes them into spec.md later, with tests tagged then.
+- Spec candidates found during the launch work wait in [spec-candidates.md](spec-candidates.md): how slow a first load may be on a bad network (the guarantee that sync never takes the user's place, the Web Locks platform assumption and the scenario for a delete on another device while this one missed a message were promoted on 2026-12-15). The owner promotes them into spec.md later, with tests tagged then.
 
 - The Meets ratings made on 2026-12-06, and later ones by agents, haven't been spot-checked by the owner.
 

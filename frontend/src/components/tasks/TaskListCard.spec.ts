@@ -21,7 +21,7 @@ describe('TaskListCard', () => {
     wrapper?.unmount()
   })
 
-  it('puts the cursor back in the add field once an add settles, for the next item', async () => {
+  it('[SYNC-G-1013] puts the cursor back in the add field once an add settles, for the next item', async () => {
     const taskList = makeTaskList()
     seedPool(useObjectPoolStore(), taskList)
     let settleAdd: (value: Added) => void = () => {}
@@ -46,7 +46,7 @@ describe('TaskListCard', () => {
     expect(document.activeElement).toBe(addInput.element)
   })
 
-  it('leaves an item being edited open when an earlier add settles late', async () => {
+  it('[SYNC-G-1013] leaves an item being edited open when an earlier add settles late', async () => {
     const taskList = makeTaskList()
     seedPool(
       useObjectPoolStore(),

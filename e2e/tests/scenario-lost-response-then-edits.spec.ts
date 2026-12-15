@@ -11,7 +11,7 @@ async function itemsOnServer(api: APIRequestContext, workspaceId: string): Promi
 
 test(
   '[SYNC-S-020] lost response, then a rename and a delete offline: the item is gone everywhere and never comes back',
-  { tag: ['@SYNC-G-102', '@SYNC-G-107', '@SYNC-G-303'] },
+  { tag: ['@SYNC-G-102', '@SYNC-G-107', '@SYNC-G-303', '@SYNC-G-1013'] },
   async ({ twoClients }) => {
     test.slow()
     const { alice, bob, workspaceId } = twoClients
