@@ -27,6 +27,21 @@ class App
       end
     end
 
+    # POST /api/test/login-link - The magic link the email would carry, so a
+    # scenario can sign in through the app's own login flow, as a person
+    # does, instead of planting a session cookie (SYNC-S-029)
+    r.is "login-link" do
+      r.post do
+        user = User.find_by_email(r.params["email"]&.strip&.downcase)
+        unless user
+          response.status = 404
+          next { error: "User not found" }
+        end
+
+        { loginLink: Auth::CreateLoginLink.send_login_link(user) }
+      end
+    end
+
     # POST /api/test/add-member - Directly add a user to a workspace (bypasses invite flow)
     r.is "add-member" do
       r.post do
