@@ -14,8 +14,8 @@ module Sync
     FULL_SYNC_INTERVAL = 24 * 60 * 60
     # Spreads the periodic full syncs of clients that synced together
     FULL_SYNC_JITTER = 2 * 60 * 60
-    # Any other id would fail the uuid cast
-    WORKSPACE_SCOPE = /\Aworkspace:(\h{8}-\h{4}-\h{4}-\h{4}-\h{12})\z/i
+    # Any other id would fail the uuid cast; lowercase, as the log names scopes
+    WORKSPACE_SCOPE = /\Aworkspace:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\z/
 
     class << self
       # client_id: the requesting client's, to list which of its mutations

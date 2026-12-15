@@ -274,6 +274,10 @@ RSpec.describe Sync::Pull do
       expect(call(scope: "workspace:not-a-uuid").failure.code).to eq(:forbidden)
     end
 
+    it "refuses a member's workspace scope not written as the log names it, so no empty alias scope is made" do
+      expect(call(scope: "workspace:#{workspace[:id].to_s.upcase}").failure.code).to eq(:forbidden)
+    end
+
     it "refuses a user scope named after a workspace the user is in" do
       expect(call(scope: "user:#{workspace[:id]}").failure.code).to eq(:forbidden)
     end
