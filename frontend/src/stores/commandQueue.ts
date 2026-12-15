@@ -642,7 +642,8 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       )
     )
     for (const [mutationId, awaiting] of awaitingConfirmation) {
-      if (event.reset || event.confirmedMutations.includes(mutationId)) {
+      const inReset = event.reset && alreadyConfirmed(event.scope, mutationId)
+      if (inReset || event.confirmedMutations.includes(mutationId)) {
         awaiting.scopes.delete(event.scope)
       }
       if (awaiting.scopes.size === 0) {

@@ -2962,16 +2962,31 @@ describe('commandQueue store — confirmation by tag', () => {
     expect(pool.hasPending('event', 'evt-1')).toBe(true)
   })
 
-  it('is confirmed by a reset of the scope, which includes everything', async () => {
-    const { pool } = await renameConfirmedBy(['workspace:ws-1'])
+  it('is confirmed by a reset whose snapshot includes it', async () => {
+    const { pool, mutationId } = await renameConfirmedBy(['workspace:ws-1'])
 
     emitSyncApplied({
       scope: 'workspace:ws-1',
       confirmedMutations: [],
+      confirmedUpTo: mutationId,
       reset: true,
     })
 
     expect(pool.hasPending('event', 'evt-1')).toBe(false)
+  })
+
+  // The snapshot can be taken just before the mutation commits
+  it('is not confirmed by a reset whose snapshot predates it', async () => {
+    const { pool, mutationId } = await renameConfirmedBy(['workspace:ws-1'])
+
+    emitSyncApplied({
+      scope: 'workspace:ws-1',
+      confirmedMutations: [],
+      confirmedUpTo: mutationId - 1,
+      reset: true,
+    })
+
+    expect(pool.hasPending('event', 'evt-1')).toBe(true)
   })
 
   // The poke follows the commit, so the sync message can beat the response
