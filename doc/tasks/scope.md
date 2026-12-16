@@ -28,7 +28,10 @@ One exception: anything **cheap to decide now and expensive to change later** ge
 | One optional assignee, "Assigned to me", who completed it                                                                        | The reason couples share a list; "who completed it" is a known To Do gap                    |
 | Notes on a task                                                                                                                  | Used constantly                                                                             |
 | Planned view: overdue, today, upcoming                                                                                           | To Do's main view of anything with a date                                                   |
-| Completed tasks hidden by default                                                                                                | Long-lived shared lists fill up with finished items                                         |
+
+## Keep as it is
+
+- **Completed items stay visible for an hour, then move to a collapsed History section.** A ticked-off item sinks to the bottom so a shopper can still see what they already grabbed (`frontend/src/components/tasks/groupTaskItems.ts`); after an hour it moves to History, closed by default. Plus "Clear completed". New task features must not break this; long-lived lists stay tidy because of it.
 
 ## Later: keep possible, don't build
 
