@@ -30,16 +30,11 @@ One exception: anything **cheap to decide now and expensive to change later** ge
 | Planned view: overdue, today, upcoming                                                                                           | To Do's main view of anything with a date                                                   |
 | Completed tasks hidden by default                                                                                                | Long-lived shared lists fill up with finished items                                         |
 
-## Undecided
-
-| Item                          | Lean                      | Why                                                                                                                                                                                                     |
-| ----------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Steps (a checklist in a task) | In, as a simple checklist | To Do users use them heavily                                                                                                                                                                            |
-| Important / star              | In, as a shared flag      | Cheap if shared; a personal flag needs per-user state                                                                                                                                                   |
-| Dated tasks on the calendar   | In, if small              | The most-upvoted complaint in the shutdown thread. Two forms: on Tayaway's own calendar, or a subscribable iCalendar feed per workspace (events and dated tasks) for Google, Apple or Outlook calendars |
-
 ## Later: keep possible, don't build
 
+- Steps (a checklist in a task)
+- Important / star (cheap as a shared flag; a personal flag needs per-user state)
+- Dated tasks on the calendar: on Tayaway's own calendar, or a subscribable iCalendar feed per workspace for Google, Apple or Outlook calendars
 - My Day and other personal state on shared tasks (needs per-user rows and a sync design)
 - Taking turns on a repeating task
 - Typing dates in plain language, including Dutch
