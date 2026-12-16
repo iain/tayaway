@@ -5,7 +5,7 @@
 # Named so images.yml can exclude this stage from the registry layer cache
 # (no-cache-filters) — a cached layer would freeze the `apk upgrade` below at
 # whenever the base digest last moved, silently skipping security fixes.
-FROM alpine:3.24 AS geoip
+FROM alpine:3.25 AS geoip
 
 # apk upgrade pulls alpine security fixes for base packages the image scan
 # gates on; then add the runtime deps the loader needs.
