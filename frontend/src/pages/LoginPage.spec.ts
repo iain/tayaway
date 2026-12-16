@@ -5,9 +5,17 @@ import type { LoginLinkResponse } from '@/types'
 
 const requestLoginLink = vi.fn<(email: string) => Promise<LoginLinkResponse>>()
 
+let routeQuery: Record<string, string> = {}
+
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: vi.fn() }),
-  useRoute: () => ({ query: {} }),
+  useRoute: () => ({ query: routeQuery }),
+}))
+
+const storedCount = vi.fn(async () => 0)
+
+vi.mock('@/stores/commandQueue', () => ({
+  useCommandQueueStore: () => ({ storedCount }),
 }))
 
 vi.mock('@/stores/auth', () => ({
@@ -28,6 +36,29 @@ async function submitLogin() {
 describe('LoginPage', () => {
   beforeEach(() => {
     requestLoginLink.mockReset()
+    routeQuery = {}
+    storedCount.mockResolvedValue(0)
+  })
+
+  it('[SYNC-G-108] says queued changes are kept when the session expired', async () => {
+    routeQuery = { reason: 'session_revoked' }
+    storedCount.mockResolvedValue(2)
+
+    const wrapper = mount(LoginPage)
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="kept-changes"]').text()).toBe(
+      'Your 2 unsent changes are kept on this device and will be sent after you log in.'
+    )
+  })
+
+  it('says nothing about changes when none are queued', async () => {
+    routeQuery = { reason: 'session_revoked' }
+
+    const wrapper = mount(LoginPage)
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="kept-changes"]').exists()).toBe(false)
   })
 
   it('offers the login link directly when the response includes one (dev)', async () => {

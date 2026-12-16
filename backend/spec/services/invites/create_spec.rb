@@ -40,7 +40,7 @@ RSpec.describe Invites::Create do
 
     expect(result.failure?).to be true
     expect(result.failure.http_status).to eq(403)
-    expect(result.failure.message).to include("not_admin_or_owner")
+    expect(result.failure.reason).to eq("not_admin_or_owner")
   end
 
   it "returns failure when email is empty" do

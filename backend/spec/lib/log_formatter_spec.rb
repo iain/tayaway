@@ -15,6 +15,13 @@ RSpec.describe LogFormatter do
       expect(payload).to eq("timestamp" => "2026-04-26T12:00:00.000Z", "level" => "INFO", "message" => "hello")
     end
 
+    it "[SYNC-G-1104] includes the mutation a request carries, so it can be traced" do
+      RequestContext.with(sync_mutation: "client-1:7") do
+        line = formatter.call("INFO", time, nil, "applied")
+        expect(JSON.parse(line)).to include("mutation" => "client-1:7")
+      end
+    end
+
     it "includes request_id when RequestContext carries one" do
       RequestContext.with(request_id: "req-abc") do
         line = formatter.call("WARN", time, nil, "thing happened")

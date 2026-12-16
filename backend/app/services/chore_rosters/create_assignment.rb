@@ -23,6 +23,7 @@ module ChoreRosters
             .bind { |valid| validate_chore_belongs(valid, roster_id) }
             .bind { |valid| validate_date_in_range(valid, roster_id) }
             .bind { |valid| resolve_attendance(valid, roster_id, membership) }
+            .bind { |valid| ClientId.unused(ChoreAssignment, id).fmap { valid } }
             .bind { |valid| create_assignment(valid, workspace_id, note, id, membership) }
         end
       end
@@ -108,16 +109,6 @@ module ChoreRosters
       end
 
       def create_assignment(valid, workspace_id, note, id, membership)
-        # Idempotent replay
-        if id
-          existing = ChoreAssignment.find(id)
-          if existing
-            pool = PoolSerializer.new(membership: membership)
-            pool.add(:chore_assignment, [existing])
-            return Success({ objects: pool.to_a })
-          end
-        end
-
         assignment_id = id || SecureRandom.uuid
         attendance = valid[:attendance]
         now = Time.now

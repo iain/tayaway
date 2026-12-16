@@ -1,0 +1,18 @@
+// Every name the sync engine keeps data under in the browser: databases,
+// the tab lock and channel, and localStorage keys. One place, so a host
+// application sets its own prefix once. Changing a value after release
+// strands the data deployed clients hold under it.
+const APP = 'tayaway'
+
+export const STORAGE_NAMES = {
+  commandDb: `${APP}-command-queue`,
+  poolDb: `${APP}-pool-cache`,
+  lockName: `${APP}-command-queue`,
+  channelName: `${APP}-command-queue`,
+  // Who the persisted queue and cache belong to; auth keeps it for the
+  // signed-in user and across an expired session
+  queueOwnerKey: `${APP}_last_user_id`,
+  syncReportsKey: `${APP}_sync_reports`,
+  storageMarkerKey: `${APP}_storage_marker`,
+  lastViewedKey: `${APP}_last_viewed`,
+} as const

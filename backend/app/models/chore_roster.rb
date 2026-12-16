@@ -4,6 +4,7 @@
 class ChoreRoster < Data.define(:id, :event_id, :user_id, :created_at, :updated_at)
   class << self
     include Findable
+    include ManyFindable
 
     def find(id)
       dataset.where(id: id).first

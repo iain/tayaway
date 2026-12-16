@@ -243,6 +243,14 @@ export interface ObjectTypeMap {
 // ============================================================================
 
 export type ObjectType = (typeof OBJECT_TYPES)[number]
+
+// Object types to load first from the cache — these are needed to render
+// the app shell. Members and workspace context are required by the
+// nav/header; events are the primary content type visible on the home
+// screen. The server's first load sends its own core first
+// (ObjectRegistry `core`); this is only the order the cache is read in.
+// Stryker disable next-line StringLiteral: event comes first among the rest of OBJECT_TYPES anyway
+export const PRIORITY_TYPES: ObjectType[] = ['member', 'workspace', 'event']
 export type PoolObject = ObjectTypeMap[ObjectType]
 
 // Convenience aliases for accessing specific pool types
@@ -277,5 +285,7 @@ export interface PendingUpdate<T extends ObjectType = ObjectType> {
   objectType: T
   objectId: string
   changes: Partial<ObjectTypeMap[T]>
-  timestamp: number
+  // When set, the change is recomputed from this intent against the latest
+  // server state; `changes` is the fallback for an unknown intent
+  intent?: { name: string; args: unknown }
 }

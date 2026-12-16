@@ -33,13 +33,7 @@ module Guests
 
       def delete_guest(guest)
         DB.transaction do
-          DB[:deleted_items].insert(
-            workspace_id: guest.workspace_id,
-            object_type: "guest",
-            object_id: guest.id
-          )
           DB[:guests].where(id: guest.id).delete
-          Broadcaster.object_deleted("guest", guest.id, topics: [Topic.workspace(guest.workspace_id)])
         end
 
         Success({ deleted: [{ objectType: "guest", id: guest.id.to_s }] })

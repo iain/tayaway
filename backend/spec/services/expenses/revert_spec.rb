@@ -103,7 +103,7 @@ RSpec.describe Expenses::Revert do
 
     expect(result.failure?).to be true
     expect(result.failure.http_status).to eq(403)
-    expect(result.failure.message).to eq("not_revert_authority")
+    expect(result.failure.reason).to eq("not_revert_authority")
   end
 
   it "allows a workspace admin to revert" do

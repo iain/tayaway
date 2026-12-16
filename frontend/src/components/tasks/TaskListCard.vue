@@ -309,7 +309,13 @@ async function handleAddItem(): Promise<void> {
   } finally {
     isAddingItem.value = false
     await nextTick()
-    newItemInput.value?.focus()
+    // Disabled while adding, the input may have lost focus to the page; a
+    // user who moved on meanwhile, such as to edit another item, keeps
+    // their place
+    const focused = document.activeElement
+    if (focused === document.body || focused === newItemInput.value) {
+      newItemInput.value?.focus()
+    }
   }
 }
 
@@ -346,7 +352,7 @@ async function handleToggle(item: PoolTaskItem): Promise<void> {
 }
 
 function handleDeleteItem(item: PoolTaskItem): void {
-  undoableDelete({
+  void undoableDelete({
     objectType: 'taskItem',
     objectId: item.id,
     message: 'Item deleted',
@@ -413,7 +419,7 @@ async function commitRename(): Promise<void> {
 }
 
 function handleDeleteList(): void {
-  undoableDelete({
+  void undoableDelete({
     objectType: 'taskList',
     objectId: props.taskList.id,
     message: 'List deleted',

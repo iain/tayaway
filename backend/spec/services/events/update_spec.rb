@@ -25,7 +25,7 @@ RSpec.describe Events::Update do
     )
 
     expect(result.failure?).to be true
-    expect(result.failure.message).to include("not_owner")
+    expect(result.failure.reason).to eq("not_owner")
     expect(result.failure.http_status).to eq(403)
   end
 
@@ -83,7 +83,7 @@ RSpec.describe Events::Update do
     expect(updated_event[:endDate]).to eq("2026-04-05")
   end
 
-  it "returns failure when only one date is provided" do
+  it "[SYNC-G-501] returns failure when only one date is provided" do
     user = TestFactories.user
     membership = membership_for(user)
     event = TestFactories.event(workspace: workspace, user: user)
@@ -136,6 +136,43 @@ RSpec.describe Events::Update do
     expect(result.failure?).to be true
     expect(result.failure.message).to eq("Cannot clear dates while a resolved poll exists")
     expect(result.failure.http_status).to eq(400)
+  end
+
+  # Each is valid alone: clearing while the poll is open, closing it while
+  # the event has dates. Together they would leave a resolved poll's event
+  # without dates.
+  it "[SYNC-G-506] never leaves a resolved poll's event without dates when clearing them races the closing", :committed do
+    # Its writer threads outlive a timed-out mutant and stall evilution's
+    # in-process runs; it runs in every normal suite run
+    skip "not under mutation testing" if ENV.key?("MUTATION_RUN")
+
+    user = TestFactories.user
+    membership = membership_for(user)
+    event = TestFactories.event(workspace: workspace, user: user)
+    poll = TestFactories.date_poll(event: event)
+    range = TestFactories.date_range(date_poll: poll)
+    allow(described_class).to receive(:update_event).and_wrap_original do |original, **args|
+      Thread.current[:writer].pause
+      original.call(**args)
+    end
+    results = {}
+    interleaving = SyncInterleaving.new(
+      clear: lambda do |writer|
+        Thread.current[:writer] = writer
+        results[:clear] = described_class.call(event_id: event[:id], membership: membership, start_date: "", end_date: "")
+      end,
+      close: lambda do |writer|
+        Thread.current[:writer] = writer
+        results[:close] = DatePolls::Close.call(event_id: event[:id], membership: membership, selected_date_range_id: range[:id])
+      end
+    )
+
+    interleaving.advance(:clear)
+    interleaving.advance(:close)
+    interleaving.finish
+
+    expect(results[:close].success?).to be true
+    expect(DB[:events].where(id: event[:id]).get(%i[start_date end_date])).to eq([range[:start_date], range[:end_date]])
   end
 
   it "allows clearing dates when no poll exists" do
@@ -197,6 +234,27 @@ RSpec.describe Events::Update do
     expect(updated_event[:locationName]).to eq("Somewhere Nice")
     expect(updated_event[:latitude]).to be_nil
     expect(updated_event[:longitude]).to be_nil
+  end
+
+  it "[SYNC-G-501] drops the old coordinates when the place changes without new ones" do
+    user = TestFactories.user
+    membership = membership_for(user)
+    event = TestFactories.event(workspace: workspace, user: user)
+    described_class.call(event_id: event[:id], membership: membership, name: "Event", description: nil,
+                         location_name: "Amsterdam", latitude: 52.37, longitude: 4.89
+    )
+
+    result = described_class.call(
+      event_id: event[:id],
+      membership: membership,
+      name: "Event",
+      description: nil,
+      location_name: "Somewhere Else"
+    )
+
+    updated_event = result.value![:objects].find { |o| o[:objectType] == "event" }
+    expect([updated_event[:locationName], updated_event[:latitude], updated_event[:longitude]])
+      .to eq(["Somewhere Else", nil, nil])
   end
 
   it "sets location_name with coordinates" do

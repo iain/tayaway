@@ -21,8 +21,8 @@ const EVENT_ALPHA = `Event-Alpha-${RUN_TAG}`
 const EVENT_BETA = `Event-Beta-${RUN_TAG}`
 
 // Captures the integration-level workspace-switch bug that the unit tests
-// can't reach: clicking a workspace in the selector should fire a
-// `switch_workspace` WS frame and surface the new workspace's data
+// can't reach: clicking a workspace in the selector should pull the new
+// workspace over the WebSocket and surface its data
 // without a reload. The regression let the click silently no-op.
 test.describe('Workspace switching', () => {
   test.describe.configure({ mode: 'serial' })
@@ -105,8 +105,8 @@ test.describe('Workspace switching', () => {
   }) => {
     await setupAuthenticatedPage(page, sessionToken)
 
-    // Capture outgoing WebSocket frames so we can prove a switch_workspace
-    // message actually went out — the user's report was "no network
+    // Capture outgoing WebSocket frames so we can prove a pull for the new
+    // workspace actually went out — the user's report was "no network
     // requests," which this surfaces directly.
     const sentFrames: string[] = []
     page.on('websocket', (ws) => {
@@ -142,12 +142,14 @@ test.describe('Workspace switching', () => {
     await expect(page.getByText(EVENT_ALPHA)).toBeHidden()
 
     // Belt-and-braces: the WS frame for the switch was actually sent.
-    const switchFrame = sentFrames.find((f) =>
-      f.includes('"type":"switch_workspace"')
+    const switchFrame = sentFrames.find(
+      (f) =>
+        f.includes('"type":"pull"') &&
+        f.includes(`"scope":"workspace:${workspaceB}"`)
     )
     expect(
       switchFrame,
-      'expected a switch_workspace WS frame to be sent'
+      'expected a pull frame for the new workspace to be sent'
     ).toBeTruthy()
   })
 })

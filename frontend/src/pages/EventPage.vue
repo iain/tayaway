@@ -36,7 +36,7 @@ import { TEXT_LIMITS } from '@/constants/limits'
 const route = useRoute()
 const router = useRouter()
 const eventId = computed(() => route.params.id as string)
-const { event } = useHydratedEvent(eventId)
+const { event, isLoading } = useHydratedEvent(eventId)
 
 const canEdit = computed(() => can(event.value?.permissions, 'edit'))
 const canDelete = computed(() => can(event.value?.permissions, 'delete'))
@@ -289,7 +289,7 @@ async function commitEdit(): Promise<void> {
       data.name = editName.value.trim()
       break
     case 'description':
-      data.description = editDescription.value.trim() || undefined
+      data.description = editDescription.value.trim() || null
       break
     case 'dates':
       data.startDate = editStartDate.value || undefined
@@ -317,9 +317,13 @@ async function commitEdit(): Promise<void> {
   // doc/attendances.md phase 6): attendances revert to pending
   // transactionally and broadcast per row — the modal above is only the
   // user's confirmation.
+  const saving = editField.value
   await eventsStore.updateEvent(eventId.value, data)
   showRsvpWarning.value = false
-  editField.value = null
+  // On a slow connection the user may have opened another field meanwhile
+  if (editField.value === saving) {
+    editField.value = null
+  }
 }
 
 function handleDownloadIcs(): void {
@@ -344,7 +348,8 @@ function handleDownloadIcs(): void {
 </script>
 
 <template>
-  <div v-if="!event" class="text-ink-muted">Event not found</div>
+  <div v-if="isLoading" class="text-ink-muted">Loading…</div>
+  <div v-else-if="!event" class="text-ink-muted">Event not found</div>
 
   <div v-else class="flex flex-col lg:flex-row lg:gap-8">
     <!-- Left column: event details -->

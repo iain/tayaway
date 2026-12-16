@@ -56,6 +56,20 @@ describe('ChorePushBanner', () => {
     expect(wrapper.get(BANNER).text()).toContain('push notifications')
   })
 
+  it('[SYNC-G-706] says enabling needs a connection, offline', async () => {
+    window.dispatchEvent(new Event('offline'))
+
+    const wrapper = await mountBanner()
+
+    expect(
+      wrapper.get('[data-testid="chore-push-enable"]').attributes('disabled')
+    ).toBeDefined()
+    expect(wrapper.get(BANNER).text()).toContain(
+      'Setting up push notifications needs a connection.'
+    )
+    window.dispatchEvent(new Event('online'))
+  })
+
   it('stays hidden when push is already on, blocked, or unsupported', async () => {
     push.isSubscribed.mockResolvedValue(true)
     expect((await mountBanner()).find(BANNER).exists()).toBe(false)

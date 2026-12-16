@@ -1,0 +1,65 @@
+{
+  "about": "Shared by Sync::Checksum's spec and frontend/src/api/checksum.spec.ts, so both sides hash a scope alike (SYNC-G-313). Each object hashes as its line: type:id, a tab, then the object in canonical form. The checksum is SHA-256 over the lines, sorted, joined by newlines.",
+  "cases": [
+    {
+      "name": "keys in any order, nested objects and arrays, null and booleans",
+      "objects": [
+        {
+          "updatedAt": "2026-01-01T00:00:00.000Z",
+          "objectType": "taskList",
+          "id": "b1",
+          "permissions": { "edit": { "allowed": true }, "delete": { "allowed": false, "reason": null } },
+          "memberIds": ["m2", "m1"]
+        }
+      ],
+      "lines": [
+        "taskList:b1\t{\"id\":\"b1\",\"memberIds\":[\"m2\",\"m1\"],\"objectType\":\"taskList\",\"permissions\":{\"delete\":{\"allowed\":false,\"reason\":null},\"edit\":{\"allowed\":true}},\"updatedAt\":\"2026-01-01T00:00:00.000Z\"}"
+      ]
+    },
+    {
+      "name": "numbers as JavaScript writes them",
+      "objects": [
+        {
+          "objectType": "member",
+          "id": "a1",
+          "position": 3,
+          "latitude": 52.0,
+          "longitude": -4.25,
+          "tiny": 0.00001,
+          "tinier": 0.0000001,
+          "huge": 1e21,
+          "zero": -0.0
+        }
+      ],
+      "lines": [
+        "member:a1\t{\"huge\":1e+21,\"id\":\"a1\",\"latitude\":52,\"longitude\":-4.25,\"objectType\":\"member\",\"position\":3,\"tinier\":1e-7,\"tiny\":0.00001,\"zero\":0}"
+      ]
+    },
+    {
+      "name": "text escapes only quotes and backslashes, and sorts by type and id",
+      "objects": [
+        { "objectType": "taskList", "id": "c3", "name": "Ünïcødé 😀 \"quoted\" back\\slash\nnew line" },
+        { "objectType": "event", "id": "z9", "name": "" }
+      ],
+      "lines": [
+        "event:z9\t{\"id\":\"z9\",\"name\":\"\",\"objectType\":\"event\"}",
+        "taskList:c3\t{\"id\":\"c3\",\"name\":\"Ünïcødé 😀 \\\"quoted\\\" back\\\\slash\nnew line\",\"objectType\":\"taskList\"}"
+      ]
+    },
+    {
+      "name": "every backslash and quote, not just the first",
+      "objects": [{ "objectType": "taskList", "id": "d4", "name": "a\\\\b\"\"c" }],
+      "lines": ["taskList:d4\t{\"id\":\"d4\",\"name\":\"a\\\\\\\\b\\\"\\\"c\",\"objectType\":\"taskList\"}"]
+    },
+    {
+      "name": "where the point goes, and when JavaScript writes an exponent",
+      "objects": [{ "objectType": "member", "id": "a3", "half": 0.5, "milli": 0.001, "micro": 0.000001, "point": 52.5, "wideExp": 1.5e21, "smallExp": 1.25e-7, "negSmall": -0.001, "negHuge": -2e22, "longest": 0.12345678901234568, "nano": 1e-10 }],
+      "lines": ["member:a3\t{\"half\":0.5,\"id\":\"a3\",\"longest\":0.12345678901234568,\"micro\":0.000001,\"milli\":0.001,\"nano\":1e-10,\"negHuge\":-2e+22,\"negSmall\":-0.001,\"objectType\":\"member\",\"point\":52.5,\"smallExp\":1.25e-7,\"wideExp\":1.5e+21}"]
+    },
+    {
+      "name": "whole numbers as JavaScript reads them, past 2^53 and up to 10^21",
+      "objects": [{ "objectType": "member", "id": "a2", "big": 9007199254740993, "round": 1500.0, "wide": 1e20 }],
+      "lines": ["member:a2\t{\"big\":9007199254740992,\"id\":\"a2\",\"objectType\":\"member\",\"round\":1500,\"wide\":100000000000000000000}"]
+    }
+  ]
+}

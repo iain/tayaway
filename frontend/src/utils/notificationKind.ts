@@ -23,6 +23,7 @@ const CATEGORY_OF_KIND: Record<string, string> = {
   settlement_created: 'money',
   payment_status_changed: 'money',
   expense_added: 'money',
+  change_overwritten: 'events',
 }
 
 const CATEGORY_ICON: Record<string, Component> = {

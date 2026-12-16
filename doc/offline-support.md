@@ -1,6 +1,6 @@
 # Offline Support
 
-Tayaway works offline. Mutations queue to IndexedDB when the network is unavailable, the object pool is cached locally for instant startup, and partial sync minimizes data transfer on reconnect.
+Tayaway works offline. Mutations queue to IndexedDB when the network is unavailable, the object pool is cached locally for instant startup, and pulling from a cursor minimizes data transfer on reconnect.
 
 ## Design Principles
 
@@ -26,7 +26,7 @@ When the user creates an event, for example, the events store generates a UUID a
 
 Meanwhile, `usePoolPersistence` listens for pool changes and writes them to a separate IndexedDB database (the pool cache). On next app load, the cache is restored so the user sees their data instantly — before the WebSocket even connects.
 
-When the browser comes back online, two things happen in parallel: the command queue flushes pending mutations sequentially, and the WebSocket reconnects and requests a partial sync using the last known `syncedAt` timestamp.
+When the browser comes back online, two things happen in parallel: the command queue flushes pending mutations sequentially, and the WebSocket reconnects and pulls each scope it follows from its stored cursor.
 
 ## Command Queue
 
@@ -89,7 +89,7 @@ The object pool is cached in IndexedDB (`tayaway-pool-cache`) with three stores:
 
 ### Startup
 
-`loadFromCache()` checks that the cached `workspaceId` and `CACHE_VERSION` match. If so, objects and pending updates are restored into the pool, `hasCachedData` is set to `true` (app renders immediately), and the `syncedAt` timestamp is restored for partial sync.
+`loadFromCache()` checks that the cached `workspaceId` and `CACHE_VERSION` match. If so, objects and pending updates are restored into the pool, `hasCachedData` is set to `true` (app renders immediately), and the pull cursors are restored with the objects they describe.
 
 ### Writing
 
@@ -109,13 +109,9 @@ The object pool is cached in IndexedDB (`tayaway-pool-cache`) with three stores:
 - **Browser online event:** Immediate reconnect
 - **User click:** Connection badge in the header triggers `reconnect()`
 
-### Partial sync
+### Pull
 
-The client includes `since=<timestamp>` when connecting or switching workspaces. The server responds with `syncType: 'partial'` containing only objects modified after that timestamp, plus a `deleted` array for removals. Missing or stale `since` falls back to `syncType: 'full'`.
-
-After sync, the new `syncedAt` is stored in memory and persisted to IndexedDB.
-
-Partial sync covers workspace-audience objects only. Per-user types (e.g. notifications) live in the same pool but ride a separate per-user broadcast path; a client that missed broadcasts while offline catches up on the next load via the type's own REST endpoint (e.g. `GET /api/notifications`).
+After the server's `authenticated` message the client pulls each scope it follows (its own `user:` scope and its workspaces) from the opaque cursor it holds. The answer carries the changes since that cursor, with deletions, and a new cursor; a missing, too old or invalidated cursor gets `reset: true` with the whole scope. The cursor is persisted to IndexedDB only after the objects it describes. Details: `doc/sync/protocol-redesign.md`, section 2.
 
 ### Queue flush
 
@@ -135,7 +131,7 @@ event ─┬─ datePoll ── dateRange ── vote
 taskList ── taskItem
 ```
 
-The cascade is for client resilience: it keeps the local pool consistent even if a backend service forgets to enumerate children. Backend services are still required to broadcast each deleted child individually and record each one in `deleted_items` so a client returning via partial sync sees the same removals — see `doc/backend-sync.md`.
+The cascade is for client resilience: it keeps the local pool consistent even if a backend service forgets to enumerate children. The server's change log records every cascaded deletion anyway, so other clients get the same removals from their next pull — see `doc/backend-sync.md`.
 
 ## Service Worker
 

@@ -11,6 +11,7 @@ RSpec.describe "Rack::Attack throttled responder" do
     env = Rack::MockRequest.env_for("/api/auth/login-link", "REMOTE_ADDR" => "203.0.113.9")
     env["rack.attack.matched"] = "auth/login-link"
     env["rack.attack.match_discriminator"] = "203.0.113.9"
+    env["rack.attack.match_data"] = { count: 11, limit: 10, period: 60, epoch_time: 999_999_975 }
     Rack::Attack.throttled_responder.call(Rack::Attack::Request.new(env))
   end
 
@@ -18,8 +19,14 @@ RSpec.describe "Rack::Attack throttled responder" do
     status, headers, body = response
 
     expect(status).to eq(429)
-    expect(headers["Content-Type"]).to eq("application/json")
+    expect(headers["content-type"]).to eq("application/json")
     expect(JSON.parse(body.first)).to include("error")
+  end
+
+  it "[SYNC-G-104] says when the window resets, so queued commands wait instead of failing" do
+    _status, headers, _body = response
+
+    expect(headers["retry-after"]).to eq("45")
   end
 
   it "carries the same headers as every other API response" do

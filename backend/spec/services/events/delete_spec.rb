@@ -16,7 +16,7 @@ RSpec.describe Events::Delete do
     result = described_class.call(event_id: event[:id], membership: membership)
 
     expect(result.failure?).to be true
-    expect(result.failure.message).to include("not_owner")
+    expect(result.failure.reason).to eq("not_owner")
     expect(DB[:events].where(id: event[:id]).count).to eq(1)
   end
 
@@ -36,7 +36,7 @@ RSpec.describe Events::Delete do
     result = described_class.call(event_id: event[:id], membership: membership)
 
     expect(result.failure?).to be true
-    expect(result.failure.message).to include("has_expenses")
+    expect(result.failure.reason).to eq("has_expenses")
     expect(DB[:events].where(id: event[:id]).count).to eq(1)
   end
 

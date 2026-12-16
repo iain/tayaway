@@ -240,7 +240,7 @@ function handleDelete(e: Event) {
     return
   }
   if (deleteUx.value.behavior !== 'enabled') return
-  undoableDelete({
+  void undoableDelete({
     objectType: 'expense',
     objectId: props.expense.id,
     message: 'Expense deleted',

@@ -34,7 +34,7 @@ class EventSerializer
           datePollId: date_poll&.id&.to_s,
           attendanceIds: attendance_ids_by_event[event.id.to_s] || [],
           createdAt: event.created_at.iso8601(3),
-          updatedAt: event.updated_at.iso8601(3)
+          updatedAt: event.updated_at.iso8601(6)
         }
       end
     end

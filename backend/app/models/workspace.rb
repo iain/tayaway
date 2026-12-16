@@ -4,6 +4,7 @@
 class Workspace < Data.define(:id, :name, :timezone, :created_at, :updated_at)
   class << self
     include Findable
+    include ManyFindable
 
     def find(id)
       dataset.where(id: id).first

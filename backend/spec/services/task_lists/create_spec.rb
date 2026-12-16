@@ -54,17 +54,19 @@ RSpec.describe TaskLists::Create do
     expect(list[:id]).to eq(client_id)
   end
 
-  it "returns existing list on idempotent replay with same id" do
+  # A resend gets its stored outcome before it reaches the service
+  # (SyncMutation), so a taken id is never a replay
+  it "[SYNC-G-203] refuses an id another list has, and shows nothing of it" do
     user = TestFactories.user
     workspace = TestFactories.workspace
     membership_row = TestFactories.workspace_membership(workspace: workspace, user: user)
     membership = WorkspaceMembership.find(membership_row[:id])
-    client_id = SecureRandom.uuid
+    theirs = TestFactories.task_list(workspace: TestFactories.workspace, name: "Their secret list")
 
-    described_class.call(workspace_id: workspace[:id], membership: membership, name: "My List", id: client_id)
-    result2 = described_class.call(workspace_id: workspace[:id], membership: membership, name: "My List", id: client_id)
+    result = described_class.call(workspace_id: workspace[:id], membership: membership, name: "My List", id: theirs[:id])
 
-    expect(result2.success?).to be true
-    expect(DB[:task_lists].where(id: client_id).count).to eq(1)
+    expect(result.failure.code).to eq(:conflict)
+    expect(result.failure.message).to eq("Something with this id already exists")
+    expect(DB[:task_lists].where(id: theirs[:id]).get(:name)).to eq("Their secret list")
   end
 end

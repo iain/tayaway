@@ -11,7 +11,7 @@ class ExpenseParticipantSerializer
           userId: participant.user_id.to_s,
           factor: participant.factor,
           createdAt: participant.created_at.iso8601(3),
-          updatedAt: participant.updated_at.iso8601(3)
+          updatedAt: participant.updated_at.iso8601(6)
         }
       end
     end

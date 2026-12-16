@@ -12,7 +12,7 @@ module Notifications
         def call(id:, user_id:)
           affected = Notification.mark_read(id, user_id: user_id)
           Broadcast.fan_out(affected)
-          Success({ ok: true })
+          Success(Broadcast.as_pool(affected))
         end
       end
     end

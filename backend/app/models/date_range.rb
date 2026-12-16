@@ -3,6 +3,8 @@
 # Read-only date range model.
 class DateRange < Data.define(:id, :date_poll_id, :start_date, :end_date, :created_at, :updated_at)
   class << self
+    include ManyFindable
+
     def find(id)
       dataset.where(id: id).first
     end
@@ -22,7 +24,7 @@ class DateRange < Data.define(:id, :date_poll_id, :start_date, :end_date, :creat
     end
 
     def ids_for_date_poll(date_poll_id)
-      DB[:date_ranges].where(date_poll_id: date_poll_id).order(:start_date).select_map(:id)
+      DB[:date_ranges].where(date_poll_id: date_poll_id).order(:start_date, :id).select_map(:id)
     end
 
     def ids_for_date_poll_ids(date_poll_ids)
@@ -30,7 +32,7 @@ class DateRange < Data.define(:id, :date_poll_id, :start_date, :end_date, :creat
 
       DB[:date_ranges]
         .where(date_poll_id: date_poll_ids)
-        .order(:start_date)
+        .order(:start_date, :id)
         .select_map([:date_poll_id, :id])
         .each_with_object(Hash.new { |h, k| h[k] = [] }) { |(poll_id, id), h| h[poll_id.to_s] << id.to_s }
     end

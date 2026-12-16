@@ -123,7 +123,7 @@ RSpec.describe Settlements::MarkNetUnpaid do
 
     expect(result.failure?).to be true
     expect(result.failure.http_status).to eq(403)
-    expect(result.failure.message).to eq("locked_in_followup")
+    expect(result.failure.reason).to eq("locked_in_followup")
     expect(DB[:settlement_transfers].where(id: t).get(:paid_at)).not_to be_nil
   end
 

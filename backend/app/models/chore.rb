@@ -4,6 +4,7 @@
 class Chore < Data.define(:id, :chore_roster_id, :name, :people_per_day, :position, :time, :created_at, :updated_at)
   class << self
     include Findable
+    include ManyFindable
 
     def find(id)
       dataset.where(id: id).first
@@ -16,11 +17,11 @@ class Chore < Data.define(:id, :chore_roster_id, :name, :people_per_day, :positi
     def for_rosters(chore_roster_ids)
       return [] if chore_roster_ids.empty?
 
-      dataset.where(chore_roster_id: chore_roster_ids).order(:chore_roster_id, :position).all
+      dataset.where(chore_roster_id: chore_roster_ids).order(:chore_roster_id, :position, :id).all
     end
 
     def ids_for_roster(chore_roster_id)
-      DB[:chores].where(chore_roster_id: chore_roster_id).order(:position).select_map(:id)
+      DB[:chores].where(chore_roster_id: chore_roster_id).order(:position, :id).select_map(:id)
     end
 
     def max_position(chore_roster_id)

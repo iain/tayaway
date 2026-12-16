@@ -119,12 +119,12 @@ RSpec.describe Attendance do
       expect(described_class.changed_since(workspace[:id], Time.now + 60)).to be_empty
     end
 
-    it "distinguishes gone from not found via deleted_items" do
+    it "distinguishes gone from not found via the change log" do
       missing = described_class.find_result(SecureRandom.uuid)
       expect(missing.failure.http_status).to eq(404)
 
       tombstoned_id = SecureRandom.uuid
-      DB[:deleted_items].insert(workspace_id: workspace[:id], object_type: "attendance", object_id: tombstoned_id)
+      DB[:sync_changes].insert(scope: "workspace:#{workspace[:id]}", seq: 999_999, object_type: "attendance", object_id: tombstoned_id, op: "delete")
       gone = described_class.find_result(tombstoned_id)
       expect(gone.failure.http_status).to eq(410)
     end

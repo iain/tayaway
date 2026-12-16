@@ -71,6 +71,23 @@ export function makeWorkspace(
   }
 }
 
+export function makeNotification(
+  overrides: Partial<ObjectTypeMap['notification']> = {}
+): ObjectTypeMap['notification'] {
+  return {
+    id: 'n-1',
+    objectType: 'notification',
+    userId: 'u1',
+    workspaceId: 'ws-1',
+    kind: 'expense_added',
+    data: { title: 'New expense' },
+    readAt: null,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    ...overrides,
+  }
+}
+
 export function makeDatePoll(
   overrides: Partial<ObjectTypeMap['datePoll']> = {}
 ): ObjectTypeMap['datePoll'] {

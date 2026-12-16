@@ -42,15 +42,8 @@ module ChoreRosters
                            .select_map(Sequel[:chore_assignments][:id])
 
           if non_pinned_ids.any?
-            DeletedItems.bulk_insert(workspace_id, "chore_assignment", non_pinned_ids)
             deleted = non_pinned_ids.map { |aid| { objectType: "choreAssignment", id: aid.to_s } }
             DB[:chore_assignments].where(id: non_pinned_ids).delete
-
-            # Broadcast one deletion signal per assignment so clients remove them from the pool.
-            # This is N pg_notify calls after a single bulk DB delete — not N individual deletes.
-            non_pinned_ids.each do |aid|
-              Broadcaster.object_deleted("chore_assignment", aid, topics: [Topic.workspace(workspace_id)])
-            end
             Broadcaster.object_changed("chore_roster", roster.id)
           end
         end

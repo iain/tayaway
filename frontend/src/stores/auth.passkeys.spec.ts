@@ -16,6 +16,7 @@ vi.mock('./commandQueue', () => ({
     reset: vi.fn(),
     pendingCount: 0,
     processQueue: vi.fn(),
+    initialize: vi.fn(),
   })),
 }))
 
@@ -33,6 +34,7 @@ vi.mock('./websocket', () => ({
   useWebSocketStore: vi.fn(() => ({
     connect: vi.fn(),
     disconnect: vi.fn(),
+    $reset: vi.fn(),
   })),
 }))
 
@@ -62,6 +64,7 @@ function jsonResponse(data: unknown, status = 200) {
   return {
     ok: status >= 200 && status < 300,
     status,
+    headers: new Headers(),
     json: async () => data,
   } as Response
 }

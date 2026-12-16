@@ -17,7 +17,7 @@ class SettlementSerializer
           previousSettlementId: settlement.previous_settlement_id&.to_s,
           transferIds: transfer_ids_by_settlement[settlement.id.to_s] || [],
           createdAt: settlement.created_at.iso8601(3),
-          updatedAt: settlement.updated_at.iso8601(3)
+          updatedAt: settlement.updated_at.iso8601(6)
         }
       end
     end

@@ -19,7 +19,7 @@ class TaskListSerializer
           name: tl.name,
           position: tl.position,
           createdAt: tl.created_at.iso8601(3),
-          updatedAt: tl.updated_at.iso8601(3)
+          updatedAt: tl.updated_at.iso8601(6)
         }
       end
     end

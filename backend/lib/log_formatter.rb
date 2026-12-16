@@ -12,6 +12,10 @@ module LogFormatter
     payload = { timestamp: time.utc.iso8601(3), level: severity, message: msg.to_s }
     request_id = RequestContext.request_id
     payload[:request_id] = request_id if request_id
+    # "<client>:<mutation>" for a queued command, to trace it end to end
+    # (SYNC-G-1104)
+    mutation = RequestContext.sync_mutation
+    payload[:mutation] = mutation if mutation
     JSON.generate(payload) + "\n"
   end
 

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useCollectionReady } from '@/composables/useCollectionReady'
 import { ref } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useRouter } from 'vue-router'
@@ -54,6 +55,9 @@ function formatDateRangeSummary(
     return formatDateRange(ranges[0]!.startDate, ranges[0]!.endDate)
   return `${ranges.length} date ranges`
 }
+
+// Not "empty" before the events have arrived (SYNC-G-205)
+const collectionReady = useCollectionReady('event')
 </script>
 
 <template>
@@ -72,6 +76,14 @@ function formatDateRangeSummary(
     <div v-if="error" class="text-state-danger-ink">
       {{ error }}
     </div>
+
+    <p
+      v-else-if="!hasEvents && !collectionReady"
+      class="text-ink-muted text-sm"
+      data-testid="events-loading"
+    >
+      Loading events…
+    </p>
 
     <EmptyState
       v-else-if="!hasEvents"

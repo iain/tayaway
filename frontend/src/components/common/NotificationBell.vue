@@ -17,10 +17,13 @@ import type { InboxNotification } from '@/stores/inbox'
 import EmptyState from '@/components/common/EmptyState.vue'
 import TimeAnchor from '@/components/common/TimeAnchor.vue'
 import { iconForKind } from '@/utils/notificationKind'
+import { useOnlineOnly } from '@/composables/useOnlineOnly'
 
 const inbox = useInboxStore()
 const { notifications, unreadCount, loading } = storeToRefs(inbox)
 const router = useRouter()
+const { available: settingsOnline, reason: settingsOfflineReason } =
+  useOnlineOnly('notificationSettings')
 
 function handleVisibilityChange(): void {
   if (document.visibilityState === 'visible') {
@@ -214,16 +217,24 @@ function silence(notification: InboxNotification): void {
                       Mark as read
                     </button>
                   </MenuItem>
-                  <MenuItem v-slot="{ active }">
+                  <MenuItem v-slot="{ active }" :disabled="!settingsOnline">
                     <button
                       type="button"
                       :class="[
                         active ? 'bg-btn-secondary-fill' : '',
-                        'text-ink block w-full px-4 py-2 text-left text-sm',
+                        'text-ink block w-full px-4 py-2 text-left text-sm disabled:cursor-not-allowed disabled:opacity-50',
                       ]"
+                      :disabled="!settingsOnline"
                       @click="silence(notification)"
                     >
                       Stop sending me these
+                      <span
+                        v-if="settingsOfflineReason"
+                        data-testid="online-only-reason"
+                        class="text-ink-muted block text-xs"
+                      >
+                        {{ settingsOfflineReason }}
+                      </span>
                     </button>
                   </MenuItem>
                 </MenuItems>

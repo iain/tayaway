@@ -28,7 +28,7 @@ class ExpenseSerializer
           endDate: expense.end_date.iso8601,
           participantIds: participants.map { |p| p.id.to_s },
           createdAt: expense.created_at.iso8601(3),
-          updatedAt: expense.updated_at.iso8601(3)
+          updatedAt: expense.updated_at.iso8601(6)
         }
       end
     end

@@ -48,25 +48,12 @@ RSpec.describe ChoreRosters::Create do
     expect(result.failure.message).to include("already exists")
   end
 
-  it "creates a new roster when idempotent replay has mismatched event" do
-    other_event = TestFactories.event(workspace: workspace, user: user)
-    DB[:events].where(id: other_event[:id]).update(start_date: Date.new(2026, 4, 1), end_date: Date.new(2026, 4, 7))
+  it "[SYNC-G-203] refuses an id another roster has, rather than giving the new one another id" do
+    theirs = TestFactories.chore_roster(event: TestFactories.event(workspace: TestFactories.workspace))
 
-    # Create a roster for the other event with a specific ID
-    roster_id = SecureRandom.uuid
-    described_class.call(
-      event_id: other_event[:id],
-      membership: membership,
-      workspace_id: workspace[:id],
-      id: roster_id
-    )
+    result = described_class.call(**params, id: theirs[:id])
 
-    # Now try to create a roster for our event with the same ID — should create a new one
-    result = described_class.call(**params, id: roster_id)
-
-    expect(result.success?).to be true
-    roster = result.value![:objects].find { |o| o[:objectType] == "choreRoster" }
-    expect(roster[:eventId]).to eq(event[:id].to_s)
-    expect(roster[:id]).not_to eq(roster_id)
+    expect(result.failure.code).to eq(:conflict)
+    expect(DB[:chore_rosters].where(event_id: event[:id]).count).to eq(0)
   end
 end

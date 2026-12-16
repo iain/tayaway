@@ -3,6 +3,8 @@
 # Read-only vote model.
 class Vote < Data.define(:id, :date_range_id, :user_id, :response, :comment, :created_at, :updated_at)
   class << self
+    include ManyFindable
+
     def find(id)
       dataset.where(id: id).first
     end

@@ -23,7 +23,8 @@ function makeTaskItem(
   }
 }
 
-const enqueueMock = vi.fn()
+const holdMock = vi.fn()
+const cancelHeldMock = vi.fn()
 
 vi.mock('@/stores/commandQueue', async () => {
   const actual = await vi.importActual<typeof import('@/stores/commandQueue')>(
@@ -32,7 +33,8 @@ vi.mock('@/stores/commandQueue', async () => {
   return {
     ...actual,
     useCommandQueueStore: () => ({
-      enqueue: enqueueMock,
+      hold: holdMock,
+      cancelHeld: cancelHeldMock,
     }),
   }
 })
@@ -41,20 +43,21 @@ describe('useUndoDelete', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     setActivePinia(createPinia())
-    enqueueMock.mockReset().mockResolvedValue({ data: {}, status: 200 })
+    holdMock.mockReset().mockResolvedValue('cmd-1')
+    cancelHeldMock.mockReset().mockResolvedValue(true)
   })
 
   afterEach(() => {
     vi.useRealTimers()
   })
 
-  it('removes the object from the pool immediately', () => {
+  it('removes the object from the pool', async () => {
     const pool = useObjectPoolStore()
     pool.set(makeTaskItem(), { scope: Scope.workspace('test') })
     expect(pool.get('taskItem', 'item-1')).toBeDefined()
 
     const { undoableDelete } = useUndoDelete()
-    undoableDelete({
+    await undoableDelete({
       objectType: 'taskItem',
       objectId: 'item-1',
       message: 'Item deleted',
@@ -64,12 +67,76 @@ describe('useUndoDelete', () => {
     expect(pool.get('taskItem', 'item-1')).toBeUndefined()
   })
 
-  it('shows a toast with Undo action', () => {
+  // Stored at once, so a reload within the undo window keeps the delete
+  // the user already sees. The rollback linkage rides along so a rejected
+  // delete restores the removed objects.
+  it('[SYNC-G-101] queues the delete as soon as the object disappears', async () => {
     const pool = useObjectPoolStore()
     pool.set(makeTaskItem(), { scope: Scope.workspace('test') })
 
     const { undoableDelete } = useUndoDelete()
-    undoableDelete({
+    await undoableDelete({
+      objectType: 'taskItem',
+      objectId: 'item-1',
+      message: 'Item deleted',
+      apiPath: '/task-lists/list-1/items/item-1',
+    })
+
+    expect(holdMock).toHaveBeenCalledWith(
+      'DELETE',
+      '/task-lists/list-1/items/item-1',
+      5000,
+      undefined,
+      {
+        kind: 'destroy',
+        removed: [
+          expect.objectContaining({
+            object: expect.objectContaining({ id: 'item-1' }),
+          }),
+        ],
+      },
+      { onStored: expect.any(Function) }
+    )
+  })
+
+  // Shown before it was stored, closing the app in between would bring the
+  // object back on the next launch
+  it('[SYNC-G-101] removes the object only once the delete is stored', async () => {
+    let store = () => {}
+    holdMock.mockImplementation(
+      (...args: unknown[]) =>
+        new Promise<string>((resolve) => {
+          const { onStored } = args[5] as { onStored: () => void }
+          store = () => {
+            onStored()
+            resolve('cmd-1')
+          }
+        })
+    )
+    const pool = useObjectPoolStore()
+    pool.set(makeTaskItem(), { scope: Scope.workspace('test') })
+
+    const { undoableDelete } = useUndoDelete()
+    const deleting = undoableDelete({
+      objectType: 'taskItem',
+      objectId: 'item-1',
+      message: 'Item deleted',
+      apiPath: '/task-lists/list-1/items/item-1',
+    })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(pool.get('taskItem', 'item-1')).toBeDefined()
+
+    store()
+    await deleting
+    expect(pool.get('taskItem', 'item-1')).toBeUndefined()
+  })
+
+  it('shows a toast with Undo action', async () => {
+    const pool = useObjectPoolStore()
+    pool.set(makeTaskItem(), { scope: Scope.workspace('test') })
+
+    const { undoableDelete } = useUndoDelete()
+    await undoableDelete({
       objectType: 'taskItem',
       objectId: 'item-1',
       message: 'Item deleted',
@@ -82,92 +149,90 @@ describe('useUndoDelete', () => {
     expect(notifications.notifications[0]!.actionLabel).toBe('Undo')
   })
 
-  it('restores the object when Undo is clicked', () => {
+  it('[SYNC-G-105] puts the object back when the delete cannot be stored', async () => {
+    holdMock.mockRejectedValue(new Error('QuotaExceededError'))
     const pool = useObjectPoolStore()
     pool.set(makeTaskItem(), { scope: Scope.workspace('test') })
 
     const { undoableDelete } = useUndoDelete()
-    undoableDelete({
+    await undoableDelete({
       objectType: 'taskItem',
       objectId: 'item-1',
       message: 'Item deleted',
       apiPath: '/task-lists/list-1/items/item-1',
     })
 
-    expect(pool.get('taskItem', 'item-1')).toBeUndefined()
-
-    // Click undo
-    const notifications = useNotificationsStore()
-    notifications.notifications[0]!.action!()
-
     expect(pool.get('taskItem', 'item-1')).toBeDefined()
+    const notifications = useNotificationsStore()
+    expect(
+      notifications.notifications.find((n) => n.type === 'error')?.message
+    ).toBe("Couldn't delete: this device couldn't save the change.")
+  })
+
+  it('queues nothing for an object that is already gone', async () => {
+    const { undoableDelete } = useUndoDelete()
+    await undoableDelete({
+      objectType: 'taskItem',
+      objectId: 'item-1',
+      message: 'Item deleted',
+      apiPath: '/task-lists/list-1/items/item-1',
+    })
+
+    expect(holdMock).not.toHaveBeenCalled()
+    expect(useNotificationsStore().notifications).toEqual([])
+  })
+
+  it('[SYNC-G-105] puts the object back when the delete fails after it was stored', async () => {
+    holdMock.mockImplementation(async (...args: unknown[]) => {
+      ;(args[5] as { onStored: () => void }).onStored()
+      throw new Error('QuotaExceededError')
+    })
+    const pool = useObjectPoolStore()
+    pool.set(makeTaskItem(), { scope: Scope.workspace('test') })
+
+    const { undoableDelete } = useUndoDelete()
+    await undoableDelete({
+      objectType: 'taskItem',
+      objectId: 'item-1',
+      message: 'Item deleted',
+      apiPath: '/task-lists/list-1/items/item-1',
+    })
+
     expect(pool.get('taskItem', 'item-1')!.content).toBe('Buy groceries')
   })
 
-  it('fires the API delete after the undo window expires', async () => {
+  // Nothing was removed, so nothing is put back over what arrived meanwhile
+  it('leaves a newer copy alone when the delete could not be stored', async () => {
     const pool = useObjectPoolStore()
     pool.set(makeTaskItem(), { scope: Scope.workspace('test') })
+    holdMock.mockImplementation(async () => {
+      pool.set(
+        makeTaskItem({
+          content: 'Buy oat milk',
+          updatedAt: '2026-01-02T00:00:00.000Z',
+        }),
+        { scope: Scope.workspace('test') }
+      )
+      throw new Error('QuotaExceededError')
+    })
 
     const { undoableDelete } = useUndoDelete()
-    undoableDelete({
+    await undoableDelete({
       objectType: 'taskItem',
       objectId: 'item-1',
       message: 'Item deleted',
       apiPath: '/task-lists/list-1/items/item-1',
     })
 
-    // API not called yet
-    expect(enqueueMock).not.toHaveBeenCalled()
-
-    // Advance past undo window
-    await vi.advanceTimersByTimeAsync(5000)
-
-    // The rollback linkage rides along so a permanently-failed replay
-    // restores the removed objects instead of stranding the deletion.
-    expect(enqueueMock).toHaveBeenCalledWith(
-      'DELETE',
-      '/task-lists/list-1/items/item-1',
-      undefined,
-      {
-        kind: 'destroy',
-        removed: [
-          expect.objectContaining({
-            object: expect.objectContaining({ id: 'item-1' }),
-          }),
-        ],
-      }
-    )
+    expect(pool.get('taskItem', 'item-1')!.content).toBe('Buy oat milk')
   })
 
-  it('does not fire the API delete if Undo was clicked', async () => {
+  it('restores the object when Undo is clicked', async () => {
     const pool = useObjectPoolStore()
     pool.set(makeTaskItem(), { scope: Scope.workspace('test') })
 
     const { undoableDelete } = useUndoDelete()
-    undoableDelete({
-      objectType: 'taskItem',
-      objectId: 'item-1',
-      message: 'Item deleted',
-      apiPath: '/task-lists/list-1/items/item-1',
-    })
-
-    // Click undo before timer expires
-    const notifications = useNotificationsStore()
-    notifications.notifications[0]!.action!()
-
-    await vi.advanceTimersByTimeAsync(5000)
-
-    expect(enqueueMock).not.toHaveBeenCalled()
-  })
-
-  it('restores objects if the API call fails', async () => {
-    const pool = useObjectPoolStore()
-    pool.set(makeTaskItem(), { scope: Scope.workspace('test') })
-
-    enqueueMock.mockRejectedValueOnce(new Error('Server error'))
-
-    const { undoableDelete } = useUndoDelete()
-    undoableDelete({
+    await undoableDelete({
       objectType: 'taskItem',
       objectId: 'item-1',
       message: 'Item deleted',
@@ -176,16 +241,33 @@ describe('useUndoDelete', () => {
 
     expect(pool.get('taskItem', 'item-1')).toBeUndefined()
 
-    await vi.advanceTimersByTimeAsync(5000)
-
-    // Object restored after API failure
-    expect(pool.get('taskItem', 'item-1')).toBeDefined()
-
-    // Error toast shown
     const notifications = useNotificationsStore()
-    const errorToast = notifications.notifications.find(
-      (n) => n.type === 'error'
-    )
-    expect(errorToast).toBeDefined()
+    notifications.notifications[0]!.action!()
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(cancelHeldMock).toHaveBeenCalledWith('cmd-1')
+    expect(pool.get('taskItem', 'item-1')!.content).toBe('Buy groceries')
+  })
+
+  it('says so when Undo comes too late to stop the delete', async () => {
+    cancelHeldMock.mockResolvedValue(false)
+    const pool = useObjectPoolStore()
+    pool.set(makeTaskItem(), { scope: Scope.workspace('test') })
+
+    const { undoableDelete } = useUndoDelete()
+    await undoableDelete({
+      objectType: 'taskItem',
+      objectId: 'item-1',
+      message: 'Item deleted',
+      apiPath: '/task-lists/list-1/items/item-1',
+    })
+    const notifications = useNotificationsStore()
+    notifications.notifications[0]!.action!()
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(pool.get('taskItem', 'item-1')).toBeUndefined()
+    expect(
+      notifications.notifications.find((n) => n.type === 'error')?.message
+    ).toBe("Couldn't undo: the delete was already sent.")
   })
 })

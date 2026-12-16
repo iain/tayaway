@@ -15,9 +15,12 @@ import AppButton from '@/components/common/AppButton.vue'
 import TextButton from '@/components/common/TextButton.vue'
 import PasskeysList from '@/components/profile/PasskeysList.vue'
 import SessionsList from '@/components/profile/SessionsList.vue'
+import { useOnlineOnly } from '@/composables/useOnlineOnly'
 
 const authStore = useAuthStore()
 const { user } = storeToRefs(authStore)
+const { available: online, reason: offlineReason } =
+  useOnlineOnly('changeEmail')
 
 const editingEmail = ref(false)
 const sending = ref(false)
@@ -98,7 +101,7 @@ const sessionsRef = ref<InstanceType<typeof SessionsList> | null>(null)
                   <AppButton
                     type="submit"
                     size="sm"
-                    :disabled="!newEmail.trim()"
+                    :disabled="!newEmail.trim() || !online"
                     :loading="sending"
                     loading-label="Sending…"
                   >
@@ -112,6 +115,13 @@ const sessionsRef = ref<InstanceType<typeof SessionsList> | null>(null)
                     Cancel
                   </TextButton>
                 </form>
+                <p
+                  v-if="offlineReason"
+                  data-testid="online-only-reason"
+                  class="text-ink-muted mt-2 text-xs"
+                >
+                  {{ offlineReason }}
+                </p>
                 <p
                   v-if="error"
                   role="alert"

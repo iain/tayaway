@@ -6,7 +6,7 @@
 class AuditLogEntry < Data.define(
   :id, :actor_kind, :actor_user_id, :workspace_id, :service,
   :subject_type, :subject_id, :outcome, :error_code, :error_message,
-  :action_params, :idempotency_key_hash, :request_id, :created_at
+  :action_params, :sync_mutation, :request_id, :created_at
 )
   OUTCOMES = %w[success denied error].freeze
 
@@ -27,7 +27,7 @@ class AuditLogEntry < Data.define(
       subject_id: nil,
       error_code: nil,
       error_message: nil,
-      idempotency_key_hash: nil,
+      sync_mutation: nil,
       request_id: nil
     )
       raise ArgumentError, "Unknown outcome #{outcome.inspect}" unless OUTCOMES.include?(outcome.to_s)
@@ -50,7 +50,7 @@ class AuditLogEntry < Data.define(
           error_code: error_code&.to_s,
           error_message: error_message,
           action_params: Sequel.pg_jsonb(payload),
-          idempotency_key_hash: idempotency_key_hash,
+          sync_mutation: sync_mutation,
           request_id: request_id,
           created_at: Time.now
         )
@@ -115,7 +115,7 @@ class AuditLogEntry < Data.define(
         error_code: row[:error_code],
         error_message: row[:error_message],
         action_params: row[:action_params],
-        idempotency_key_hash: row[:idempotency_key_hash],
+        sync_mutation: row[:sync_mutation],
         request_id: row[:request_id],
         created_at: row[:created_at]
       )

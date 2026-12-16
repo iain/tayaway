@@ -79,7 +79,7 @@ RSpec.describe Settlements::Delete do
 
     expect(result.failure?).to be true
     expect(result.failure.http_status).to eq(403)
-    expect(result.failure.message).to eq("not_creator_or_event_owner")
+    expect(result.failure.reason).to eq("not_creator_or_event_owner")
   end
 
   it "allows the settlement creator to delete" do
@@ -136,17 +136,5 @@ RSpec.describe Settlements::Delete do
     deleted = result.value![:deleted]
     expect(deleted).to include(hash_including(objectType: "settlement", id: settlement_id.to_s))
     expect(deleted).to include(hash_including(objectType: "settlementTransfer", id: transfer[:id].to_s))
-  end
-
-  it "inserts deleted_items records for the settlement" do
-    settlement_id = create_settlement
-
-    described_class.call(
-      settlement_id: settlement_id,
-      membership: membership_for(creator),
-      workspace_id: workspace[:id]
-    )
-
-    expect(DB[:deleted_items].where(object_type: "settlement", object_id: settlement_id).count).to eq(1)
   end
 end

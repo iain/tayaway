@@ -63,6 +63,16 @@ RSpec.describe "Notifications inbox endpoints" do
       expect(DB[:notifications].where(id: id).get(:read_at)).not_to be_nil
     end
 
+    # The queue shows the answer's copy, so the notification stays read
+    it "answers with the notification as it now is" do
+      id = insert_notification
+
+      put "/api/notifications/#{id}/read", "{}", auth_headers.merge("CONTENT_TYPE" => "application/json")
+
+      objects = JSON.parse(last_response.body).fetch("objects")
+      expect(objects.map { |object| [object["id"], object["readAt"].nil?] }).to eq([[id, false]])
+    end
+
     it "broadcasts the change so other devices update" do
       id = insert_notification
       allow(Broadcaster).to receive(:object_changed)
@@ -157,7 +167,7 @@ RSpec.describe "Notifications inbox endpoints" do
       already_read = insert_notification(read_at: Time.now - 60)
       original_read_at = DB[:notifications].where(id: already_read).get(:read_at)
 
-      put "/api/notifications/read-all", "{}", auth_headers.merge("CONTENT_TYPE" => "application/json")
+      put "/api/notifications/read-all", { ids: DB[:notifications].select_map(:id) }.to_json, auth_headers.merge("CONTENT_TYPE" => "application/json")
 
       expect(last_response.status).to eq(200)
       expect(DB[:notifications].where(user_id: user[:id], read_at: nil).count).to eq(0)
@@ -171,18 +181,38 @@ RSpec.describe "Notifications inbox endpoints" do
       insert_notification(read_at: Time.now - 60)
       allow(Broadcaster).to receive(:object_changed)
 
-      put "/api/notifications/read-all", "{}", auth_headers.merge("CONTENT_TYPE" => "application/json")
+      put "/api/notifications/read-all", { ids: DB[:notifications].select_map(:id) }.to_json, auth_headers.merge("CONTENT_TYPE" => "application/json")
 
       expect(Broadcaster).to have_received(:object_changed).with("notification", a)
       expect(Broadcaster).to have_received(:object_changed).with("notification", b)
       expect(Broadcaster).to have_received(:object_changed).twice
     end
 
+    it "answers with the notifications it marked" do
+      seen = insert_notification
+      insert_notification
+
+      put "/api/notifications/read-all", { ids: [seen] }.to_json, auth_headers.merge("CONTENT_TYPE" => "application/json")
+
+      objects = JSON.parse(last_response.body).fetch("objects")
+      expect(objects.map { |object| [object["id"], object["readAt"].nil?] }).to eq([[seen, false]])
+    end
+
+    it "marks only the notifications it names" do
+      seen = insert_notification
+      unseen = insert_notification
+
+      put "/api/notifications/read-all", { ids: [seen] }.to_json, auth_headers.merge("CONTENT_TYPE" => "application/json")
+
+      expect(DB[:notifications].where(id: unseen).get(:read_at)).to be_nil
+      expect(DB[:notifications].where(id: seen).get(:read_at)).not_to be_nil
+    end
+
     it "doesn't broadcast when there's nothing to mark" do
       insert_notification(read_at: Time.now - 60)
       allow(Broadcaster).to receive(:object_changed)
 
-      put "/api/notifications/read-all", "{}", auth_headers.merge("CONTENT_TYPE" => "application/json")
+      put "/api/notifications/read-all", { ids: DB[:notifications].select_map(:id) }.to_json, auth_headers.merge("CONTENT_TYPE" => "application/json")
 
       expect(Broadcaster).not_to have_received(:object_changed)
     end

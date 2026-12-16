@@ -82,7 +82,7 @@ RSpec.describe Settlements::NetPaymentDetails do
 
     expect(result.failure?).to be true
     expect(result.failure.http_status).to eq(403)
-    expect(result.failure.message).to eq("not_sender")
+    expect(result.failure.reason).to eq("not_sender")
   end
 
   it "rejects when the expected amount no longer matches the live net" do

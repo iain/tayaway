@@ -39,6 +39,17 @@ export const useAttendancesStore = defineStore('attendances', () => {
       .find((a) => a.eventId === eventId && a.guestId === guestId)
   }
 
+  // A guest goes only while their host doesn't decline, and a member
+  // declines only while no guest of theirs goes and they have no expenses:
+  // someone else's change can refuse either (SYNC-G-506, SYNC-G-508)
+  function dependsOnOthers(attendance: PoolAttendance): boolean {
+    if (attendance.guestId) {
+      return attendance.status === 'going'
+    } else {
+      return attendance.status === 'declined'
+    }
+  }
+
   /**
    * Upsert an attendance row: optimistic pending-update when the row is
    * already in the pool, optimistic temp create otherwise. The server keeps
@@ -68,7 +79,9 @@ export const useAttendancesStore = defineStore('attendances', () => {
           commandQueue.enqueue<PoolApiResponse>(
             'POST',
             `/events/${eventId}/attendances`,
-            { ...body, id: existing.id }
+            { ...body, id: existing.id },
+            undefined,
+            { contested: dependsOnOthers(temp) }
           )
       )
       return { attendanceId: existing.id, queued: result.queued }
@@ -80,7 +93,9 @@ export const useAttendancesStore = defineStore('attendances', () => {
           commandQueue.enqueue<PoolApiResponse>(
             'POST',
             `/events/${eventId}/attendances`,
-            { ...body, id: temp.id }
+            { ...body, id: temp.id },
+            undefined,
+            { contested: dependsOnOthers(temp) }
           )
       )
       // If the server found an existing row for this person (stale pool),

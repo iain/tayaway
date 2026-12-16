@@ -90,16 +90,8 @@ module ChoreRosters
                            .select_map(Sequel[:chore_assignments][:id])
 
           if non_pinned_ids.any?
-            DeletedItems.bulk_insert(workspace_id, "chore_assignment", non_pinned_ids)
             deleted = non_pinned_ids.map { |aid| { objectType: "choreAssignment", id: aid.to_s } }
             DB[:chore_assignments].where(id: non_pinned_ids).delete
-
-            # Broadcast one deletion signal per assignment so connected clients
-            # drop the rows (mirrors ClearUnpinned) — the roster broadcast below
-            # only adds and updates, it can't remove anything from their pools.
-            non_pinned_ids.each do |aid|
-              Broadcaster.object_deleted("chore_assignment", aid, topics: [Topic.workspace(workspace_id)])
-            end
           end
 
           # Compute load from what survived the delete: pinned assignments plus

@@ -17,6 +17,7 @@ module ChoreRosters
           Success()
             .bind { validate(name, people_per_day, time) }
             .bind { |valid| enforce_policy(roster_id, membership, valid) }
+            .bind { |valid| ClientId.unused(Chore, id).fmap { valid } }
             .bind { |valid| create_chore(roster_id, workspace_id, valid, id, membership) }
         end
       end
@@ -46,16 +47,6 @@ module ChoreRosters
       end
 
       def create_chore(roster_id, workspace_id, valid, id, membership)
-        # Idempotent replay
-        if id
-          existing = Chore.find(id)
-          if existing
-            pool = PoolSerializer.new(membership: membership)
-            pool.add(:chore, [existing])
-            return Success({ objects: pool.to_a })
-          end
-        end
-
         chore_id = id || SecureRandom.uuid
         now = Time.now
         position = Chore.max_position(roster_id) + 1.0

@@ -58,7 +58,7 @@ test.describe('New-workspace bootstrap', () => {
     await ownerBContext?.dispose()
   })
 
-  test('being added to a new workspace mid-session surfaces it in the selector live', async ({
+  test('[SYNC-G-704] being added to a new workspace mid-session surfaces it in the selector live', async ({
     page,
   }) => {
     await setupAuthenticatedPage(page, userToken)

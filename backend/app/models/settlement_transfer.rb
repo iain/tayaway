@@ -4,6 +4,7 @@
 class SettlementTransfer < Data.define(:id, :settlement_id, :from_user_id, :to_user_id, :amount, :paid_at, :paid_by_user_id, :superseded_at, :created_at, :updated_at)
   class << self
     include Findable
+    include ManyFindable
 
     def find(id)
       dataset.where(id: id).first

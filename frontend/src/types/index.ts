@@ -93,7 +93,7 @@ export interface CreateEventRequest {
 
 export interface UpdateEventRequest {
   name: string
-  description?: string
+  description?: string | null
   startDate?: string | null
   endDate?: string | null
   locationName?: string

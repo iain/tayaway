@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import type { Component } from 'vue'
 import {
   BanknotesIcon,
@@ -12,6 +12,7 @@ import {
 import { rawApi } from '@/api/client'
 import { useNotificationsStore } from '@/stores/notifications'
 import { usePushSubscription } from '@/composables/usePushSubscription'
+import { useOnlineOnly } from '@/composables/useOnlineOnly'
 import {
   chipState,
   chipWrites,
@@ -106,6 +107,11 @@ const sendingTest = ref(false)
 
 const push = usePushSubscription()
 const pushSubscribed = ref(false)
+
+// Preferences live on the server only: offline the page says so instead of
+// failing, and loads them once back online (SYNC-G-706)
+const settingsOnline = useOnlineOnly('notificationSettings')
+const pushOnline = useOnlineOnly('managePushNotifications')
 
 const groups = computed(() =>
   GROUPS.map((group) => {
@@ -295,9 +301,20 @@ async function flipChip(
 }
 
 onMounted(() => {
-  void load()
   void refreshPushState()
 })
+
+watch(
+  settingsOnline.available,
+  (online) => {
+    if (online && kinds.value.length === 0) {
+      void load()
+    } else if (!online && kinds.value.length === 0) {
+      loading.value = false
+    }
+  },
+  { immediate: true }
+)
 </script>
 
 <template>
@@ -324,7 +341,7 @@ onMounted(() => {
               v-if="pushSubscribed"
               variant="secondary"
               size="sm"
-              :disabled="sendingTest"
+              :disabled="sendingTest || !pushOnline.available.value"
               @click="sendTestPush"
             >
               {{ sendingTest ? 'Sending…' : 'Send a test' }}
@@ -333,6 +350,7 @@ onMounted(() => {
               v-if="pushSubscribed"
               variant="secondary"
               size="sm"
+              :disabled="!pushOnline.available.value"
               @click="disablePush"
             >
               Disable
@@ -341,7 +359,9 @@ onMounted(() => {
               v-else
               size="sm"
               :disabled="
-                push.subscribing.value || push.permission.value === 'denied'
+                push.subscribing.value ||
+                push.permission.value === 'denied' ||
+                !pushOnline.available.value
               "
               @click="enablePush"
             >
@@ -349,10 +369,25 @@ onMounted(() => {
             </AppButton>
           </div>
         </div>
+        <p
+          v-if="pushOnline.reason.value"
+          data-testid="online-only-reason"
+          class="text-ink-muted mt-2 text-xs"
+        >
+          {{ pushOnline.reason.value }}
+        </p>
       </BaseCard>
     </section>
 
-    <BaseCard v-if="loading" padded aria-busy="true">
+    <BaseCard
+      v-if="kinds.length === 0 && settingsOnline.reason.value"
+      padded
+      data-testid="online-only-reason"
+    >
+      <p class="text-ink-muted">{{ settingsOnline.reason.value }}</p>
+    </BaseCard>
+
+    <BaseCard v-else-if="loading" padded aria-busy="true">
       <ul class="divide-line divide-y">
         <li
           v-for="group in GROUPS"
@@ -436,6 +471,7 @@ onMounted(() => {
                   :label="chip.label"
                   :saving="saving.has(chip.savingKey)"
                   :forced-reason="chip.forcedReason"
+                  :disabled="!settingsOnline.available.value"
                   @toggle="flipChip(group.key, chip.channel, chip.state)"
                 />
               </template>
@@ -444,6 +480,13 @@ onMounted(() => {
         </ul>
       </BaseCard>
 
+      <p
+        v-if="settingsOnline.reason.value"
+        data-testid="online-only-reason"
+        class="text-ink-muted text-sm"
+      >
+        {{ settingsOnline.reason.value }}
+      </p>
       <p v-if="forcedFooterParts.length > 0" class="text-ink-muted text-sm">
         {{ forcedFooterParts.join(' ') }}
       </p>

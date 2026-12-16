@@ -4,6 +4,7 @@
 class Event < Data.define(:id, :workspace_id, :user_id, :name, :description, :start_date, :end_date, :location_name, :location_coordinates, :timezone, :created_at, :updated_at)
   class << self
     include Findable
+    include ManyFindable
 
     def find(id)
       dataset.where(id: id).first

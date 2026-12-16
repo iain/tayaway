@@ -10,7 +10,7 @@ class DateRangeSerializer
           datePollId: range.date_poll_id.to_s,
           startDate: range.start_date.iso8601,
           endDate: range.end_date.iso8601,
-          updatedAt: range.updated_at.iso8601(3)
+          updatedAt: range.updated_at.iso8601(6)
         }
       end
     end

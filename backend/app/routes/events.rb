@@ -91,11 +91,19 @@ class App
 
         # PUT /api/events/:id - Update event (owner only)
         r.put do
+          # A field the request leaves out stays as it is; one sent as null
+          # or blank is cleared (SYNC-G-502)
+          name = nil
+          name = r.params["name"].to_s.strip if r.params.key?("name")
+
+          description = nil
+          description = r.params["description"].to_s.strip if r.params.key?("description")
+
           result = Events::Update.call(
             event_id: event.id,
             membership: current_membership,
-            name: r.params["name"]&.strip,
-            description: r.params["description"]&.strip,
+            name: name,
+            description: description,
             start_date: r.params["start_date"]&.strip,
             end_date: r.params["end_date"]&.strip,
             location_name: r.params["location_name"]&.strip,

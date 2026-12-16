@@ -4,6 +4,7 @@
 class TaskItem < Data.define(:id, :task_list_id, :user_id, :content, :completed_at, :position, :created_at, :updated_at)
   class << self
     include Findable
+    include ManyFindable
 
     def find(id)
       dataset.where(id: id).first

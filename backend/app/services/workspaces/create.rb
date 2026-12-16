@@ -81,13 +81,6 @@ module Workspaces
           )
         end
 
-        # Broadcasting the membership (rather than the workspace) is what
-        # gets the new workspace onto the creator's other open tabs: nobody
-        # is subscribed to a workspace topic that didn't exist a moment ago,
-        # and the Listener's new-member bootstrap subscribes them and ships
-        # a one-shot WorkspaceSync carrying the workspace row.
-        Broadcaster.object_changed("member", membership_id)
-
         Success({ workspace_id: id, membership_id: membership_id, created: true })
       end
     end

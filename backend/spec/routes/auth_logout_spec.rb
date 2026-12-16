@@ -23,6 +23,26 @@ RSpec.describe "Auth logout endpoint" do
       expect(DB[:sessions].where(id: session[:id]).count).to eq(0)
     end
 
+    # doc/sync/protocol-redesign.md, section 6: mutation numbers are kept
+    # while the client is signed in.
+    it "forgets the signing-out client's mutation numbers" do
+      client_id = SecureRandom.uuid
+      DB[:sync_clients].insert(client_id: client_id, user_id: user[:id], last_mutation_id: 3)
+
+      post "/api/auth/logout", {}, auth_headers.merge("HTTP_SYNC_CLIENT_ID" => client_id)
+
+      expect(DB[:sync_clients].where(client_id: client_id).count).to eq(0)
+    end
+
+    it "leaves another user's client alone" do
+      client_id = SecureRandom.uuid
+      DB[:sync_clients].insert(client_id: client_id, user_id: TestFactories.user[:id])
+
+      post "/api/auth/logout", {}, auth_headers.merge("HTTP_SYNC_CLIENT_ID" => client_id)
+
+      expect(DB[:sync_clients].where(client_id: client_id).count).to eq(1)
+    end
+
     it "clears the session cookie with all required attributes" do
       post "/api/auth/logout", {}, auth_headers
 

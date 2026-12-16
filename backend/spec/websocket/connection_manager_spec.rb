@@ -6,11 +6,11 @@ require "spec_helper"
 # The websocket is T.untyped in production code so there is no class to
 # verify against. Defined at top-level to satisfy RSpec/LeakyConstantDeclaration.
 class FakeWebsocket
-  attr_reader :written
+  attr_reader :written, :close_frame
 
   def initialize
     @written = []
-    @flushed = false
+    @flushed = 0
     @closed = false
   end
 
@@ -19,11 +19,17 @@ class FakeWebsocket
   end
 
   def flush
-    @flushed = true
+    @flushed += 1
   end
 
-  def close(_code = nil, _reason = nil)
+  # What reached the peer: each message written before a flush
+  def flushed?
+    @flushed.positive?
+  end
+
+  def close(code = nil, reason = nil)
     @closed = true
+    @close_frame = [code, reason]
   end
 
   def closed?
@@ -63,32 +69,40 @@ class BlockingWebsocket
   def flush; end
 end
 
-# Lifecycle + ancillary behaviour for ConnectionManager. Topic-routing
-# semantics live in connection_manager_routing_spec.rb.
+# Lifecycle + ancillary behaviour for ConnectionManager. Following scopes
+# by cursor is covered by pull_delivery_spec.rb.
 RSpec.describe Websocket::ConnectionManager do
   subject(:manager) { described_class.instance }
 
   before do
     manager.instance_variable_get(:@connections).clear
-    manager.instance_variable_get(:@topic_connections).clear
   end
 
   describe "#register" do
     it "returns a unique connection ID" do
-      id1 = manager.register(FakeWebsocket.new, SecureRandom.uuid)
-      id2 = manager.register(FakeWebsocket.new, SecureRandom.uuid)
+      id1 = manager.register(FakeWebsocket.new, SecureRandom.uuid, nil, protocol_version: 3)
+      id2 = manager.register(FakeWebsocket.new, SecureRandom.uuid, nil, protocol_version: 3)
 
       expect(id1).not_to eq(id2)
     end
 
     it "increments connection count" do
-      expect { manager.register(FakeWebsocket.new, SecureRandom.uuid) }
+      expect { manager.register(FakeWebsocket.new, SecureRandom.uuid, nil, protocol_version: 3) }
         .to change(manager, :connection_count).by(1)
+    end
+
+    it "[SYNC-G-1101] logs each connection with its protocol, for reconnect rates" do
+      lines = []
+      allow(APP_LOGGER).to receive(:info) { |&block| lines << block.call }
+
+      manager.register(FakeWebsocket.new, SecureRandom.uuid, nil, protocol_version: 3)
+
+      expect(lines).to include("[SyncMetrics] connect protocol=3 total=1")
     end
 
     it "initialises last_pong_at to now" do
       before_time = Time.now
-      id = manager.register(FakeWebsocket.new, "user-1")
+      id = manager.register(FakeWebsocket.new, "user-1", nil, protocol_version: 3)
       after_time = Time.now
 
       connection = manager.instance_variable_get(:@connections)[id]
@@ -99,22 +113,19 @@ RSpec.describe Websocket::ConnectionManager do
   describe "#unregister" do
     it "decrements connection count" do
       user_id = SecureRandom.uuid
-      conn_id = manager.register(FakeWebsocket.new, user_id)
+      conn_id = manager.register(FakeWebsocket.new, user_id, nil, protocol_version: 3)
 
       expect { manager.unregister(conn_id) }
         .to change(manager, :connection_count).by(-1)
     end
 
-    it "removes topic subscriptions" do
-      ws = FakeWebsocket.new
-      workspace_id = SecureRandom.uuid
-      conn_id = manager.register(ws, SecureRandom.uuid)
-      manager.subscribe(conn_id, Topic.workspace(workspace_id))
+    it "stops following the scopes it followed" do
+      conn_id = manager.register(FakeWebsocket.new, SecureRandom.uuid, nil, protocol_version: 3)
+      manager.follow(conn_id, "workspace:abc")
 
       manager.unregister(conn_id)
-      manager.broadcast(Topic.workspace(workspace_id), { type: "test" })
 
-      expect(ws.written).to be_empty
+      expect(manager.pullers_for("workspace:abc")).to be_empty
     end
 
     it "is a no-op for an unknown connection ID" do
@@ -134,8 +145,8 @@ RSpec.describe Websocket::ConnectionManager do
       allow(APP_LOGGER).to receive(:info) { |&block| logged_messages << block.call }
 
       user_id = SecureRandom.uuid
-      conn_id = manager.register(FakeWebsocket.new, user_id)
-      manager.register(FakeWebsocket.new, SecureRandom.uuid) # one extra connection
+      conn_id = manager.register(FakeWebsocket.new, user_id, nil, protocol_version: 3)
+      manager.register(FakeWebsocket.new, SecureRandom.uuid, nil, protocol_version: 3) # one extra connection
 
       manager.unregister(conn_id)
 
@@ -145,66 +156,9 @@ RSpec.describe Websocket::ConnectionManager do
     end
   end
 
-  describe "#subscribe / #unsubscribe" do
-    it "is idempotent — re-subscribing to the same topic does not duplicate delivery" do
-      ws = FakeWebsocket.new
-      workspace_id = SecureRandom.uuid
-      conn_id = manager.register(ws, SecureRandom.uuid)
-      manager.subscribe(conn_id, Topic.workspace(workspace_id))
-      manager.subscribe(conn_id, Topic.workspace(workspace_id))
-
-      manager.broadcast(Topic.workspace(workspace_id), { type: "ping" })
-
-      expect(ws.written.size).to eq(1)
-    end
-
-    it "is a no-op when the connection is unknown" do
-      expect { manager.subscribe(SecureRandom.uuid, Topic.workspace(SecureRandom.uuid)) }.not_to raise_error
-      expect { manager.unsubscribe(SecureRandom.uuid, Topic.workspace(SecureRandom.uuid)) }.not_to raise_error
-    end
-  end
-
-  describe "#subscribed?" do
-    it "returns true for topics the connection subscribes to" do
-      conn_id = manager.register(FakeWebsocket.new, SecureRandom.uuid)
-      topic = Topic.workspace(SecureRandom.uuid)
-      manager.subscribe(conn_id, topic)
-
-      expect(manager.subscribed?(conn_id, topic)).to be(true)
-    end
-
-    it "returns false for topics the connection does not subscribe to" do
-      conn_id = manager.register(FakeWebsocket.new, SecureRandom.uuid)
-
-      expect(manager.subscribed?(conn_id, Topic.workspace(SecureRandom.uuid))).to be(false)
-    end
-
-    it "returns false for an unknown connection" do
-      expect(manager.subscribed?(SecureRandom.uuid, Topic.workspace(SecureRandom.uuid))).to be(false)
-    end
-  end
-
-  # Every topic-accepting API enforces the Topic value type so a stray
-  # string literal can't sneak past the value-object boundary and break
-  # equality-based routing.
-  describe "topic-type guard" do
-    let(:conn_id) { manager.register(FakeWebsocket.new, SecureRandom.uuid) }
-
-    {
-      "#subscribe": ->(mgr, id) { mgr.subscribe(id, "workspace:abc") },
-      "#unsubscribe": ->(mgr, id) { mgr.unsubscribe(id, "workspace:abc") },
-      "#subscribed?": ->(mgr, id) { mgr.subscribed?(id, "workspace:abc") },
-      "#broadcast": ->(mgr, _id) { mgr.broadcast("workspace:abc", { type: "ping" }) }
-    }.each do |method_name, invoke|
-      it "#{method_name} rejects a raw string" do
-        expect { invoke.call(manager, conn_id) }.to raise_error(ArgumentError, /Topic/)
-      end
-    end
-  end
-
   describe "#update_last_pong" do
     it "updates last_pong_at and returns true for a registered connection" do
-      id = manager.register(FakeWebsocket.new, "user-1")
+      id = manager.register(FakeWebsocket.new, "user-1", nil, protocol_version: 3)
 
       # Backdate the timestamp via the prop setter
       connection = manager.instance_variable_get(:@connections)[id]
@@ -224,8 +178,8 @@ RSpec.describe Websocket::ConnectionManager do
     it "sends a ping to all active connections" do
       ws1 = FakeWebsocket.new
       ws2 = FakeWebsocket.new
-      manager.register(ws1, "user-1")
-      manager.register(ws2, "user-2")
+      manager.register(ws1, "user-1", nil, protocol_version: 3)
+      manager.register(ws2, "user-2", nil, protocol_version: 3)
 
       manager.ping_all(idle_timeout: 90)
 
@@ -233,8 +187,8 @@ RSpec.describe Websocket::ConnectionManager do
       expect(ws2.written).to include({ type: "ping" }.to_json)
     end
 
-    it "prunes connections that have not ponged within the idle timeout" do
-      id = manager.register(FakeWebsocket.new, "user-1")
+    it "[SYNC-G-1006] prunes connections that have not ponged within the idle timeout" do
+      id = manager.register(FakeWebsocket.new, "user-1", nil, protocol_version: 3)
 
       # Backdate last_pong_at beyond the idle timeout
       connection = manager.instance_variable_get(:@connections)[id]
@@ -248,11 +202,11 @@ RSpec.describe Websocket::ConnectionManager do
 
     it "closes the websocket of a pruned connection so the client reconnects" do
       # Unregistering alone leaves the socket open: the client keeps
-      # exchanging pings over a connection that is subscribed to nothing
+      # exchanging pings over a connection that is gone from the registry
       # and silently stops syncing. Closing makes the client's onclose
       # fire, which triggers a reconnect and a fresh sync.
       ws = FakeWebsocket.new
-      id = manager.register(ws, "user-1")
+      id = manager.register(ws, "user-1", nil, protocol_version: 3)
       manager.instance_variable_get(:@connections)[id].last_pong_at = Time.now - 120
 
       manager.ping_all(idle_timeout: 90)
@@ -261,7 +215,7 @@ RSpec.describe Websocket::ConnectionManager do
     end
 
     it "still prunes when closing the websocket raises" do
-      id = manager.register(BrokenWebsocket.new, "user-1")
+      id = manager.register(BrokenWebsocket.new, "user-1", nil, protocol_version: 3)
       manager.instance_variable_get(:@connections)[id].last_pong_at = Time.now - 120
 
       pruned = manager.ping_all(idle_timeout: 90)
@@ -272,7 +226,7 @@ RSpec.describe Websocket::ConnectionManager do
 
     it "does not ping connections that are already stale" do
       ws = FakeWebsocket.new
-      id = manager.register(ws, "user-1")
+      id = manager.register(ws, "user-1", nil, protocol_version: 3)
 
       connection = manager.instance_variable_get(:@connections)[id]
       connection.last_pong_at = Time.now - 120
@@ -283,7 +237,7 @@ RSpec.describe Websocket::ConnectionManager do
     end
 
     it "prunes connections where write raises an error" do
-      manager.register(BrokenWebsocket.new, "user-1")
+      manager.register(BrokenWebsocket.new, "user-1", nil, protocol_version: 3)
 
       pruned = manager.ping_all(idle_timeout: 90)
 
@@ -298,7 +252,7 @@ RSpec.describe Websocket::ConnectionManager do
     end
 
     it "keeps fresh connections registered" do
-      manager.register(FakeWebsocket.new, "user-1")
+      manager.register(FakeWebsocket.new, "user-1", nil, protocol_version: 3)
 
       pruned = manager.ping_all(idle_timeout: 90)
 
@@ -310,8 +264,8 @@ RSpec.describe Websocket::ConnectionManager do
       release = Async::Notification.new
       slow = BlockingWebsocket.new(release)
       fast = FakeWebsocket.new
-      manager.register(slow, "user-1")
-      manager.register(fast, "user-2")
+      manager.register(slow, "user-1", nil, protocol_version: 3)
+      manager.register(fast, "user-2", nil, protocol_version: 3)
 
       Sync do |task|
         ping = task.async { manager.ping_all(idle_timeout: 90) }
@@ -327,236 +281,11 @@ RSpec.describe Websocket::ConnectionManager do
     end
   end
 
-  describe "#broadcast — workspace topic with policy context" do
-    it "attaches per-connection permissions when a policy_context is supplied" do
-      workspace_row = TestFactories.workspace
-      owner = TestFactories.user
-      TestFactories.workspace_membership(workspace: workspace_row, user: owner)
-      owner_membership = WorkspaceMembership.find_by_workspace_and_user(workspace_row[:id], owner[:id])
-      event_row = TestFactories.event(workspace: workspace_row, user: owner)
-      event_model = Event.find(event_row[:id])
-
-      ws = FakeWebsocket.new
-      workspace_id = workspace_row[:id].to_s
-      conn_id = manager.register(ws, owner[:id])
-      manager.subscribe(conn_id, Topic.workspace(workspace_id))
-      manager.set_membership(conn_id, workspace_id, owner_membership)
-
-      event_hash = { id: event_model.id.to_s, objectType: "event", name: event_model.name }
-      message = {
-        type: "broadcast",
-        workspaceId: workspace_id,
-        action: "update",
-        data: { objects: [event_hash] }
-      }
-      policy_context = Websocket::PolicyContext.new(
-        raw_objects: { "event:#{event_model.id}" => event_model },
-        policy_contexts: { "event:#{event_model.id}" => { has_expenses: false } }
-      )
-
-      manager.broadcast(Topic.workspace(workspace_id), message, policy_context: policy_context)
-
-      delivered = JSON.parse(ws.written.first, symbolize_names: true)
-      permissions = delivered[:data][:objects].first[:permissions]
-      expect(permissions).to include(edit: { allowed: true })
-    end
-
-    it "attaches permissions to fan-out children carried in the PolicyContext" do
-      workspace_row = TestFactories.workspace
-      owner = TestFactories.user
-      TestFactories.workspace_membership(workspace: workspace_row, user: owner)
-      owner_membership = WorkspaceMembership.find_by_workspace_and_user(workspace_row[:id], owner[:id])
-      event_row = TestFactories.event(workspace: workspace_row, user: owner)
-      roster_row = TestFactories.chore_roster(event: event_row, user: owner)
-      TestFactories.chore(chore_roster: roster_row)
-      roster = ChoreRoster.find(roster_row[:id])
-
-      pool = PoolSerializer.new(workspace_id: workspace_row[:id], collect_policy_contexts: true)
-      pool.add(:chore_roster, [roster])
-      message = {
-        type: "broadcast",
-        workspaceId: workspace_row[:id].to_s,
-        action: "update",
-        data: { objects: pool.to_a }
-      }
-      policy_context = Websocket::PolicyContext.new(
-        raw_objects: pool.raw_objects,
-        policy_contexts: pool.policy_contexts
-      )
-
-      ws = FakeWebsocket.new
-      conn_id = manager.register(ws, owner[:id])
-      manager.subscribe(conn_id, Topic.workspace(workspace_row[:id]))
-      manager.set_membership(conn_id, workspace_row[:id].to_s, owner_membership)
-
-      manager.broadcast(
-        Topic.workspace(workspace_row[:id]), message, policy_context: policy_context
-      )
-
-      delivered = JSON.parse(ws.written.first, symbolize_names: true)
-      types = delivered[:data][:objects].map { |o| o[:objectType] }
-      expect(types).to include("choreRoster", "chore")
-      delivered[:data][:objects].each do |obj|
-        expect(obj[:permissions]).to be_a(Hash), "missing permissions on #{obj[:objectType]} #{obj[:id]}"
-      end
-    end
-
-    it "uses the per-workspace membership when computing permissions" do
-      # When a connection sits on multiple workspaces, the membership the
-      # broadcast picks up must match the topic, not whichever was set last.
-      ws_a = TestFactories.workspace
-      ws_b = TestFactories.workspace
-      user = TestFactories.user
-      TestFactories.workspace_membership(workspace: ws_a, user: user, role: "owner")
-      TestFactories.workspace_membership(workspace: ws_b, user: user, role: "member")
-      membership_a = WorkspaceMembership.find_by_workspace_and_user(ws_a[:id], user[:id])
-      membership_b = WorkspaceMembership.find_by_workspace_and_user(ws_b[:id], user[:id])
-      event_b_row = TestFactories.event(workspace: ws_b, user: user)
-      event_b = Event.find(event_b_row[:id])
-
-      ws = FakeWebsocket.new
-      conn_id = manager.register(ws, user[:id])
-      manager.subscribe(conn_id, Topic.workspace(ws_a[:id]), Topic.workspace(ws_b[:id]))
-      manager.set_membership(conn_id, ws_a[:id].to_s, membership_a)
-      manager.set_membership(conn_id, ws_b[:id].to_s, membership_b)
-
-      event_hash = { id: event_b.id.to_s, objectType: "event", name: event_b.name }
-      message = {
-        type: "broadcast",
-        workspaceId: ws_b[:id].to_s,
-        action: "update",
-        data: { objects: [event_hash] }
-      }
-      policy_context = Websocket::PolicyContext.new(
-        raw_objects: { "event:#{event_b.id}" => event_b },
-        policy_contexts: { "event:#{event_b.id}" => { has_expenses: false } }
-      )
-
-      manager.broadcast(Topic.workspace(ws_b[:id]), message, policy_context: policy_context)
-
-      delivered = JSON.parse(ws.written.first, symbolize_names: true)
-      # The membership for ws_b carries role=member, so edit is gated by
-      # MemberPolicy, not OwnerPolicy. The important assertion is that
-      # *some* permissions key was attached — i.e. permission attachment
-      # found a membership rather than silently skipping for nil.
-      expect(delivered[:data][:objects].first).to have_key(:permissions)
-    end
-  end
-
-  describe "#broadcast — error handling" do
-    it "unregisters the connection when its write raises" do
-      ws = BrokenWebsocket.new
-      workspace_id = SecureRandom.uuid
-      conn_id = manager.register(ws, SecureRandom.uuid)
-      manager.subscribe(conn_id, Topic.workspace(workspace_id))
-
-      manager.broadcast(Topic.workspace(workspace_id), { type: "ping" })
-
-      expect(manager.connection_count).to eq(0)
-    end
-
-    it "does not raise when a connection write fails" do
-      ws = BrokenWebsocket.new
-      workspace_id = SecureRandom.uuid
-      conn_id = manager.register(ws, SecureRandom.uuid)
-      manager.subscribe(conn_id, Topic.workspace(workspace_id))
-
-      expect do
-        manager.broadcast(Topic.workspace(workspace_id), { type: "ping" })
-      end.not_to raise_error
-    end
-
-    it "still broadcasts to healthy subscribers when one connection fails" do
-      broken = BrokenWebsocket.new
-      healthy = FakeWebsocket.new
-      workspace_id = SecureRandom.uuid
-
-      conn1 = manager.register(broken, SecureRandom.uuid)
-      conn2 = manager.register(healthy, SecureRandom.uuid)
-      manager.subscribe(conn1, Topic.workspace(workspace_id))
-      manager.subscribe(conn2, Topic.workspace(workspace_id))
-
-      manager.broadcast(Topic.workspace(workspace_id), { type: "ping" })
-
-      expect(healthy.written).to include(include("ping"))
-    end
-
-    it "delivers to fast subscribers without waiting for a slow client's write" do
-      release = Async::Notification.new
-      slow = BlockingWebsocket.new(release)
-      fast = FakeWebsocket.new
-      workspace_id = SecureRandom.uuid
-
-      slow_conn = manager.register(slow, SecureRandom.uuid)
-      fast_conn = manager.register(fast, SecureRandom.uuid)
-      manager.subscribe(slow_conn, Topic.workspace(workspace_id))
-      manager.subscribe(fast_conn, Topic.workspace(workspace_id))
-
-      Sync do |task|
-        broadcast = task.async do
-          manager.broadcast(Topic.workspace(workspace_id), { type: "ping" })
-        end
-
-        task.sleep(0.01)
-        expect(fast.written).not_to be_empty
-        expect(slow.write_count).to eq(0)
-
-        release.signal
-        broadcast.wait
-        expect(slow.write_count).to eq(1)
-      end
-    end
-  end
-
-  describe "#send_to_connections" do
-    it "writes the message to each given connection" do
-      ws1 = FakeWebsocket.new
-      ws2 = FakeWebsocket.new
-      conn1 = manager.register(ws1, SecureRandom.uuid)
-      conn2 = manager.register(ws2, SecureRandom.uuid)
-
-      manager.send_to_connections([conn1, conn2], { type: "sync", data: { ok: true } })
-
-      expect(ws1.written.first).to include('"sync"')
-      expect(ws2.written.first).to include('"sync"')
-    end
-
-    it "is a no-op for an empty connection list" do
-      expect { manager.send_to_connections([], { type: "anything" }) }.not_to raise_error
-    end
-
-    it "skips unknown connection ids without raising" do
-      ws = FakeWebsocket.new
-      conn = manager.register(ws, SecureRandom.uuid)
-
-      manager.send_to_connections([conn, SecureRandom.uuid], { type: "sync" })
-
-      expect(ws.written.size).to eq(1)
-    end
-  end
-
-  describe "#connections_for_user" do
-    it "returns IDs of all connections for a given user" do
-      user_id = SecureRandom.uuid
-      conn1 = manager.register(FakeWebsocket.new, user_id)
-      conn2 = manager.register(FakeWebsocket.new, user_id)
-      manager.register(FakeWebsocket.new, SecureRandom.uuid) # different user
-
-      result = manager.connections_for_user(user_id)
-
-      expect(result).to contain_exactly(conn1, conn2)
-    end
-
-    it "returns an empty array when user has no connections" do
-      expect(manager.connections_for_user(SecureRandom.uuid)).to eq([])
-    end
-  end
-
   describe "#close_sessions" do
     it "sends session_revoked, closes the websocket, and unregisters matching connections" do
       session_id = SecureRandom.uuid
       ws = FakeWebsocket.new
-      manager.register(ws, SecureRandom.uuid, session_id)
+      manager.register(ws, SecureRandom.uuid, session_id, protocol_version: 3)
 
       manager.close_sessions([session_id])
 
@@ -571,8 +300,8 @@ RSpec.describe Websocket::ConnectionManager do
       target_sid = SecureRandom.uuid
       other_sid = SecureRandom.uuid
 
-      manager.register(ws_target, SecureRandom.uuid, target_sid)
-      manager.register(ws_other, SecureRandom.uuid, other_sid)
+      manager.register(ws_target, SecureRandom.uuid, target_sid, protocol_version: 3)
+      manager.register(ws_other, SecureRandom.uuid, other_sid, protocol_version: 3)
 
       manager.close_sessions([target_sid])
 
@@ -583,7 +312,7 @@ RSpec.describe Websocket::ConnectionManager do
 
     it "skips connections with nil session_id" do
       ws = FakeWebsocket.new
-      manager.register(ws, SecureRandom.uuid) # no session_id
+      manager.register(ws, SecureRandom.uuid, nil, protocol_version: 3) # no session_id
 
       manager.close_sessions([SecureRandom.uuid])
 
@@ -593,7 +322,7 @@ RSpec.describe Websocket::ConnectionManager do
 
     it "is a no-op when session_ids is empty" do
       ws = FakeWebsocket.new
-      manager.register(ws, SecureRandom.uuid, SecureRandom.uuid)
+      manager.register(ws, SecureRandom.uuid, SecureRandom.uuid, protocol_version: 3)
 
       manager.close_sessions([])
 
@@ -603,7 +332,7 @@ RSpec.describe Websocket::ConnectionManager do
 
     it "handles write errors gracefully and still unregisters" do
       session_id = SecureRandom.uuid
-      manager.register(BrokenWebsocket.new, SecureRandom.uuid, session_id)
+      manager.register(BrokenWebsocket.new, SecureRandom.uuid, session_id, protocol_version: 3)
 
       expect { manager.close_sessions([session_id]) }.not_to raise_error
       expect(manager.connection_count).to eq(0)
@@ -614,8 +343,8 @@ RSpec.describe Websocket::ConnectionManager do
     it "closes every websocket, empties the registry, and returns the count" do
       ws1 = FakeWebsocket.new
       ws2 = FakeWebsocket.new
-      manager.register(ws1, SecureRandom.uuid)
-      manager.register(ws2, SecureRandom.uuid)
+      manager.register(ws1, SecureRandom.uuid, nil, protocol_version: 3)
+      manager.register(ws2, SecureRandom.uuid, nil, protocol_version: 3)
 
       expect(manager.close_all).to eq(2)
       expect(ws1.closed?).to be true
@@ -625,12 +354,58 @@ RSpec.describe Websocket::ConnectionManager do
 
     it "keeps closing when a connection raises" do
       ok = FakeWebsocket.new
-      manager.register(BrokenWebsocket.new, SecureRandom.uuid)
-      manager.register(ok, SecureRandom.uuid)
+      manager.register(BrokenWebsocket.new, SecureRandom.uuid, nil, protocol_version: 3)
+      manager.register(ok, SecureRandom.uuid, nil, protocol_version: 3)
 
       expect { manager.close_all }.not_to raise_error
       expect(ok.closed?).to be true
       expect(manager.connection_count).to eq(0)
+    end
+  end
+
+  describe "#write_to" do
+    it "writes the message to the connection as JSON" do
+      websocket = FakeWebsocket.new
+      id = manager.register(websocket, SecureRandom.uuid, nil, protocol_version: 3)
+
+      manager.write_to(id, { type: "sync" })
+
+      expect(websocket.written).to eq(['{"type":"sync"}'])
+    end
+
+    it "does nothing for a connection it doesn't know" do
+      expect { manager.write_to(SecureRandom.uuid, { type: "sync" }) }.not_to raise_error
+    end
+
+    # A write that fails means the socket is gone: the client reconnects
+    # and resumes from the last cursor it stored
+    it "forgets a connection it can't write to, saying why" do
+      allow(APP_LOGGER).to receive(:error)
+      allow(APP_LOGGER).to receive(:info)
+      id = manager.register(BrokenWebsocket.new, SecureRandom.uuid, nil, protocol_version: 3)
+
+      manager.write_to(id, { type: "sync" })
+
+      expect(manager.connection_count).to eq(0)
+      expect(APP_LOGGER).to have_received(:error) do |&block|
+        expect(block.call).to start_with("[ConnectionManager] Error writing <pull> to conn #{id}: StandardError: broken pipe\n")
+      end
+    end
+
+    it "logs a failed write that has no backtrace" do
+      error = StandardError.new("broken pipe")
+      allow(error).to receive(:backtrace).and_return(nil)
+      websocket = FakeWebsocket.new
+      allow(websocket).to receive(:write).and_raise(error)
+      allow(APP_LOGGER).to receive(:error)
+      allow(APP_LOGGER).to receive(:info)
+      id = manager.register(websocket, SecureRandom.uuid, nil, protocol_version: 3)
+
+      manager.write_to(id, { type: "sync" })
+
+      expect(APP_LOGGER).to have_received(:error) do |&block|
+        expect(block.call).to eq("[ConnectionManager] Error writing <pull> to conn #{id}: StandardError: broken pipe\n")
+      end
     end
   end
 
@@ -640,10 +415,353 @@ RSpec.describe Websocket::ConnectionManager do
     end
 
     it "reflects the current number of registered connections" do
-      manager.register(FakeWebsocket.new, SecureRandom.uuid)
-      manager.register(FakeWebsocket.new, SecureRandom.uuid)
+      manager.register(FakeWebsocket.new, SecureRandom.uuid, nil, protocol_version: 3)
+      manager.register(FakeWebsocket.new, SecureRandom.uuid, nil, protocol_version: 3)
 
       expect(manager.connection_count).to eq(2)
+    end
+  end
+
+  # Every read and write of the registry, under its mutex
+  describe "the lock" do
+    let(:lock) { manager.instance_variable_get(:@mutex) }
+
+    before do
+      guarded = Class.new(SimpleDelegator) do
+        def initialize(hash, lock)
+          super(hash)
+          @lock = lock
+        end
+
+        def method_missing(name, ...)
+          raise "registry used without its lock" unless @lock.owned?
+
+          super
+        end
+      end
+      %i[[] []= delete values size key?].each { |name| guarded.send(:undef_method, name) if guarded.method_defined?(name) }
+      manager.instance_variable_set(:@connections, guarded.new({}, lock))
+    end
+
+    after { manager.instance_variable_set(:@connections, {}) }
+
+    it "guards every use of the registry" do
+      allow(APP_LOGGER).to receive(:info)
+      allow(APP_LOGGER).to receive(:error)
+      id = manager.register(FakeWebsocket.new, "user-1", "session-1", protocol_version: 3)
+      manager.follow(id, "personal")
+      manager.set_cursor(id, "personal", "c1")
+      manager.set_client_id(id, "client-1")
+
+      expect(manager.cursor_for(id, "personal")).to eq("c1")
+      expect(manager.follows?(id, "personal")).to be(true)
+      expect(manager.pullers_for("personal")).to eq([id])
+      expect([manager.client_id_for(id), manager.user_id_for(id), manager.protocol_version_for(id)]).to eq(["client-1", "user-1", 3])
+      expect(manager.update_last_pong(id)).to be(true)
+      expect(manager.with_pull_lock(id) { :locked }).to eq(:locked)
+      manager.write_to(id, { type: "sync" })
+      expect(manager.ping_all(idle_timeout: 90)).to eq(0)
+      expect(manager.connection_count).to eq(1)
+      manager.unfollow(id, "personal")
+      manager.close_sessions(["session-1"])
+      second = manager.register(FakeWebsocket.new, "user-2", nil, protocol_version: 3)
+      expect(manager.close_all).to eq(1)
+      manager.unregister(second)
+      expect(manager.connection_count).to eq(0)
+    end
+  end
+
+  describe "a connection it doesn't know" do
+    let(:unknown) { SecureRandom.uuid }
+
+    it "has no cursor, client, user or protocol, and follows nothing" do
+      expect([manager.cursor_for(unknown, "personal"), manager.client_id_for(unknown),
+              manager.user_id_for(unknown), manager.protocol_version_for(unknown)]
+            ).to eq([nil, nil, nil, nil])
+      expect(manager.follows?(unknown, "personal")).to be(false)
+      expect(manager.update_last_pong(unknown)).to be(false)
+      expect(manager.with_pull_lock(unknown) { :ran }).to be_nil
+    end
+
+    it "is left alone by every change" do
+      expect do
+        manager.set_cursor(unknown, "personal", "c1")
+        manager.follow(unknown, "personal")
+        manager.unfollow(unknown, "personal")
+        manager.set_client_id(unknown, "client-1")
+        manager.unregister(unknown)
+      end.not_to raise_error
+      expect(manager.connection_count).to eq(0)
+    end
+  end
+
+  describe "following" do
+    let(:id) { manager.register(FakeWebsocket.new, "user-1", nil, protocol_version: 3) }
+
+    it "starts a scope without a cursor" do
+      manager.follow(id, "personal")
+
+      expect(manager.follows?(id, "personal")).to be(true)
+      expect(manager.cursor_for(id, "personal")).to be_nil
+    end
+
+    it "keeps the cursor of a scope it already follows" do
+      manager.follow(id, "personal")
+      manager.set_cursor(id, "personal", "c1")
+
+      manager.follow(id, "personal")
+
+      expect(manager.cursor_for(id, "personal")).to eq("c1")
+    end
+
+    it "says a scope it never followed isn't followed" do
+      manager.follow(id, "personal")
+
+      expect(manager.follows?(id, "workspace:a")).to be(false)
+    end
+
+    it "lists the connections following a scope, and only those" do
+      other = manager.register(FakeWebsocket.new, "user-2", nil, protocol_version: 3)
+      manager.follow(id, "workspace:a")
+      manager.follow(other, "workspace:b")
+
+      expect(manager.pullers_for("workspace:a")).to eq([id])
+    end
+  end
+
+  describe "registering" do
+    it "keeps the user as text, and logs the connection" do
+      logged = []
+      allow(APP_LOGGER).to receive(:info) { |&block| logged << block.call }
+
+      id = manager.register(FakeWebsocket.new, 42, nil, protocol_version: 3)
+
+      expect(manager.user_id_for(id)).to eq("42")
+      expect(logged).to eq(["[ConnectionManager] User 42 connected (conn: #{id}, total: 1)", "[SyncMetrics] connect protocol=3 total=1"])
+    end
+
+    it "logs a disconnection with who it was and how many remain" do
+      id = manager.register(FakeWebsocket.new, "user-1", nil, protocol_version: 3)
+      manager.register(FakeWebsocket.new, "user-2", nil, protocol_version: 3)
+      logged = []
+      allow(APP_LOGGER).to receive(:info) { |&block| logged << block.call }
+
+      manager.unregister(id)
+
+      expect(logged).to eq(["[ConnectionManager] User user-1 disconnected (conn: #{id}, total: 1)"])
+    end
+
+    it "keeps a connection's identity fixed" do
+      connection = Websocket::ConnectionManager::Connection.new(
+        id: "c", websocket: nil, user_id: "u", session_id: nil, protocol_version: 3
+      )
+
+      expect(%i[id= websocket= user_id= session_id= protocol_version= cursors= pull_lock=].select { |name| connection.respond_to?(name) }).to eq([])
+    end
+
+    it "keeps its helpers private" do
+      expect(%i[fan_out close_websocket send_to_connection follows_locked?].select { |name| manager.respond_to?(name) }).to eq([])
+    end
+  end
+
+  describe "pinging" do
+    before do
+      allow(APP_LOGGER).to receive(:info)
+      allow(APP_LOGGER).to receive(:error)
+    end
+
+    it "flushes each ping, and closes a pruned connection as idle" do
+      fresh = FakeWebsocket.new
+      stale = FakeWebsocket.new
+      manager.register(fresh, "user-1", nil, protocol_version: 3)
+      stale_id = manager.register(stale, "user-2", nil, protocol_version: 3)
+      manager.instance_variable_get(:@connections)[stale_id].last_pong_at = Time.now - 120
+
+      manager.ping_all(idle_timeout: 90)
+
+      expect([fresh.written, fresh.flushed?]).to eq([['{"type":"ping"}'], true])
+      expect(stale.close_frame).to eq([Protocol::WebSocket::Error::GOING_AWAY, "idle timeout"])
+    end
+
+    it "keeps a connection that ponged exactly at the deadline" do
+      now = Time.now
+      allow(Time).to receive(:now).and_return(now)
+      id = manager.register(FakeWebsocket.new, "user-1", nil, protocol_version: 3)
+      manager.instance_variable_get(:@connections)[id].last_pong_at = now - 90
+
+      expect(manager.ping_all(idle_timeout: 90)).to eq(0)
+    end
+
+    def failing_socket(backtrace)
+      error = StandardError.new("broken pipe")
+      allow(error).to receive(:backtrace).and_return(backtrace)
+      websocket = FakeWebsocket.new
+      allow(websocket).to receive(:write).and_raise(error)
+      websocket
+    end
+
+    it "logs a ping it couldn't send, with the first five frames of where" do
+      logged = []
+      allow(APP_LOGGER).to receive(:error) { |&block| logged << block.call }
+      id = manager.register(failing_socket((1..6).map { |frame| "app.rb:#{frame}" }), "user-1", nil, protocol_version: 3)
+
+      manager.ping_all(idle_timeout: 90)
+
+      expect(logged).to eq(["[ConnectionManager] Error pinging conn #{id}: StandardError: broken pipe\napp.rb:1\napp.rb:2\napp.rb:3\napp.rb:4\napp.rb:5"])
+    end
+
+    it "logs a write it couldn't make, with the first five frames of where, or none" do
+      logged = []
+      allow(APP_LOGGER).to receive(:error) { |&block| logged << block.call }
+      framed = manager.register(failing_socket((1..6).map { |frame| "app.rb:#{frame}" }), "user-1", nil, protocol_version: 3)
+      bare = manager.register(failing_socket(nil), "user-2", nil, protocol_version: 3)
+
+      manager.write_to(framed, { type: "sync" })
+      manager.write_to(bare, { type: "sync" })
+
+      expect(logged).to eq([
+                             "[ConnectionManager] Error writing <pull> to conn #{framed}: StandardError: broken pipe\napp.rb:1\napp.rb:2\napp.rb:3\napp.rb:4\napp.rb:5",
+                             "[ConnectionManager] Error writing <pull> to conn #{bare}: StandardError: broken pipe\n"
+                           ]
+                          )
+    end
+
+    it "logs nothing for a connection it doesn't know" do
+      logged = []
+      allow(APP_LOGGER).to receive(:info) { |&block| logged << block.call }
+
+      manager.unregister(SecureRandom.uuid)
+
+      expect(logged).to eq([])
+    end
+
+    it "logs each connection it prunes" do
+      logged = []
+      allow(APP_LOGGER).to receive(:info) { |&block| logged << block.call }
+      id = manager.register(BrokenWebsocket.new, "user-1", nil, protocol_version: 3)
+
+      manager.ping_all(idle_timeout: 90)
+
+      expect(logged).to include("[ConnectionManager] Pruning stale connection #{id}")
+    end
+
+    it "writes to at most 32 connections at once" do
+      release = Async::Notification.new
+      sockets = Array.new(33) { BlockingWebsocket.new(release) }
+      sockets.each_with_index { |socket, index| manager.register(socket, "user-#{index}", nil, protocol_version: 3) }
+      started = 0
+      sockets.each do |socket|
+        allow(socket).to receive(:write).and_wrap_original do |original, *args|
+          started += 1
+          original.call(*args)
+        end
+      end
+
+      Sync do |task|
+        pinging = task.async { manager.ping_all(idle_timeout: 90) }
+        50.times { task.yield }
+        expect(started).to eq(32)
+        while pinging.alive?
+          release.signal
+          task.yield
+        end
+        expect(started).to eq(33)
+      end
+    end
+
+    # Async::Stop is how the worker cancels a fiber on shutdown: a ping
+    # cancelled that way didn't fail, so its connection stays
+    it "keeps a connection whose ping was cancelled" do
+      websocket = FakeWebsocket.new
+      allow(websocket).to receive(:write).and_raise(Async::Stop)
+      manager.register(websocket, "user-1", nil, protocol_version: 3)
+
+      manager.ping_all(idle_timeout: 90)
+
+      expect(manager.connection_count).to eq(1)
+    end
+  end
+
+  describe "closing" do
+    before { allow(APP_LOGGER).to receive(:info) }
+
+    it "tells a revoked session's connection, flushes, and closes it as revoked" do
+      websocket = FakeWebsocket.new
+      manager.register(websocket, "user-1", "session-1", protocol_version: 3)
+
+      manager.close_sessions(["session-1"])
+
+      expect([websocket.written, websocket.flushed?]).to eq([['{"type":"session_revoked"}'], true])
+      expect(websocket.close_frame).to eq([Protocol::WebSocket::Error::GOING_AWAY, "session revoked"])
+    end
+
+    it "leaves connections without a session when asked to close none" do
+      manager.register(FakeWebsocket.new, "user-1", nil, protocol_version: 3)
+
+      manager.close_sessions([nil])
+
+      expect(manager.connection_count).to eq(1)
+    end
+
+    it "logs what it closed for revoked sessions, and nothing when it closed none" do
+      logged = []
+      allow(APP_LOGGER).to receive(:info) { |&block| logged << block.call }
+      manager.close_sessions(["session-1"])
+      manager.register(FakeWebsocket.new, "user-1", "session-1", protocol_version: 3)
+
+      manager.close_sessions(["session-1"])
+
+      expect(logged.last).to eq("[ConnectionManager] Closed 1 connection(s) for revoked sessions")
+      expect(logged.grep(/Closed/).length).to eq(1)
+    end
+
+    it "logs a revocation it couldn't send" do
+      logged = []
+      allow(APP_LOGGER).to receive(:error) { |&block| logged << block.call }
+      id = manager.register(BrokenWebsocket.new, "user-1", "session-1", protocol_version: 3)
+
+      manager.close_sessions(["session-1"])
+
+      expect(logged).to eq(["[ConnectionManager] Error sending session_revoked to conn #{id}: StandardError: broken pipe"])
+    end
+
+    it "lets an exception that isn't an error through while revoking" do
+      websocket = FakeWebsocket.new
+      allow(websocket).to receive(:write).and_raise(Async::Stop)
+      manager.register(websocket, "user-1", "session-1", protocol_version: 3)
+
+      expect { manager.close_sessions(["session-1"]) }.to raise_error(Async::Stop)
+    end
+
+    it "lets an exception that isn't an error through while closing" do
+      websocket = FakeWebsocket.new
+      allow(websocket).to receive(:close).and_raise(Async::Stop)
+      manager.register(websocket, "user-1", nil, protocol_version: 3)
+
+      expect { manager.close_all }.to raise_error(Async::Stop)
+    end
+
+    it "closes for shutdown, saying so, and logs it" do
+      logged = []
+      allow(APP_LOGGER).to receive(:info) { |&block| logged << block.call }
+      expect(manager.close_all).to eq(0)
+      websocket = FakeWebsocket.new
+      manager.register(websocket, "user-1", nil, protocol_version: 3)
+
+      manager.close_all
+
+      expect(websocket.close_frame).to eq([Protocol::WebSocket::Error::GOING_AWAY, "server shutting down"])
+      expect(logged.grep(/for shutdown/)).to eq(["[ConnectionManager] Closed 1 connection(s) for shutdown"])
+    end
+
+    it "flushes what it writes to a connection, and lets an exception that isn't an error through" do
+      websocket = FakeWebsocket.new
+      id = manager.register(websocket, "user-1", nil, protocol_version: 3)
+      manager.write_to(id, { type: "sync" })
+      expect(websocket.flushed?).to be(true)
+
+      allow(websocket).to receive(:write).and_raise(Async::Stop)
+      expect { manager.write_to(id, { type: "sync" }) }.to raise_error(Async::Stop)
     end
   end
 end

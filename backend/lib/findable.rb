@@ -1,12 +1,12 @@
 # frozen_string_literal: true
 
-# Mixin providing a standard find_result class method for models that
-# track deleted items. Include this module inside `class << self` on
-# any model whose records may appear in the deleted_items table.
+# Mixin providing a standard find_result class method: not found, or gone
+# when the change log still records the object's deletion (30 days, see
+# Sync::CompactChangeLog). Include this module inside `class << self`.
 #
 # The including class must define a `find(id)` class method.
 #
-# The object_type string used for the deleted_items lookup and the
+# The object_type string used for the change-log lookup and the
 # human-readable label used in error messages are both derived from
 # the class name (e.g. SettlementTransfer → "settlement_transfer" /
 # "Settlement transfer").
@@ -19,10 +19,10 @@
 #   end
 module Findable
   def find_result(id)
-    item = self.find(id)
+    item = find(id)
     if item
       Success(item)
-    elsif DB[:deleted_items].where(object_type: deleted_item_object_type, object_id: id).first
+    elsif DB[:sync_changes].where(object_type: deleted_item_object_type, object_id: id, op: "delete").any?
       Failure(ServiceError.gone("#{deleted_item_label} not found"))
     else
       Failure(ServiceError.not_found("#{deleted_item_label} not found"))
@@ -31,11 +31,18 @@ module Findable
 
   private
 
+  # The class name's words, lower case: SettlementTransfer → settlement, transfer
+  def name_words
+    # evilution:equivalent: each word starts with a capital, so downcase! always changes it
+    name.split(/(?=[A-Z])/).map(&:downcase)
+  end
+
   def deleted_item_object_type
-    self.name.gsub(/([a-z])([A-Z])/, '\1_\2').downcase
+    name_words.join("_")
   end
 
   def deleted_item_label
-    self.name.gsub(/([a-z])([A-Z])/, '\1 \2').downcase.capitalize
+    # evilution:equivalent: the first word starts lower case here, so capitalize! always changes it
+    name_words.join(" ").capitalize
   end
 end

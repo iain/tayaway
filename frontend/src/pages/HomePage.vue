@@ -18,6 +18,7 @@ import {
 import PageHeader from '@/components/common/PageHeader.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import { daysUntilBirthday, UPCOMING_BIRTHDAY_WINDOW_DAYS } from '@/utils/date'
+import { useWebSocketStore } from '@/stores/websocket'
 import { can } from '@/composables/usePermission'
 import TodayBirthdays from '@/components/home/TodayBirthdays.vue'
 import UpcomingBirthdays from '@/components/home/UpcomingBirthdays.vue'
@@ -132,8 +133,15 @@ const hasBirthdays = computed(
   () => todayBirthdays.value.length > 0 || upcomingBirthdays.value.length > 0
 )
 
+// Nothing needs attention only once everything has arrived (SYNC-G-205)
+const socket = useWebSocketStore()
+const everythingArrived = computed(() =>
+  socket.isComplete(`workspace:${workspaceStore.currentWorkspaceId}`)
+)
+
 const allCaughtUp = computed(
   () =>
+    everythingArrived.value &&
     !isNewUser.value &&
     !hasBirthdays.value &&
     myUnpaidTransfers.value.length === 0 &&

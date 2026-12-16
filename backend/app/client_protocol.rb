@@ -24,7 +24,10 @@ module ClientProtocol
   # - 2: guest attendances can hold chore assignments; choreAssignment.userId
   #   is null for them on the wire. Pre-2 clients key their rosters off
   #   userId and would render "?" chips — they get the update flow instead.
-  MIN_SUPPORTED_VERSION = 2
+  # - 3: Sync Engine v2. The timestamp sync path, broadcasts, deleted_items
+  #   tombstones and idempotency keys are gone; clients pull from cursors and
+  #   number their queued commands.
+  MIN_SUPPORTED_VERSION = 3
 
   class << self
     # A client-reported protocol version (raw header/param value — possibly

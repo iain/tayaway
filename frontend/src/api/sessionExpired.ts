@@ -12,13 +12,15 @@ export async function handleSessionExpired(): Promise<void> {
     // Already logged out — nothing to do
     if (!authStore.isAuthenticated) return
 
-    authStore.$reset()
-
-    const { teardownSession } = await import('@/api/teardownSession')
-    await teardownSession()
-
     const { default: router } = await import('@/router')
-    await router.push({ name: 'login', query: { reason: 'session_revoked' } })
+    if (await authStore.finishLostSignOut()) {
+      await router.push({ name: 'login' })
+    } else {
+      authStore.$reset()
+      const { teardownSession } = await import('@/api/teardownSession')
+      await teardownSession({ keepQueue: true })
+      await router.push({ name: 'login', query: { reason: 'session_revoked' } })
+    }
   } finally {
     handling = false
   }

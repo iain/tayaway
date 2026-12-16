@@ -32,8 +32,8 @@ RSpec.describe ClientProtocol do
   end
 
   describe "MIN_SUPPORTED_VERSION" do
-    it "is 2 — clients that cannot render guest chore holders get the update flow" do
-      expect(ClientProtocol::MIN_SUPPORTED_VERSION).to eq(2)
+    it "is 3 — clients must pull from cursors (Sync Engine v2 phase E)" do
+      expect(ClientProtocol::MIN_SUPPORTED_VERSION).to eq(3)
       expect(described_class.supported?(nil)).to be false
     end
   end

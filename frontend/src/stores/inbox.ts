@@ -7,6 +7,9 @@ import { useObjectPoolStore } from '@/stores/objectPool'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { Scope } from '@/api/scope'
 import type { PoolNotification } from '@/types/pool'
+import type { OptimisticRef } from '@/api/commandDb'
+import { useMutation } from '@/composables/useMutation'
+import { once } from '@/utils/once'
 
 const SILENCE_UNDO_MS = 5000
 
@@ -32,6 +35,7 @@ interface InboxResponse {
  * fit the optimistic-mutation queue.
  */
 export const useInboxStore = defineStore('inbox', () => {
+  const { update, mutate } = useMutation()
   const loading = ref(false)
   const lastError = ref<string | null>(null)
 
@@ -87,39 +91,63 @@ export const useInboxStore = defineStore('inbox', () => {
     }
   }
 
+  // Marking read is the user's own change like any other: it goes through
+  // the offline queue, and a refusal shows it unread again (SYNC-G-706)
   async function markRead(id: string): Promise<void> {
     const target = pool().get('notification', id)
     if (!target || target.readAt !== null) return
 
-    const previous = target
-    // No scope arg — the pool keeps the notification in whatever scope it's
-    // already in (personal, from the handshake).
-    pool().set({ ...target, readAt: nowIso() })
-
     try {
-      await rawApi.put(`/notifications/${id}/read`, {}, { silent: true })
+      await update(
+        "Couldn't mark the notification read",
+        'notification',
+        id,
+        { readAt: nowIso() },
+        (commandQueue) =>
+          commandQueue.enqueue('PUT', `/notifications/${id}/read`, {})
+      )
     } catch {
-      pool().set(previous)
+      // The queue reports the refusal; the overlay is already gone
     }
   }
 
+  // Names the notifications shown unread: sent later from the queue, it
+  // leaves what arrived in the meantime unread
   async function markAllRead(): Promise<void> {
-    const before = pool()
+    const unreadIds = pool()
       .getAll('notification')
       .filter((n) => n.readAt === null)
-    if (before.length === 0) return
+      .map((n) => n.id)
+    if (unreadIds.length === 0) return
 
-    const now = nowIso()
-    for (const n of before) {
-      pool().set({ ...n, readAt: now })
-    }
+    const changes = { readAt: nowIso() }
+    const pendingIds = unreadIds.map(() => pool().newPendingId())
+    const show = once(() => {
+      unreadIds.forEach((id, i) => {
+        pool().addPending('notification', id, changes, undefined, pendingIds[i])
+      })
+    })
+    const refs: OptimisticRef[] = unreadIds.map((objectId, i) => ({
+      kind: 'update',
+      objectType: 'notification',
+      objectId,
+      pendingId: pendingIds[i]!,
+      overlay: { changes: { ...changes } },
+    }))
 
     try {
-      await rawApi.put('/notifications/read-all', {}, { silent: true })
+      await mutate("Couldn't mark the notifications read", (commandQueue) =>
+        commandQueue.enqueue(
+          'PUT',
+          '/notifications/read-all',
+          { ids: unreadIds },
+          refs,
+          { onStored: show.run }
+        )
+      )
+      show.run()
     } catch {
-      for (const n of before) {
-        pool().set(n)
-      }
+      for (const pendingId of pendingIds) pool().removePending(pendingId)
     }
   }
 

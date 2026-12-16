@@ -9,7 +9,7 @@ class App
   #
   # A hash_path rather than a branch under "api" for the same reason /health
   # is one: this is infrastructure, not part of the versioned client API. It
-  # sits outside the Idempotency wrapper, takes no session, and is exempt from
+  # sits outside the mutation wrapper, takes no session, and is exempt from
   # the protocol-version gate — a browser posting a violation report sends no
   # cookie, no CSRF header and no X-Client-Version, and a 426 would just turn
   # a violation into silence. See CspReports::Record for what gets stored.

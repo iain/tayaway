@@ -2,16 +2,17 @@
 
 module Notifications
   module Inbox
-    # Marks every unread notification for the user read and broadcasts each
-    # row that was actually flipped, so other devices/tabs sync. Rows that
-    # were already read don't trigger a broadcast — the DB primitive only
-    # returns ids whose read_at moved.
+    # Marks the user's notifications they saw read, `ids` naming them: sent
+    # from the offline queue it may arrive long after, and what came in
+    # since stays unread. Broadcasts each row that was actually flipped, so
+    # other devices/tabs sync. Rows that were already read don't trigger a
+    # broadcast — the DB primitive only returns ids whose read_at moved.
     module MarkAllRead
       class << self
-        def call(user_id:)
-          affected = Notification.mark_all_read(user_id)
+        def call(user_id:, ids:)
+          affected = Notification.mark_all_read(user_id, ids)
           Broadcast.fan_out(affected)
-          Success({ ok: true })
+          Success(Broadcast.as_pool(affected))
         end
       end
     end

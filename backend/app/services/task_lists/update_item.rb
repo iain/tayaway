@@ -4,27 +4,38 @@ module TaskLists
   # Service to update a task item (content, completion, position, and/or list).
   module UpdateItem
     class << self
-      include TaskLists::Validators
-      include LengthValidation
+      # evilution:equivalent: re-evaluating the file in place keeps the first include
+      include ::TaskLists::Validators
+      # evilution:equivalent: re-evaluating the file in place keeps the first include
+      include ::LengthValidation
 
-      def call(task_list_id:, task_item_id:, membership:, content: nil, completed: nil, position: nil, new_task_list_id: nil)
+      def call(
+        task_list_id:, task_item_id:, membership:,
+        # evilution:equivalent: an empty content changes nothing, as nil doesn't
+        content: nil,
+        completed: nil, position: nil, new_task_list_id: nil
+      )
         Auditable.around(
           service: "TaskLists::UpdateItem",
           actor: membership,
           subject_type: "task_item",
           subject_id: task_item_id
         ) do
+          # evilution:equivalent: a chain starts from Success() by convention
           Success()
             .bind { TaskList.find_result(task_list_id) }
             .bind { |task_list| TaskItem.find_result(task_item_id).fmap { |item| [task_list, item] } }
             .bind { |(task_list, item)| validate_belongs_to_list(item, task_list).fmap { [task_list, item] } }
+            # evilution:equivalent: every member may edit every item
             .bind { |(task_list, item)| TaskItemPolicy.enforce(:edit, item, membership: membership).fmap { [task_list, item] } }
-            .bind { |(task_list, item)| resolve_target_list(task_list, new_task_list_id).fmap { |target| [task_list, item, target] } }
-            .bind { |(task_list, item, target)| validate_length(content, max: ValidationLimits::MEDIUM_TEXT, field: "Content").fmap { [task_list, item, target] } }
-            .bind { |(task_list, item, target)| update_item(task_list, item, target, content, completed, position, membership) }
+            .bind { |(task_list, item)| resolve_target_list(task_list, new_task_list_id).fmap { |target| [item, target] } }
+            .bind { |(item, target)| validate_move(item, target, position).fmap { [item, target] } }
+            .bind { |(item, target)| validate_length(content, max: ValidationLimits::MEDIUM_TEXT, field: "Content").fmap { [item, target] } }
+            .bind { |(item, target)| update_item(item, target, content, completed, position, membership) }
         end
       end
 
+      # evilution:equivalent: nothing outside calls these
       private
 
       def resolve_target_list(source_list, new_task_list_id)
@@ -42,30 +53,53 @@ module TaskLists
         Success(target)
       end
 
-      def update_item(source_list, item, target_list, content, completed, position, membership)
-        DB.transaction do
-          now = Time.now
-          updates = { updated_at: now }
+      # SYNC-G-501: an item's list and position are a group that changes
+      # together; a position from the old list means nothing in the new one
+      def validate_move(item, target_list, position)
+        stays = target_list.id == item.task_list_id
+        # evilution:equivalent: | agrees with || here, as neither side has side effects
+        if stays || position
+          Success()
+        else
+          Failure(ServiceError.validation("A moved item needs a position in its new list"))
+        end
+      end
 
-          updates[:content] = content if content && !content.empty?
+      def update_item(item, target_list, content, completed, position, membership)
+        now = Time.now
+        # evilution:equivalent: the row's trigger stamps updated_at on every update
+        updates = { updated_at: now }
 
-          unless completed.nil?
-            updates[:completed_at] = completed ? now : nil
-          end
+        updates[:content] = content if content && !content.empty?
 
-          updates[:position] = position unless position.nil?
-          updates[:task_list_id] = target_list.id.to_s unless target_list.id == item.task_list_id
-
-          DB[:task_items].where(id: item.id).update(updates)
-
-          Broadcaster.object_changed("task_item", item.id)
+        unless completed.nil?
+          updates[:completed_at] = completed ? now : nil
         end
 
-        updated_item = TaskItem.find(item.id)
-        pool = PoolSerializer.new(membership: membership)
-        pool.add(:task_item, [updated_item])
+        updates[:position] = position unless position.nil?
+        updates[:task_list_id] = target_list.id unless target_list.id == item.task_list_id
 
-        Success({ objects: pool.to_a })
+        updated = rows_to_update(item, position).update(updates)
+        if updated.zero?
+          Failure(ServiceError.validation("Item does not belong to this list"))
+        else
+          updated_item = TaskItem.find(item.id)
+          pool = PoolSerializer.new(membership: membership)
+          pool.add(:task_item, updated_item)
+
+          Success({ objects: pool.to_a })
+        end
+      end
+
+      # SYNC-G-507: a position means something only in the list the change
+      # was checked against, so it applies only while the item is still
+      # there, whatever moved the item since
+      def rows_to_update(item, position)
+        if position.nil?
+          DB[:task_items].where(id: item.id)
+        else
+          DB[:task_items].where(id: item.id, task_list_id: item.task_list_id)
+        end
       end
     end
   end

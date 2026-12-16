@@ -4,6 +4,7 @@
 class Expense < Data.define(:id, :event_id, :user_id, :created_by_user_id, :settlement_id, :reverts_expense_id, :amount, :description, :start_date, :end_date, :created_at, :updated_at)
   class << self
     include Findable
+    include ManyFindable
 
     def find(id)
       dataset.where(id: id).first

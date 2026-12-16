@@ -74,22 +74,19 @@ is what lets each forked worker start clean.
 
 ## Realtime
 
-Each web worker subscribes to PG `NOTIFY` independently and broadcasts
-only to the WebSockets it owns. There is no Redis bridge and no
+Each web worker listens for change-log pokes (PG `NOTIFY` on
+`sync_changes`) independently and pulls only for the WebSockets it owns. There is no Redis bridge and no
 cross-worker IPC — Postgres' fan-out across listening backends is the
 fan-out.
 
 The listener fiber parks on a single pooled connection via Sequel's
 `DB.listen(channel, loop: true)`, which handles `LISTEN`/`UNLISTEN`
 and properly escapes the channel identifier. Concurrency is bounded
-at two layers, both via `Async::Semaphore`: each incoming notification
-is dispatched on its own child fiber so the listener returns to
-`wait_for_notify` immediately, and inside `broadcast_to_workspace` the
-per-recipient writes fan out under a second semaphore. A slow TCP
-receiver can only stall its own write fiber — clients in other
-workspaces and other clients in the same workspace deliver in parallel.
-Both caps stay well below the Sequel pool's free slots so broadcast
-fibers don't crowd request connections.
+via `Async::Semaphore`: each poke is handed to `SyncPoker`, which pulls
+for each following connection on its own child fiber, so the listener
+returns to `wait_for_notify` immediately and a slow TCP receiver can
+only stall its own fiber. The caps stay well below the Sequel pool's
+free slots so these fibers don't crowd request connections.
 
 The Keepalive fiber is the same shape: a `loop { task.sleep; tick }` that
 prunes idle WebSockets.

@@ -34,7 +34,7 @@ import type {
 
 const route = useRoute()
 const eventId = computed(() => route.params.id as string)
-const { event } = useHydratedEvent(eventId)
+const { event, isLoading } = useHydratedEvent(eventId)
 
 const authStore = useAuthStore()
 const { currentUserId } = storeToRefs(authStore)
@@ -196,7 +196,8 @@ onMounted(async () => {
 
 <template>
   <div>
-    <div v-if="!event" class="text-ink-muted">Event not found</div>
+    <div v-if="isLoading" class="text-ink-muted">Loading…</div>
+    <div v-else-if="!event" class="text-ink-muted">Event not found</div>
 
     <div v-else>
       <PageHeader title="Days" size="sm" :icon="UsersIcon">

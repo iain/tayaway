@@ -15,23 +15,23 @@ RSpec.describe SecurityHeaders do
     # In production documents come from the static container, under the CSP
     # the frontend build actually needs. Stamping the JSON CSP on a document
     # would break that page and teach nobody anything.
-    headers = response_for(200, { "Content-Type" => "text/html; charset=utf-8" })
+    headers = response_for(200, { "content-type" => "text/html; charset=utf-8" })
 
-    expect(headers).not_to have_key("Content-Security-Policy")
-    expect(headers).not_to have_key("X-Content-Type-Options")
+    expect(headers).not_to have_key("content-security-policy")
+    expect(headers).not_to have_key("x-content-type-options")
   end
 
   it "does not clobber a header the app set deliberately" do
-    set_by_the_app = { "Content-Type" => "application/json", "Referrer-Policy" => "no-referrer" }
+    set_by_the_app = { "content-type" => "application/json", "referrer-policy" => "no-referrer" }
 
     headers = response_for(200, set_by_the_app)
 
-    expect(headers["Referrer-Policy"]).to eq("no-referrer")
+    expect(headers["referrer-policy"]).to eq("no-referrer")
   end
 
   it "hardens a response with no content type at all" do
     headers = response_for(204, {})
 
-    expect(headers["X-Content-Type-Options"]).to eq("nosniff")
+    expect(headers["x-content-type-options"]).to eq("nosniff")
   end
 end

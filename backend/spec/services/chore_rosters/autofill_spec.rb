@@ -230,20 +230,6 @@ RSpec.describe ChoreRosters::Autofill do
     expect((first_ids & second_ids).length).to eq(0)
   end
 
-  it "broadcasts a deletion per removed assignment so connected clients drop the stale rows" do
-    create_attendance(user_a)
-    chore = TestFactories.chore(chore_roster: roster, name: "Cooking", people_per_day: 1)
-    stale = TestFactories.chore_assignment(chore: chore, user: user_a, date: event_start, pinned: false)
-
-    allow(Broadcaster).to receive(:object_deleted)
-    allow(Broadcaster).to receive(:object_changed)
-
-    described_class.call(roster_id: roster[:id], workspace_id: workspace[:id], membership: membership_for(user_a))
-
-    expect(Broadcaster).to have_received(:object_deleted)
-      .with("chore_assignment", stale[:id], topics: [Topic.workspace(workspace[:id])])
-  end
-
   it "handles partial RSVP date ranges" do
     # Alice only available days 1–2, Charlie only day 3
     create_attendance(user_a, start_date: event_start, end_date: event_start + 1)

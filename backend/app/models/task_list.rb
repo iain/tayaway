@@ -4,6 +4,7 @@
 class TaskList < Data.define(:id, :workspace_id, :user_id, :name, :position, :created_at, :updated_at)
   class << self
     include Findable
+    include ManyFindable
 
     def find(id)
       dataset.where(id: id).first

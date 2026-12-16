@@ -11,14 +11,14 @@ RSpec.describe RequestContext do
     described_class.with(request_id: "outer") do
       expect(described_class.request_id).to eq("outer")
 
-      described_class.with(idempotency_key_hash: "h") do
+      described_class.with(sync_mutation: "c:1") do
         expect(described_class.request_id).to eq("outer")
-        expect(described_class.idempotency_key_hash).to eq("h")
+        expect(described_class.sync_mutation).to eq("c:1")
       end
 
       # Inner scope's keys are gone, outer keys preserved.
       expect(described_class.request_id).to eq("outer")
-      expect(described_class.idempotency_key_hash).to be_nil
+      expect(described_class.sync_mutation).to be_nil
     end
 
     expect(described_class.request_id).to be_nil

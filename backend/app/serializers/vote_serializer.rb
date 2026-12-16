@@ -12,7 +12,7 @@ class VoteSerializer
           response: vote.response,
           comment: vote.comment,
           createdAt: vote.created_at.iso8601(3),
-          updatedAt: vote.updated_at.iso8601(3)
+          updatedAt: vote.updated_at.iso8601(6)
         }
       end
     end

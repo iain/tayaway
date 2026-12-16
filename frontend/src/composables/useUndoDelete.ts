@@ -1,63 +1,72 @@
 import { useObjectPoolStore } from '@/stores/objectPool'
-import { useCommandQueueStore, CommandQueuedError } from '@/stores/commandQueue'
+import { useCommandQueueStore } from '@/stores/commandQueue'
 import { useNotificationsStore } from '@/stores/notifications'
 import type { ObjectType } from '@/types/pool'
+import { once } from '@/utils/once'
 
 const UNDO_WINDOW_MS = 5000
 
 /**
- * Provides an undo-based deletion flow: optimistically removes the object from
- * the pool, shows a toast with "Undo", then fires the actual DELETE after the
- * undo window expires. If the user clicks Undo, the objects are restored
- * without ever hitting the server.
+ * Provides an undo-based deletion flow: queues the DELETE at once but held
+ * back until the undo window closes, removes the object from the pool as
+ * soon as that command is stored, and shows a toast with "Undo". Storing
+ * first means a reload within the window keeps the delete the user already
+ * sees (SYNC-G-101); Undo takes the held command back before it is ever
+ * sent.
  */
 export function useUndoDelete() {
-  function undoableDelete(options: {
+  async function undoableDelete(options: {
     objectType: ObjectType
     objectId: string
     message: string
     apiPath: string
-  }) {
+  }): Promise<void> {
     const pool = useObjectPoolStore()
     const notifications = useNotificationsStore()
+    const commandQueue = useCommandQueueStore()
 
-    // 1. Optimistically remove from pool (including child objects)
-    const removedObjects = pool.cascadeRemove(
-      options.objectType,
-      options.objectId
-    )
+    const removedObjects = pool.cascadeOf(options.objectType, options.objectId)
     if (removedObjects.length === 0) return
 
-    // 2. Track whether undo was clicked
-    let undone = false
+    const show = once(() =>
+      pool.cascadeRemove(options.objectType, options.objectId)
+    )
+    // The rollback linkage rides along so a rejected delete restores the
+    // objects instead of stranding the local deletion.
+    let commandId: string
+    try {
+      commandId = await commandQueue.hold(
+        'DELETE',
+        options.apiPath,
+        UNDO_WINDOW_MS,
+        undefined,
+        { kind: 'destroy', removed: removedObjects },
+        { onStored: show.run }
+      )
+      show.run()
+    } catch {
+      // Puts back only what is gone: restore leaves present objects alone
+      pool.restore(removedObjects)
+      notifications.showError(
+        "Couldn't delete: this device couldn't save the change."
+      )
+      return
+    }
 
-    // 3. Show toast with Undo action
+    async function undo(): Promise<void> {
+      const cancelled = await commandQueue.cancelHeld(commandId)
+      if (cancelled) {
+        pool.restore(removedObjects)
+      } else {
+        notifications.showError("Couldn't undo: the delete was already sent.")
+      }
+    }
+
     notifications.showInfo(options.message, {
       actionLabel: 'Undo',
-      action: () => {
-        undone = true
-        pool.restore(removedObjects)
-      },
+      action: () => void undo(),
       duration: UNDO_WINDOW_MS,
     })
-
-    // 4. After undo window, fire the actual API delete. The destroy ref
-    // rides along so a permanently-failed replay restores the objects
-    // instead of stranding the local deletion.
-    setTimeout(async () => {
-      if (undone) return
-      try {
-        const commandQueue = useCommandQueueStore()
-        await commandQueue.enqueue('DELETE', options.apiPath, undefined, {
-          kind: 'destroy',
-          removed: removedObjects,
-        })
-      } catch (e) {
-        if (e instanceof CommandQueuedError) return
-        pool.restore(removedObjects)
-        notifications.showError("Couldn't delete — the item has been restored.")
-      }
-    }, UNDO_WINDOW_MS)
   }
 
   return { undoableDelete }

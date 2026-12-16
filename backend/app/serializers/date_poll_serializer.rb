@@ -19,7 +19,7 @@ class DatePollSerializer
           status: poll.status,
           dateRangeIds: range_ids_by_poll[poll.id.to_s] || [],
           createdAt: poll.created_at.iso8601(3),
-          updatedAt: poll.updated_at.iso8601(3)
+          updatedAt: poll.updated_at.iso8601(6)
         }
       end
     end

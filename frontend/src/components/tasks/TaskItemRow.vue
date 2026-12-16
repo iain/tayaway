@@ -4,8 +4,7 @@ import ActionMenu from '@/components/common/ActionMenu.vue'
 import type { ActionMenuAction } from '@/components/common/ActionMenu.vue'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useLocale } from '@/composables/useLocale'
-import { getMemberName } from '@/utils/member'
-import { formatDateTime } from '@/utils/date'
+import { taskItemMeta } from './taskItemMeta'
 import { TEXT_LIMITS } from '@/constants/limits'
 import type { PoolTaskItem } from '@/types/pool'
 
@@ -39,21 +38,11 @@ const menuActions: ActionMenuAction[] = [
   },
 ]
 
-// Who added it and when, plus the completion moment for checked items —
-// surfaced in the overflow menu so the row itself stays a clean tap target.
+// Surfaced in the overflow menu so the row itself stays a clean tap target.
 // A getter (not a computed bound into the row) so the member lookup and
 // date formatting only run once the menu is opened, not on every row render.
 function menuMeta(): string[] {
-  const lines = [
-    `Added by ${getMemberName(props.item.userId, pool)}`,
-    `Added ${formatDateTime(props.item.createdAt, locale.value)}`,
-  ]
-  if (props.item.completedAt) {
-    lines.push(
-      `Completed ${formatDateTime(props.item.completedAt, locale.value)}`
-    )
-  }
-  return lines
+  return taskItemMeta(props.item, pool, locale.value)
 }
 
 async function startEdit(): Promise<void> {

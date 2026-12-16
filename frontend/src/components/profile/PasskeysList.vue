@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, nextTick, onMounted, onUnmounted } from 'vue'
+import { ref, nextTick, onUnmounted, watch } from 'vue'
 import { PencilIcon, TrashIcon, ArrowPathIcon } from '@heroicons/vue/24/outline'
 import { useAuthStore } from '@/stores/auth'
 import { useNotificationsStore } from '@/stores'
@@ -11,10 +11,13 @@ import IconButton from '@/components/common/IconButton.vue'
 import BaseModal from '@/components/common/BaseModal.vue'
 import FormInput from '@/components/form/FormInput.vue'
 import FormActions from '@/components/form/FormActions.vue'
+import { useOnlineOnly } from '@/composables/useOnlineOnly'
 
 const UNDO_DELAY_MS = 4000
 
 const authStore = useAuthStore()
+const { available: online, reason: offlineReason } =
+  useOnlineOnly('managePasskeys')
 const notifications = useNotificationsStore()
 const { locale } = useLocale()
 
@@ -203,7 +206,16 @@ function formatDate(iso: string): string {
   return formatDateShort(iso, locale.value)
 }
 
-onMounted(fetchPasskeys)
+// Offline the list can't be read: it says so, and loads once back online
+watch(
+  online,
+  (isOnline) => {
+    if (isOnline && loading.value) {
+      void fetchPasskeys()
+    }
+  },
+  { immediate: true }
+)
 
 onUnmounted(() => {
   for (const [id, { timer }] of pendingDeletes.value) {
@@ -216,7 +228,15 @@ onUnmounted(() => {
 <template>
   <div>
     <div
-      v-if="loading"
+      v-if="loading && offlineReason"
+      data-testid="online-only-reason"
+      class="text-ink-muted py-4 text-sm"
+    >
+      {{ offlineReason }}
+    </div>
+
+    <div
+      v-else-if="loading"
       role="status"
       aria-live="polite"
       class="text-ink-muted py-4 text-sm"
@@ -276,12 +296,17 @@ onUnmounted(() => {
             v-if="editingId !== passkey.id"
             class="ml-4 flex shrink-0 items-center gap-1"
           >
-            <IconButton label="Rename passkey" @click="startEditing(passkey)">
+            <IconButton
+              label="Rename passkey"
+              :disabled="!online"
+              @click="startEditing(passkey)"
+            >
               <PencilIcon class="size-4" />
             </IconButton>
             <IconButton
               variant="danger"
               label="Delete passkey"
+              :disabled="!online"
               @click="deletePasskey(passkey.id)"
             >
               <TrashIcon class="size-4" />
@@ -295,9 +320,20 @@ onUnmounted(() => {
       </p>
 
       <div class="mt-4">
-        <AppButton variant="secondary" @click="openRegisterModal">
+        <AppButton
+          variant="secondary"
+          :disabled="!online"
+          @click="openRegisterModal"
+        >
           Add passkey
         </AppButton>
+        <p
+          v-if="offlineReason"
+          data-testid="online-only-reason"
+          class="text-ink-muted mt-2 text-xs"
+        >
+          {{ offlineReason }}
+        </p>
       </div>
     </template>
 

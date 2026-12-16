@@ -523,8 +523,11 @@ test.describe('Chore Rosters Feature', () => {
       ])
       expect(addResp.status()).toBe(201)
 
-      // Chore should appear in the grid, with its people/day and time
-      await expect(page.getByText('Cooking')).toBeVisible()
+      // Chore should appear in the grid, with its people/day and time. The
+      // sync status list names it too while it is still being saved.
+      await expect(
+        page.getByTestId('chore-roster-section').getByText('Cooking')
+      ).toBeVisible()
       await expect(page.getByText('2/day')).toBeVisible()
       await expect(page.getByText('at 18:30')).toBeVisible()
     })

@@ -12,15 +12,10 @@ class App
       end
     end
 
-    # Wrap dispatch so every mutating route is covered by Idempotency without
-    # per-route opt-in. See Idempotency for the contract.
-    begin
-      Idempotency.wrap(request: r, user: current_user) do
-        r.hash_branches("api")
-      end
-    rescue Idempotency::ConflictError
-      response.status = 409
-      { error: "Request with this idempotency key is still in flight" }
+    # Wrap dispatch so every queued command is numbered without per-route
+    # opt-in. See SyncMutation for the contract.
+    SyncMutation.wrap(request: r, user: current_user) do
+      r.hash_branches("api")
     end
   end
 end

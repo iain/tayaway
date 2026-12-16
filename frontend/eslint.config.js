@@ -18,5 +18,20 @@ export default tseslint.config(
       },
     },
   },
+  {
+    // App code runs in the browser, where there is no `process`: a debug
+    // write left in throws for every user, though tests, run in Node, pass
+    files: ['src/**/*.ts', 'src/**/*.vue'],
+    ignores: ['src/**/*.spec.ts', 'src/**/*.sim.ts', 'src/test/**'],
+    rules: {
+      'no-restricted-globals': [
+        'error',
+        {
+          name: 'process',
+          message: 'Not in the browser; use import.meta.env.',
+        },
+      ],
+    },
+  },
   eslintConfigPrettier
 )

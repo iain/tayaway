@@ -6,7 +6,7 @@ RSpec.describe "Client protocol version gate" do
   describe "when the server requires a newer client" do
     before { stub_const("ClientProtocol::MIN_SUPPORTED_VERSION", 3) }
 
-    it "returns 426 with the minimum version for an older client" do
+    it "[SYNC-G-802] returns 426 with the minimum version for an older client" do
       get "/api/auth/me", {}, { "HTTP_X_CLIENT_VERSION" => "2" }
 
       expect(last_response.status).to eq(426)
@@ -22,7 +22,7 @@ RSpec.describe "Client protocol version gate" do
       expect(last_response.status).to eq(426)
     end
 
-    it "gates mutating requests too" do
+    it "[SYNC-G-802] gates mutating requests too" do
       post "/api/auth/login-link",
            { email: "test@example.com" }.to_json,
            { "CONTENT_TYPE" => "application/json", "HTTP_X_CLIENT_VERSION" => "2" }

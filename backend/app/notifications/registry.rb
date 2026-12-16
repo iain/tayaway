@@ -24,7 +24,8 @@ module Notifications
       settlement_created: Kinds::SettlementCreated,
       payment_status_changed: Kinds::PaymentStatusChanged,
       expense_added: Kinds::ExpenseAdded,
-      chore_reminder: Kinds::ChoreReminder
+      chore_reminder: Kinds::ChoreReminder,
+      change_overwritten: Kinds::ChangeOverwritten
     }.freeze
 
     class << self
