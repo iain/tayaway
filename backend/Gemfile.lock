@@ -37,7 +37,7 @@ GEM
       bigdecimal
       samovar (~> 2.1)
     base64 (0.3.0)
-    bigdecimal (4.1.3)
+    bigdecimal (4.1.4)
     bindata (2.5.1)
     browser (6.2.0)
     bundler-audit (0.9.3)
@@ -116,13 +116,13 @@ GEM
       prism (>= 1.3.0)
       rdoc (>= 4.0.0)
       reline (>= 0.4.2)
-    json (3.2.0)
+    json (3.3.0)
     json_schemer (2.5.0)
       bigdecimal
       hana (~> 1.3)
       regexp_parser (~> 2.0)
       simpleidn (~> 0.2)
-    jwt (3.3.2)
+    jwt (3.4.0)
       base64
     language_server-protocol (3.17.0.6)
     lint_roller (1.1.0)
@@ -161,14 +161,14 @@ GEM
     parser (3.3.14.0)
       ast (~> 2.4.1)
       racc
-    pbt (1.0.0)
-    pg (1.7.0)
-    pg (1.7.0-aarch64-linux)
-    pg (1.7.0-aarch64-linux-musl)
-    pg (1.7.0-arm64-darwin)
-    pg (1.7.0-x86_64-darwin)
-    pg (1.7.0-x86_64-linux)
-    pg (1.7.0-x86_64-linux-musl)
+    pbt (1.1.0)
+    pg (1.7.1)
+    pg (1.7.1-aarch64-linux)
+    pg (1.7.1-aarch64-linux-musl)
+    pg (1.7.1-arm64-darwin)
+    pg (1.7.1-x86_64-darwin)
+    pg (1.7.1-x86_64-linux)
+    pg (1.7.1-x86_64-linux-musl)
     pp (0.6.4)
       prettyprint
     prettyprint (0.2.1)
@@ -223,7 +223,7 @@ GEM
     regexp_parser (2.13.4)
     reline (0.7.0)
       io-console (~> 0.5)
-    roda (3.110.0)
+    roda (3.111.0)
       rack
     roda-websockets (0.1.0)
       async-websocket (~> 0.12)
@@ -280,7 +280,7 @@ GEM
       jwt (>= 2.0, < 4.0)
     samovar (2.5.1)
       console (~> 1.0)
-    sequel (5.111.0)
+    sequel (5.111.1)
       bigdecimal
     sequel_pg (1.21.0)
       pg (>= 0.18.0, != 1.2.0)
@@ -357,7 +357,7 @@ DEPENDENCIES
   rack-test
   rake
   rbnacl
-  roda (~> 3.106)
+  roda (~> 3.111)
   roda-websockets
   rqrcode
   rspec
