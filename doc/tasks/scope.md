@@ -51,11 +51,18 @@ Written down so we don't drift into them:
 - Points, leaderboards, rewards
 - Roles and permissions inside a workspace
 - Time tracking, boards, habits
-- Full iCalendar support: CalDAV, two-way VTODO sync, or every RRULE shape in the interface
+- Full iCalendar or JSCalendar support: CalDAV, JMAP, two-way VTODO sync, or every repeat shape in the interface
 - Signing in with Microsoft to import (needs a developer account and app registration; not worth it for us)
 - Two-way sync with To Do
 
 ## Decide now, build later
 
-- **The repeat rule as its own small object, stored as an RRULE subset** (RFC 5545) plus a "from completion" flag, which RRULE lacks. The interface offers only the shapes listed under In. RRULE is well specified, has libraries on both sides, and To Do's own repeat patterns map onto it, so wider shapes or taking turns can come later without reshaping tasks. (Decided.)
+- **Tasks follow JSCalendar's `Task`** ([RFC 8984](https://www.rfc-editor.org/rfc/rfc8984.html)), the JSON successor to iCalendar's VTODO. We model after it and build only what's under In. (Decided.)
+  - Field names and meanings come from the standard: `due`, `start` (later), `showWithoutTime` for all-day, `timeZone` (the workspace's).
+  - The repeat rule is a JSCalendar `RecurrenceRule` object in a JSON column, not an RRULE string: both frontend and backend read its fields directly, with no parser. The fields mirror RRULE one-to-one, so RRULE and VTODO are produced only at the edges (a calendar feed, an export).
+  - The interface offers only the shapes under In; the server validates the rule against that subset, so wider shapes can come later without reshaping tasks.
+  - A task repeats from its `start` if set, otherwise from its `due`, as the standard says. Moving one occurrence doesn't move the series.
+  - Two things the standard lacks are ours: a `repeatFrom` flag (due date or completion; from completion allows only frequency and interval), and how a completed occurrence is recorded.
+  - Only the server computes the next occurrence.
+  - Watch [JSCalendar 2.0](https://datatracker.ietf.org/doc/draft-ietf-calext-jscalendarbis/), close to final in December 2026, for changes to recurrence.
 - **Where personal state on a shared task lives**, so My Day doesn't force a migration.
