@@ -9,12 +9,20 @@ export const WORKSPACE_AREAS: readonly WorkspaceArea[] = ['events', 'tasks']
 // sections, so a just-tasks workspace opens on its lists instead.
 const EVENTS_ONLY_ROUTES = new Set(['home', 'chores', 'settle-up'])
 
+type WithAreas = { features: readonly WorkspaceArea[] }
+
+// A copy cached from a server that predates areas has no list; it had them all
+export function areasOf(
+  workspace: WithAreas | undefined
+): readonly WorkspaceArea[] {
+  return workspace?.features ?? WORKSPACE_AREAS
+}
+
 export function hasArea(
-  workspace: { features: readonly WorkspaceArea[] } | undefined,
+  workspace: WithAreas | undefined,
   area: WorkspaceArea
 ): boolean {
-  if (workspace === undefined) return true
-  return workspace.features.includes(area)
+  return areasOf(workspace).includes(area)
 }
 
 export function isEventsRoute(routeName: string): boolean {

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { hasArea, isEventsRoute } from './workspaceAreas'
+import {
+  areasOf,
+  hasArea,
+  isEventsRoute,
+  type WorkspaceArea,
+} from './workspaceAreas'
 
 describe('hasArea', () => {
   it('reads the areas a workspace switched on', () => {
@@ -12,6 +17,14 @@ describe('hasArea', () => {
   // Hiding what a workspace uses while it loads would flash the wrong app
   it('counts every area on while the workspace is unknown', () => {
     expect(hasArea(undefined, 'events')).toBe(true)
+  })
+
+  // A copy cached from a server that predates areas has no list at all
+  it('counts every area on when the workspace has no list of areas', () => {
+    const fromOlderServer = {} as { features: readonly WorkspaceArea[] }
+
+    expect(hasArea(fromOlderServer, 'events')).toBe(true)
+    expect(areasOf(fromOlderServer)).toEqual(['events', 'tasks'])
   })
 })
 

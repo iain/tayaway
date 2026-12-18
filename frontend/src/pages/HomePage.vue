@@ -20,6 +20,7 @@ import EmptyState from '@/components/common/EmptyState.vue'
 import { daysUntilBirthday, UPCOMING_BIRTHDAY_WINDOW_DAYS } from '@/utils/date'
 import { useWebSocketStore } from '@/stores/websocket'
 import { can } from '@/composables/usePermission'
+import { hasArea } from '@/utils/workspaceAreas'
 import TodayBirthdays from '@/components/home/TodayBirthdays.vue'
 import UpcomingBirthdays from '@/components/home/UpcomingBirthdays.vue'
 import OpenSettlementsSection from '@/components/home/OpenSettlementsSection.vue'
@@ -63,8 +64,20 @@ const { user } = storeToRefs(authStore)
 
 const showEventModal = ref(false)
 
+const tasksOn = computed(() =>
+  hasArea(workspaceStore.currentWorkspace, 'tasks')
+)
+
+// Lists left over from before tasks were switched off don't make it a
+// workspace in use
 const isNewUser = computed(() => {
-  return !hasEvents.value && pool.getAll('taskList').length === 0
+  if (hasEvents.value) {
+    return false
+  } else if (tasksOn.value) {
+    return pool.getAll('taskList').length === 0
+  } else {
+    return true
+  }
 })
 
 const myUnpaidTransfers = computed(() => {
@@ -166,6 +179,7 @@ const allCaughtUp = computed(
       :member-count="members.length"
       :has-events="hasEvents"
       :manage-members-link="manageMembersLink"
+      :tasks-on="tasksOn"
       @create-event="showEventModal = true"
     />
 

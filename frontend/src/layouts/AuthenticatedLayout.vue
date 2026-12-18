@@ -178,11 +178,13 @@ const navigation = computed(() =>
 )
 
 // A workspace without events opens on its lists, and an old link into the
-// events area lands there too; the same the other way round
+// events area lands there too; the same the other way round. It waits for the
+// sync, because the copy on this device may be from before an area came back
+// on, and a link sent about it would be lost.
 watch(
-  [eventsOn, tasksOn, () => route.name],
-  ([events, tasks, routeName]) => {
-    if (typeof routeName !== 'string') return
+  [eventsOn, tasksOn, () => route.name, hasSynced],
+  ([events, tasks, routeName, synced]) => {
+    if (typeof routeName !== 'string' || !synced) return
     if (!events && isEventsRoute(routeName)) {
       router.replace('/tasks')
     } else if (!tasks && routeName === 'tasks') {
@@ -238,7 +240,9 @@ const focusBarSuppressedRoutes = new Set(['events', 'events-new'])
 // so chores/settle-up/dashboard all say which event they're about.
 const subheaderEvent = computed(() => {
   const name = route.name as string
-  if (currentEvent.value) {
+  if (!eventsOn.value) {
+    return null
+  } else if (currentEvent.value) {
     return currentEvent.value
   } else if (
     focusBarSuppressedRoutes.has(name) ||
