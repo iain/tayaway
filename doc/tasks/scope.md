@@ -77,6 +77,8 @@ Written down so we don't drift into them:
   - The server sends the push from a job that reads the current due date when it runs, like `ChoreRosters::ScheduleReminder`.
   - My Day, a personal star and snooze (JSCalendar's `acknowledged`) later use the same per-user pattern.
 
+- **A workspace lists the areas it uses**, `features` on `workspaces`: `events` and `tasks` today, at least one on. Expenses and chores belong to events, so there's no separate switch for them. Switching an area off hides its pages and deletes nothing; it's a preference, not a permission, so the server doesn't refuse event routes. A workspace without events opens on its lists. (Decided and built, 2026-12-18.)
+
 ## Before you build
 
 **How we got here:** [prior-art.md](prior-art.md) has the evidence: To Do itself, the apps people are moving to, household apps, open source, and what users said when the shutdown was announced. Its last section lists the questions it raised; this doc answers them.
@@ -84,7 +86,6 @@ Written down so we don't drift into them:
 **Still open**, to settle before building the item it affects:
 
 - **How a completed occurrence of a repeating task is recorded.** The proposal: completing it marks that row complete, so it sinks and goes to History like any other task, and the server creates the next occurrence as a new row with an ID the client supplied (SYNC-G-203), so it appears offline too. The alternative is one row whose due date moves on, as To Do does, which loses "who completed it, when". Missed occurrences are skipped: the next due date is the first one after the old one that isn't before today in the workspace's time zone.
-- **How a workspace becomes tasks-only.** A set of feature switches per workspace, or a kind of workspace. Switches are what the owner first asked for and leave room for other combinations.
 - **Who a new task's reminder is for when it's assigned to someone else.** The person who set it, or the assignee.
 
 **Where things are today:**
