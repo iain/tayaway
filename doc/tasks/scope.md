@@ -70,7 +70,7 @@ Written down so we don't drift into them:
   - Only the server computes the next occurrence.
   - Watch [JSCalendar 2.0](https://datatracker.ietf.org/doc/draft-ietf-calext-jscalendarbis/), close to final in December 2026, for changes to recurrence.
 - **A reminder belongs to the person who set it**, as in To Do: setting one on a shared task doesn't ping the partner. (Decided.)
-  - Reminders are their own entity, `task_reminders (id, user_id, task_item_id, workspace_id, trigger…)`, after JSCalendar's `Alert`, which JMAP Calendars makes per-user.
+  - Reminders are their own entity, `task_alerts (id, user_id, task_item_id, workspace_id, trigger…)`, after JSCalendar's `Alert`, which JMAP Calendars makes per-user. Code and data use the standard's name (`TaskAlert`, `taskAlert`, `trigger`, later `acknowledged`); people see "Remind me", the word To Do and Apple use. This doc says reminder because it describes what people see.
   - They sync in the user's own scope (`user:<id>`, `audience: :user` in `ObjectRegistry`), the way notifications do; the sync engine needs no changes. Per-object permissions can't do this: they govern what a member may do with an object, not whether they receive it, and every member following a workspace scope receives every row in it.
   - The trigger is an offset from the task's `due`, not an absolute time, so it carries over to each occurrence of a repeating task and follows a due date a partner moves. A reminder points at the repeating task, not one occurrence.
   - Deleting a task cascades to its reminders; leaving a workspace deletes that person's reminders there, in the same transaction.
