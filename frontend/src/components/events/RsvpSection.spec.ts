@@ -7,6 +7,7 @@ import type {
   HydratedEvent,
 } from '@/composables/useHydratedEvent'
 import type { PoolGuest, PoolMember } from '@/types/pool'
+import type { WorkspaceArea } from '@/utils/workspaceAreas'
 
 let mockMembers: PoolMember[] = []
 let mockGuests: PoolGuest[] = []
@@ -162,6 +163,7 @@ function mkWorkspace(
     objectType: 'workspace' as const,
     name: 'Test',
     timezone: 'Europe/Amsterdam',
+    features: ['events', 'tasks'] as WorkspaceArea[],
     memberIds: members.map((m) => `member-${m.userId}`),
     members: members.map((m) => ({
       ...BASE,
@@ -264,6 +266,7 @@ describe('RsvpSection on-behalf actions', () => {
       objectType: 'workspace' as const,
       name: 'Test',
       timezone: 'Europe/Amsterdam',
+      features: ['events', 'tasks'] as WorkspaceArea[],
       ownerUserId: 'user-alice',
       memberIds: ['member-bob'],
       members: [
@@ -582,6 +585,7 @@ describe('RsvpSection pending rows', () => {
       objectType: 'workspace' as const,
       name: 'Test',
       timezone: 'Europe/Amsterdam',
+      features: ['events', 'tasks'] as WorkspaceArea[],
       memberIds: ['member-bob'],
       members: [
         {

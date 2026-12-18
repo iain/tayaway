@@ -22,6 +22,21 @@ RSpec.describe Workspaces::Create do
     expect(DB[:workspaces].where(id: result.value![:workspace_id]).get(:timezone)).to eq(Timezones::DEFAULT)
   end
 
+  it "uses every area unless told otherwise" do
+    both = described_class.call(user_id: user[:id], name: "Beta", timezone: nil)
+    just_tasks = described_class.call(user_id: user[:id], name: "Groceries", timezone: nil, features: ["tasks"])
+
+    expect(DB[:workspaces].where(id: both.value![:workspace_id]).get(:features)).to eq(%w[events tasks])
+    expect(DB[:workspaces].where(id: just_tasks.value![:workspace_id]).get(:features)).to eq(["tasks"])
+  end
+
+  it "refuses a workspace with no areas" do
+    result = described_class.call(user_id: user[:id], name: "Beta", timezone: nil, features: [])
+
+    expect(result.failure.message).to eq("Keep at least one area on")
+    expect(DB[:workspaces].count).to eq(0)
+  end
+
   it "validates the name and the timezone" do
     blank = described_class.call(user_id: user[:id], name: " ", timezone: nil)
     expect(blank.failure.message).to eq("Name is required")

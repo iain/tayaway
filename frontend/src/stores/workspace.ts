@@ -9,6 +9,7 @@ import { OBJECT_TYPES } from '@/types/pool'
 import { loadObjectsByType } from '@/api/poolDb'
 import { Scope } from '@/api/scope'
 import { provideActiveScopeId } from '@/api/activeScope'
+import { WORKSPACE_AREAS, type WorkspaceArea } from '@/utils/workspaceAreas'
 
 // Roles that may configure a workspace. Mirrors WorkspacePolicy#edit — the
 // same bar as managing members.
@@ -167,7 +168,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   // group is administrable straight away.
   async function createWorkspace(
     name: string,
-    timezone: string
+    timezone: string,
+    features: WorkspaceArea[] = [...WORKSPACE_AREAS]
   ): Promise<{ workspaceId: string; queued: boolean }> {
     const workspaceId = crypto.randomUUID()
     const now = nowIso()
@@ -176,6 +178,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       objectType: 'workspace',
       name,
       timezone,
+      features,
       memberIds: [],
       createdAt: now,
       updatedAt: now,
@@ -189,6 +192,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
           id: workspaceId,
           name,
           timezone,
+          features,
         }),
       // Where the server files it: with the user's workspaces, and its own
       { scopes: [Scope.personal(), Scope.workspace(workspaceId)] }
@@ -203,7 +207,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   async function updateWorkspace(
     id: string,
-    changes: { name?: string; timezone?: string }
+    changes: { name?: string; timezone?: string; features?: WorkspaceArea[] }
   ): Promise<void> {
     await update(
       'Failed to update workspace',

@@ -33,6 +33,27 @@ RSpec.describe Workspaces::Update do
     expect(row[:timezone]).to eq("Pacific/Auckland")
   end
 
+  it "switches areas off and on" do
+    described_class.call(workspace_id: workspace[:id], membership: owner_membership, features: ["tasks"])
+    expect(DB[:workspaces].where(id: workspace[:id]).get(:features)).to eq(["tasks"])
+
+    described_class.call(workspace_id: workspace[:id], membership: owner_membership, features: %w[tasks events])
+    expect(DB[:workspaces].where(id: workspace[:id]).get(:features)).to eq(%w[events tasks])
+  end
+
+  it "keeps at least one known area on" do
+    none = described_class.call(workspace_id: workspace[:id], membership: owner_membership, features: [])
+    expect(none.failure.message).to eq("Keep at least one area on")
+
+    unknown = described_class.call(workspace_id: workspace[:id], membership: owner_membership, features: ["polls"])
+    expect(unknown.failure.message).to eq("Unknown area: polls")
+
+    not_a_list = described_class.call(workspace_id: workspace[:id], membership: owner_membership, features: "tasks")
+    expect(not_a_list.failure.message).to eq("Areas must be a list")
+
+    expect(DB[:workspaces].where(id: workspace[:id]).get(:features)).to eq(%w[events tasks])
+  end
+
   it "refuses a plain member" do
     member = WorkspaceMembership.find(TestFactories.workspace_membership(workspace: workspace, role: "member")[:id])
 

@@ -85,6 +85,17 @@ RSpec.describe "Workspaces endpoints" do
       expect(ws["name"]).to eq("Renamed")
     end
 
+    it "switches the workspace's areas for an admin" do
+      patch "/api/workspaces/#{workspace[:id]}", JSON.generate(features: %w[events tasks]),
+            admin_headers.merge("CONTENT_TYPE" => "application/json")
+      patch "/api/workspaces/#{workspace[:id]}", JSON.generate(features: ["tasks"]),
+            admin_headers.merge("CONTENT_TYPE" => "application/json")
+
+      expect(last_response.status).to eq(200)
+      ws = JSON.parse(last_response.body)["objects"].find { |o| o["objectType"] == "workspace" }
+      expect(ws["features"]).to eq(["tasks"])
+    end
+
     it "returns 403 for a plain member" do
       patch "/api/workspaces/#{workspace[:id]}", { "name" => "Renamed" }, auth_headers
 

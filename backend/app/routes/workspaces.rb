@@ -27,7 +27,8 @@ class App
           user_id: user.id.to_s,
           name: r.params["name"]&.strip,
           timezone: r.params["timezone"],
-          id: r.params["id"]
+          id: r.params["id"],
+          features: r.params["features"]
         )
 
         result.either(
@@ -70,13 +71,15 @@ class App
           { objects: pool.to_a }
         end
 
-        # PATCH /api/workspaces/:id - Rename / re-zone the workspace
+        # PATCH /api/workspaces/:id - Rename / re-zone the workspace, or
+        # switch its areas
         r.patch do
           result = Workspaces::Update.call(
             workspace_id: workspace.id,
             membership: membership,
             name: r.params["name"]&.strip,
-            timezone: r.params["timezone"]
+            timezone: r.params["timezone"],
+            features: r.params["features"]
           )
 
           result.either(

@@ -27,6 +27,15 @@ RSpec.describe WorkspaceSerializer do
       expect(result[:memberIds]).to include(membership_row[:id].to_s)
     end
 
+    it "includes the areas the workspace uses" do
+      workspace_row = TestFactories.workspace
+      DB[:workspaces].where(id: workspace_row[:id]).update(features: Sequel.pg_array(["tasks"], :text))
+
+      result = described_class.serialize_batch([Workspace.find(workspace_row[:id])], pool: nil).first
+
+      expect(result[:features]).to eq(["tasks"])
+    end
+
     it "returns empty memberIds for a workspace with no members" do
       workspace_row = TestFactories.workspace
       workspace = Workspace.find(workspace_row[:id])
