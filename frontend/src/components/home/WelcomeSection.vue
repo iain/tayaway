@@ -17,6 +17,7 @@ const props = defineProps<{
   // Where inviting actually happens, when this viewer may invite. Null sends
   // them to the directory instead, which is all they can do there.
   manageMembersLink: string | null
+  tasksOn: boolean
 }>()
 
 const emit = defineEmits<{
@@ -86,6 +87,7 @@ function navigateToTasks(): void {
         />
       </button>
       <button
+        v-if="tasksOn"
         type="button"
         class="text-ink-muted group focus-visible:outline-focus inline-flex cursor-pointer items-center gap-2 rounded py-2 text-sm transition-colors hover:text-amber-700 focus-visible:outline-2 focus-visible:outline-offset-2 dark:hover:text-amber-400"
         @click="navigateToTasks"

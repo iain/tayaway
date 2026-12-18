@@ -14,7 +14,12 @@ import { useObjectPoolStore } from '@/stores/objectPool'
 import { formatZoneName } from '@/utils/timezone'
 import { TEXT_LIMITS } from '@/constants/limits'
 import FormCheckbox from '@/components/form/FormCheckbox.vue'
-import { WORKSPACE_AREAS, type WorkspaceArea } from '@/utils/workspaceAreas'
+import {
+  WORKSPACE_AREAS,
+  areasOf,
+  hasArea,
+  type WorkspaceArea,
+} from '@/utils/workspaceAreas'
 
 type WorkspaceField = 'name' | 'timezone'
 
@@ -105,17 +110,17 @@ const savingAreas = ref(false)
 const areasError = ref<string | null>(null)
 
 function areaChecked(area: WorkspaceArea): boolean {
-  return workspace.value?.features.includes(area) ?? false
+  return hasArea(workspace.value, area)
 }
 
 // The last area on can't go: a workspace with nothing in it has no page
 function areaLocked(area: WorkspaceArea): boolean {
-  const features = workspace.value?.features ?? []
+  const features = areasOf(workspace.value)
   return features.length === 1 && features[0] === area
 }
 
 async function toggleArea(area: WorkspaceArea, on: boolean): Promise<void> {
-  const current = workspace.value?.features ?? []
+  const current = areasOf(workspace.value)
   let next: WorkspaceArea[]
   if (on) {
     next = WORKSPACE_AREAS.filter((a) => a === area || current.includes(a))
