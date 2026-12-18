@@ -73,7 +73,8 @@ interface PoolCacheDB {
 // it anyway. Only a wipe → full sync re-reads them.
 // Bumped to 22 for Sync Engine v2: per-scope pull cursors in meta, and
 // pending updates that may carry an intent. A wipe means one full pull.
-const CACHE_VERSION = 22
+// Bumped to 23 when workspaces gained `features`; cached rows lack it.
+const CACHE_VERSION = 23
 
 const CACHE_VERSION_META_KEY = 'cacheVersion'
 const SYNCED_AT_META_PREFIX = 'syncedAt:'

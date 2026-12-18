@@ -28,6 +28,7 @@ import {
   UserIcon,
 } from '@heroicons/vue/24/outline'
 import * as poolDb from '@/api/poolDb'
+import { hasArea, type WorkspaceArea } from '@/utils/workspaceAreas'
 import {
   Combobox,
   ComboboxInput,
@@ -129,7 +130,33 @@ const workspaceSettingsActions = computed<NavAction[]>(() =>
   }))
 )
 
-const quickActions = computed<NavAction[]>(() => [
+// Actions that only make sense while their area is switched on
+const AREA_OF_ACTION: Record<string, WorkspaceArea> = {
+  home: 'events',
+  events: 'events',
+  chores: 'events',
+  'new-event': 'events',
+  'settle-up': 'events',
+  tasks: 'tasks',
+  'new-task-list': 'tasks',
+}
+
+function areaOn(area: WorkspaceArea): boolean {
+  return hasArea(workspaceStore.currentWorkspace, area)
+}
+
+const quickActions = computed<NavAction[]>(() =>
+  allQuickActions.value.filter((action) => {
+    const area = AREA_OF_ACTION[action.id]
+    if (area === undefined) {
+      return true
+    } else {
+      return areaOn(area)
+    }
+  })
+)
+
+const allQuickActions = computed<NavAction[]>(() => [
   ...workspaceSwitchActions.value,
   { type: 'action', id: 'home', name: 'Dashboard', icon: HomeIcon, href: '/' },
   {
@@ -273,7 +300,7 @@ const quickActions = computed<NavAction[]>(() => [
 const query = ref('')
 
 const filteredEvents = computed<EventResult[]>(() => {
-  if (!query.value) return []
+  if (!query.value || !areaOn('events')) return []
   const q = query.value.toLowerCase()
   return pool
     .getAll('event')
@@ -283,6 +310,7 @@ const filteredEvents = computed<EventResult[]>(() => {
 
 // Build workspace task list index once, shared by both task list and task item filters
 const workspaceTaskLists = computed(() => {
+  if (!areaOn('tasks')) return []
   const wsId = workspaceStore.currentWorkspaceId
   return pool.getAll('taskList').filter((tl) => tl.workspaceId === wsId)
 })
