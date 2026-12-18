@@ -1,6 +1,6 @@
 # Tasks: scope
 
-Status: draft. The goal and the filter are agreed; where each item lands is a proposal until we go through it.
+Status: the owner agreed the general shape on 2026-12-16. Lines marked (Decided.) are settled; the rest of the In list is agreed in outline, not detail. Open questions are listed as such. Read [Before you build](#before-you-build) first; the rest says what we build and why.
 
 Sync Engine v2 aimed for completeness. This effort aims for the smallest set that makes Tayaway a good shared task list for couples and small groups. The retirement of Microsoft To Do on 2027-06-30 is the occasion, not the audience: we don't build a migration path. Evidence for each line is in [prior-art.md](prior-art.md).
 
@@ -38,7 +38,10 @@ One exception: anything **cheap to decide now and expensive to change later** ge
 - Steps (a checklist in a task)
 - Important / star (cheap as a shared flag; a personal flag needs per-user state)
 - Dated tasks on the calendar: on Tayaway's own calendar, or a subscribable iCalendar feed per workspace for Google, Apple or Outlook calendars
-- My Day and other personal state on shared tasks (needs per-user rows and a sync design)
+- My Day and other personal state on shared tasks (per-user rows, the same way as reminders below)
+- A personal workspace for every user by default: Tayaway's answer to private lists
+- Planned and "Assigned to me" across all of a user's workspaces. Not free: the client follows only its user scope and the open workspace (`followedScopes()` in `frontend/src/stores/websocket.ts`), so this needs either following every workspace at once or copying what the view needs into the user scope
+- Moving a list to another workspace, which is how "share this list" would look for us (the list changes scope; its assignees may not be members there)
 - Taking turns on a repeating task
 - Typing dates in plain language, including Dutch
 - List groups, comments, Someday, separate start date and deadline, attachments
@@ -50,6 +53,7 @@ Written down so we don't drift into them:
 
 - Points, leaderboards, rewards
 - Roles and permissions inside a workspace
+- Private lists inside a shared workspace, the Apple Reminders way: the workspace is what you share in Tayaway, and a per-list audience would bring per-list permissions in through the back door. A private list goes in a personal workspace
 - Time tracking, boards, habits
 - Full iCalendar or JSCalendar support: CalDAV, JMAP, two-way VTODO sync, or every repeat shape in the interface
 - Signing in with Microsoft to import (needs a developer account and app registration; not worth it for us)
@@ -65,4 +69,34 @@ Written down so we don't drift into them:
   - Two things the standard lacks are ours: a `repeatFrom` flag (due date or completion; from completion allows only frequency and interval), and how a completed occurrence is recorded.
   - Only the server computes the next occurrence.
   - Watch [JSCalendar 2.0](https://datatracker.ietf.org/doc/draft-ietf-calext-jscalendarbis/), close to final in December 2026, for changes to recurrence.
-- **Where personal state on a shared task lives**, so My Day doesn't force a migration.
+- **A reminder belongs to the person who set it**, as in To Do: setting one on a shared task doesn't ping the partner. (Decided.)
+  - Reminders are their own entity, `task_reminders (id, user_id, task_item_id, workspace_id, trigger…)`, after JSCalendar's `Alert`, which JMAP Calendars makes per-user.
+  - They sync in the user's own scope (`user:<id>`, `audience: :user` in `ObjectRegistry`), the way notifications do; the sync engine needs no changes. Per-object permissions can't do this: they govern what a member may do with an object, not whether they receive it, and every member following a workspace scope receives every row in it.
+  - The trigger is an offset from the task's `due`, not an absolute time, so it carries over to each occurrence of a repeating task and follows a due date a partner moves. A reminder points at the repeating task, not one occurrence.
+  - Deleting a task cascades to its reminders; leaving a workspace deletes that person's reminders there, in the same transaction.
+  - The server sends the push from a job that reads the current due date when it runs, like `ChoreRosters::ScheduleReminder`.
+  - My Day, a personal star and snooze (JSCalendar's `acknowledged`) later use the same per-user pattern.
+
+## Before you build
+
+**How we got here:** [prior-art.md](prior-art.md) has the evidence: To Do itself, the apps people are moving to, household apps, open source, and what users said when the shutdown was announced. Its last section lists the questions it raised; this doc answers them.
+
+**Still open**, to settle before building the item it affects:
+
+- **How a completed occurrence of a repeating task is recorded.** The proposal: completing it marks that row complete, so it sinks and goes to History like any other task, and the server creates the next occurrence as a new row with an ID the client supplied (SYNC-G-203), so it appears offline too. The alternative is one row whose due date moves on, as To Do does, which loses "who completed it, when". Missed occurrences are skipped: the next due date is the first one after the old one that isn't before today in the workspace's time zone.
+- **How a workspace becomes tasks-only.** A set of feature switches per workspace, or a kind of workspace. Switches are what the owner first asked for and leave room for other combinations.
+- **Who a new task's reminder is for when it's assigned to someone else.** The person who set it, or the assignee.
+
+**Where things are today:**
+
+| What                     | Where                                                                                     |
+| ------------------------ | ----------------------------------------------------------------------------------------- |
+| Task models and services | `TaskList`, `TaskItem` in `backend/app/models/`; `backend/app/services/task_lists/`       |
+| Completed-items grouping | `frontend/src/components/tasks/groupTaskItems.ts`, `TaskListCard.vue`                     |
+| Push reminder pattern    | `backend/app/services/chore_rosters/schedule_reminder.rb`, `send_reminder.rb`             |
+| Workspace time zone      | `Workspace#timezone`                                                                      |
+| Adding a synced type     | The checklist in [`doc/backend-sync.md`](../backend-sync.md)                              |
+| Changing the API shape   | [`doc/protocol-versioning.md`](../protocol-versioning.md); migrations stay additive       |
+| Existing iCalendar code  | `frontend/src/utils/ics.ts`, `backend/app/services/date_polls/on_closed.rb` (VEVENT only) |
+
+**How to build:** Each item under In starts with a failing Playwright test of what the user sees (see `CLAUDE.md`). Scenarios per type of user (a couple, a household, a small group) are the next step of this effort and don't exist yet; until they do, the In table and its reasons are the spec.
