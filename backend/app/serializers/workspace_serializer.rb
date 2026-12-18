@@ -14,6 +14,7 @@ class WorkspaceSerializer
           objectType: "workspace",
           name: workspace.name,
           timezone: workspace.timezone,
+          features: workspace.features,
           memberIds: member_ids_by_workspace[workspace.id.to_s] || [],
           createdAt: workspace.created_at.iso8601(3),
           updatedAt: workspace.updated_at.iso8601(6)

@@ -15,7 +15,8 @@ module Workspaces
     class << self
       include Workspaces::Validators
 
-      def call(user_id:, name:, timezone: nil, id: nil)
+      # features: the areas it uses (Workspace::FEATURES); nil means all
+      def call(user_id:, name:, timezone: nil, id: nil, features: nil)
         resolved_id = id.nil? || id.empty? ? SecureRandom.uuid : id
 
         Auditable.around(
@@ -29,13 +30,20 @@ module Workspaces
         ) do
           Success()
             .bind { validate_name(name) }
-            .bind { |valid_name| validate_timezone(timezone).fmap { valid_name } }
-            .bind { |valid_name| check_id_available(resolved_id, user_id).fmap { |replay| [valid_name, replay] } }
-            .bind do |(valid_name, replay)|
+            .bind { |valid_name| validate_timezone(timezone).fmap { { name: valid_name.strip } } }
+            .bind do |valid|
+              validate_features(features).fmap { |areas| valid.merge(features: areas || Workspace::FEATURES) }
+            end
+            .bind { |valid| check_id_available(resolved_id, user_id).fmap { |replay| valid.merge(replay: replay) } }
+            .bind do |valid|
+              replay = valid.fetch(:replay)
               if replay
                 Success({ workspace_id: resolved_id, membership_id: replay.id.to_s, created: false })
               else
-                create_workspace(id: resolved_id, user_id: user_id, name: valid_name.strip, timezone: timezone)
+                create_workspace(
+                  id: resolved_id, user_id: user_id, name: valid.fetch(:name), timezone: timezone,
+                  features: valid.fetch(:features)
+                )
               end
             end
         end
@@ -60,7 +68,7 @@ module Workspaces
         end
       end
 
-      def create_workspace(id:, user_id:, name:, timezone:)
+      def create_workspace(id:, user_id:, name:, timezone:, features:)
         membership_id = SecureRandom.uuid
 
         DB.transaction do
@@ -69,6 +77,7 @@ module Workspaces
             id: id,
             name: name,
             timezone: timezone.nil? || timezone.empty? ? Timezones::DEFAULT : timezone,
+            features: Sequel.pg_array(features, :text),
             created_at: now,
             updated_at: now
           )

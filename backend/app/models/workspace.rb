@@ -1,7 +1,11 @@
 # frozen_string_literal: true
 
 # Read-only workspace model.
-class Workspace < Data.define(:id, :name, :timezone, :created_at, :updated_at)
+class Workspace < Data.define(:id, :name, :timezone, :features, :created_at, :updated_at)
+  # The areas a workspace can switch on, in the order they're stored and
+  # shown. Expenses and chores belong to events, so they come with them.
+  FEATURES = %w[events tasks].freeze
+
   class << self
     include Findable
     include ManyFindable
@@ -32,6 +36,7 @@ class Workspace < Data.define(:id, :name, :timezone, :created_at, :updated_at)
         id: UUID.new(row[:id]),
         name: row[:name],
         timezone: row[:timezone],
+        features: row[:features].to_a,
         created_at: row[:created_at],
         updated_at: row[:updated_at]
       )
