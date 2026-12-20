@@ -71,16 +71,23 @@ describe('TaskAssigneeDialog', () => {
     expect(choices()).toEqual(['You', 'Alex', 'Zoe'])
   })
 
-  it('offers nobody right after you once someone has the task', () => {
+  it('offers nobody first, set apart from the people, once someone has the task', () => {
     mountDialog('user-2')
 
-    expect(choices()).toEqual(['You', 'Nobody', 'Alex', 'Zoe'])
+    expect(choices()).toEqual(['Nobody', 'You', 'Alex', 'Zoe'])
+    expect(document.querySelector('[role="separator"]')).not.toBeNull()
+  })
+
+  it('has nothing to set apart on an unassigned task', () => {
+    mountDialog()
+
+    expect(document.querySelector('[role="separator"]')).toBeNull()
   })
 
   it("shows each person's initials, and none for nobody", () => {
     mountDialog('user-2')
 
-    expect(initials()).toEqual(['S', '', 'A', 'Z'])
+    expect(initials()).toEqual(['', 'S', 'A', 'Z'])
   })
 
   it('marks who has it now', () => {
