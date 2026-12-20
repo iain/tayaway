@@ -12,6 +12,8 @@ class TaskItemSerializer
           content: item.content,
           completedAt: item.completed_at&.iso8601(3),
           position: item.position,
+          due: item.due,
+          showWithoutTime: item.show_without_time,
           createdAt: item.created_at.iso8601(3),
           updatedAt: item.updated_at.iso8601(6)
         }

@@ -148,6 +148,23 @@ RSpec.describe "Task lists endpoints" do
       updated = body["objects"].find { |o| o["objectType"] == "taskItem" && o["id"] == item[:id] }
       expect(updated["completedAt"]).not_to be_nil
     end
+
+    it "sets, keeps and removes a due date" do
+      list = TestFactories.task_list(workspace: workspace, user: user)
+      item = TestFactories.task_item(task_list: list, user: user)
+      put_item = lambda do |params|
+        put "/api/task-lists/#{list[:id]}/items/#{item[:id]}",
+            params.to_json,
+            auth_headers.merge("CONTENT_TYPE" => "application/json")
+        expect(last_response.status).to eq(200)
+        JSON.parse(last_response.body)["objects"].find { |o| o["id"] == item[:id] }
+      end
+
+      expect(put_item.call(due: "2027-01-15T00:00:00", show_without_time: true))
+        .to include("due" => "2027-01-15T00:00:00", "showWithoutTime" => true)
+      expect(put_item.call(completed: true)).to include("due" => "2027-01-15T00:00:00", "showWithoutTime" => true)
+      expect(put_item.call(due: nil)).to include("due" => nil, "showWithoutTime" => false)
+    end
   end
 
   describe "DELETE /api/task-lists/:id/items/:item_id" do

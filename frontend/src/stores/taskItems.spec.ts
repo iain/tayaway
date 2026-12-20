@@ -19,6 +19,8 @@ function makeTaskItem(
     content: 'Buy groceries',
     completedAt: null,
     position: 1000,
+    due: null,
+    showWithoutTime: false,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
     ...overrides,
@@ -170,6 +172,32 @@ describe('taskItems store', () => {
       await store.updateItem('list-1', 'item-1', { completed: false })
 
       expect(completedAtDuringCall).toBeNull()
+    })
+
+    it('sets a due date, shown at once and sent as JSCalendar fields', async () => {
+      const pool = useObjectPoolStore()
+      pool.importObjects([makeTaskItem()], { scope: Scope.workspace('test') })
+      const store = useTaskItemsStore()
+
+      let duringCall: unknown
+      enqueueImpl = async () => {
+        const item = pool.get('taskItem', 'item-1')
+        duringCall = [item?.due, item?.showWithoutTime]
+        return okResponse({ objects: [] })
+      }
+
+      await store.updateItem('list-1', 'item-1', {
+        due: '2027-01-15T00:00:00',
+        showWithoutTime: true,
+      })
+
+      expect(duringCall).toEqual(['2027-01-15T00:00:00', true])
+      const [method, path, body] = enqueueMock.mock.lastCall!
+      expect([method, path, body]).toEqual([
+        'PUT',
+        '/task-lists/list-1/items/item-1',
+        { due: '2027-01-15T00:00:00', show_without_time: true },
+      ])
     })
 
     it('rolls back update on server error', async () => {

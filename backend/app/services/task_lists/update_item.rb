@@ -13,7 +13,9 @@ module TaskLists
         task_list_id:, task_item_id:, membership:,
         # evilution:equivalent: an empty content changes nothing, as nil doesn't
         content: nil,
-        completed: nil, position: nil, new_task_list_id: nil
+        completed: nil, position: nil, new_task_list_id: nil,
+        # :unset leaves the due date alone; nil removes it
+        due: :unset, show_without_time: false
       )
         Auditable.around(
           service: "TaskLists::UpdateItem",
@@ -31,7 +33,14 @@ module TaskLists
             .bind { |(task_list, item)| resolve_target_list(task_list, new_task_list_id).fmap { |target| [item, target] } }
             .bind { |(item, target)| validate_move(item, target, position).fmap { [item, target] } }
             .bind { |(item, target)| validate_length(content, max: ValidationLimits::MEDIUM_TEXT, field: "Content").fmap { [item, target] } }
-            .bind { |(item, target)| update_item(item, target, content, completed, position, membership) }
+            .bind { |(item, target)| validate_due(due, show_without_time).fmap { [item, target] } }
+            .bind do |(item, target)|
+              changes = {
+                content: content, completed: completed, position: position,
+                due: due, show_without_time: show_without_time
+              }
+              update_item(item, target, membership, changes)
+            end
         end
       end
 
@@ -65,7 +74,9 @@ module TaskLists
         end
       end
 
-      def update_item(item, target_list, content, completed, position, membership)
+      def update_item(item, target_list, membership, changes)
+        content, completed, position, due, show_without_time =
+          changes.values_at(:content, :completed, :position, :due, :show_without_time)
         now = Time.now
         # evilution:equivalent: the row's trigger stamps updated_at on every update
         updates = { updated_at: now }
@@ -74,6 +85,11 @@ module TaskLists
 
         unless completed.nil?
           updates[:completed_at] = completed ? now : nil
+        end
+
+        unless due == :unset
+          updates[:due] = due
+          updates[:show_without_time] = show_without_time
         end
 
         updates[:position] = position unless position.nil?
