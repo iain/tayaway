@@ -24,7 +24,7 @@ interface RecurrenceCase {
   next: string
 }
 
-// Shared with the backend's TaskLists::Recurrence, so both agree on when a
+// Shared with the backend's TaskRecurrence, so both agree on when a
 // repeating task comes back
 const { cases } = JSON.parse(
   readFileSync(

@@ -111,7 +111,7 @@ module TaskLists
 
     def weekdays?(days)
       days.is_a?(Array) && !days.empty? && days.uniq.length == days.length &&
-        days.all? { |day| day.is_a?(Hash) && day.keys.sort == %w[@type day] && day["@type"] == "NDay" && Recurrence::WEEKDAYS.include?(day["day"]) }
+        days.all? { |day| day.is_a?(Hash) && day.keys.sort == %w[@type day] && day["@type"] == "NDay" && TaskRecurrence::WEEKDAYS.include?(day["day"]) }
     end
 
     def month_day?(by, first, last)

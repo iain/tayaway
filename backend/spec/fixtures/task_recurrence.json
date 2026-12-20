@@ -1,5 +1,5 @@
 {
-  "_comment": "When a repeating task comes back, checked by both TaskLists::Recurrence (backend) and nextDue (frontend). Dates are civil dates in the workspace's time zone; `today` and `completedOn` are too.",
+  "_comment": "When a repeating task comes back, checked by both TaskRecurrence (backend) and nextDue (frontend). Dates are civil dates in the workspace's time zone; `today` and `completedOn` are too.",
   "cases": [
     {
       "name": "daily, done on its day",

@@ -141,19 +141,28 @@ module TaskLists
           elsif due != :unset || completed == false
             TaskAlerts::Schedule.for_task_item(item.id.to_s)
           end
-          updated_item = TaskItem.find(item.id)
-          pool = PoolSerializer.new(membership: membership)
-          if completed == true && item.completed_at.nil? && updated_item.recurrence_rules
-            time_zone = Workspace.find(target_list.workspace_id).timezone
-            next_id = Repeat.bring_back(updated_item, next_id: changes[:next_id], time_zone: time_zone)
-            TaskAlerts::Schedule.for_task_item(next_id)
-            pool.add(:task_item, TaskItem.find(next_id))
-            updated_item = TaskItem.find(item.id)
-          end
-          pool.add(:task_item, updated_item)
-
-          Success({ objects: pool.to_a })
+          Success()
+            .bind { bring_back(item, target_list, changes) }
+            .fmap { |next_item| response(item, next_item, membership) }
         end
+      end
+
+      # A repeating task just done comes back as a new one; nil otherwise
+      def bring_back(item, target_list, changes)
+        done = TaskItem.find(item.id)
+        if changes[:completed] == true && item.completed_at.nil? && done.recurrence_rules
+          time_zone = Workspace.find(target_list.workspace_id).timezone
+          Repeat.call(done: done, next_id: changes[:next_id], time_zone: time_zone)
+        else
+          Success(nil)
+        end
+      end
+
+      def response(item, next_item, membership)
+        pool = PoolSerializer.new(membership: membership)
+        pool.add(:task_item, next_item) if next_item
+        pool.add(:task_item, TaskItem.find(item.id))
+        { objects: pool.to_a }
       end
 
       # A repeat goes with the due date it counts from

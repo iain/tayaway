@@ -2,10 +2,10 @@
 
 require "spec_helper"
 
-RSpec.describe TaskLists::Recurrence do
+RSpec.describe TaskRecurrence do
   # The same cases the frontend's nextDue checks, so a task the app shows
   # coming back is the one the server creates
-  cases = JSON.parse(File.read(File.expand_path("../../fixtures/task_recurrence.json", __dir__)))["cases"]
+  cases = JSON.parse(File.read(File.expand_path("../fixtures/task_recurrence.json", __dir__)))["cases"]
 
   cases.each do |example|
     it "brings it back: #{example["name"]}" do

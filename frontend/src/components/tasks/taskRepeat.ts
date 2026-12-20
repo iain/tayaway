@@ -7,7 +7,7 @@ import type {
 } from '@/types/pool'
 
 // When a repeating task comes back, the twin of the backend's
-// TaskLists::Recurrence (both check backend/spec/fixtures/
+// TaskRecurrence (both check backend/spec/fixtures/
 // task_recurrence.json). From the due date, missed occurrences are skipped:
 // the next one is the first after the old due date that isn't before today.
 // From completion, it is the interval after the day it was done. Either
