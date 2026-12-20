@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { alertChoices, alertLabel } from './taskAlert'
+import { DateTime } from 'luxon'
+import { alertChoices, alertHint, alertLabel, alertMoment } from './taskAlert'
 
 describe('alertLabel', () => {
   it('names an offset from a due time', () => {
@@ -36,5 +37,86 @@ describe('alertChoices', () => {
       { offset: 'PT9H', label: 'On the day, 09:00' },
       { offset: '-PT15H', label: 'The day before, 09:00' },
     ])
+  })
+})
+
+// The same cases as TaskAlerts::Schedule.fire_at's spec on the server, so
+// the two stay one rule
+describe('alertMoment', () => {
+  const ZONE = 'Europe/Amsterdam'
+
+  function amsterdam(wallClock: string): number {
+    return DateTime.fromISO(wallClock, { zone: ZONE }).toMillis()
+  }
+
+  function moment(due: string, offset: string, showWithoutTime = false) {
+    return alertMoment({ due, showWithoutTime }, offset, ZONE)
+  }
+
+  it('is the due time moved by the offset, read in the workspace zone', () => {
+    expect(moment('2027-01-15T09:30:00', '-PT15M')).toBe(
+      amsterdam('2027-01-15T09:15:00')
+    )
+  })
+
+  it('keeps a day before at the same wall-clock time across a clock change', () => {
+    expect(moment('2027-03-29T09:00:00', '-P1D')).toBe(
+      amsterdam('2027-03-28T09:00:00')
+    )
+  })
+
+  it('counts hours exactly across a clock change', () => {
+    expect(moment('2027-03-28T03:30:00', '-PT1H')).toBe(
+      Date.UTC(2027, 2, 28, 0, 30)
+    )
+  })
+
+  it('reads the offset of a due date without a time on the wall clock', () => {
+    expect(moment('2027-03-28T00:00:00', 'PT9H', true)).toBe(
+      amsterdam('2027-03-28T09:00:00')
+    )
+    expect(moment('2027-03-29T00:00:00', '-PT15H', true)).toBe(
+      amsterdam('2027-03-28T09:00:00')
+    )
+  })
+})
+
+describe('alertHint', () => {
+  const ZONE = 'Europe/Amsterdam'
+  // Wednesday 20 January 2027, 10:00 in Amsterdam
+  const NOW = DateTime.fromISO('2027-01-20T10:00:00', { zone: ZONE }).toMillis()
+
+  function hint(
+    due: string,
+    offset: string,
+    { showWithoutTime = false, viewerZone = ZONE } = {}
+  ) {
+    return alertHint({ due, showWithoutTime }, offset, {
+      timeZone: ZONE,
+      viewerZone,
+      now: NOW,
+      locale: 'en-GB',
+    })
+  }
+
+  it('says when the reminder goes off', () => {
+    expect(hint('2027-01-21T09:30:00', '-PT15M')).toBe(
+      'Goes off tomorrow, 09:15'
+    )
+    expect(
+      hint('2027-01-25T00:00:00', '-PT15H', { showWithoutTime: true })
+    ).toBe('Goes off Sunday, 09:00')
+  })
+
+  it('adds the time where the viewer is, when that zone differs', () => {
+    expect(
+      hint('2027-01-21T09:30:00', '-PT15M', { viewerZone: 'America/New_York' })
+    ).toBe('Goes off tomorrow, 09:15 (03:15 your time)')
+  })
+
+  it("warns when that moment has passed, as the server won't send it", () => {
+    expect(hint('2027-01-20T10:30:00', '-PT1H')).toBe(
+      "That's already past, so it won't go off"
+    )
   })
 })

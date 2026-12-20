@@ -81,9 +81,16 @@ test.describe('Reminders on tasks', () => {
     // A reminder needs a due date to be relative to
     let dialog = await openDueDialog(page, row)
     await expect(dialog.getByLabel('Remind me')).toBeDisabled()
-    await dialog.getByLabel('Date').fill('2030-06-14')
+    await dialog.getByLabel('Date').fill('2020-06-14')
     await dialog.getByLabel('Time').fill('09:30')
     await dialog.getByLabel('Remind me').selectOption('15 minutes before')
+    await expect(dialog.getByTestId('remind-hint')).toHaveText(
+      "That's already past, so it won't go off"
+    )
+    await dialog.getByLabel('Date').fill('2030-06-14')
+    await expect(dialog.getByTestId('remind-hint')).toContainText(
+      /^Goes off .*09:15/
+    )
     await dialog.getByRole('button', { name: 'Save' }).click()
     await expect(row.getByTestId('task-item-alert')).toBeVisible()
 

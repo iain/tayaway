@@ -4,19 +4,26 @@
 # "-P1DT15H". Weeks and days are nominal: a day is a calendar day, whatever
 # its length. Hours, minutes and seconds are exact.
 class SignedDuration < Data.define(:negative, :weeks, :days, :hours, :minutes, :seconds)
-  FORMAT = /\A(-|\+)?P(?:(\d+)W)?(?:(\d+)D)?(?:T(?=\d)(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?\z/
+  FORMAT = /\A(-|\+)?P(?:(\d+)W)?(?:(\d+)D)?(?:T(?=\d)(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?)?\z/
 
   class << self
     # nil when `value` isn't a SignedDuration
     def parse(value)
-      match = FORMAT.match(value.to_s) if value.is_a?(String)
-      if match && value != "P" && !value.end_with?("P")
+      match = FORMAT.match(value) if value.is_a?(String)
+      if match.nil? || value.end_with?("P")
+        nil
+      else
         sign, weeks, days, hours, minutes, seconds = match.captures
-        new(
-          negative: sign == "-",
-          weeks: weeks.to_i, days: days.to_i,
-          hours: hours.to_i, minutes: minutes.to_i, seconds: seconds.to_i
-        )
+        # The grammar runs hours, minutes, seconds without a gap: no "PT1H5S"
+        if hours && seconds && minutes.nil?
+          nil
+        else
+          new(
+            negative: sign == "-",
+            weeks: weeks.to_i, days: days.to_i,
+            hours: hours.to_i, minutes: minutes.to_i, seconds: Rational(seconds || "0")
+          )
+        end
       end
     end
   end
