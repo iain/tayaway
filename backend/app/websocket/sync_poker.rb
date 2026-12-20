@@ -16,8 +16,8 @@ module Websocket
     class << self
       def poke(scope, connections)
         if @pending.add?(scope)
-          Async do |task|
-            task.sleep(DEBOUNCE)
+          Async do
+            sleep(DEBOUNCE)
             @pending.delete(scope)
             deliver(scope, connections)
           end

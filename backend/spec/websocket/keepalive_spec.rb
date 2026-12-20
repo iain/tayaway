@@ -72,14 +72,12 @@ RSpec.describe Websocket::Keepalive do
 
   describe ".run" do
     let(:manager) { instance_double(Websocket::ConnectionManager, ping_all: 0) }
-    let(:task) { instance_double(Async::Task) }
 
     # Lets the loop sleep `times` times, then ends it: `loop` stops on
     # StopIteration
     def sleep_times(times)
       slept = 0
-      allow(Async::Task).to receive(:current).and_return(task)
-      allow(task).to receive(:sleep) do
+      allow(described_class).to receive(:sleep) do
         slept += 1
         raise StopIteration if slept > times
       end
@@ -87,10 +85,9 @@ RSpec.describe Websocket::Keepalive do
 
     it "pings once per interval, after sleeping through it" do
       steps = []
-      allow(Async::Task).to receive(:current).and_return(task)
       # Each ends the loop after a few turns, so a loop missing the other
       # fails instead of running forever
-      allow(task).to receive(:sleep) do |seconds|
+      allow(described_class).to receive(:sleep) do |seconds|
         steps << [:sleep, seconds]
         raise StopIteration if steps.length > 4
       end

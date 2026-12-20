@@ -244,8 +244,7 @@ RSpec.describe Jobs::Worker do
   describe ".run" do
     # `.run`'s outer loop is infinite by design. Each example stubs
     # `listen_once` so a few iterations fire and the loop is broken out
-    # of via `throw`. `Async::Task.current` is stubbed because no reactor
-    # is running in the spec.
+    # of via `throw`. `sleep` is stubbed so a retry takes no time.
 
     it "logs and recovers from a transient error instead of letting the fiber die" do
       iterations = 0
@@ -255,7 +254,7 @@ RSpec.describe Jobs::Worker do
 
         raise "transient"
       end
-      allow(Async::Task).to receive(:current).and_return(instance_double(Async::Task, sleep: nil))
+      allow(described_class).to receive(:sleep)
       allow(APP_LOGGER).to receive(:info)
       logged = []
       allow(APP_LOGGER).to receive(:error) { |&block| logged << block.call }
@@ -268,9 +267,7 @@ RSpec.describe Jobs::Worker do
 
     it "sleeps RETRY_DELAY before retrying so a hot failure can't busy-loop" do
       slept = []
-      task = instance_double(Async::Task)
-      allow(task).to receive(:sleep) { |seconds| slept << seconds }
-      allow(Async::Task).to receive(:current).and_return(task)
+      allow(described_class).to receive(:sleep) { |seconds| slept << seconds }
       allow(APP_LOGGER).to receive(:info)
       allow(APP_LOGGER).to receive(:error)
 
@@ -302,7 +299,7 @@ RSpec.describe Jobs::Worker do
 
         raise PG::ConnectionBad, "server closed the connection"
       end
-      allow(Async::Task).to receive(:current).and_return(instance_double(Async::Task, sleep: nil))
+      allow(described_class).to receive(:sleep)
       allow(APP_LOGGER).to receive(:info)
       allow(APP_LOGGER).to receive(:error)
 

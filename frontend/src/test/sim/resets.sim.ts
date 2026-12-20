@@ -3,7 +3,7 @@
 // queued: both end in the same server state with the same rejections
 // (SYNC-G-808).
 import { describe, expect, it } from 'vitest'
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { Scope } from '@/api/scope'
 import type { PoolTaskList } from '@/types/pool'
 import { SimClient } from './client'
@@ -209,14 +209,14 @@ describe('resets in a history', () => {
     '[SYNC-G-808 property] [SYNC-G-801 property] reach the server state and rejections the same history reaches without them',
     async () => {
       await fc.assert(
-        fc.asyncProperty(historyArb, async (history) => {
+        fc.property(historyArb, async (history) => {
           const plain = await outcomeOf(history, false)
           const reset = await outcomeOf(history, true)
           expect(reset).toEqual(plain)
         }),
         {
           numRuns: RUNS,
-          timeout: RUN_TIMEOUT_MS,
+          plugins: [fc.timeout(RUN_TIMEOUT_MS)],
           seed: process.env.SIM_SEED ? Number(process.env.SIM_SEED) : undefined,
         }
       )

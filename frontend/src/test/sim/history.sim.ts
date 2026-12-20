@@ -4,7 +4,7 @@
 // when quiet or just before any IndexedDB transaction.
 // See doc/sync/test-framework.md.
 import { describe, expect, it } from 'vitest'
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { Scope } from '@/api/scope'
 import type { PoolObject, PoolTaskList } from '@/types/pool'
 import type { StoredCommand } from '@/api/commandDb'
@@ -657,7 +657,7 @@ async function checkHistory(steps: Step[]): Promise<void> {
 
 const PROPERTY_OPTIONS = {
   numRuns: RUNS,
-  timeout: RUN_TIMEOUT_MS,
+  plugins: [fc.timeout(RUN_TIMEOUT_MS)],
   seed: process.env.SIM_SEED ? Number(process.env.SIM_SEED) : undefined,
   path: process.env.SIM_PATH,
   endOnFailure: process.env.SIM_SHRINK === '0',
@@ -680,7 +680,7 @@ describe('generated histories against the real server', () => {
     '[SYNC-G-101 property] [SYNC-G-111 property] [SYNC-G-801 property] [SYNC-G-804 property] [SYNC-G-805 property] [SYNC-G-806 property] [SYNC-G-114 property] [SYNC-G-202 property] [SYNC-G-203 property] [SYNC-G-301 property] [SYNC-G-303 property] [SYNC-G-304 property] [SYNC-G-305 property] [SYNC-G-315 property] [SYNC-G-316 property] [SYNC-G-319 property] [SYNC-G-402 property] [SYNC-G-404 property] [SYNC-G-407 property] [SYNC-G-408 property] keeps every accepted edit and shows it throughout, whatever its size, wherever the app crashes, however its requests overlap and whenever the user or an operator reloads from the server, and loads the same state however it syncs',
     async () => {
       await fc.assert(
-        fc.asyncProperty(fc.array(stepArb, { maxLength: 25 }), checkHistory),
+        fc.property(fc.array(stepArb, { maxLength: 25 }), checkHistory),
         PROPERTY_OPTIONS
       )
     },
@@ -691,7 +691,7 @@ describe('generated histories against the real server', () => {
     '[SYNC-G-320 property] keeps a cache it can catch up from when the app dies after a flush that overlapped sync messages',
     async () => {
       await fc.assert(
-        fc.asyncProperty(leaveAfterCreateArb, checkHistory),
+        fc.property(leaveAfterCreateArb, checkHistory),
         PROPERTY_OPTIONS
       )
     },

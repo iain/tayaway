@@ -75,7 +75,7 @@ pitchfork = "latest"
 # must match that schema, so bump both together (`mise run upgrade` does).
 # hk embeds its own pkl evaluator, so no separate pkl CLI tool is
 # needed to parse hk.pkl.
-hk = "2.15.0"
+hk = "2.18.0"
 aube = "latest"
 taplo = "latest"
 shellcheck = "latest"
@@ -232,10 +232,6 @@ description = "Playwright end-to-end tests — extra args pass through to playwr
 # startup for the full 120s webServer timeout (notably under `mise run ci`,
 # where check + e2e run concurrently and an earlier crash can leave stragglers).
 depends = ["//backend:db:setup-e2e", "//:e2e:reset"]
-# Playwright still calls `module.register()` to install its TS ESM loader;
-# on Node 22+ that emits DEP0205. Silence only that code so real deprecation
-# warnings stay visible. Drop once Playwright migrates to registerHooks().
-env = { NODE_OPTIONS = "--disable-warning=DEP0205" }
 run = 'aube exec playwright test "$@"'
 
 # Visual-regression baselines (the `*-snapshots/` directories next to specs)

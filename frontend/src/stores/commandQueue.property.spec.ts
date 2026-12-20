@@ -7,7 +7,7 @@
 // requests still out. The queue's real storage runs on fake IndexedDB.
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { createPinia, setActivePinia } from 'pinia'
 import { setTabCoordinatorForTests } from '@/api/tabCoordinator'
 import type { MutationOptions } from '@/api/client'
@@ -728,7 +728,7 @@ describe('the command queue over generated histories', () => {
 
   it('[SYNC-G-601 property] [SYNC-S-029 property] [SYNC-G-102 property] [SYNC-G-103 property] [SYNC-G-104 property] [SYNC-G-106 property] [SYNC-G-107 property] [SYNC-G-108 property] [SYNC-G-111 property] [SYNC-G-113 property] [SYNC-G-115 property] [SYNC-G-401 property] [SYNC-G-603 property] applies every change once and in order, or reports it, however its requests are answered and whoever signs in', async () => {
     await fc.assert(
-      fc.asyncProperty(fc.array(stepArb, { maxLength: 30 }), async (steps) => {
+      fc.property(fc.array(stepArb, { maxLength: 30 }), async (steps) => {
         await clearAll()
         localStorage.clear()
         localStorage.setItem(QUEUE_OWNER_KEY, USERS[0]!)
@@ -801,7 +801,7 @@ describe('the command queue over generated histories', () => {
 
   it('[SYNC-G-110 property] shows a change that keeps failing as stuck, after five temporary failures in a row and never before, and keeps it queued', async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.array(failingStepArb, { minLength: 10, maxLength: 40 }),
         async (steps) => {
           await clearAll()
@@ -828,56 +828,51 @@ describe('the command queue over generated histories', () => {
 
   it('[SYNC-G-703 property] settles and reports every queued change to something the user lost access to, sends it no more, and holds nothing else up', async () => {
     await fc.assert(
-      fc.asyncProperty(
-        fc.array(accessStepArb, { maxLength: 30 }),
-        async (steps) => {
-          await clearAll()
-          localStorage.clear()
-          localStorage.setItem(QUEUE_OWNER_KEY, USERS[0]!)
-          app.toasts = []
-          setActivePinia(createPinia())
-          const world = new World()
-          await world.start()
-          try {
-            for (const step of steps) {
-              await world.step(step)
-            }
-            await world.heal()
-
-            // G-111 among them: nothing is sent again once answered
-            expect(world.violations).toEqual([])
-            expect(await getPendingCommands()).toEqual([])
-            expect(world.queue.pendingCount).toBe(0)
-            const reported = world.queue.rejections.map(
-              (rejection) => (rejection.body as { edit: number }).edit
-            )
-            expect(
-              reported.filter((edit) => !world.rejected.has(edit))
-            ).toEqual([])
-            for (let edit = 1; edit <= world.edits; edit++) {
-              const applied = world.applied.some(
-                (change) => change.edit === edit
-              )
-              const told = reported.includes(edit) || world.discarded.has(edit)
-              expect({ edit, accountedFor: applied || told }).toEqual({
-                edit,
-                accountedFor: true,
-              })
-            }
-            // Reported once, in the list the sync panel shows (SYNC-G-601)
-            expect(new Set(reported).size).toBe(reported.length)
-          } finally {
-            world.queue.$reset()
+      fc.property(fc.array(accessStepArb, { maxLength: 30 }), async (steps) => {
+        await clearAll()
+        localStorage.clear()
+        localStorage.setItem(QUEUE_OWNER_KEY, USERS[0]!)
+        app.toasts = []
+        setActivePinia(createPinia())
+        const world = new World()
+        await world.start()
+        try {
+          for (const step of steps) {
+            await world.step(step)
           }
+          await world.heal()
+
+          // G-111 among them: nothing is sent again once answered
+          expect(world.violations).toEqual([])
+          expect(await getPendingCommands()).toEqual([])
+          expect(world.queue.pendingCount).toBe(0)
+          const reported = world.queue.rejections.map(
+            (rejection) => (rejection.body as { edit: number }).edit
+          )
+          expect(reported.filter((edit) => !world.rejected.has(edit))).toEqual(
+            []
+          )
+          for (let edit = 1; edit <= world.edits; edit++) {
+            const applied = world.applied.some((change) => change.edit === edit)
+            const told = reported.includes(edit) || world.discarded.has(edit)
+            expect({ edit, accountedFor: applied || told }).toEqual({
+              edit,
+              accountedFor: true,
+            })
+          }
+          // Reported once, in the list the sync panel shows (SYNC-G-601)
+          expect(new Set(reported).size).toBe(reported.length)
+        } finally {
+          world.queue.$reset()
         }
-      ),
+      }),
       { numRuns: RUNS, ...replay }
     )
   }, 120_000)
 
   it('[SYNC-G-112 property] [SYNC-G-508 property] [SYNC-G-602 property] [SYNC-G-604 property] sends a backlog of any size one change at a time, shows a contested change as uncertain while queued, refuses changes built on a refused create on their own, and names whoever else caused a refusal', async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.array(dependentStepArb, { maxLength: 30 }),
         async (steps) => {
           await clearAll()

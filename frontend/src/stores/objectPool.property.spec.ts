@@ -4,7 +4,7 @@
 // with the last. Whenever the app could look, between any two tasks, the
 // scope must be as the server had it at one commit, never part of one.
 import { beforeEach, describe, expect, it } from 'vitest'
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { createPinia, setActivePinia } from 'pinia'
 import { Scope } from '@/api/scope'
 import { makeEvent } from '@/test/factories'
@@ -61,7 +61,7 @@ describe('the object pool over generated server histories', () => {
 
   it('[SYNC-G-307 property] [SYNC-G-311 property] shows a scope only as the server had it at one commit, whatever size its messages and however fast they come', async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.nat({ max: 600 }),
         fc.array(commitArb, { maxLength: 8 }),
         async (initial, commits) => {

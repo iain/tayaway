@@ -3,7 +3,7 @@
 // before and while away reaches the server once, and it ends holding what
 // the server holds (SYNC-G-803).
 import { describe, expect, it } from 'vitest'
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { Scope } from '@/api/scope'
 import type { PoolObject, PoolTaskList } from '@/types/pool'
 import { SimClient } from './client'
@@ -167,9 +167,9 @@ describe('a device away for any length of time', () => {
   it(
     '[SYNC-G-803 property] sends what it queued once and holds what the server holds, however long it was away',
     async () => {
-      await fc.assert(fc.asyncProperty(absenceArb, checkAbsence), {
+      await fc.assert(fc.property(absenceArb, checkAbsence), {
         numRuns: RUNS,
-        timeout: RUN_TIMEOUT_MS,
+        plugins: [fc.timeout(RUN_TIMEOUT_MS)],
         seed: process.env.SIM_SEED ? Number(process.env.SIM_SEED) : undefined,
       })
     },

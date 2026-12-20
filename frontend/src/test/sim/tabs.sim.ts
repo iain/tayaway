@@ -6,7 +6,7 @@
 // the build targets has Web Locks, so the histories don't cover the
 // lock-free fallback (see tabCoordinator.ts).
 import { describe, expect, it } from 'vitest'
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { Scope } from '@/api/scope'
 import { Browser } from './browser'
 import { SimClient } from './client'
@@ -100,7 +100,7 @@ async function checkHistory(webLocks: boolean, steps: Step[]): Promise<void> {
 
 const PROPERTY_OPTIONS = {
   numRuns: RUNS,
-  timeout: RUN_TIMEOUT_MS,
+  plugins: [fc.timeout(RUN_TIMEOUT_MS)],
   seed: process.env.SIM_SEED ? Number(process.env.SIM_SEED) : undefined,
   path: process.env.SIM_PATH,
 }
@@ -110,7 +110,7 @@ describe('tabs of one browser against the real server', () => {
     "[SYNC-G-901 property] sends every tab's changes once, from one tab at a time, and shows them in every tab, whenever tabs close and whatever each tab's network did",
     async () => {
       await fc.assert(
-        fc.asyncProperty(fc.array(stepArb(TABS), { maxLength: 25 }), (steps) =>
+        fc.property(fc.array(stepArb(TABS), { maxLength: 25 }), (steps) =>
           checkHistory(true, steps)
         ),
         PROPERTY_OPTIONS

@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { createPinia, setActivePinia } from 'pinia'
 import { setTabCoordinatorForTests } from '@/api/tabCoordinator'
 import {
@@ -223,7 +223,7 @@ describe('[SYNC-G-806] loading a diagnostic snapshot into a test harness', () =>
 
   it('[SYNC-G-806 property] gives back the snapshot it loaded', async () => {
     await fc.assert(
-      fc.asyncProperty(snapshotArb, async (snapshot) => {
+      fc.property(snapshotArb, async (snapshot) => {
         await freshStores()
         await loadDiagnostics(snapshot)
 

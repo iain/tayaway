@@ -8,7 +8,7 @@
 // corrupted besides, a check against the server repairs it (SYNC-G-313).
 // See doc/sync/test-framework.md.
 import { describe, expect, it } from 'vitest'
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { Scope } from '@/api/scope'
 import type { PoolObject, PoolTaskList } from '@/types/pool'
 import { SimClient } from './client'
@@ -22,7 +22,7 @@ const POOL_CACHE = 'tayaway-pool-cache'
 const RUN_TIMEOUT_MS = 20_000
 const RUN_OPTIONS = {
   numRuns: RUNS,
-  timeout: RUN_TIMEOUT_MS,
+  plugins: [fc.timeout(RUN_TIMEOUT_MS)],
   seed: process.env.SIM_SEED ? Number(process.env.SIM_SEED) : undefined,
   path: process.env.SIM_PATH,
   endOnFailure: process.env.SIM_SHRINK === '0',
@@ -401,39 +401,36 @@ describe('generated reads against the real server', () => {
     '[SYNC-G-302 property] [SYNC-G-303 property] [SYNC-G-308 property] [SYNC-G-312 property] never shows older server state than it has shown, nor a deleted list again, whatever arrives again or late, and closes every gap',
     async () => {
       await fc.assert(
-        fc.asyncProperty(
-          fc.array(stepArb, { maxLength: 25 }),
-          async (steps) => {
-            const { user, workspaceId } = await signUp()
-            const scope = Scope.workspace(workspaceId)
-            const client = await SimClient.start(user)
-            const history = new ServerHistory()
-            const held: Held = new Map()
+        fc.property(fc.array(stepArb, { maxLength: 25 }), async (steps) => {
+          const { user, workspaceId } = await signUp()
+          const scope = Scope.workspace(workspaceId)
+          const client = await SimClient.start(user)
+          const history = new ServerHistory()
+          const held: Held = new Map()
 
-            for (const step of steps) {
-              debug(`step ${JSON.stringify(step)}`)
-              await runStep(client, workspaceId, history, step)
-              if (step.kind === 'reload') {
-                held.clear()
-              }
-              expectForward(client, scope, history, held)
+          for (const step of steps) {
+            debug(`step ${JSON.stringify(step)}`)
+            await runStep(client, workspaceId, history, step)
+            if (step.kind === 'reload') {
+              held.clear()
             }
-
-            // Coming back to the app catches up on whatever was lost
-            debug('phase: catch up')
-            await comeBack(client)
             expectForward(client, scope, history, held)
-            await expectServerState(client, user, scope)
-
-            // and live updates flow again
-            debug('phase: live')
-            await write(client, workspaceId, history, { kind: 'create' })
-            await client.transport.quiet()
-            await client.transport.deliverAll()
-            expectForward(client, scope, history, held)
-            await expectServerState(client, user, scope)
           }
-        ),
+
+          // Coming back to the app catches up on whatever was lost
+          debug('phase: catch up')
+          await comeBack(client)
+          expectForward(client, scope, history, held)
+          await expectServerState(client, user, scope)
+
+          // and live updates flow again
+          debug('phase: live')
+          await write(client, workspaceId, history, { kind: 'create' })
+          await client.transport.quiet()
+          await client.transport.deliverAll()
+          expectForward(client, scope, history, held)
+          await expectServerState(client, user, scope)
+        }),
         { ...RUN_OPTIONS, examples: [[STALE_REPLAY]] }
       )
     },
@@ -444,7 +441,7 @@ describe('generated reads against the real server', () => {
     "[SYNC-G-313 property] [SYNC-G-319 property] finds any way its copy came to differ from the server's and repairs it, and finds none where there is none",
     async () => {
       await fc.assert(
-        fc.asyncProperty(
+        fc.property(
           fc.array(divergentStepArb, { maxLength: 25 }),
           async (steps) => {
             const { user, workspaceId } = await signUp()
