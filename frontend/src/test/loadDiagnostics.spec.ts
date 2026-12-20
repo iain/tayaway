@@ -198,6 +198,7 @@ describe('[SYNC-G-806] loading a diagnostic snapshot into a test harness', () =>
       return {
         generatedAt: '2026-12-14T00:00:00.000Z',
         protocolVersion: PROTOCOL_VERSION,
+        appVersion: 'development',
         gitSha: state.gitSha,
         connection: 'offline',
         lastContactAt: state.lastContactAt,

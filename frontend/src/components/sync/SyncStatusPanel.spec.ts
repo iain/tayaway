@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { reactive } from 'vue'
 
 const status = reactive({
@@ -41,6 +41,23 @@ describe('SyncStatusPanel', () => {
     queue.rejections = []
     queue.progress = null
     vi.clearAllMocks()
+  })
+
+  it('says which version this device runs, with a way to update it', () => {
+    const wrapper = render()
+
+    expect(wrapper.text()).toContain('Version development')
+    expect(wrapper.find('[data-testid="check-for-updates"]').exists()).toBe(
+      true
+    )
+  })
+
+  it('checks for updates afresh each time it opens, not showing an old outcome', async () => {
+    const wrapper = render()
+
+    await wrapper.setProps({ open: false })
+
+    expect(wrapper.text()).not.toContain('Version')
   })
 
   it('[SYNC-G-1009] says when everything is saved', () => {
@@ -162,6 +179,46 @@ describe('SyncStatusPanel', () => {
     expect(writeText).toHaveBeenCalledWith(
       JSON.stringify({ connection: 'connected' }, null, 2)
     )
+    vi.unstubAllGlobals()
+  })
+
+  it('[SYNC-G-1105] says when the diagnostics could not be copied', async () => {
+    vi.stubGlobal('navigator', {
+      clipboard: {
+        writeText: vi.fn(async () => {
+          throw new DOMException('Denied', 'NotAllowedError')
+        }),
+      },
+    })
+    const wrapper = render()
+
+    await wrapper.get('[data-testid="copy-diagnostics"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="copy-diagnostics"]').text()).toBe(
+      "Couldn't copy"
+    )
+    vi.unstubAllGlobals()
+  })
+
+  it('[SYNC-G-1105] says it copied only for a moment', async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('navigator', {
+      clipboard: { writeText: vi.fn(async () => {}) },
+    })
+    const wrapper = render()
+
+    await wrapper.get('[data-testid="copy-diagnostics"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="copy-diagnostics"]').text()).toBe(
+      'Copied'
+    )
+    await vi.advanceTimersByTimeAsync(3000)
+
+    expect(wrapper.get('[data-testid="copy-diagnostics"]').text()).toBe(
+      'Copy diagnostics'
+    )
+    vi.useRealTimers()
     vi.unstubAllGlobals()
   })
 

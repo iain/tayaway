@@ -427,6 +427,7 @@ describe('syncStatus store', () => {
       expect(snapshot).toMatchObject({
         connection: 'connected',
         gitSha: 'abc123',
+        appVersion: 'development',
         cursors: { 'workspace:ws-1': 'cursor-1' },
         clientId: 'client-1',
         pending: [
