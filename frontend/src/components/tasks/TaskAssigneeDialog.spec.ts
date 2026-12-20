@@ -52,21 +52,44 @@ describe('TaskAssigneeDialog', () => {
 
   function choices(): string[] {
     return Array.from(
-      document.querySelectorAll('[data-testid="assignee-choice"]')
+      document.querySelectorAll('[data-testid="assignee-name"]')
     ).map((el) => el.textContent!.trim())
   }
 
-  it("offers you first, then the workspace's other members, then nobody", () => {
+  function initials(): string[] {
+    return Array.from(
+      document.querySelectorAll('[data-testid="assignee-choice"]')
+    ).map(
+      (el) =>
+        el.querySelector('[aria-hidden="true"]')?.textContent?.trim() ?? ''
+    )
+  }
+
+  it("offers you first, then the workspace's other members", () => {
     mountDialog()
 
-    expect(choices()).toEqual(['You', 'Alex', 'Zoe', 'Nobody'])
+    expect(choices()).toEqual(['You', 'Alex', 'Zoe'])
+  })
+
+  it('offers nobody right after you once someone has the task', () => {
+    mountDialog('user-2')
+
+    expect(choices()).toEqual(['You', 'Nobody', 'Alex', 'Zoe'])
+  })
+
+  it("shows each person's initials, and none for nobody", () => {
+    mountDialog('user-2')
+
+    expect(initials()).toEqual(['S', '', 'A', 'Z'])
   })
 
   it('marks who has it now', () => {
     mountDialog('user-2')
 
     const current = document.querySelector('[aria-pressed="true"]')
-    expect(current?.textContent?.trim()).toBe('Alex')
+    expect(
+      current?.querySelector('[data-testid="assignee-name"]')?.textContent
+    ).toBe('Alex')
   })
 
   it('picks a member', async () => {
@@ -76,7 +99,7 @@ describe('TaskAssigneeDialog', () => {
       document.querySelectorAll<HTMLButtonElement>(
         '[data-testid="assignee-choice"]'
       )
-    ).find((el) => el.textContent?.trim() === 'Alex')!
+    ).find((el) => el.textContent?.includes('Alex'))!
     alex.click()
 
     expect(dialog.emitted('pick')).toEqual([['user-2']])
@@ -89,7 +112,7 @@ describe('TaskAssigneeDialog', () => {
       document.querySelectorAll<HTMLButtonElement>(
         '[data-testid="assignee-choice"]'
       )
-    ).find((el) => el.textContent?.trim() === 'Nobody')!
+    ).find((el) => el.textContent?.includes('Nobody'))!
     nobody.click()
 
     expect(dialog.emitted('pick')).toEqual([[null]])
