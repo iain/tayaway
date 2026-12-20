@@ -25,10 +25,26 @@ const status = useSyncStatusStore()
 const queue = useCommandQueueStore()
 
 // For a bug report (SYNC-G-1105): no change content, only sync state
-const copied = ref(false)
+const COPY_LABELS = {
+  idle: 'Copy diagnostics',
+  copied: 'Copied',
+  failed: "Couldn't copy",
+} as const
+const copyState = ref<keyof typeof COPY_LABELS>('idle')
+let copyReset: ReturnType<typeof setTimeout> | undefined
+
+// The clipboard is missing outside secure pages, and a browser may refuse it
 async function copyDiagnostics(): Promise<void> {
-  await navigator.clipboard.writeText(diagnosticsText(status.diagnostics()))
-  copied.value = true
+  try {
+    await navigator.clipboard.writeText(diagnosticsText(status.diagnostics()))
+    copyState.value = 'copied'
+  } catch {
+    copyState.value = 'failed'
+  }
+  clearTimeout(copyReset)
+  copyReset = setTimeout(() => {
+    copyState.value = 'idle'
+  }, 2000)
 }
 </script>
 
@@ -119,7 +135,8 @@ async function copyDiagnostics(): Promise<void> {
         </ul>
       </div>
       <div class="border-line border-t pt-3">
-        <AppVersionSection />
+        <!-- Mounted while open, so an old check's outcome doesn't linger -->
+        <AppVersionSection v-if="open" />
       </div>
 
       <div class="border-line border-t pt-3">
@@ -143,7 +160,7 @@ async function copyDiagnostics(): Promise<void> {
             variant="secondary"
             @click="copyDiagnostics"
           >
-            {{ copied ? 'Copied' : 'Copy diagnostics' }}
+            {{ COPY_LABELS[copyState] }}
           </AppButton>
         </div>
         <details class="mt-2 text-sm" data-testid="diagnostics-preview">

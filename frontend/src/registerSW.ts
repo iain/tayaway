@@ -1,5 +1,5 @@
 import { registerSW } from 'virtual:pwa-register'
-import { scheduleAutoUpdate } from '@/api/autoUpdate'
+import { reloadAt, scheduleAutoUpdate } from '@/api/autoUpdate'
 
 export function registerServiceWorker(): void {
   // Where to land once the new SW takes control: a target URL when the quiet
@@ -10,11 +10,7 @@ export function registerServiceWorker(): void {
   function navigateToNewVersion(): void {
     if (navigated) return
     navigated = true
-    if (updateTargetUrl) {
-      window.location.assign(updateTargetUrl)
-    } else {
-      window.location.reload()
-    }
+    reloadAt(updateTargetUrl)
   }
 
   const updateSW = registerSW({

@@ -93,9 +93,9 @@ export function hasPendingUpdate(): boolean {
   return pendingApply !== null
 }
 
-/** Apply the pending update right now, landing on targetUrl. No-op when
- * nothing is pending. */
-export function applyPendingUpdate(targetUrl: string): void {
+/** Apply the pending update right now, landing on targetUrl, or where the
+ * page is without one. No-op when nothing is pending. */
+export function applyPendingUpdate(targetUrl?: string): void {
   applyNow(targetUrl)
 }
 
@@ -131,4 +131,20 @@ export function scheduleAutoUpdate(apply: ApplyUpdate): void {
     }
     setInterval(onIdleCheck, IDLE_CHECK_INTERVAL_MS)
   }
+}
+
+/**
+ * Loads the new version: at targetUrl when given, otherwise where the page
+ * is. It sets the address first and then reloads, because going to an
+ * address that differs only after its # just scrolls there.
+ */
+export function reloadAt(
+  targetUrl: string | undefined,
+  history: Pick<History, 'state' | 'replaceState'> = window.history,
+  location: Pick<Location, 'reload'> = window.location
+): void {
+  if (targetUrl) {
+    history.replaceState(history.state, '', targetUrl)
+  }
+  location.reload()
 }

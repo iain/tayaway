@@ -1,4 +1,5 @@
 import { computed, ref, watch, watchEffect } from 'vue'
+import { appVersion } from '@/api/appVersion'
 import { defineStore } from 'pinia'
 import { useWebSocketStore, type ConnectionEvent } from './websocket'
 import { useCommandQueueStore, type PendingSummary } from './commandQueue'
@@ -23,6 +24,8 @@ export interface SyncDiagnostics {
   generatedAt: string
   protocolVersion: number
   gitSha: string | null
+  // The app build this device runs, which can trail the server's gitSha
+  appVersion: string
   connection: ConnectionQuality
   lastContactAt: number | null
   roundTripMs: number | null
@@ -233,6 +236,7 @@ export const useSyncStatusStore = defineStore('syncStatus', () => {
       generatedAt: new Date().toISOString(),
       protocolVersion: PROTOCOL_VERSION,
       gitSha: socket.gitSha,
+      appVersion: appVersion(),
       connection: connection.value,
       lastContactAt: socket.lastContactAt,
       roundTripMs: socket.roundTripMs,

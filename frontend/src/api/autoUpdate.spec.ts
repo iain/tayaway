@@ -192,21 +192,8 @@ describe('scheduleAutoUpdate', () => {
     expect(first).not.toHaveBeenCalled()
     expect(second).toHaveBeenCalledOnce()
   })
-})
 
-describe('updateReady', () => {
-  beforeEach(() => {
-    vi.resetModules()
-    vi.useFakeTimers()
-    setVisibility('visible')
-  })
-
-  afterEach(() => {
-    vi.useRealTimers()
-    delete (document as { visibilityState?: string }).visibilityState
-  })
-
-  it('says an update is waiting, until it is applied', async () => {
+  it('says through updateReady that an update is waiting, until it is applied', async () => {
     const { scheduleAutoUpdate, applyPendingUpdate, updateReady } =
       await importModule()
     expect(updateReady.value).toBe(false)
@@ -216,5 +203,39 @@ describe('updateReady', () => {
 
     applyPendingUpdate('/tasks')
     expect(updateReady.value).toBe(false)
+  })
+})
+
+describe('reloadAt', () => {
+  function page() {
+    return {
+      history: { state: { back: '/' }, replaceState: vi.fn() },
+      location: { reload: vi.fn() },
+    }
+  }
+
+  it('reloads in place without a target', async () => {
+    const { reloadAt } = await importModule()
+    const { history, location } = page()
+
+    reloadAt(undefined, history, location)
+
+    expect(history.replaceState).not.toHaveBeenCalled()
+    expect(location.reload).toHaveBeenCalledOnce()
+  })
+
+  // Going to an address that differs only after its # just scrolls there
+  it('loads the target, even one that differs only after its #', async () => {
+    const { reloadAt } = await importModule()
+    const { history, location } = page()
+
+    reloadAt('/tasks#list', history, location)
+
+    expect(history.replaceState).toHaveBeenCalledWith(
+      { back: '/' },
+      '',
+      '/tasks#list'
+    )
+    expect(location.reload).toHaveBeenCalledOnce()
   })
 })

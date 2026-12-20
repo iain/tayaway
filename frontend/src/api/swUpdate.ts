@@ -1,10 +1,9 @@
 /**
- * Trigger an immediate update check on the active service worker
- * registration. Used when an out-of-band signal (e.g. a different git SHA
- * reported by the server over the WebSocket) tells us a deploy has happened
- * and we don't want to wait for the periodic poll. If a new SW is found,
- * Workbox transitions it to the "waiting" state and registerSW.ts's
- * onNeedRefresh callback surfaces the standard update notification.
+ * Asks the server whether a newer version of the app is out, now rather
+ * than at the hourly or on-focus check. The WebSocket store calls it when
+ * the server reports a new deploy. A new version then downloads, and
+ * autoUpdate.ts applies it at a quiet moment, or straight away from the sync
+ * status screen.
  *
  * Kept in its own module so callers (like the WebSocket store) can import
  * it statically without pulling in the `virtual:pwa-register` Vite-virtual
@@ -21,23 +20,55 @@ export async function checkForServiceWorkerUpdate(): Promise<void> {
   }
 }
 
-export type UpdateCheck = 'found' | 'none' | 'failed'
+export type UpdateCheck =
+  'downloaded' | 'download-failed' | 'none' | 'failed' | 'unsupported'
 
 /**
- * Asks the server for a newer version now, for "Check for updates". Once a
- * found version has installed, onNeedRefresh offers it (autoUpdate.ts).
+ * Asks the server for a newer version now, for "Check for updates", and
+ * follows a new one until it has downloaded. Once it has, onNeedRefresh
+ * offers it (autoUpdate.ts's updateReady). Never throws: every way it can
+ * end is an outcome to show.
  */
-export async function checkForUpdate(): Promise<UpdateCheck> {
-  const registration = await navigator.serviceWorker?.getRegistration()
-  if (!registration) return 'none'
+export async function checkForUpdate(
+  onDownloading: () => void = () => {}
+): Promise<UpdateCheck> {
   try {
-    await registration.update()
+    const registration = await navigator.serviceWorker?.getRegistration()
+    if (registration) {
+      await registration.update()
+      return await downloadOutcome(registration, onDownloading)
+    } else {
+      return 'unsupported'
+    }
   } catch {
     return 'failed'
   }
-  if (registration.installing || registration.waiting) {
-    return 'found'
+}
+
+function downloadOutcome(
+  registration: ServiceWorkerRegistration,
+  onDownloading: () => void
+): Promise<UpdateCheck> | UpdateCheck {
+  if (registration.waiting) {
+    return 'downloaded'
+  } else if (registration.installing) {
+    onDownloading()
+    return installed(registration.installing)
   } else {
     return 'none'
   }
+}
+
+// A new version's worker ends its install installed, or redundant when the
+// download failed
+function installed(worker: ServiceWorker): Promise<UpdateCheck> {
+  return new Promise((resolve) => {
+    worker.addEventListener('statechange', () => {
+      if (worker.state === 'redundant') {
+        resolve('download-failed')
+      } else if (worker.state !== 'installing') {
+        resolve('downloaded')
+      }
+    })
+  })
 }

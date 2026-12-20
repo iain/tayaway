@@ -1,11 +1,13 @@
 // Which build of the app this page runs: the content hash Vite puts in the
-// entry file's name. It changes exactly when the app's code does, unlike the
-// server's commit, which also moves on deploys that leave the app alone.
+// entry script's name. It moves with the app's code, but not with a change
+// only to styles or to files in public/: an update that only restyles keeps
+// the version it had. Unlike the server's commit, it stays put through
+// deploys that leave the app alone.
 
 const ENTRY = /\/assets\/index-([\w-]+)\.js$/
 
 export function versionFrom(entrySrc: string | null): string {
-  const match = entrySrc ? ENTRY.exec(entrySrc) : null
+  const match = ENTRY.exec(entrySrc ?? '')
   if (match) {
     return match[1]!
   } else {

@@ -9,34 +9,58 @@ import { checkForUpdate, type UpdateCheck } from '@/api/swUpdate'
 // app on an iPhone has no reload of its own, and an update otherwise waits
 // for a quiet moment, which never comes while this screen is open.
 
-const version = appVersion()
-const checking = ref(false)
-const found = ref<UpdateCheck | null>(null)
+type Phase = 'idle' | 'checking' | 'downloading' | 'updating' | UpdateCheck
 
-const CHECKED: Record<UpdateCheck, string> = {
-  found: 'Downloading the new version…',
+const version = appVersion()
+const phase = ref<Phase>('idle')
+
+// A downloaded version is offered once onNeedRefresh reports it; until
+// then it still reads as downloading
+const MESSAGES: Record<Phase, string> = {
+  idle: '',
+  checking: '',
+  downloading: 'Downloading the new version…',
+  downloaded: 'Downloading the new version…',
+  updating: 'Restarting with the new version…',
   none: 'This is the newest version.',
   failed: "Couldn't check for updates. Try again when you're online.",
+  'download-failed': "The new version didn't finish downloading. Try again.",
+  unsupported: "This browser can't check for updates.",
 }
 
-const checked = computed(() => {
-  if (found.value) {
-    return CHECKED[found.value]
+const offersUpdate = computed(
+  () => updateReady.value || phase.value === 'updating'
+)
+
+const message = computed(() => {
+  if (updateReady.value) {
+    return 'A new version is ready.'
+  } else {
+    return MESSAGES[phase.value]
+  }
+})
+
+const busyLabel = computed(() => {
+  if (phase.value === 'checking') {
+    return 'Checking…'
+  } else if (phase.value === 'downloading' || phase.value === 'downloaded') {
+    return 'Downloading…'
   } else {
     return null
   }
 })
 
 async function check(): Promise<void> {
-  checking.value = true
-  found.value = await checkForUpdate()
-  checking.value = false
+  phase.value = 'checking'
+  phase.value = await checkForUpdate(() => {
+    phase.value = 'downloading'
+  })
 }
 
 // Unsaved changes wait in the queue and are sent after the reload
 function updateNow(): void {
-  const { pathname, search, hash } = window.location
-  applyPendingUpdate(pathname + search + hash)
+  phase.value = 'updating'
+  applyPendingUpdate()
 }
 </script>
 
@@ -44,17 +68,15 @@ function updateNow(): void {
   <div class="flex items-center justify-between gap-3">
     <div class="min-w-0">
       <p class="text-ink font-medium">Version {{ version }}</p>
-      <p v-if="updateReady" class="text-ink-muted text-xs">
-        A new version is ready.
-      </p>
-      <p v-else-if="checked" class="text-ink-muted text-xs" aria-live="polite">
-        {{ checked }}
-      </p>
+      <!-- Always there: a live region announces changes only once it exists -->
+      <p class="text-ink-muted text-xs" aria-live="polite">{{ message }}</p>
     </div>
     <AppButton
-      v-if="updateReady"
+      v-if="offersUpdate"
       class="shrink-0 whitespace-nowrap"
       data-testid="update-now"
+      :loading="phase === 'updating'"
+      loading-label="Updating…"
       size="sm"
       @click="updateNow"
     >
@@ -64,7 +86,8 @@ function updateNow(): void {
       v-else
       class="shrink-0 whitespace-nowrap"
       data-testid="check-for-updates"
-      :disabled="checking || found === 'found'"
+      :loading="busyLabel !== null"
+      :loading-label="busyLabel ?? undefined"
       size="sm"
       variant="secondary"
       @click="check"
