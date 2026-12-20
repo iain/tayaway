@@ -202,14 +202,18 @@ function cancelEdit(): void {
       </button>
     </div>
 
-    <!-- Only while open: one dialog per row would fill the page -->
-    <TaskDueDialog
-      v-if="dueDialogOpen"
-      :open="dueDialogOpen"
-      :item="item"
-      @close="dueDialogOpen = false"
-      @save="saveDue"
-    />
+    <!-- Only while open: one dialog per row would fill the page. In the
+         body, because a dialog moved along with its row (a sync re-sorts
+         the list) stops being modal. -->
+    <Teleport to="body">
+      <TaskDueDialog
+        v-if="dueDialogOpen"
+        :open="dueDialogOpen"
+        :item="item"
+        @close="dueDialogOpen = false"
+        @save="saveDue"
+      />
+    </Teleport>
 
     <!-- @trigger-mousedown cancels an in-progress inline edit before the
          input's blur can commit, so no spurious content update races the

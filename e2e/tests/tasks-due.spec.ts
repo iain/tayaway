@@ -1,4 +1,10 @@
-import { test, expect, APIRequestContext, Locator, Page } from '@playwright/test'
+import {
+  test,
+  expect,
+  APIRequestContext,
+  Locator,
+  Page,
+} from '@playwright/test'
 import {
   API_BASE,
   PAGE_LOAD_TIMEOUT,
@@ -39,7 +45,10 @@ test.describe('Due dates on tasks', () => {
     const { token } = await getTestSession(apiContext, TEST_EMAIL, TEST_NAME)
     sessionToken = token
     const response = await apiContext.get(`${API_BASE}/api/workspaces`)
-    const workspace = getObjectByType((await response.json()).objects, 'workspace')
+    const workspace = getObjectByType(
+      (await response.json()).objects,
+      'workspace'
+    )
     workspaceId = workspace!.id
     timeZone = (workspace as unknown as { timezone: string }).timezone
   })
@@ -117,5 +126,68 @@ test.describe('Due dates on tasks', () => {
 
     await row.getByRole('checkbox').check()
     await expect(due).not.toHaveAttribute('data-overdue', 'true')
+  })
+  test("the dialog's keys stay in the dialog", async ({ page }) => {
+    const listName = `Due keys ${uid}`
+    const listId = await createTaskList(apiContext, workspaceId, listName)
+    await addTaskItem(apiContext, listId, 'Water plants')
+
+    await setupAuthenticatedPage(page, sessionToken)
+    await page.goto('/tasks')
+    const row = page
+      .getByTestId('task-list-card')
+      .filter({ hasText: listName })
+      .getByTestId('task-item-row')
+      .filter({ hasText: 'Water plants' })
+    await expect(row).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
+    await row.hover()
+    await expect(row).toHaveAttribute('data-highlighted', 'true')
+
+    let dialog = await openDueDialog(page, row)
+    await dialog.getByRole('button', { name: 'Cancel' }).focus()
+    await page.keyboard.press('Backspace')
+    await expect(row).toBeVisible()
+
+    await page.keyboard.press('Space')
+    await expect(dialog).toBeHidden()
+    await expect(row.getByTestId('task-item-content')).not.toHaveAttribute(
+      'data-completed',
+      'true'
+    )
+
+    dialog = await openDueDialog(page, row)
+    await expect(dialog).toBeVisible()
+  })
+  test('the dialog stays modal when its task moves', async ({ page }) => {
+    const listName = `Due moves ${uid}`
+    const listId = await createTaskList(apiContext, workspaceId, listName)
+    const itemIds: Record<string, string> = {}
+    for (const content of ['Alpha', 'Bravo', 'Charlie']) {
+      itemIds[content] = await addTaskItem(apiContext, listId, content)
+    }
+
+    await setupAuthenticatedPage(page, sessionToken)
+    await page.goto('/tasks')
+    const rows = page
+      .getByTestId('task-list-card')
+      .filter({ hasText: listName })
+      .getByTestId('task-item-row')
+    await expect(rows).toHaveCount(3, { timeout: PAGE_LOAD_TIMEOUT })
+    const first = rows.first()
+    const firstContent = (
+      await first.getByTestId('task-item-content').innerText()
+    ).trim()
+
+    const dialog = await openDueDialog(page, first)
+    // Someone else completes it, so it sinks below the others
+    await apiContext.put(
+      `${API_BASE}/api/task-lists/${listId}/items/${itemIds[firstContent]}`,
+      {
+        data: { completed: true },
+      }
+    )
+    await expect(rows.last()).toContainText(firstContent)
+
+    expect(await dialog.evaluate((el) => el.matches(':modal'))).toBe(true)
   })
 })

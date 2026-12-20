@@ -127,8 +127,14 @@ function isInputActive(): boolean {
   )
 }
 
+// A dialog's keys are its own: Space on its Save button must save, not
+// complete the task highlighted behind it.
+function isInDialog(e: KeyboardEvent): boolean {
+  return e.target instanceof Element && e.target.closest('dialog') !== null
+}
+
 async function handleKeydown(e: KeyboardEvent): Promise<void> {
-  if (isInputActive()) return
+  if (isInputActive() || isInDialog(e)) return
   const items = allItems.value
 
   if (e.key === 'j') {
