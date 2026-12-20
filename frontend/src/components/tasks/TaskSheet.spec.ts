@@ -184,12 +184,132 @@ describe('TaskSheet', () => {
   })
 
   describe('schedule', () => {
-    it('opens the schedule straight away when asked', () => {
-      expect(
-        open({}, 'schedule').findComponent(TaskScheduleForm).exists()
-      ).toBe(true)
-      wrapper!.unmount()
-      expect(open().findComponent(TaskScheduleForm).exists()).toBe(false)
+    async function afterAPause() {
+      await vi.advanceTimersByTimeAsync(1000)
+      await flushPromises()
+    }
+
+    function dateField(sheet: VueWrapper) {
+      return sheet.get<HTMLInputElement>('input[type="date"]')
+    }
+
+    it('shows the schedule without opening anything', () => {
+      const sheet = open({ due: '2099-05-04T09:30:00', showWithoutTime: false })
+
+      expect(dateField(sheet).element.value).toBe('2099-05-04')
+      expect(sheet.find('input[type="time"]').exists()).toBe(true)
+      expect(sheet.find('select').exists()).toBe(true)
+      expect(sheet.text()).not.toContain('Save')
+    })
+
+    it('asks only for a date until there is one', () => {
+      const sheet = open({ due: null })
+
+      expect(sheet.find('input[type="date"]').exists()).toBe(true)
+      expect(sheet.find('input[type="time"]').exists()).toBe(false)
+      expect(sheet.find('select').exists()).toBe(false)
+    })
+
+    it('puts the cursor in the date when opened at the schedule', async () => {
+      const sheet = open({}, 'schedule')
+      await flushPromises()
+
+      expect(document.activeElement).toBe(dateField(sheet).element)
+    })
+
+    it('saves a changed date after a pause', async () => {
+      vi.useFakeTimers()
+      try {
+        const updateItem = spyUpdate()
+        const setAlert = vi
+          .spyOn(useTaskAlertsStore(), 'setAlert')
+          .mockResolvedValue(undefined)
+        const sheet = open({ due: null })
+
+        await dateField(sheet).setValue('2099-05-04')
+        expect(updateItem).not.toHaveBeenCalled()
+        await afterAPause()
+
+        expect(updateItem).toHaveBeenCalledTimes(1)
+        expect(updateItem).toHaveBeenCalledWith(taskList.id, 'item-1', {
+          due: '2099-05-04T00:00:00',
+          showWithoutTime: true,
+        })
+        expect(setAlert).not.toHaveBeenCalled()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('waits for a whole year before saving a date', async () => {
+      vi.useFakeTimers()
+      try {
+        const updateItem = spyUpdate()
+        const sheet = open({ due: null })
+
+        await dateField(sheet).setValue('0002-05-04')
+        await afterAPause()
+
+        expect(updateItem).not.toHaveBeenCalled()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('clears the date, and its reminder with it', async () => {
+      const updateItem = spyUpdate()
+      const setAlert = vi
+        .spyOn(useTaskAlertsStore(), 'setAlert')
+        .mockResolvedValue(undefined)
+      vi.spyOn(useTaskAlertsStore(), 'alertFor').mockReturnValue({
+        trigger: { offset: '-PT15M' },
+      } as ReturnType<ReturnType<typeof useTaskAlertsStore>['alertFor']>)
+      const sheet = open({ due: '2099-05-04T09:30:00', showWithoutTime: false })
+
+      const clear = sheet
+        .findAll('button')
+        .find((button) => button.text() === 'Clear date')!
+      await clear.trigger('click')
+      await flushPromises()
+
+      expect(updateItem).toHaveBeenCalledWith(taskList.id, 'item-1', {
+        due: null,
+        showWithoutTime: false,
+      })
+      expect(setAlert).toHaveBeenCalledWith(
+        taskList.workspaceId,
+        taskList.id,
+        'item-1',
+        null
+      )
+    })
+
+    it('leaves the cursor in the date once it is cleared', async () => {
+      spyUpdate()
+      const sheet = open({ due: '2099-05-04T09:30:00', showWithoutTime: false })
+
+      const clear = sheet
+        .findAll('button')
+        .find((button) => button.text() === 'Clear date')!
+      ;(clear.element as HTMLButtonElement).focus()
+      await clear.trigger('click')
+      await flushPromises()
+
+      expect(document.activeElement).toBe(dateField(sheet).element)
+    })
+
+    it('shows a date changed elsewhere', async () => {
+      const sheet = open({ due: '2099-05-04T09:30:00', showWithoutTime: false })
+
+      const pool = useObjectPoolStore()
+      pool.set({
+        ...pool.get('taskItem', 'item-1')!,
+        due: '2099-06-01T09:30:00',
+        updatedAt: '2100-01-01T00:00:00Z',
+      })
+      await flushPromises()
+
+      expect(dateField(sheet).element.value).toBe('2099-06-01')
     })
 
     it('leaves the due date alone when only the reminder changed', async () => {
@@ -275,23 +395,6 @@ describe('TaskSheet', () => {
       await flushPromises()
 
       expect(updateItem).not.toHaveBeenCalled()
-    })
-
-    it('folds the schedule away again once saved', async () => {
-      spyUpdate()
-      vi.spyOn(useTaskAlertsStore(), 'setAlert').mockResolvedValue(undefined)
-      const sheet = open({}, 'schedule')
-
-      sheet.findComponent(TaskScheduleForm).vm.$emit('save', {
-        due: '2099-05-04T00:00:00',
-        showWithoutTime: true,
-        alertOffset: null,
-        recurrenceRules: null,
-        repeatFrom: 'due',
-      })
-      await flushPromises()
-
-      expect(sheet.findComponent(TaskScheduleForm).exists()).toBe(false)
     })
   })
 

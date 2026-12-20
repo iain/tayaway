@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import TextButton from '@/components/common/TextButton.vue'
 import FormInput from '@/components/form/FormInput.vue'
-import FormActions from '@/components/form/FormActions.vue'
 import FormSelect from '@/components/form/FormSelect.vue'
 import { alertChoices, alertHint, alertLabel } from './taskAlert'
 import {
@@ -47,11 +46,12 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  cancel: []
   save: [changes: DueChanges]
 }>()
 
 const NO_REMINDER = ''
+// Long enough to finish typing a time or a number before it saves
+const SAVE_DELAY_MS = 600
 
 const date = ref('')
 const time = ref('')
@@ -59,22 +59,73 @@ const remind = ref(NO_REMINDER)
 const repeat = ref<RepeatChoice>('never')
 const custom = ref<CustomRepeat>(customFrom(null, null, todayDate()))
 
-// Starts from the task's own schedule each time it's shown
-date.value = props.item.due?.slice(0, 10) ?? ''
-if (props.item.due && !props.item.showWithoutTime) {
-  time.value = props.item.due.slice(11, 16)
+const fields = ref<HTMLElement | null>(null)
+const dateInput = computed(() =>
+  fields.value?.querySelector<HTMLInputElement>('input[type="date"]')
+)
+let saveTimer: ReturnType<typeof setTimeout> | undefined
+
+function fromTask(): void {
+  date.value = props.item.due?.slice(0, 10) ?? ''
+  if (props.item.due && !props.item.showWithoutTime) {
+    time.value = props.item.due.slice(11, 16)
+  } else {
+    time.value = ''
+  }
+  remind.value = props.alertOffset ?? NO_REMINDER
+  repeat.value = choiceFor(
+    props.item.recurrenceRules,
+    props.item.repeatFrom,
+    date.value || todayDate()
+  )
+  custom.value = customFrom(
+    props.item.recurrenceRules,
+    props.item.repeatFrom,
+    date.value || todayDate()
+  )
 }
-remind.value = props.alertOffset ?? NO_REMINDER
-repeat.value = choiceFor(
-  props.item.recurrenceRules,
-  props.item.repeatFrom,
-  date.value || todayDate()
+
+fromTask()
+
+// Each change saves once you pause, like the note
+watch(
+  [date, time, remind, repeat, custom],
+  () => {
+    clearTimeout(saveTimer)
+    saveTimer = setTimeout(save, SAVE_DELAY_MS)
+  },
+  { deep: true }
 )
-custom.value = customFrom(
-  props.item.recurrenceRules,
-  props.item.repeatFrom,
-  date.value || todayDate()
+
+// A change made elsewhere shows, unless you're in the middle of your own
+watch(
+  () => [
+    props.item.due,
+    props.item.showWithoutTime,
+    props.item.recurrenceRules,
+    props.item.repeatFrom,
+    props.alertOffset,
+  ],
+  () => {
+    const editing = fields.value?.contains(document.activeElement) ?? false
+    if (saveTimer === undefined && !editing) {
+      fromTask()
+    }
+  },
+  { deep: true }
 )
+
+onBeforeUnmount(() => {
+  if (saveTimer !== undefined) {
+    save()
+  }
+})
+
+function focus(): void {
+  dateInput.value?.focus()
+}
+
+defineExpose({ focus })
 
 // A reminder is an offset from the due date: from its time, or, without
 // one, a time of day. One set before stays on offer, described as it is.
@@ -241,7 +292,18 @@ function chosenRepeat(dueDate: string): {
   }
 }
 
+// A date input reports a year as it's typed: 0002 before 2026
+function wholeDate(value: string): boolean {
+  const year = Number(value.slice(0, 4))
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) && year >= 1900 && year <= 2999
+}
+
 function save(): void {
+  clearTimeout(saveTimer)
+  saveTimer = undefined
+  if (!wholeDate(date.value)) {
+    return
+  }
   const repeatChanges = chosenRepeat(date.value)
   if (time.value) {
     emit('save', {
@@ -262,7 +324,13 @@ function save(): void {
 
 // Without a due date there's nothing for a reminder or a repeat to be
 // relative to
-function remove(): void {
+function clearDate(): void {
+  date.value = ''
+  time.value = ''
+  remind.value = NO_REMINDER
+  repeat.value = 'never'
+  clearTimeout(saveTimer)
+  saveTimer = undefined
   emit('save', {
     due: null,
     showWithoutTime: false,
@@ -270,12 +338,16 @@ function remove(): void {
     recurrenceRules: null,
     repeatFrom: 'due',
   })
+  // The button goes with the date, so the cursor goes back to the date
+  void nextTick(focus)
 }
 </script>
 
 <template>
-  <div data-testid="task-schedule-form">
-    <form class="space-y-4" @submit.prevent="save">
+  <div ref="fields" data-testid="task-schedule-form" class="space-y-4">
+    <!-- The fields put their classes on the control, so the wrappers size
+         them in the row -->
+    <div class="grid grid-cols-2 gap-3">
       <FormInput
         :id="`${idPrefix}-date`"
         v-model="dateField"
@@ -283,27 +355,26 @@ function remove(): void {
         type="date"
         min="1900-01-01"
         max="2999-12-31"
-        required
       />
-      <div>
-        <FormInput
-          :id="`${idPrefix}-time`"
-          v-model="time"
-          label="Time"
-          type="time"
-          :aria-describedby="`${idPrefix}-time-hint`"
-        />
-        <p :id="`${idPrefix}-time-hint`" class="text-ink-muted mt-1 text-sm">
-          Optional. Leave it empty for any time that day.
-        </p>
-      </div>
+      <FormInput
+        v-if="date"
+        :id="`${idPrefix}-time`"
+        v-model="time"
+        label="Time"
+        type="time"
+        :aria-describedby="`${idPrefix}-time-hint`"
+      />
+    </div>
+    <template v-if="date">
+      <p :id="`${idPrefix}-time-hint`" class="text-ink-muted -mt-2 text-sm">
+        The time is optional: without one, it's any time that day.
+      </p>
       <div>
         <FormSelect
           :id="`${idPrefix}-remind`"
           v-model="remind"
           label="Remind me"
           :options="remindOptions"
-          :disabled="!date"
           :aria-describedby="`${idPrefix}-remind-hint`"
         />
         <!-- Always there: a live region announces changes only once it exists -->
@@ -385,21 +456,7 @@ function remove(): void {
           </div>
         </div>
       </fieldset>
-      <FormActions
-        :disabled="!date"
-        submit-testid="save-due-button"
-        @cancel="emit('cancel')"
-      >
-        <template v-if="item.due" #start>
-          <TextButton
-            variant="danger"
-            aria-label="Remove due date"
-            @click="remove"
-          >
-            Remove
-          </TextButton>
-        </template>
-      </FormActions>
-    </form>
+      <TextButton variant="secondary" @click="clearDate">Clear date</TextButton>
+    </template>
   </div>
 </template>

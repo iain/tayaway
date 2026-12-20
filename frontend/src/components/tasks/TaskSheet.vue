@@ -1,13 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import {
-  ArrowPathIcon,
-  BellIcon,
-  CalendarIcon,
-  ChevronLeftIcon,
-  UserIcon,
-  XMarkIcon,
-} from '@heroicons/vue/20/solid'
+import { ChevronLeftIcon, UserIcon, XMarkIcon } from '@heroicons/vue/20/solid'
 import IconButton from '@/components/common/IconButton.vue'
 import TextButton from '@/components/common/TextButton.vue'
 import TaskScheduleForm, { type DueChanges } from './TaskScheduleForm.vue'
@@ -15,17 +8,13 @@ import TaskAssigneeChooser from './TaskAssigneeChooser.vue'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useTaskItemsStore } from '@/stores'
 import { useTaskAlertsStore } from '@/stores/taskAlerts'
-import { useWorkspaceStore } from '@/stores/workspace'
 import { useAuthStore } from '@/stores/auth'
 import { useNotificationsStore } from '@/stores/notifications'
 import { useUndoDelete } from '@/composables/useUndoDelete'
 import { useLocale } from '@/composables/useLocale'
-import { useMinuteTicker } from '@/composables/useMinuteTicker'
-import { deviceTimezone } from '@/utils/timezone'
 import { getMemberName } from '@/utils/member'
 import { TEXT_LIMITS } from '@/constants/limits'
-import { dueLabel } from './taskDue'
-import { repeatSummary, sameRule } from './taskRepeat'
+import { sameRule } from './taskRepeat'
 import { taskItemMeta } from './taskItemMeta'
 import type { PoolTaskItem } from '@/types/pool'
 
@@ -49,12 +38,10 @@ const NOTE_SAVE_DELAY_MS = 800
 const pool = useObjectPoolStore()
 const taskItemsStore = useTaskItemsStore()
 const taskAlertsStore = useTaskAlertsStore()
-const workspaceStore = useWorkspaceStore()
 const authStore = useAuthStore()
 const notifications = useNotificationsStore()
 const { undoableDelete } = useUndoDelete()
 const { locale } = useLocale()
-const { now } = useMinuteTicker()
 
 const item = computed(() => pool.get('taskItem', props.itemId))
 const taskList = computed(() => {
@@ -74,7 +61,7 @@ let savedTitle = title.value
 const note = ref(item.value?.description ?? '')
 // Like savedTitle, for the note
 let savedNote = note.value
-const scheduleOpen = ref(props.section === 'schedule')
+const scheduleFields = ref<InstanceType<typeof TaskScheduleForm> | null>(null)
 const assigneeOpen = ref(props.section === 'assignee')
 let deletingHere = false
 let noteTimer: ReturnType<typeof setTimeout> | undefined
@@ -116,32 +103,9 @@ watch(item, (current) => {
 
 const noteFocused = ref(false)
 
-const timeZone = computed(
-  () => workspaceStore.currentWorkspace?.timezone ?? deviceTimezone()
-)
-
 const alertOffset = computed(
   () => taskAlertsStore.alertFor(props.itemId)?.trigger.offset ?? null
 )
-
-const scheduleSummary = computed(() => {
-  const current = item.value
-  if (current?.due) {
-    const task = { ...current, due: current.due }
-    return dueLabel(task, timeZone.value, now.value, locale.value).text
-  } else {
-    return 'No date'
-  }
-})
-
-const repeats = computed(() => {
-  const rule = item.value?.recurrenceRules?.[0]
-  if (rule) {
-    return repeatSummary(rule, item.value?.repeatFrom ?? null)
-  } else {
-    return null
-  }
-})
 
 const assigneeName = computed(() => {
   const userId = item.value?.assigneeUserId
@@ -222,7 +186,6 @@ async function saveSchedule(changes: DueChanges): Promise<void> {
   if (!current) {
     return
   }
-  scheduleOpen.value = false
   // Only what changed, so a partner's change to the rest stays
   const itemChanges: Parameters<typeof taskItemsStore.updateItem>[2] = {}
   if (
@@ -241,12 +204,14 @@ async function saveSchedule(changes: DueChanges): Promise<void> {
     if (Object.keys(itemChanges).length > 0) {
       await taskItemsStore.updateItem(listId(), props.itemId, itemChanges)
     }
-    await taskAlertsStore.setAlert(
-      taskList.value!.workspaceId,
-      listId(),
-      props.itemId,
-      changes.alertOffset
-    )
+    if (changes.alertOffset !== alertOffset.value) {
+      await taskAlertsStore.setAlert(
+        taskList.value!.workspaceId,
+        listId(),
+        props.itemId,
+        changes.alertOffset
+      )
+    }
   } catch {
     // error shown via store
   }
@@ -284,7 +249,9 @@ function remove(): void {
 // Typing on a wide screen; on a phone, reading first, without the keyboard
 onMounted(async () => {
   await nextTick()
-  if (window.matchMedia?.('(min-width: 1024px)').matches) {
+  if (props.section === 'schedule') {
+    scheduleFields.value?.focus()
+  } else if (window.matchMedia?.('(min-width: 1024px)').matches) {
     titleInput.value?.focus()
   } else {
     sheet.value?.focus()
@@ -326,8 +293,8 @@ onBeforeUnmount(() => {
     </header>
 
     <div class="flex-1 space-y-6 px-4 py-5">
-      <div class="flex items-start gap-3">
-        <label class="-m-1 mt-0.5 shrink-0 cursor-pointer p-1">
+      <div class="flex items-center gap-3">
+        <label class="-m-1 shrink-0 cursor-pointer p-1">
           <input
             type="checkbox"
             data-testid="task-sheet-done"
@@ -346,7 +313,7 @@ onBeforeUnmount(() => {
             type="text"
             data-testid="task-sheet-title"
             :maxlength="TEXT_LIMITS.shortText"
-            class="text-ink focus:outline-focus -mx-1 w-full rounded px-1 text-lg font-semibold focus:outline-2"
+            class="text-ink hover:outline-line focus:outline-focus -mx-1 w-full rounded px-1 text-lg font-semibold hover:outline-1 focus:outline-2"
             :class="{ 'text-ink-muted line-through': item.completedAt }"
             @keydown.enter.prevent="saveTitle"
             @blur="saveTitle"
@@ -355,15 +322,17 @@ onBeforeUnmount(() => {
       </div>
 
       <div>
-        <label :for="noteId" class="text-label text-ink block">Note</label>
+        <label :for="noteId" class="text-eyebrow text-ink-faint block"
+          >Note</label
+        >
         <textarea
           :id="noteId"
           v-model="note"
           data-testid="task-sheet-note"
-          rows="3"
+          rows="2"
           :maxlength="TEXT_LIMITS.longText"
           placeholder="Add a note"
-          class="bg-surface-sunken text-ink outline-line placeholder:text-ink-placeholder focus:outline-focus mt-2 block [field-sizing:content] min-h-24 w-full resize-none rounded-md px-3 py-2 text-base outline-1 -outline-offset-1 focus:outline-2 focus:outline-offset-2"
+          class="bg-surface-sunken text-ink outline-line placeholder:text-ink-placeholder focus:outline-focus mt-2 block [field-sizing:content] min-h-16 w-full resize-none rounded-md px-3 py-2 text-base outline-1 -outline-offset-1 focus:outline-2 focus:outline-offset-2"
           @input="noteChanged"
           @focus="noteFocused = true"
           @blur="leaveNote"
@@ -382,42 +351,18 @@ onBeforeUnmount(() => {
       </div>
 
       <div>
-        <h3 class="text-label text-ink">Schedule</h3>
+        <h3 class="text-eyebrow text-ink-faint">Schedule</h3>
         <TaskScheduleForm
-          v-if="scheduleOpen"
-          class="mt-2"
+          ref="scheduleFields"
+          class="mt-3"
           :item="item"
           :alert-offset="alertOffset"
           @save="saveSchedule"
-          @cancel="scheduleOpen = false"
         />
-        <button
-          v-else
-          type="button"
-          data-testid="task-sheet-schedule"
-          class="hover:bg-surface-sunken text-ink -mx-2 mt-1 flex min-h-[44px] w-[calc(100%+1rem)] items-center gap-2 rounded-md px-2 text-left text-base"
-          @click="scheduleOpen = true"
-        >
-          <CalendarIcon
-            class="text-ink-muted size-5 shrink-0"
-            aria-hidden="true"
-          />
-          <span class="min-w-0 truncate">{{ scheduleSummary }}</span>
-          <BellIcon
-            v-if="alertOffset"
-            class="text-ink-muted size-4 shrink-0"
-            aria-label="Reminder set"
-          />
-          <ArrowPathIcon
-            v-if="repeats"
-            class="text-ink-muted size-4 shrink-0"
-            :aria-label="repeats"
-          />
-        </button>
       </div>
 
       <div>
-        <h3 class="text-label text-ink">Assigned to</h3>
+        <h3 class="text-eyebrow text-ink-faint">Assigned to</h3>
         <TaskAssigneeChooser
           v-if="assigneeOpen"
           class="mt-2"
@@ -441,15 +386,11 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <footer
-      class="border-line-faint flex items-end justify-between gap-4 border-t px-4 py-4"
-    >
+    <footer class="border-line-faint space-y-3 border-t px-4 py-4">
       <ul class="text-ink-muted space-y-0.5 text-sm">
         <li v-for="line in meta" :key="line">{{ line }}</li>
       </ul>
-      <TextButton variant="danger" class="shrink-0" @click="remove"
-        >Delete</TextButton
-      >
+      <TextButton variant="danger" @click="remove">Delete task</TextButton>
     </footer>
   </section>
 </template>

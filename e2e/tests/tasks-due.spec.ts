@@ -29,6 +29,12 @@ async function openDueDialog(page: Page, row: Locator) {
   return dialog
 }
 
+// Closing the sheet saves what's still waiting to
+async function closeSheet(page: Page) {
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('task-sheet')).toBeHidden()
+}
+
 test.describe('Due dates on tasks', () => {
   let apiContext: APIRequestContext
   let sessionToken: string
@@ -70,7 +76,7 @@ test.describe('Due dates on tasks', () => {
 
     let dialog = await openDueDialog(page, row)
     await dialog.getByLabel('Date').fill(civilDate(timeZone, 1))
-    await dialog.getByRole('button', { name: 'Save' }).click()
+    await closeSheet(page)
     await expect(row.getByTestId('task-item-due')).toHaveText('Tomorrow')
 
     // It's saved, not just shown
@@ -81,13 +87,14 @@ test.describe('Due dates on tasks', () => {
 
     dialog = await openDueDialog(page, row)
     await dialog.getByLabel('Time').fill('09:30')
-    await dialog.getByRole('button', { name: 'Save' }).click()
+    await closeSheet(page)
     await expect(row.getByTestId('task-item-due')).toHaveText(
       /^Tomorrow, 0?9:30/
     )
 
     dialog = await openDueDialog(page, row)
-    await dialog.getByRole('button', { name: 'Remove due date' }).click()
+    await dialog.getByRole('button', { name: 'Clear date' }).click()
+    await closeSheet(page)
     await expect(row.getByTestId('task-item-due')).toHaveCount(0)
   })
 
@@ -140,7 +147,10 @@ test.describe('Due dates on tasks', () => {
     await expect(row).toHaveAttribute('data-highlighted', 'true')
 
     let dialog = await openDueDialog(page, row)
-    await dialog.getByRole('button', { name: 'Cancel' }).focus()
+    await page
+      .getByTestId('task-sheet')
+      .getByRole('button', { name: 'Close' })
+      .focus()
     await page.keyboard.press('Backspace')
     await expect(row).toBeVisible()
 
