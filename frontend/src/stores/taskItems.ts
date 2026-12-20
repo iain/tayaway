@@ -168,7 +168,8 @@ export const useTaskItemsStore = defineStore('taskItems', () => {
       await commandQueue.enqueue(
         'POST',
         `/task-lists/${taskListId}/clear-completed`,
-        {},
+        // Only what the user saw: not a partner's, hidden by a filter
+        { ids: completedItemIds },
         { kind: 'destroy', removed: saved }
       )
     } catch (e) {

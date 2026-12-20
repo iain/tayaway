@@ -13,6 +13,7 @@ import {
 } from '@/stores'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useTaskAlertsStore } from '@/stores/taskAlerts'
+import { useAuthStore } from '@/stores/auth'
 import { useUndoDelete } from '@/composables/useUndoDelete'
 import { useMediaQuery } from '@/composables/useMediaQuery'
 import { useMinuteTicker } from '@/composables/useMinuteTicker'
@@ -27,8 +28,8 @@ import type { PoolTaskList, PoolTaskItem } from '@/types/pool'
 const props = defineProps<{
   taskList: PoolTaskList
   highlightedItemId?: string | null
-  /** Show only this person's tasks; what's added is theirs too. */
-  assignedTo?: string | null
+  /** Show only your tasks; what you add is yours too. */
+  assignedToMe?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -38,6 +39,7 @@ const emit = defineEmits<{
 const taskListsStore = useTaskListsStore()
 const taskItemsStore = useTaskItemsStore()
 const taskAlertsStore = useTaskAlertsStore()
+const authStore = useAuthStore()
 const pool = useObjectPoolStore()
 const { undoableDelete } = useUndoDelete()
 const { now } = useMinuteTicker()
@@ -112,7 +114,7 @@ watchEffect(() => {
         (item) =>
           item.taskListId === props.taskList.id &&
           !clearedIds.value.has(item.id) &&
-          (!props.assignedTo || item.assigneeUserId === props.assignedTo)
+          isShown(item)
       ),
     now.value,
     heldIds.value
@@ -300,9 +302,9 @@ async function handleItemDragAdd(event: SortableEvent) {
 }
 
 function addItem(content: string) {
-  if (props.assignedTo) {
+  if (props.assignedToMe) {
     return taskItemsStore.addItem(props.taskList.id, content, {
-      assigneeUserId: props.assignedTo,
+      assigneeUserId: authStore.currentUserId,
     })
   } else {
     return taskItemsStore.addItem(props.taskList.id, content)
@@ -391,12 +393,14 @@ async function handleAssign(
   item: PoolTaskItem,
   userId: string | null
 ): Promise<void> {
-  try {
-    await taskItemsStore.updateItem(props.taskList.id, item.id, {
-      assigneeUserId: userId,
-    })
-  } catch {
-    // error shown via store
+  if (userId !== item.assigneeUserId) {
+    try {
+      await taskItemsStore.updateItem(props.taskList.id, item.id, {
+        assigneeUserId: userId,
+      })
+    } catch {
+      // error shown via store
+    }
   }
 }
 
@@ -424,15 +428,23 @@ async function handleSetDue(
   }
 }
 
+function isShown(item: PoolTaskItem | undefined): boolean {
+  if (props.assignedToMe) {
+    return item?.assigneeUserId === authStore.currentUserId
+  } else {
+    return true
+  }
+}
+
 async function handleClearCompleted(): Promise<void> {
   // Merge pool-derived completed IDs with locally-tracked ones. The local set
   // covers the race where an in-flight addItem response clears the pending
   // completedAt update before the click handler runs, leaving completedItems empty.
   // Held items (mid-sink, still shown as active) are excluded so clearing never
-  // scoops one out of the middle of the list.
+  // scoops one out of the middle of the list, and so are tasks a filter hides.
   const poolIds = completedItems.value.map((i) => i.id)
   const allIds = [...new Set([...poolIds, ...localCompletedIds.value])].filter(
-    (id) => !heldIds.value.has(id)
+    (id) => !heldIds.value.has(id) && isShown(pool.get('taskItem', id))
   )
   for (const id of allIds) {
     localCompletedIds.value.delete(id)
@@ -586,7 +598,9 @@ defineExpose({
              The wrapper gives the sink FLIP a stable element to measure rows in. -->
         <div ref="listWrap">
           <p
-            v-if="assignedTo && items.length === 0 && historyItems.length === 0"
+            v-if="
+              assignedToMe && items.length === 0 && historyItems.length === 0
+            "
             data-testid="none-assigned"
             class="text-ink-muted py-2 text-sm"
           >

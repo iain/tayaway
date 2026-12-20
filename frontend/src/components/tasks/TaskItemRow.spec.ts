@@ -342,6 +342,16 @@ describe('TaskItemRow', () => {
       )
     })
 
+    it('shows no one on a task saved by an older version, without the field', () => {
+      const wrapper = mountRow(
+        mkItem({ assigneeUserId: undefined as unknown as null })
+      )
+
+      expect(wrapper.find('[data-testid="task-item-assignee"]').exists()).toBe(
+        false
+      )
+    })
+
     it("shows who it's assigned to, and you as You", () => {
       const theirs = mountRow(mkItem({ assigneeUserId: 'user-2' }))
       const yours = mountRow(mkItem({ assigneeUserId: 'user-1' }))

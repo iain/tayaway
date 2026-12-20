@@ -173,10 +173,13 @@ class App
         end
       end
 
-      # POST /api/task-lists/:id/clear-completed - Delete all completed items
+      # POST /api/task-lists/:id/clear-completed - Delete the completed items
+      # whose ids are given; all of them when none are (older clients)
       r.on "clear-completed" do
         r.post do
-          result = TaskLists::ClearCompleted.call(task_list_id: task_list.id, membership: current_membership)
+          ids = r.params["ids"]
+          ids = nil unless ids.is_a?(Array)
+          result = TaskLists::ClearCompleted.call(task_list_id: task_list.id, membership: current_membership, ids: ids)
           handle_result(result)
         end
       end

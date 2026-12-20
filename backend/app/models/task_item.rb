@@ -56,8 +56,8 @@ class TaskItem < Data.define(
         position: row[:position].to_f,
         due: row[:due]&.strftime(LOCAL_DATE_TIME),
         show_without_time: row[:show_without_time],
-        assignee_user_id: row[:assignee_user_id] ? UUID.new(row[:assignee_user_id]) : nil,
-        completed_by_user_id: row[:completed_by_user_id] ? UUID.new(row[:completed_by_user_id]) : nil,
+        assignee_user_id: row[:assignee_user_id]&.then { UUID.new(it) },
+        completed_by_user_id: row[:completed_by_user_id]&.then { UUID.new(it) },
         created_at: row[:created_at],
         updated_at: row[:updated_at]
       )

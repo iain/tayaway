@@ -277,6 +277,48 @@ RSpec.describe SyncOverwrites do
       expect(Notifications::Dispatch).not_to have_received(:call)
     end
 
+    describe "on a task's people" do
+      let(:item) { TestFactories.task_item(task_list: list, user: me) }
+
+      def set_item(by, seen, changes)
+        mutate(by, "taskItem", item[:id], seen) { DB[:task_items].where(id: item[:id]).update(changes) }
+      end
+
+      it "names the assignee they chose, not their id" do
+        set_item(workspace_author, { assigneeUserId: nil }, assignee_user_id: user_scope_author[:id])
+        set_item(me, { assigneeUserId: nil }, assignee_user_id: me[:id])
+
+        expect(Notifications::Dispatch).to have_received(:call).once.with(
+          hash_including(data: hash_including(field_label: "assignee", your_value: "User scope author"))
+        )
+      end
+
+      it "says nobody for an assignee they removed" do
+        DB[:task_items].where(id: item[:id]).update(assignee_user_id: me[:id])
+        set_item(workspace_author, { assigneeUserId: me[:id] }, assignee_user_id: nil)
+        set_item(me, { assigneeUserId: me[:id] }, assignee_user_id: user_scope_author[:id])
+
+        expect(Notifications::Dispatch).to have_received(:call).once.with(
+          hash_including(data: hash_including(field_label: "assignee", your_value: "nobody"))
+        )
+      end
+
+      it "tells about a contested completion once, not again for who completed it" do
+        done = Time.now
+        set_item(workspace_author, { completedAt: nil, completedByUserId: nil },
+                 completed_at: done, completed_by_user_id: workspace_author[:id]
+        )
+        set_item(me, { completedAt: nil, completedByUserId: nil },
+                 completed_at: done + 1, completed_by_user_id: me[:id]
+        )
+
+        expect(Notifications::Dispatch).to have_received(:call).once
+        expect(Notifications::Dispatch).to have_received(:call).with(
+          hash_including(data: hash_including(field_label: "completed at"))
+        )
+      end
+    end
+
     it "finds the author of this type's field only" do
       DB[:sync_field_authors].insert(object_type: "event", object_id: list[:id], field: "name",
                                      user_id: workspace_author[:id], value_digest: Digest::SHA256.hexdigest(JSON.dump("Groceries"))

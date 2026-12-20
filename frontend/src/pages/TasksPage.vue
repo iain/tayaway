@@ -44,17 +44,11 @@ const route = useRoute()
 const router = useRouter()
 
 // "Assigned to me" lives in the URL, so it survives a reload and Back
-const assignedTo = computed(() => {
-  if (route.query.assigned === 'me') {
-    return authStore.currentUserId
-  } else {
-    return null
-  }
-})
+const assignedToMe = computed(() => route.query.assigned === 'me')
 
 function toggleAssignedToMe(): void {
   const query = { ...route.query }
-  if (assignedTo.value) {
+  if (assignedToMe.value) {
     delete query.assigned
   } else {
     query.assigned = 'me'
@@ -116,15 +110,24 @@ function setCardRef(id: string, el: unknown): void {
 const { isListCollapsed } = useTaskListPrefs()
 const { now } = useMinuteTicker()
 
+function isShown(item: PoolTaskItem): boolean {
+  if (assignedToMe.value) {
+    return item.assigneeUserId === authStore.currentUserId
+  } else {
+    return true
+  }
+}
+
 const allItems = computed(() => {
   const byList = new Map<string, PoolTaskItem[]>()
   for (const item of pool.getAll('taskItem')) {
-    if (assignedTo.value && item.assigneeUserId !== assignedTo.value) continue
-    const items = byList.get(item.taskListId)
-    if (items) {
-      items.push(item)
-    } else {
-      byList.set(item.taskListId, [item])
+    if (isShown(item)) {
+      const items = byList.get(item.taskListId)
+      if (items) {
+        items.push(item)
+      } else {
+        byList.set(item.taskListId, [item])
+      }
     }
   }
   const result: PoolTaskItem[] = []
@@ -302,11 +305,11 @@ const collectionReady = useCollectionReady('taskList')
     <div v-if="taskListsLocal.length > 0" class="mb-4">
       <button
         type="button"
-        :aria-pressed="assignedTo !== null"
+        :aria-pressed="assignedToMe"
         data-testid="assigned-to-me-toggle"
         class="flex min-h-[44px] items-center gap-1.5 rounded-full px-3 text-sm font-medium outline-1 -outline-offset-1"
         :class="
-          assignedTo
+          assignedToMe
             ? 'bg-primary text-primary-ink outline-transparent'
             : 'text-ink outline-line hover:bg-surface-sunken'
         "
@@ -392,7 +395,7 @@ const collectionReady = useCollectionReady('taskList')
         :ref="(el) => setCardRef(taskList.id, el)"
         :task-list="taskList"
         :highlighted-item-id="highlightedItemId"
-        :assigned-to="assignedTo"
+        :assigned-to-me="assignedToMe"
         @highlight="highlightedItemId = $event"
       />
     </VueDraggable>

@@ -15,6 +15,12 @@ module SyncOverwrites
   # evilution:equivalent: Seen is only built with keywords, so the order of its members doesn't matter
   Seen = Data.define(:entry, :id, :workspace_id, :values, :before)
 
+  # A field that changes with another, whose notice already tells it
+  FOLLOWS = { "completedByUserId" => "completedAt" }.freeze
+
+  # A field holding a user, as `assigneeUserId`: shown as who, not an id
+  USER_FIELD = /UserId\z/
+
   # The column that says which workspace a row is in
   WORKSPACE_COLUMN = Hash.new(:workspace_id).merge("workspace" => :id)
 
@@ -103,7 +109,7 @@ module SyncOverwrites
         # evilution:equivalent: both sides are booleans without side effects, and serialized values of one field share a class
         !seen?(prior, value) && after[field.to_sym] != prior
       end
-      replaced.keys
+      replaced.keys.reject { |field| replaced.key?(FOLLOWS[field]) }
     end
 
     # Who set the field's value before this mutation, if it is someone else
@@ -175,6 +181,16 @@ module SyncOverwrites
       pool.to_a.find { |slot| slot[:id] == object_id }
     end
 
+    def shown_value(field, value)
+      if !USER_FIELD.match?(field)
+        value.to_s
+      elsif value.nil?
+        "nobody"
+      else
+        DB[:users].where(id: value).get(:name) || "Someone"
+      end
+    end
+
     def notify(seen, author, user, field)
       Notifications::Dispatch.call(
         kind: :change_overwritten,
@@ -182,9 +198,9 @@ module SyncOverwrites
         workspace_id: seen.workspace_id,
         data: {
           object_label: seen.before[:name] || seen.entry.client_type,
-          field_label: field.gsub(/([A-Z])/, ' \1').downcase,
+          field_label: field.sub(USER_FIELD, "").gsub(/([A-Z])/, ' \1').downcase,
           # evilution:equivalent: a replaced field is one the object has
-          your_value: seen.before[field.to_sym].to_s,
+          your_value: shown_value(field, seen.before[field.to_sym]),
           by_name: user.name || "Someone",
           href: APP_CONFIG.frontend_url.to_s
         }

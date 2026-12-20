@@ -65,8 +65,9 @@ const due = computed(() => {
 })
 
 const assignee = computed(() => {
+  // A copy saved by an older version has no assigneeUserId at all
   const userId = props.item.assigneeUserId
-  if (userId === null) {
+  if (!userId) {
     return null
   } else if (userId === authStore.currentUserId) {
     return 'You'

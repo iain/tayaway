@@ -240,5 +240,18 @@ RSpec.describe "Task lists endpoints" do
       expect(DB[:task_items].where(id: item[:id]).count).to eq(0)
       expect(DB[:task_items].where(task_list_id: list[:id]).count).to eq(1)
     end
+
+    it "clears only the completed items whose ids it was given" do
+      list = TestFactories.task_list(workspace: workspace, user: user)
+      shown = TestFactories.task_item(task_list: list, user: user, completed_at: Time.now)
+      hidden = TestFactories.task_item(task_list: list, user: user, completed_at: Time.now)
+
+      post "/api/task-lists/#{list[:id]}/clear-completed",
+           { ids: [shown[:id]] }.to_json,
+           auth_headers.merge("CONTENT_TYPE" => "application/json")
+
+      expect(last_response.status).to eq(200)
+      expect(DB[:task_items].where(id: [shown[:id], hidden[:id]]).select_map(:id)).to eq([hidden[:id]])
+    end
   end
 end

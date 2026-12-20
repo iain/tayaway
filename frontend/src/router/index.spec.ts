@@ -73,6 +73,15 @@ describe('pendingUpdateGuard', () => {
     expect(pendingUpdateGuard(to)).toBe(false)
     expect(applyPendingUpdate).toHaveBeenCalledExactlyOnceWith('/events/42')
   })
+
+  it('stays on the page when only the query changes, as a filter does', () => {
+    vi.mocked(hasPendingUpdate).mockReturnValue(true)
+
+    const to = router.resolve('/tasks?assigned=me')
+    const from = router.resolve('/tasks')
+    expect(pendingUpdateGuard(to, from)).toBeUndefined()
+    expect(applyPendingUpdate).not.toHaveBeenCalled()
+  })
 })
 
 describe('chunk reload guard', () => {

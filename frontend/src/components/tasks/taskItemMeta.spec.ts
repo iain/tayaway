@@ -63,4 +63,16 @@ describe('taskItemMeta', () => {
       /^Completed by Alex, .*Jul/
     )
   })
+
+  it("leaves out who completed it once they're gone", () => {
+    const pool = useObjectPoolStore()
+    const done = item({
+      completedAt: '2026-07-11T14:05:00.000Z',
+      completedByUserId: 'user-gone',
+    })
+    pool.set(done, { scope: Scope.workspace('test') })
+
+    expect(taskItemMeta(done, pool, 'en')[2]).toMatch(/^Completed .*Jul/)
+    expect(taskItemMeta(done, pool, 'en')[2]).not.toContain('Unknown')
+  })
 })

@@ -573,7 +573,7 @@ describe('taskItems store', () => {
       expect(enqueueMock).toHaveBeenCalledWith(
         'POST',
         '/task-lists/list-1/clear-completed',
-        {},
+        { ids: ['item-1'] },
         {
           kind: 'destroy',
           removed: [
