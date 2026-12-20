@@ -25,7 +25,7 @@ A real-time collaborative event planning app. Create events, propose date ranges
 
 | Layer     | Technologies                                         |
 | --------- | ---------------------------------------------------- |
-| Frontend  | Vue 3.5, TypeScript 6, Vite 8, Tailwind CSS 4, Pinia 3 |
+| Frontend  | Vue 3.5, TypeScript 6, Vite 8, Tailwind CSS 4, Pinia 4 |
 | Backend   | Ruby 4, Roda 3, Sequel 5                             |
 | Database  | PostgreSQL 18 (LISTEN/NOTIFY for real-time)          |
 | WebSocket | roda-websockets, Falcon                              |

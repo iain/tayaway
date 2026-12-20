@@ -29,19 +29,25 @@ ENV USE_LIBSODIUM=1
 # GOTOOLCHAIN=auto builds with the base image's Go. Bumping the base tag
 # (Dependabot tracks it) is what picks up stdlib security fixes.
 #
-# wal-g's own go.mod still carries three dependency versions with fixable CVEs,
-# so there is no upstream release to wait for — patch them before the vendor
-# step. Re-derive this list against each new wal-g tag rather than carrying it
-# forward: 3.0.9 already shipped past most of what 3.0.8 needed patched here,
-# and a pin left below what upstream ships is a silent downgrade.
+# Stay on 3.0.9 until a stable release follows 3.0.11: 3.0.10's backup-mark can
+# change which backup LATEST selects, and 3.0.11, which fixes it, is a
+# prerelease. Until then, patch the dependency versions with fixable CVEs in
+# 3.0.9's go.mod before the vendor step. Re-derive this list against each new
+# wal-g tag rather than carrying it forward: 3.0.9 already shipped past most of
+# what 3.0.8 needed patched here, and a pin left below what upstream ships is a
+# silent downgrade.
 #
 # Not patched, because upstream lists no fix: x/crypto's unmaintained openpgp
 # package (GO-2026-5932) and the aws-sdk-go v1 S3 crypto client
 # (GO-2022-0635/0646).
 RUN go get \
-      golang.org/x/crypto@v0.56.0 \
-      golang.org/x/mod@v0.40.0 \
-      google.golang.org/grpc@v1.83.1 \
+      golang.org/x/crypto@v0.60.0 \
+      golang.org/x/mod@v0.42.0 \
+      golang.org/x/net@v0.64.0 \
+      google.golang.org/grpc@v1.83.2 \
+      github.com/go-jose/go-jose/v4@v4.1.6 \
+      github.com/klauspost/compress@v1.20.2 \
+      go.opentelemetry.io/otel/sdk@v1.47.0 \
     && go mod tidy
 # Split the slow C builds of brotli + libsodium from the Go build so iterating
 # on the latter doesn't recompile them.
