@@ -478,6 +478,20 @@ body:has(dialog[open]) {
   overflow: hidden;
 }
 
+/* iOS draws date and time inputs as native controls with a minimum width of
+   their own, which ignores `width: 100%` and pushes a dialog into sideways
+   scrolling. Without the native look they size like any input; the value
+   then needs aligning, and an empty one would collapse without a height. */
+input:where([type='date'], [type='time']) {
+  appearance: none;
+  min-width: 0;
+  min-height: 2.25rem;
+}
+
+input:where([type='date'], [type='time'])::-webkit-date-and-time-value {
+  text-align: left;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
