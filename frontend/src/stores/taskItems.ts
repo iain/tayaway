@@ -82,6 +82,7 @@ export const useTaskItemsStore = defineStore('taskItems', () => {
     const poolChanges: Partial<PoolTaskItem> = {}
     const body: Record<string, unknown> = {}
     const creates: PoolTaskItem[] = []
+    const unseen: (keyof PoolTaskItem)[] = []
     if (changes.content !== undefined) {
       poolChanges.content = changes.content
       body.content = changes.content
@@ -92,11 +93,12 @@ export const useTaskItemsStore = defineStore('taskItems', () => {
       body.completed = true
       // A repeating task comes back as a new task; the done one keeps
       // no rule, so undoing it doesn't bring it back twice
-      if (item?.recurrenceRules && !item.completedAt) {
+      if (item?.recurrenceRules && item.due && !item.completedAt) {
         const next = nextOccurrence(item)
         creates.push(next)
         poolChanges.recurrenceRules = null
         poolChanges.repeatFrom = null
+        unseen.push('recurrenceRules', 'repeatFrom')
         body.next_id = next.id
       }
     } else if (changes.completed === false) {
@@ -142,8 +144,25 @@ export const useTaskItemsStore = defineStore('taskItems', () => {
           `/task-lists/${taskListId}/items/${itemId}`,
           body
         ),
-      { creates }
+      { creates, unseen }
     )
+  }
+
+  // Between the done task and the one after it in its list, as the server
+  // places it, so the two never share a position once one is undone
+  function positionAfter(item: PoolTaskItem): number {
+    const following = useObjectPoolStore()
+      .getAll('taskItem')
+      .filter(
+        (other) =>
+          other.taskListId === item.taskListId && other.position > item.position
+      )
+      .map((other) => other.position)
+    if (following.length > 0) {
+      return (item.position + Math.min(...following)) / 2
+    } else {
+      return item.position + 1
+    }
   }
 
   // The task a repeating one comes back as, worked out as the server will.
@@ -158,6 +177,7 @@ export const useTaskItemsStore = defineStore('taskItems', () => {
     return {
       ...item,
       id: crypto.randomUUID(),
+      position: positionAfter(item),
       completedAt: null,
       completedByUserId: null,
       due: nextDue({

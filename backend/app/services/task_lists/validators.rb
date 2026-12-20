@@ -21,6 +21,9 @@ module TaskLists
 
     # JSCalendar's LocalDateTime: a date and wall-clock time without a zone
     LOCAL_DATE_TIME = /\A(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})\z/
+    # A year typed short (0026) is a slip, and a repeat would step from it
+    # one day at a time
+    DUE_YEARS = (1900..2999)
     RULE_KEYS = %w[@type frequency interval byDay byMonthDay byMonth skip].freeze
     FREQUENCIES = %w[daily weekly monthly yearly].freeze
 
@@ -29,6 +32,8 @@ module TaskLists
 
       if !local_date_time?(due)
         Failure(ServiceError.validation("Due must be a date and time, like 2027-01-15T09:30:00"))
+      elsif !DUE_YEARS.cover?(due[0, 4].to_i)
+        Failure(ServiceError.validation("Due must be between the years #{DUE_YEARS.min} and #{DUE_YEARS.max}"))
       elsif show_without_time && !due.end_with?("T00:00:00")
         Failure(ServiceError.validation("A due date without a time must be at midnight"))
       else

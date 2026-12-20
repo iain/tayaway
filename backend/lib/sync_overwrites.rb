@@ -19,7 +19,10 @@ module SyncOverwrites
   FOLLOWS = { "completedByUserId" => "completedAt", "repeatFrom" => "recurrenceRules" }.freeze
 
   # Fields people know by another name
-  LABELS = { "recurrenceRules" => "repeat" }.freeze
+  LABELS = { "recurrenceRules" => "repeat", "repeatFrom" => "repeat" }.freeze
+
+  # What a repeat counts from, in words
+  COUNTS_FROM = { "due" => "counting from the due date", "completion" => "counting from when it’s done" }.freeze
 
   # How a repeat's frequency reads, once or every N times
   FREQUENCIES = {
@@ -195,6 +198,8 @@ module SyncOverwrites
     def shown_value(field, value)
       if field == "recurrenceRules"
         repeat_in_words(value&.first)
+      elsif field == "repeatFrom"
+        COUNTS_FROM.fetch(value, "no repeat")
       elsif !USER_FIELD.match?(field)
         value.to_s
       elsif value.nil?

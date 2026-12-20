@@ -157,6 +157,47 @@ describe('TaskListCard', () => {
     })
   })
 
+  it('leaves a saved repeat alone when only the reminder changed', async () => {
+    const taskList = makeTaskList()
+    const stored = JSON.parse(
+      '[{"@type": "RecurrenceRule", "byDay": [{"day": "tu", "@type": "NDay"}], "frequency": "weekly"}]'
+    )
+    seedPool(
+      useObjectPoolStore(),
+      taskList,
+      makeTaskItem({
+        id: 'item-1',
+        taskListId: taskList.id,
+        due: '2099-05-05T09:30:00',
+        recurrenceRules: stored,
+        repeatFrom: 'due',
+      })
+    )
+    const updateItem = vi
+      .spyOn(useTaskItemsStore(), 'updateItem')
+      .mockResolvedValue(undefined)
+    vi.spyOn(useTaskAlertsStore(), 'setAlert').mockResolvedValue(undefined)
+    wrapper = mount(TaskListCard, { props: { taskList } })
+
+    const row = wrapper.findComponent(TaskItemRow)
+    row.vm.$emit('setDue', row.props('item'), {
+      due: '2099-05-05T09:30:00',
+      showWithoutTime: false,
+      alertOffset: '-PT15M',
+      recurrenceRules: [
+        {
+          '@type': 'RecurrenceRule',
+          frequency: 'weekly',
+          byDay: [{ '@type': 'NDay', day: 'tu' }],
+        },
+      ],
+      repeatFrom: 'due',
+    })
+    await flushPromises()
+
+    expect(updateItem).not.toHaveBeenCalled()
+  })
+
   describe('assignee', () => {
     beforeEach(() => {
       useAuthStore().user = {

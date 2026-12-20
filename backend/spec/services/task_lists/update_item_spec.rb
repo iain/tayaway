@@ -275,6 +275,14 @@ RSpec.describe TaskLists::UpdateItem do
       expect(DB[:task_items].where(id: item[:id]).get(:due)).to be_nil
     end
 
+    it "refuses a year a due date can't sensibly have" do
+      ["0026-01-15T00:00:00", "1899-12-31T00:00:00", "3000-01-01T00:00:00"].each do |due|
+        result = update(due: due)
+
+        expect(result.failure&.message).to eq("Due must be between the years 1900 and 2999"), due
+      end
+    end
+
     it "sets a due date without a time" do
       result = update(due: "2027-01-15T00:00:00", show_without_time: true)
 
@@ -478,6 +486,14 @@ RSpec.describe TaskLists::UpdateItem do
       expect(result.failure.message).to eq("Repeat isn't one the app offers")
     end
 
+    it "refuses a repeat on a task that is done" do
+      DB[:task_items].where(id: item[:id]).update(completed_at: Time.now, due: "#{today.iso8601}T00:00:00")
+
+      result = update(recurrence_rules: daily, repeat_from: "due")
+
+      expect(result.failure.message).to eq("A done task doesn't repeat")
+    end
+
     context "with a repeating task" do
       before do
         membership
@@ -504,6 +520,30 @@ RSpec.describe TaskLists::UpdateItem do
         update(completed: true)
 
         expect(DB[:task_items].where(task_list_id: list[:id], completed_at: nil).count).to eq(1)
+      end
+
+      it "refuses an id that isn't one" do
+        result = update(completed: true, next_id: "abc")
+
+        expect(result.failure.message).to eq("Next id must be a UUID")
+      end
+
+      it "brings it back only once, not for a task already done" do
+        DB[:task_items].where(id: item[:id]).update(completed_at: Time.now)
+
+        update(completed: true, next_id: SecureRandom.uuid)
+
+        expect(DB[:task_items].where(task_list_id: list[:id]).count).to eq(1)
+      end
+
+      it "puts the next one just after it, before the task that followed" do
+        DB[:task_items].where(id: item[:id]).update(position: 3.0)
+        TestFactories.task_item(task_list: list, user: user, position: 4.0)
+        next_id = SecureRandom.uuid
+
+        update(completed: true, next_id: next_id)
+
+        expect(DB[:task_items].where(id: next_id).get(:position)).to eq(3.5)
       end
 
       it "refuses an id another task has" do

@@ -185,7 +185,10 @@ export function useMutation() {
    *
    * `creates` are objects the same command makes (the next occurrence of
    * a repeating task once it's done): shown, stored and rolled back with
-   * the update, as `create` does for its own.
+   * the update, as `create` does for its own. `unseen` names fields the
+   * change sets without the user having looked at them (a done repeating
+   * task drops its rule): they stay out of the Sync-Base, so replacing a
+   * partner's value there isn't reported as overwriting it.
    */
   async function update<T>(
     errorMessage: string,
@@ -193,10 +196,16 @@ export function useMutation() {
     objectId: string,
     changes: Partial<ObjectTypeMap[typeof objectType]>,
     fn: (commandQueue: CommandEnqueuer) => Promise<ApiResponse<T>>,
-    { creates = [] }: { creates?: ObjectTypeMap[ObjectType][] } = {}
+    {
+      creates = [],
+      unseen = [],
+    }: { creates?: ObjectTypeMap[ObjectType][]; unseen?: string[] } = {}
   ): Promise<MutationResult<T>> {
     const pool = useObjectPoolStore()
     const base = baseValues(pool.get(objectType, objectId), changes)
+    for (const key of unseen) {
+      delete base[key]
+    }
     const pendingId = pool.newPendingId()
     const show = once(() => {
       pool.addPending(objectType, objectId, changes, undefined, pendingId)

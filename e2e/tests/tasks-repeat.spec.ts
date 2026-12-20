@@ -127,4 +127,40 @@ test.describe('Repeating tasks', () => {
     await expect(dialog.getByLabel('Repeat')).toHaveValue('custom')
     await expect(dialog.getByLabel('Every')).toHaveValue('2')
   })
+
+  test('moving an occurrence takes the series with it', async ({ page }) => {
+    const listName = `Moved ${crypto.randomUUID()}`
+    const listId = await createTaskList(apiContext, workspaceId, listName)
+    await addTaskItem(apiContext, listId, 'Put the bins out')
+
+    await setupAuthenticatedPage(page, sessionToken)
+    await page.goto(`/tasks?workspace=${workspaceId}`)
+    const card = page.getByTestId('task-list-card').filter({ hasText: listName })
+    const rows = card
+      .getByTestId('task-item-row')
+      .filter({ hasText: 'Put the bins out' })
+    await expect(rows).toHaveCount(1, { timeout: PAGE_LOAD_TIMEOUT })
+
+    let dialog = await openDueDialog(page, rows.first())
+    await dialog.getByLabel('Date', { exact: true }).fill(civilDate(timeZone, 1))
+    await dialog.getByLabel('Repeat').selectOption('weekly')
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(dialog).toBeHidden()
+
+    // A day later this week: weekly now means that weekday
+    dialog = await openDueDialog(page, rows.first())
+    await expect(dialog.getByLabel('Repeat')).toHaveValue('weekly')
+    await dialog.getByLabel('Date', { exact: true }).fill(civilDate(timeZone, 2))
+    await expect(dialog.getByLabel('Repeat')).toHaveValue('weekly')
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(dialog).toBeHidden()
+
+    await rows.first().getByRole('checkbox').check()
+
+    const open = rows.filter({ has: page.getByRole('checkbox', { checked: false }) })
+    await expect(open).toHaveCount(1)
+    dialog = await openDueDialog(page, open)
+    await expect(dialog.getByLabel('Date', { exact: true })).toHaveValue(civilDate(timeZone, 9))
+    await expect(dialog.getByLabel('Repeat')).toHaveValue('weekly')
+  })
 })

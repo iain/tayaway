@@ -414,6 +414,60 @@ describe('taskItems store', () => {
       expect(useObjectPoolStore().getAll('taskItem')).toHaveLength(2)
     })
 
+    it('doesn’t count the rule it clears as seen, so no partner is told it was replaced', async () => {
+      repeating()
+      const store = useTaskItemsStore()
+
+      await store.updateItem('list-1', 'item-1', { completed: true })
+
+      const refs = enqueueMock.mock.lastCall![3] as OptimisticRef[]
+      const update = refs[0] as Extract<OptimisticRef, { kind: 'update' }>
+      expect(Object.keys(update.base ?? {})).not.toContain('recurrenceRules')
+      expect(Object.keys(update.base ?? {})).not.toContain('repeatFrom')
+      expect(update.overlay?.changes).toMatchObject({ recurrenceRules: null })
+    })
+
+    it('puts the next one just after it, as the server does', async () => {
+      const pool = repeating()
+      pool.importObjects(
+        [
+          makeTaskItem({ id: 'item-2', position: 1004 }),
+          makeTaskItem({ id: 'item-3', position: 1010 }),
+          makeTaskItem({
+            id: 'other-list',
+            taskListId: 'list-2',
+            position: 1001,
+          }),
+        ],
+        { scope: Scope.workspace('test') }
+      )
+      const store = useTaskItemsStore()
+
+      await store.updateItem('list-1', 'item-1', { completed: true })
+
+      const nextId = sentBody().next_id as string
+      expect(pool.get('taskItem', nextId)?.position).toBe(1002)
+    })
+
+    it('completes a task whose due date went while its repeat waits to be sent', async () => {
+      const pool = useObjectPoolStore()
+      pool.importObjects(
+        [
+          makeTaskItem({
+            due: null,
+            recurrenceRules: [DAILY],
+            repeatFrom: 'due',
+          }),
+        ],
+        { scope: Scope.workspace('test') }
+      )
+      const store = useTaskItemsStore()
+
+      await store.updateItem('list-1', 'item-1', { completed: true })
+
+      expect(sentBody()).toEqual({ completed: true })
+    })
+
     it('takes the next one away again when refused', async () => {
       const pool = repeating()
       const store = useTaskItemsStore()

@@ -334,6 +334,17 @@ RSpec.describe SyncOverwrites do
         )
       end
 
+      it "says what to count from when only that was replaced" do
+        daily = Sequel.pg_jsonb([{ "@type" => "RecurrenceRule", "frequency" => "daily" }])
+        DB[:task_items].where(id: item[:id]).update(recurrence_rules: daily, repeat_from: "due")
+        set_item(workspace_author, { repeatFrom: "due" }, repeat_from: "completion")
+        set_item(me, { repeatFrom: "due" }, repeat_from: "due")
+
+        expect(Notifications::Dispatch).to have_received(:call).once.with(
+          hash_including(data: hash_including(field_label: "repeat", your_value: "counting from when it’s done"))
+        )
+      end
+
       it "says no repeat for one they stopped" do
         weekly = Sequel.pg_jsonb([{ "@type" => "RecurrenceRule", "frequency" => "weekly", "interval" => 2 }])
         DB[:task_items].where(id: item[:id]).update(recurrence_rules: weekly, repeat_from: "completion")

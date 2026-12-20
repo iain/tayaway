@@ -20,7 +20,7 @@ module TaskLists
           task_list_id: done.task_list_id.to_s,
           user_id: done.user_id&.to_s,
           content: done.content,
-          position: done.position,
+          position: position_after(done),
           due: Recurrence.next_due(due: done.due, rule: done.recurrence_rules.first, repeat_from: done.repeat_from,
                                    completed_on: today, today: today
           ),
@@ -33,6 +33,22 @@ module TaskLists
         )
         DB[:task_alerts].where(task_item_id: done.id.to_s).update(task_item_id: id)
         id
+      end
+
+      private
+
+      # Where the done task was: between it and the task after it, so the
+      # two never share a position once the done one is undone
+      def position_after(done)
+        following = DB[:task_items]
+                    .where(task_list_id: done.task_list_id.to_s)
+                    .where { position > done.position }
+                    .min(:position)
+        if following
+          (done.position + following) / 2
+        else
+          done.position + 1.0
+        end
       end
     end
   end

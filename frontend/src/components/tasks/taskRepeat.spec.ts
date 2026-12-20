@@ -5,10 +5,13 @@ import {
   choiceFor,
   customFrom,
   customRule,
+  followDate,
   nextDue,
   presetRule,
   repeatChoices,
   repeatSummary,
+  sameRule,
+  seriesDay,
 } from './taskRepeat'
 
 interface RecurrenceCase {
@@ -286,5 +289,95 @@ describe('repeatSummary', () => {
         'completion'
       )
     ).toBe('Repeats monthly, counting from when it’s done')
+  })
+})
+
+describe('a series on a day the month lacks', () => {
+  const monthly31: RecurrenceRule[] = [
+    {
+      '@type': 'RecurrenceRule',
+      frequency: 'monthly',
+      byMonthDay: [31],
+      skip: 'backward',
+    },
+  ]
+  const yearly29Feb: RecurrenceRule[] = [
+    {
+      '@type': 'RecurrenceRule',
+      frequency: 'yearly',
+      byMonth: ['2'],
+      byMonthDay: [29],
+      skip: 'backward',
+    },
+  ]
+
+  it('keeps the series’ own day on the occurrence that fell back', () => {
+    expect(seriesDay(monthly31, '2027-02-28')).toBe(31)
+    expect(seriesDay(yearly29Feb, '2027-02-28')).toBe(29)
+  })
+
+  it('takes the due date’s day once the date is moved off the series', () => {
+    expect(seriesDay(monthly31, '2027-02-27')).toBe(27)
+    expect(seriesDay(yearly29Feb, '2027-03-01')).toBe(1)
+    expect(seriesDay(null, '2027-02-28')).toBe(28)
+  })
+
+  it('shows and keeps the preset it was', () => {
+    expect(choiceFor(monthly31, 'due', '2027-02-28')).toBe('monthly')
+    expect(choiceFor(yearly29Feb, 'due', '2027-02-28')).toBe('yearly')
+    const choices = repeatChoices('2027-02-28', 'en-GB', 31)
+    expect(choices[4]!.label).toBe('Monthly on the 31st')
+    expect(presetRule('monthly', '2027-02-28', 31)).toEqual(monthly31[0])
+    expect(repeatChoices('2027-02-28', 'en-GB', 29)[5]!.label).toBe(
+      'Yearly on 29 February'
+    )
+    expect(presetRule('yearly', '2027-02-28', 29)).toEqual(yearly29Feb[0])
+  })
+
+  it('keeps it in a custom rule too', () => {
+    expect(
+      customRule(
+        { interval: 3, frequency: 'monthly', weekdays: [], repeatFrom: 'due' },
+        '2027-02-28',
+        31
+      )
+    ).toEqual({ ...monthly31[0], interval: 3 })
+  })
+})
+
+describe('sameRule', () => {
+  it('compares by meaning, whatever order the keys come in', () => {
+    const stored = JSON.parse(
+      '{"@type": "RecurrenceRule", "byDay": [{"day": "tu", "@type": "NDay"}], "frequency": "weekly", "interval": 1}'
+    ) as RecurrenceRule
+    expect(sameRule(stored, presetRule('weekly', TUESDAY))).toBe(true)
+    expect(sameRule(stored, presetRule('weekly', '2027-01-13'))).toBe(false)
+    expect(sameRule(null, null)).toBe(true)
+    expect(sameRule(stored, null)).toBe(false)
+  })
+})
+
+describe('followDate', () => {
+  it('moves a custom repeat’s single weekday with the date', () => {
+    const custom = {
+      interval: 1,
+      frequency: 'weekly' as const,
+      weekdays: ['tu' as const],
+      repeatFrom: 'due' as const,
+    }
+    expect(followDate(custom, TUESDAY, '2027-01-16').weekdays).toEqual(['sa'])
+  })
+
+  it('leaves days the user picked themselves', () => {
+    const custom = {
+      interval: 1,
+      frequency: 'weekly' as const,
+      weekdays: ['mo' as const, 'th' as const],
+      repeatFrom: 'due' as const,
+    }
+    expect(followDate(custom, TUESDAY, '2027-01-16').weekdays).toEqual([
+      'mo',
+      'th',
+    ])
   })
 })

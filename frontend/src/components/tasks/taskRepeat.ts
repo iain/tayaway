@@ -170,16 +170,20 @@ export interface CustomRepeat {
 // The presets, named after the due date they'd repeat from
 export function repeatChoices(
   dueDate: string,
-  locale: string
+  locale: string,
+  day: number = civilDate(dueDate).day
 ): { value: RepeatChoice; label: string }[] {
   const date = civilDate(dueDate).setLocale(locale)
-  const dayAndMonth = date.toLocaleString({ day: 'numeric', month: 'long' })
+  // In a leap year, so 29 February can be named
+  const dayAndMonth = DateTime.utc(2028, date.month, day)
+    .setLocale(locale)
+    .toLocaleString({ day: 'numeric', month: 'long' })
   return [
     { value: 'never', label: 'Never' },
     { value: 'daily', label: 'Daily' },
     { value: 'weekdays', label: 'Weekdays' },
     { value: 'weekly', label: `Weekly on ${date.toFormat('cccc')}` },
-    { value: 'monthly', label: `Monthly on the ${ordinal(date.day)}` },
+    { value: 'monthly', label: `Monthly on the ${ordinal(day)}` },
     { value: 'yearly', label: `Yearly on ${dayAndMonth}` },
     { value: 'custom', label: 'Custom…' },
   ]
@@ -187,7 +191,8 @@ export function repeatChoices(
 
 export function presetRule(
   choice: RepeatChoice,
-  dueDate: string
+  dueDate: string,
+  day: number = civilDate(dueDate).day
 ): RecurrenceRule | null {
   if (choice === 'never' || choice === 'custom') {
     return null
@@ -200,7 +205,7 @@ export function presetRule(
       byDay: nDays(['mo', 'tu', 'we', 'th', 'fr']),
     }
   } else {
-    return ruleFrom(choice, 1, [], dueDate)
+    return ruleFrom(choice, 1, [], dueDate, day)
   }
 }
 
@@ -215,8 +220,9 @@ export function choiceFor(
   if (!rule) {
     return 'never'
   } else if (repeatFrom === 'due') {
+    const day = seriesDay(rules, dueDate)
     const preset = PRESETS.find((choice) =>
-      sameRule(presetRule(choice, dueDate), rule)
+      sameRule(presetRule(choice, dueDate, day), rule)
     )
     return preset ?? 'custom'
   } else {
@@ -226,7 +232,8 @@ export function choiceFor(
 
 export function customRule(
   custom: CustomRepeat,
-  dueDate: string
+  dueDate: string,
+  day: number = civilDate(dueDate).day
 ): RecurrenceRule {
   if (custom.repeatFrom === 'completion') {
     return withInterval(
@@ -234,7 +241,13 @@ export function customRule(
       custom.interval
     )
   } else {
-    return ruleFrom(custom.frequency, custom.interval, custom.weekdays, dueDate)
+    return ruleFrom(
+      custom.frequency,
+      custom.interval,
+      custom.weekdays,
+      dueDate,
+      day
+    )
   }
 }
 
@@ -294,13 +307,54 @@ export function repeatSummary(
   }
 }
 
+// The day of the month a task's series is on: the rule's own when the due
+// date is where that day fell back to (the 31st on 28 February), otherwise
+// the due date's, as a moved date takes the series with it
+export function seriesDay(
+  rules: RecurrenceRule[] | null,
+  dueDate: string
+): number {
+  const date = civilDate(dueDate)
+  const rule = rules?.[0]
+  const ruleDay = rule?.byMonthDay?.[0]
+  const sameMonth =
+    rule?.frequency === 'monthly' ||
+    (rule?.frequency === 'yearly' && Number(rule.byMonth?.[0]) === date.month)
+  if (
+    ruleDay &&
+    sameMonth &&
+    onDay(date.year, date.month, ruleDay).equals(date)
+  ) {
+    return ruleDay
+  } else {
+    return date.day
+  }
+}
+
+// A custom repeat's single weekday moves with the date, as presets do;
+// days the user picked themselves stay
+export function followDate(
+  custom: CustomRepeat,
+  oldDate: string,
+  newDate: string
+): CustomRepeat {
+  const onOldDay =
+    custom.weekdays.length === 1 && custom.weekdays[0] === weekdayOf(oldDate)
+  if (onOldDay) {
+    return { ...custom, weekdays: [weekdayOf(newDate)] }
+  } else {
+    return custom
+  }
+}
+
 // A rule from the due date names its own day: the chosen weekdays (or the
-// due date's), the due date's day of the month, or its day of the year
+// due date's), the series' day of the month, or its day of the year
 function ruleFrom(
   frequency: Frequency,
   interval: number,
   weekdays: Weekday[],
-  dueDate: string
+  dueDate: string,
+  day: number
 ): RecurrenceRule {
   const date = civilDate(dueDate)
   const rule: RecurrenceRule = { '@type': 'RecurrenceRule', frequency }
@@ -311,11 +365,11 @@ function ruleFrom(
     }
     rule.byDay = nDays(WEEKDAYS.filter((day) => days.includes(day)))
   } else if (frequency === 'monthly') {
-    rule.byMonthDay = [date.day]
+    rule.byMonthDay = [day]
     rule.skip = 'backward'
   } else if (frequency === 'yearly') {
     rule.byMonth = [String(date.month)]
-    rule.byMonthDay = [date.day]
+    rule.byMonthDay = [day]
     rule.skip = 'backward'
   }
   return withInterval(rule, interval)
@@ -338,13 +392,16 @@ function weekdayOf(isoDate: string): Weekday {
   return WEEKDAYS[civilDate(isoDate).weekday - 1]!
 }
 
-function sameRule(a: RecurrenceRule | null, b: RecurrenceRule): boolean {
+export function sameRule(
+  a: RecurrenceRule | null | undefined,
+  b: RecurrenceRule | null | undefined
+): boolean {
   return JSON.stringify(normalized(a)) === JSON.stringify(normalized(b))
 }
 
 // The default interval left out and keys sorted at every level (the
 // database returns them in its own order), so rules compare by meaning
-function normalized(rule: RecurrenceRule | null): unknown {
+function normalized(rule: RecurrenceRule | null | undefined): unknown {
   if (!rule) {
     return null
   } else {

@@ -38,8 +38,8 @@ module TaskLists
             .bind { |(item, target)| validate_length(content, max: ValidationLimits::MEDIUM_TEXT, field: "Content").fmap { [item, target] } }
             .bind { |(item, target)| validate_due(due, show_without_time).fmap { [item, target] } }
             .bind { |(item, target)| validate_assignee(assignee_user_id, target.workspace_id).fmap { [item, target] } }
-            .bind { |(item, target)| validate_repeat(item, recurrence_rules, repeat_from, due).fmap { [item, target] } }
-            .bind { |(item, target)| unused_next_id(next_id).fmap { [item, target] } }
+            .bind { |(item, target)| validate_repeat(item, recurrence_rules, repeat_from, due, completed).fmap { [item, target] } }
+            .bind { |(item, target)| ClientId.unused(TaskItem, next_id, field: "Next id").fmap { [item, target] } }
             .bind do |(item, target)|
               changes = {
                 content: content, completed: completed, position: position,
@@ -81,20 +81,23 @@ module TaskLists
         end
       end
 
-      # Against the due date the task will have after this update
-      def validate_repeat(item, rules, repeat_from, due)
-        if due == :unset
+      # Against the due date the task will have after this update. A done
+      # task is history: only the next one repeats.
+      def validate_repeat(item, rules, repeat_from, due, completed)
+        if rules.is_a?(Array) && done_after?(item, completed)
+          Failure(ServiceError.validation("A done task doesn't repeat"))
+        elsif due == :unset
           validate_recurrence(rules, repeat_from, item.due)
         else
           validate_recurrence(rules, repeat_from, due)
         end
       end
 
-      def unused_next_id(next_id)
-        if next_id.nil?
-          Success()
+      def done_after?(item, completed)
+        if completed.nil?
+          !item.completed_at.nil?
         else
-          ClientId.unused(TaskItem, next_id)
+          completed
         end
       end
 
@@ -140,7 +143,7 @@ module TaskLists
           end
           updated_item = TaskItem.find(item.id)
           pool = PoolSerializer.new(membership: membership)
-          if completed == true && updated_item.recurrence_rules
+          if completed == true && item.completed_at.nil? && updated_item.recurrence_rules
             time_zone = Workspace.find(target_list.workspace_id).timezone
             next_id = Repeat.bring_back(updated_item, next_id: changes[:next_id], time_zone: time_zone)
             TaskAlerts::Schedule.for_task_item(next_id)

@@ -10,8 +10,10 @@ import {
   choiceFor,
   customFrom,
   customRule,
+  followDate,
   presetRule,
   repeatChoices,
+  seriesDay,
   WEEKDAYS,
   type CustomRepeat,
   type RepeatChoice,
@@ -142,9 +144,30 @@ function todayDate(): string {
   return DateTime.now().setZone(zone).toISODate()!
 }
 
-const repeatOptions = computed(() =>
-  repeatChoices(date.value || todayDate(), locale.value)
+// The day the presets read: the series' own when the date is where it fell
+// back to (the 31st on 28 February), otherwise the date's, so a moved date
+// takes the series with it
+const repeatDay = computed(() =>
+  seriesDay(props.item.recurrenceRules, date.value || todayDate())
 )
+
+const repeatOptions = computed(() =>
+  repeatChoices(date.value || todayDate(), locale.value, repeatDay.value)
+)
+
+// A custom repeat's weekday moves with the date, as the presets' do
+const dateField = computed({
+  get: () => date.value,
+  set: (value: string) => {
+    if (date.value && value) {
+      custom.value = followDate(custom.value, date.value, value)
+    }
+    date.value = value
+  },
+})
+
+// A done task is history; only the next one repeats
+const repeatDisabled = computed(() => !date.value || !!props.item.completedAt)
 
 const UNIT_OPTIONS = [
   { value: 'daily', label: 'days' },
@@ -215,11 +238,11 @@ function chosenRepeat(dueDate: string): {
 } {
   if (repeat.value === 'custom') {
     return {
-      recurrenceRules: [customRule(custom.value, dueDate)],
+      recurrenceRules: [customRule(custom.value, dueDate, repeatDay.value)],
       repeatFrom: custom.value.repeatFrom,
     }
   } else {
-    const rule = presetRule(repeat.value, dueDate)
+    const rule = presetRule(repeat.value, dueDate, repeatDay.value)
     return { recurrenceRules: rule && [rule], repeatFrom: 'due' }
   }
 }
@@ -261,9 +284,11 @@ function remove(): void {
     <form class="space-y-4" @submit.prevent="save">
       <FormInput
         :id="`${idPrefix}-date`"
-        v-model="date"
+        v-model="dateField"
         label="Date"
         type="date"
+        min="1900-01-01"
+        max="2999-12-31"
         required
       />
       <div>
@@ -303,7 +328,7 @@ function remove(): void {
         v-model="repeatChoice"
         label="Repeat"
         :options="repeatOptions"
-        :disabled="!date"
+        :disabled="repeatDisabled"
       />
       <fieldset
         v-if="repeat === 'custom'"
@@ -311,23 +336,27 @@ function remove(): void {
       >
         <legend class="sr-only">Custom repeat</legend>
         <div class="flex gap-3">
-          <FormInput
-            :id="`${idPrefix}-interval`"
-            v-model="interval"
-            class="w-20"
-            label="Every"
-            type="number"
-            min="1"
-            max="99"
-            required
-          />
-          <FormSelect
-            :id="`${idPrefix}-unit`"
-            v-model="frequency"
-            class="flex-1"
-            label="Unit"
-            :options="UNIT_OPTIONS"
-          />
+          <!-- The fields put their classes on the control, so the wrappers
+               size them in the row -->
+          <div class="w-20">
+            <FormInput
+              :id="`${idPrefix}-interval`"
+              v-model="interval"
+              label="Every"
+              type="number"
+              min="1"
+              max="99"
+              required
+            />
+          </div>
+          <div class="flex-1">
+            <FormSelect
+              :id="`${idPrefix}-unit`"
+              v-model="frequency"
+              label="Unit"
+              :options="UNIT_OPTIONS"
+            />
+          </div>
         </div>
         <FormSelect
           :id="`${idPrefix}-count-from`"

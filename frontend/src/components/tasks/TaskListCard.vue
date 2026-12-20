@@ -18,6 +18,7 @@ import { useUndoDelete } from '@/composables/useUndoDelete'
 import { useMediaQuery } from '@/composables/useMediaQuery'
 import { useMinuteTicker } from '@/composables/useMinuteTicker'
 import { useTaskListPrefs } from '@/composables/useTaskListPrefs'
+import { sameRule } from './taskRepeat'
 import TaskItemRow from './TaskItemRow.vue'
 import type { DueChanges } from './TaskDueDialog.vue'
 import BaseCard from '@/components/common/BaseCard.vue'
@@ -438,9 +439,10 @@ async function handleSetDue(
 }
 
 function repeatChanged(item: PoolTaskItem, changes: DueChanges): boolean {
-  const rulesChanged =
-    JSON.stringify(changes.recurrenceRules) !==
-    JSON.stringify(item.recurrenceRules)
+  const rulesChanged = !sameRule(
+    changes.recurrenceRules?.[0],
+    item.recurrenceRules?.[0]
+  )
   if (changes.recurrenceRules === null) {
     return rulesChanged
   } else {
