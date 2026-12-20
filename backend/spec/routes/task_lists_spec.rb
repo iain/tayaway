@@ -167,6 +167,27 @@ RSpec.describe "Task lists endpoints" do
     end
   end
 
+  describe "PUT and DELETE /api/task-lists/:id/items/:item_id/alert" do
+    it "sets and removes the member's reminder" do
+      list = TestFactories.task_list(workspace: workspace, user: user)
+      item = TestFactories.task_item(task_list: list, user: user)
+      path = "/api/task-lists/#{list[:id]}/items/#{item[:id]}/alert"
+      id = SecureRandom.uuid
+      trigger = { "@type" => "OffsetTrigger", "offset" => "-PT15M", "relativeTo" => "end" }
+
+      put path, { id: id, trigger: trigger }.to_json, auth_headers.merge("CONTENT_TYPE" => "application/json")
+
+      expect(last_response.status).to eq(200)
+      alert = JSON.parse(last_response.body)["objects"].find { |o| o["objectType"] == "taskAlert" }
+      expect(alert).to include("id" => id, "userId" => user[:id], "trigger" => trigger)
+
+      delete path, {}, auth_headers
+
+      expect(last_response.status).to eq(200)
+      expect(JSON.parse(last_response.body)["deleted"]).to eq([{ "objectType" => "taskAlert", "id" => id }])
+    end
+  end
+
   describe "DELETE /api/task-lists/:id/items/:item_id" do
     it "deletes an item" do
       list = TestFactories.task_list(workspace: workspace, user: user)

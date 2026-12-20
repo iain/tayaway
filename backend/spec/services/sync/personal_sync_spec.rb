@@ -55,6 +55,19 @@ RSpec.describe Sync::PersonalSync do
     expect(notifications).to be_empty
   end
 
+  it "includes the user's own reminders, not a partner's" do
+    TestFactories.workspace_membership(workspace: workspace_a, user: other_user)
+    list = TestFactories.task_list(workspace: workspace_a, user: user)
+    item = TestFactories.task_item(task_list: list, user: user)
+    trigger = Sequel.pg_jsonb({ "@type" => "OffsetTrigger", "offset" => "-PT15M", "relativeTo" => "end" })
+    mine = DB[:task_alerts].insert(user_id: user[:id], workspace_id: workspace_a[:id], task_item_id: item[:id], trigger: trigger)
+    DB[:task_alerts].insert(user_id: other_user[:id], workspace_id: workspace_a[:id], task_item_id: item[:id], trigger: trigger)
+
+    objects = described_class.call(user_id: user[:id])
+
+    expect(objects.select { |o| o[:objectType] == "taskAlert" }.map { |o| o[:id] }).to eq([mine])
+  end
+
   it "returns an empty pool for a user with no memberships" do
     loner = TestFactories.user
 

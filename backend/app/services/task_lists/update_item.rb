@@ -99,6 +99,13 @@ module TaskLists
         if updated.zero?
           Failure(ServiceError.validation("Item does not belong to this list"))
         else
+          # A reminder counts from the due date: it goes with it, moves with
+          # it, and comes back with a task that isn't done after all
+          if due.nil?
+            DB[:task_alerts].where(task_item_id: item.id).delete
+          elsif due != :unset || completed == false
+            TaskAlerts::Schedule.for_task_item(item.id.to_s)
+          end
           updated_item = TaskItem.find(item.id)
           pool = PoolSerializer.new(membership: membership)
           pool.add(:task_item, updated_item)

@@ -3,6 +3,7 @@ import {
   BanknotesIcon,
   BellIcon,
   CalendarDaysIcon,
+  CheckCircleIcon,
   ClipboardDocumentListIcon,
   ShieldCheckIcon,
   UserGroupIcon,
@@ -20,6 +21,7 @@ const CATEGORY_OF_KIND: Record<string, string> = {
   event_details_changed: 'events',
   poll_closed: 'events',
   chore_reminder: 'chores',
+  task_reminder: 'tasks',
   settlement_created: 'money',
   payment_status_changed: 'money',
   expense_added: 'money',
@@ -31,6 +33,7 @@ const CATEGORY_ICON: Record<string, Component> = {
   workspaces: UserGroupIcon,
   events: CalendarDaysIcon,
   chores: ClipboardDocumentListIcon,
+  tasks: CheckCircleIcon,
   money: BanknotesIcon,
 }
 

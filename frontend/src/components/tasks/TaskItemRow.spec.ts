@@ -268,6 +268,45 @@ describe('TaskItemRow', () => {
     })
   })
 
+  it('shows a bell when the user has a reminder on the task', () => {
+    useAuthStore().user = {
+      id: 'user-1',
+      email: 'user-1@example.com',
+      name: null,
+      phoneNumber: null,
+      birthday: null,
+      locationName: null,
+      latitude: null,
+      longitude: null,
+      iban: null,
+      ibanHolderName: null,
+      timezone: null,
+    }
+    useObjectPoolStore().importObjects(
+      [
+        {
+          id: 'alert-1',
+          objectType: 'taskAlert',
+          userId: 'user-1',
+          workspaceId: 'ws-1',
+          taskItemId: 'item-1',
+          trigger: {
+            '@type': 'OffsetTrigger',
+            offset: '-PT15M',
+            relativeTo: 'end',
+          },
+          createdAt: '2026-01-01T00:00:00.000Z',
+          updatedAt: '2026-01-01T00:00:00.000Z',
+        },
+      ],
+      { scope: Scope.personal() }
+    )
+
+    const wrapper = mountRow(mkItem({ due: '2027-01-21T20:00:00' }))
+
+    expect(wrapper.find('[data-testid="task-item-alert"]').exists()).toBe(true)
+  })
+
   describe('history rows', () => {
     it('hides the drag handle when inHistory is set', () => {
       const wrapper = mount(TaskItemRow, {

@@ -3,7 +3,8 @@
 module Sync
   # Everything in a user's own scope, the snapshot behind a reset
   # (Sync::Pull) and behind a checksum: every workspace they belong to and
-  # their own memberships across them. This is what powers the workspace
+  # their own memberships across them, their notifications and their reminders
+  # on tasks. This is what powers the workspace
   # selector and lets cross-workspace events (role changes, removals,
   # workspace renames) merge into the local pool regardless of which
   # workspace the user is looking at.
@@ -23,6 +24,10 @@ module Sync
         pool.add(:workspace, Workspace.for_user(user_id))
         pool.add(:member, WorkspaceMembership.for_user(user_id))
         pool.add(:notification, Notification.for_user(user_id, limit: APP_CONFIG.personal_sync_notification_limit))
+        # A client from before reminders drops these as an unknown type, so
+        # its divergence check (every six hours at most) resets this scope
+        # once each time, until it updates. Cheap enough not to gate on.
+        pool.add(:task_alert, TaskAlert.for_user(user_id))
         pool.to_a
       end
     end

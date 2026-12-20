@@ -101,6 +101,21 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     void hydrateCachedWorkspace(id)
   }
 
+  // A link into one workspace, such as a task reminder's, opened while
+  // another may be showing. Only a workspace the user belongs to; before
+  // startup has chosen one, the choice is left where startup looks, and
+  // startup keeps it only if they belong to it.
+  async function openFromLink(id: string): Promise<void> {
+    if (currentWorkspaceId.value === null) {
+      localStorage.setItem(STORAGE_KEY, id)
+    } else if (
+      id !== currentWorkspaceId.value &&
+      allWorkspaces.value.some((workspace) => workspace.id === id)
+    ) {
+      await switchWorkspace(id)
+    }
+  }
+
   async function hydrateCachedWorkspace(id: string): Promise<void> {
     const scope = Scope.workspace(id)
     for (const type of OBJECT_TYPES) {
@@ -241,6 +256,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     initialize,
     restoreFromCache,
     switchWorkspace,
+    openFromLink,
     createWorkspace,
     updateWorkspace,
     $reset,

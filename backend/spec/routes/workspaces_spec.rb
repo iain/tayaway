@@ -47,6 +47,13 @@ RSpec.describe "Workspaces endpoints" do
       expect(last_response.status).to eq(401)
     end
 
+    it "creates a workspace in a time zone given with spaces around it" do
+      post "/api/workspaces", { "name" => "Beta", "timezone" => " Europe/Lisbon " }, auth_headers
+
+      ws = JSON.parse(last_response.body)["objects"].find { |o| o["objectType"] == "workspace" }
+      expect(ws["timezone"]).to eq("Europe/Lisbon")
+    end
+
     it "creates a workspace owned by the caller and returns it pool-shaped" do
       post "/api/workspaces", { "name" => "Beta", "timezone" => "Europe/Lisbon" }, auth_headers
 
@@ -83,6 +90,13 @@ RSpec.describe "Workspaces endpoints" do
       body = JSON.parse(last_response.body)
       ws = body["objects"].find { |o| o["objectType"] == "workspace" }
       expect(ws["name"]).to eq("Renamed")
+    end
+
+    it "moves the workspace to a time zone given with spaces around it" do
+      patch "/api/workspaces/#{workspace[:id]}", { "timezone" => " Europe/Lisbon " }, admin_headers
+
+      expect(last_response.status).to eq(200)
+      expect(DB[:workspaces].where(id: workspace[:id]).get(:timezone)).to eq("Europe/Lisbon")
     end
 
     it "switches the workspace's areas for an admin" do

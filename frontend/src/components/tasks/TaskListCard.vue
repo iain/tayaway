@@ -12,11 +12,13 @@ import {
   useNotificationsStore,
 } from '@/stores'
 import { useObjectPoolStore } from '@/stores/objectPool'
+import { useTaskAlertsStore } from '@/stores/taskAlerts'
 import { useUndoDelete } from '@/composables/useUndoDelete'
 import { useMediaQuery } from '@/composables/useMediaQuery'
 import { useMinuteTicker } from '@/composables/useMinuteTicker'
 import { useTaskListPrefs } from '@/composables/useTaskListPrefs'
 import TaskItemRow from './TaskItemRow.vue'
+import type { DueChanges } from './TaskDueDialog.vue'
 import BaseCard from '@/components/common/BaseCard.vue'
 import { groupTaskItems } from './groupTaskItems'
 import { TEXT_LIMITS } from '@/constants/limits'
@@ -33,6 +35,7 @@ const emit = defineEmits<{
 
 const taskListsStore = useTaskListsStore()
 const taskItemsStore = useTaskItemsStore()
+const taskAlertsStore = useTaskAlertsStore()
 const pool = useObjectPoolStore()
 const { undoableDelete } = useUndoDelete()
 const { now } = useMinuteTicker()
@@ -373,10 +376,23 @@ async function handleEditItem(
 
 async function handleSetDue(
   item: PoolTaskItem,
-  changes: { due: string | null; showWithoutTime: boolean }
+  changes: DueChanges
 ): Promise<void> {
+  const dueChanged =
+    changes.due !== item.due || changes.showWithoutTime !== item.showWithoutTime
   try {
-    await taskItemsStore.updateItem(props.taskList.id, item.id, changes)
+    if (dueChanged) {
+      await taskItemsStore.updateItem(props.taskList.id, item.id, {
+        due: changes.due,
+        showWithoutTime: changes.showWithoutTime,
+      })
+    }
+    await taskAlertsStore.setAlert(
+      props.taskList.workspaceId,
+      props.taskList.id,
+      item.id,
+      changes.alertOffset
+    )
   } catch {
     // error shown via store
   }

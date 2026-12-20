@@ -176,6 +176,26 @@ module TestFactories
       DB[:task_items].where(id: id).first
     end
 
+    # A member's reminder on a task: they must be a member of its workspace
+    def task_alert(task_item: nil, user: nil, offset: "-PT15M", id: SecureRandom.uuid)
+      task_item ||= self.task_item
+      workspace_id = DB[:task_lists].where(id: task_item[:task_list_id]).get(:workspace_id)
+      user_id =
+        if user
+          user[:id]
+        else
+          DB[:workspace_memberships].where(workspace_id: workspace_id).get(:user_id)
+        end
+      DB[:task_alerts].insert(
+        id: id,
+        user_id: user_id,
+        workspace_id: workspace_id,
+        task_item_id: task_item[:id],
+        trigger: Sequel.pg_jsonb({ "@type" => "OffsetTrigger", "offset" => offset, "relativeTo" => "end" })
+      )
+      DB[:task_alerts].where(id: id).first
+    end
+
     def chore_roster(event: nil, user: nil, id: SecureRandom.uuid)
       event ||= self.event
       user ||= self.user

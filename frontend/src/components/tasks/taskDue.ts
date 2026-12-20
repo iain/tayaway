@@ -54,17 +54,23 @@ export function dueTooltip(
     return inWorkspace
   }
 
-  const there = due.setZone(viewerZone)
-  let yourTime = there.toFormat('HH:mm')
-  if (there.toISODate() !== due.toISODate()) {
+  return `${inWorkspace} · ${yourTime(due, viewerZone)} your time`
+}
+
+// A moment where the viewer is, with their day when it isn't the same one
+export function yourTime(moment: DateTime, viewerZone: string): string {
+  const there = moment.setZone(viewerZone)
+  const time = there.toFormat('HH:mm')
+  if (there.toISODate() === moment.toISODate()) {
+    return time
+  } else {
     const day = there.toLocaleString({
       weekday: 'short',
       day: 'numeric',
       month: 'short',
     })
-    yourTime = `${day}, ${yourTime}`
+    return `${day}, ${time}`
   }
-  return `${inWorkspace} · ${yourTime} your time`
 }
 
 function dayName(due: DateTime, days: number, thisYear: number): string {

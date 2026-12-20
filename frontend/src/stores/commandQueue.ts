@@ -119,9 +119,17 @@ export function reasonOf(error: unknown): string {
   return reason
 }
 
+// Types the screen calls something other than their code name
+const SCREEN_NAMES: Record<string, string> = { taskAlert: 'reminder' }
+
 function humanObjectType(type: string): string {
-  // camelCase → spaced lowercase: taskItem → "task item"
-  return type.replace(/([A-Z])/g, ' $1').toLowerCase()
+  const screenName = SCREEN_NAMES[type]
+  if (screenName) {
+    return screenName
+  } else {
+    // camelCase → spaced lowercase: taskItem → "task item"
+    return type.replace(/([A-Z])/g, ' $1').toLowerCase()
+  }
 }
 
 // Human label for one rolled-back ref.

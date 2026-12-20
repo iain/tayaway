@@ -150,4 +150,11 @@ export const relationshipSchema: RelationshipSchema = {
   },
   workspaceInvite: {},
   notification: {},
+  taskAlert: {
+    taskItem: {
+      type: 'belongsTo',
+      foreignKey: 'taskItemId',
+      targetType: 'taskItem',
+    },
+  },
 } as const

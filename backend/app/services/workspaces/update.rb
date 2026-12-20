@@ -43,6 +43,10 @@ module Workspaces
           DB[:workspaces].where(id: workspace.id).update(changes)
           Broadcaster.object_changed("workspace", workspace.id)
         end
+        # Due dates are read in the workspace's zone, so their reminders move
+        if changes.key?(:timezone)
+          TaskAlerts::Schedule.for_workspace(workspace.id.to_s)
+        end
 
         Success({ workspace_id: workspace.id.to_s })
       end

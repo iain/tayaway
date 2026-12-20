@@ -5,6 +5,7 @@ import {
   BanknotesIcon,
   BellIcon,
   CalendarDaysIcon,
+  CheckCircleIcon,
   ClipboardDocumentListIcon,
   ShieldCheckIcon,
   UserGroupIcon,
@@ -80,6 +81,14 @@ const GROUPS: Group[] = [
     blurb: "Reminders when it's your turn for a chore you've been assigned.",
     icon: ClipboardDocumentListIcon,
     kinds: ['chore_reminder'],
+    forcedReason: {},
+  },
+  {
+    key: 'tasks',
+    title: 'Tasks',
+    blurb: 'The reminders you set on tasks.',
+    icon: CheckCircleIcon,
+    kinds: ['task_reminder'],
     forcedReason: {},
   },
   {

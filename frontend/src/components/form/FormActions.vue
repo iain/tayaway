@@ -18,6 +18,11 @@ defineEmits<{
 
 <template>
   <div class="mt-6 flex items-center justify-end gap-x-6">
+    <!-- A secondary action, such as removing what the form sets, kept
+         apart from Cancel and Save -->
+    <div v-if="$slots.start" class="mr-auto">
+      <slot name="start" />
+    </div>
     <button
       type="button"
       data-testid="cancel-button"

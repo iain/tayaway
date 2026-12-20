@@ -1,17 +1,19 @@
 <script setup lang="ts">
 import { ref, nextTick, computed } from 'vue'
-import { CalendarIcon } from '@heroicons/vue/16/solid'
+import { BellIcon, CalendarIcon } from '@heroicons/vue/16/solid'
 import ActionMenu from '@/components/common/ActionMenu.vue'
 import type { ActionMenuAction } from '@/components/common/ActionMenu.vue'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useAuthStore } from '@/stores/auth'
+import { useTaskAlertsStore } from '@/stores/taskAlerts'
 import { useLocale } from '@/composables/useLocale'
 import { useMinuteTicker } from '@/composables/useMinuteTicker'
 import { deviceTimezone } from '@/utils/timezone'
 import { taskItemMeta } from './taskItemMeta'
 import { dueLabel, dueTooltip } from './taskDue'
 import TaskDueDialog from './TaskDueDialog.vue'
+import type { DueChanges } from './TaskDueDialog.vue'
 import { TEXT_LIMITS } from '@/constants/limits'
 import type { PoolTaskItem } from '@/types/pool'
 
@@ -26,16 +28,14 @@ const emit = defineEmits<{
   toggle: [item: PoolTaskItem]
   delete: [item: PoolTaskItem]
   edit: [item: PoolTaskItem, content: string]
-  setDue: [
-    item: PoolTaskItem,
-    changes: { due: string | null; showWithoutTime: boolean },
-  ]
+  setDue: [item: PoolTaskItem, changes: DueChanges]
   highlight: [item: PoolTaskItem]
 }>()
 
 const pool = useObjectPoolStore()
 const workspaceStore = useWorkspaceStore()
 const authStore = useAuthStore()
+const taskAlertsStore = useTaskAlertsStore()
 const { locale } = useLocale()
 const { now } = useMinuteTicker()
 
@@ -59,6 +59,11 @@ const due = computed(() => {
   }
 })
 
+// The user's own reminder; a partner's never reaches this device
+const alertOffset = computed(
+  () => taskAlertsStore.alertFor(props.item.id)?.trigger.offset ?? null
+)
+
 const menuActions = computed<ActionMenuAction[]>(() => [
   {
     label: props.item.due ? 'Change due date' : 'Set due date',
@@ -75,10 +80,7 @@ const menuActions = computed<ActionMenuAction[]>(() => [
   },
 ])
 
-function saveDue(changes: {
-  due: string | null
-  showWithoutTime: boolean
-}): void {
+function saveDue(changes: DueChanges): void {
   dueDialogOpen.value = false
   emit('setDue', props.item, changes)
 }
@@ -199,6 +201,10 @@ function cancelEdit(): void {
           :data-overdue="due.overdue ? 'true' : undefined"
           >{{ due.text }}</span
         >
+        <span v-if="alertOffset" data-testid="task-item-alert">
+          <BellIcon class="size-3.5" aria-hidden="true" />
+          <span class="sr-only">, reminder set</span>
+        </span>
       </button>
     </div>
 
@@ -210,6 +216,7 @@ function cancelEdit(): void {
         v-if="dueDialogOpen"
         :open="dueDialogOpen"
         :item="item"
+        :alert-offset="alertOffset"
         @close="dueDialogOpen = false"
         @save="saveDue"
       />

@@ -4,6 +4,8 @@ import { createPinia, setActivePinia } from 'pinia'
 import TaskListCard from './TaskListCard.vue'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useTaskItemsStore } from '@/stores'
+import { useTaskAlertsStore } from '@/stores/taskAlerts'
+import TaskItemRow from './TaskItemRow.vue'
 import { makeTaskItem, makeTaskList, seedPool } from '@/test/factories'
 
 type Added = Awaited<
@@ -78,5 +80,42 @@ describe('TaskListCard', () => {
       true
     )
     expect(document.activeElement).toBe(editInput.element)
+  })
+
+  it('leaves the due date alone when only the reminder changed', async () => {
+    const taskList = makeTaskList()
+    seedPool(
+      useObjectPoolStore(),
+      taskList,
+      makeTaskItem({
+        id: 'item-1',
+        taskListId: taskList.id,
+        due: '2099-05-04T09:30:00',
+        showWithoutTime: false,
+      })
+    )
+    const updateItem = vi
+      .spyOn(useTaskItemsStore(), 'updateItem')
+      .mockResolvedValue(undefined)
+    const setAlert = vi
+      .spyOn(useTaskAlertsStore(), 'setAlert')
+      .mockResolvedValue(undefined)
+    wrapper = mount(TaskListCard, { props: { taskList } })
+
+    const row = wrapper.findComponent(TaskItemRow)
+    row.vm.$emit('setDue', row.props('item'), {
+      due: '2099-05-04T09:30:00',
+      showWithoutTime: false,
+      alertOffset: '-PT15M',
+    })
+    await flushPromises()
+
+    expect(updateItem).not.toHaveBeenCalled()
+    expect(setAlert).toHaveBeenCalledWith(
+      taskList.workspaceId,
+      taskList.id,
+      'item-1',
+      '-PT15M'
+    )
   })
 })

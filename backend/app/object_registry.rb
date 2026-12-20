@@ -78,6 +78,11 @@ module ObjectRegistry
     Entry.new(key: "notification", model: "Notification", client_type: "notification",
               tracks_user: true, policy: nil, serializer_class: NotificationSerializer,
               audience: :user, core: true
+    ),
+    # A reminder is personal: only the person who set it receives it.
+    Entry.new(key: "task_alert", model: "TaskAlert", client_type: "taskAlert",
+              tracks_user: true, policy: nil, serializer_class: TaskAlertSerializer,
+              audience: :user
     )
   ].freeze
 
