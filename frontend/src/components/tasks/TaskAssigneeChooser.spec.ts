@@ -65,23 +65,21 @@ describe('TaskAssigneeChooser', () => {
     )
   }
 
-  it("offers you first, then the workspace's other members", () => {
-    mountChooser()
-
-    expect(choices()).toEqual(['You', 'Alex', 'Zoe'])
-  })
-
-  it('offers nobody first, set apart from the people, once someone has the task', () => {
+  it("offers nobody first, set apart, then you, then the workspace's other members", () => {
     mountChooser('user-2')
 
     expect(choices()).toEqual(['Nobody', 'You', 'Alex', 'Zoe'])
     expect(document.querySelector('[role="separator"]')).not.toBeNull()
   })
 
-  it('has nothing to set apart on an unassigned task', () => {
+  it('marks nobody on an unassigned task, so no one else looks chosen', () => {
     mountChooser()
 
-    expect(document.querySelector('[role="separator"]')).toBeNull()
+    const current = document.querySelectorAll('[aria-pressed="true"]')
+    expect(current).toHaveLength(1)
+    expect(
+      current[0]!.querySelector('[data-testid="assignee-name"]')?.textContent
+    ).toBe('Nobody')
   })
 
   it("shows each person's initials, and none for nobody", () => {
