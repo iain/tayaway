@@ -177,6 +177,28 @@ RSpec.describe "Task lists endpoints" do
       expect(put_item.call(due: nil)).to include("due" => nil, "showWithoutTime" => false)
     end
 
+    it "repeats a task, and brings it back once done" do
+      list = TestFactories.task_list(workspace: workspace, user: user)
+      item = TestFactories.task_item(task_list: list, user: user)
+      daily = [{ "@type" => "RecurrenceRule", "frequency" => "daily" }]
+      put_item = lambda do |params|
+        put "/api/task-lists/#{list[:id]}/items/#{item[:id]}",
+            params.to_json,
+            auth_headers.merge("CONTENT_TYPE" => "application/json")
+        expect(last_response.status).to eq(200)
+        JSON.parse(last_response.body)["objects"]
+      end
+
+      repeating = put_item.call(due: "2027-01-15T00:00:00", show_without_time: true,
+                                recurrence_rules: daily, repeat_from: "due"
+      ).first
+      expect(repeating).to include("recurrenceRules" => daily, "repeatFrom" => "due")
+
+      next_id = SecureRandom.uuid
+      objects = put_item.call(completed: true, next_id: next_id)
+      expect(objects.find { |o| o["id"] == next_id }).to include("recurrenceRules" => daily, "completedAt" => nil)
+    end
+
     it "assigns, keeps and unassigns a task" do
       list = TestFactories.task_list(workspace: workspace, user: user)
       item = TestFactories.task_item(task_list: list, user: user)

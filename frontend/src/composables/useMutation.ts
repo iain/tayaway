@@ -182,43 +182,61 @@ export function useMutation() {
    * On success: the response's server copy is imported, and the pending change dropped.
    * On queued: keeps pending state.
    * On error: removes pending changes and rethrows.
+   *
+   * `creates` are objects the same command makes (the next occurrence of
+   * a repeating task once it's done): shown, stored and rolled back with
+   * the update, as `create` does for its own.
    */
   async function update<T>(
     errorMessage: string,
     objectType: ObjectType,
     objectId: string,
     changes: Partial<ObjectTypeMap[typeof objectType]>,
-    fn: (commandQueue: CommandEnqueuer) => Promise<ApiResponse<T>>
+    fn: (commandQueue: CommandEnqueuer) => Promise<ApiResponse<T>>,
+    { creates = [] }: { creates?: ObjectTypeMap[ObjectType][] } = {}
   ): Promise<MutationResult<T>> {
     const pool = useObjectPoolStore()
     const base = baseValues(pool.get(objectType, objectId), changes)
     const pendingId = pool.newPendingId()
     const show = once(() => {
       pool.addPending(objectType, objectId, changes, undefined, pendingId)
+      for (const temp of creates) {
+        pool.set(temp, { isTemp: true })
+      }
     })
+    const updateRef: OptimisticRef = {
+      kind: 'update',
+      objectType,
+      objectId,
+      pendingId,
+      intent: {
+        name: `${objectType}.update`,
+        version: 1,
+        args: plainCopy(changes),
+      },
+      base,
+      overlay: { changes: plainCopy(changes) },
+    }
+    const createRefs = creates.map((temp): OptimisticRef => ({
+      kind: 'create',
+      objectType: temp.objectType,
+      objectId: temp.id,
+      object: plainCopy(temp),
+      scopes: [pool.deriveScope(temp)],
+    }))
+    let optimistic: OptimisticRef | OptimisticRef[]
+    if (createRefs.length === 0) {
+      optimistic = updateRef
+    } else {
+      optimistic = [updateRef, ...createRefs]
+    }
 
     loading.value = true
     error.value = null
     try {
       const commandQueue = useCommandQueueStore()
       const response = await fn(
-        withOptimistic(
-          commandQueue,
-          {
-            kind: 'update',
-            objectType,
-            objectId,
-            pendingId,
-            intent: {
-              name: `${objectType}.update`,
-              version: 1,
-              args: plainCopy(changes),
-            },
-            base,
-            overlay: { changes: plainCopy(changes) },
-          },
-          show.run
-        )
+        withOptimistic(commandQueue, optimistic, show.run)
       )
       // The command queue imported the response's server copy, which
       // already includes this change, so the overlay can go now. This ends
@@ -232,6 +250,9 @@ export function useMutation() {
         return { queued: true }
       }
       pool.removePending(pendingId)
+      for (const temp of creates) {
+        pool.cascadeRemove(temp.objectType, temp.id)
+      }
       error.value = errorMessage
       throw e
     } finally {

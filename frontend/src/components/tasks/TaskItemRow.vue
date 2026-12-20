@@ -1,6 +1,12 @@
 <script setup lang="ts">
 import { ref, nextTick, computed } from 'vue'
-import { BellIcon, CalendarIcon, UserIcon } from '@heroicons/vue/16/solid'
+import {
+  ArrowPathIcon,
+  BellIcon,
+  CalendarIcon,
+  UserIcon,
+} from '@heroicons/vue/16/solid'
+import { repeatSummary } from './taskRepeat'
 import ActionMenu from '@/components/common/ActionMenu.vue'
 import type { ActionMenuAction } from '@/components/common/ActionMenu.vue'
 import { useObjectPoolStore } from '@/stores/objectPool'
@@ -59,6 +65,16 @@ const due = computed(() => {
       ...dueLabel(task, timeZone, now.value, locale.value),
       tooltip: dueTooltip(task, timeZone, viewerZone, locale.value),
     }
+  } else {
+    return null
+  }
+})
+
+// A finished occurrence keeps no rule, so only the open one shows it
+const repeats = computed(() => {
+  const rule = props.item.recurrenceRules?.[0]
+  if (rule) {
+    return repeatSummary(rule, props.item.repeatFrom)
   } else {
     return null
   }
@@ -239,6 +255,10 @@ function cancelEdit(): void {
           <span v-if="alertOffset" data-testid="task-item-alert">
             <BellIcon class="size-3.5" aria-hidden="true" />
             <span class="sr-only">, reminder set</span>
+          </span>
+          <span v-if="repeats" data-testid="task-item-repeat" :title="repeats">
+            <ArrowPathIcon class="size-3.5" aria-hidden="true" />
+            <span class="sr-only">, {{ repeats.toLowerCase() }}</span>
           </span>
         </button>
         <button

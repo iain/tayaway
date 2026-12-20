@@ -5,7 +5,7 @@
 # workspace's time zone.
 class TaskItem < Data.define(
   :id, :task_list_id, :user_id, :content, :completed_at, :position, :due, :show_without_time,
-  :assignee_user_id, :completed_by_user_id, :created_at, :updated_at
+  :assignee_user_id, :completed_by_user_id, :recurrence_rules, :repeat_from, :created_at, :updated_at
 )
   LOCAL_DATE_TIME = "%Y-%m-%dT%H:%M:%S"
 
@@ -58,6 +58,9 @@ class TaskItem < Data.define(
         show_without_time: row[:show_without_time],
         assignee_user_id: row[:assignee_user_id]&.then { UUID.new(it) },
         completed_by_user_id: row[:completed_by_user_id]&.then { UUID.new(it) },
+        # Plain arrays and hashes, as the client sends them
+        recurrence_rules: row[:recurrence_rules]&.then { JSON.parse(it.to_json) },
+        repeat_from: row[:repeat_from],
         created_at: row[:created_at],
         updated_at: row[:updated_at]
       )

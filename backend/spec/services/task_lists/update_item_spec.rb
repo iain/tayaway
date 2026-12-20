@@ -415,4 +415,134 @@ RSpec.describe TaskLists::UpdateItem do
       expect(update(content: "Renamed")).to include(completedByUserId: user[:id])
     end
   end
+
+  describe "repeat" do
+    let(:workspace) { TestFactories.workspace }
+    let(:user) { TestFactories.user }
+    let(:membership) do
+      WorkspaceMembership.find(TestFactories.workspace_membership(workspace: workspace, user: user)[:id])
+    end
+    let(:list) { TestFactories.task_list(workspace: workspace, user: user) }
+    let(:item) { TestFactories.task_item(task_list: list, user: user, content: "Water the plants") }
+    let(:today) { Timezones.today(DB[:workspaces].where(id: workspace[:id]).get(:timezone)) }
+    let(:daily) { [{ "@type" => "RecurrenceRule", "frequency" => "daily" }] }
+
+    def update(**changes)
+      described_class.call(task_list_id: list[:id], task_item_id: item[:id], membership: membership, **changes)
+    end
+
+    def object(result, id)
+      result.value![:objects].find { |o| o[:objectType] == "taskItem" && o[:id] == id }
+    end
+
+    it "sets a repeat with the due date it counts from" do
+      result = update(due: "#{today.iso8601}T00:00:00", show_without_time: true, recurrence_rules: daily, repeat_from: "due")
+
+      expect(object(result, item[:id])).to include(recurrenceRules: daily, repeatFrom: "due")
+    end
+
+    it "refuses a repeat without a due date" do
+      result = update(recurrence_rules: daily, repeat_from: "due")
+
+      expect(result.failure.message).to eq("A repeating task needs a due date")
+    end
+
+    it "refuses a rule outside what the app offers" do
+      rules = [
+        [{ "@type" => "RecurrenceRule", "frequency" => "hourly" }],
+        [{ "@type" => "RecurrenceRule", "frequency" => "daily", "interval" => 0 }],
+        [{ "@type" => "RecurrenceRule", "frequency" => "daily", "count" => 3 }],
+        [{ "@type" => "RecurrenceRule", "frequency" => "weekly" }],
+        [{ "@type" => "RecurrenceRule", "frequency" => "weekly", "byDay" => [{ "@type" => "NDay", "day" => "xx" }] }],
+        [{ "@type" => "RecurrenceRule", "frequency" => "monthly", "byMonthDay" => [32], "skip" => "backward" }],
+        [{ "@type" => "RecurrenceRule", "frequency" => "monthly", "byMonthDay" => [15] }],
+        [{ "@type" => "RecurrenceRule", "frequency" => "yearly", "byMonth" => ["2"], "byMonthDay" => [30], "skip" => "backward" }],
+        daily + daily,
+        "daily"
+      ]
+      rules.each do |rule|
+        result = update(due: "2027-01-15T00:00:00", show_without_time: true, recurrence_rules: rule, repeat_from: "due")
+
+        expect(result.failure&.message).to eq("Repeat isn't one the app offers"), rule.inspect
+      end
+    end
+
+    it "counts from completion only by how often" do
+      weekly_on_monday = [{ "@type" => "RecurrenceRule", "frequency" => "weekly",
+                            "byDay" => [{ "@type" => "NDay", "day" => "mo" }] }]
+
+      result = update(due: "2027-01-15T00:00:00", show_without_time: true,
+                      recurrence_rules: weekly_on_monday, repeat_from: "completion"
+      )
+
+      expect(result.failure.message).to eq("Repeat isn't one the app offers")
+    end
+
+    context "with a repeating task" do
+      before do
+        membership
+        DB[:task_items].where(id: item[:id]).update(
+          due: "#{today.iso8601}T09:00:00", recurrence_rules: Sequel.pg_jsonb(daily), repeat_from: "due",
+          assignee_user_id: user[:id]
+        )
+      end
+
+      it "brings it back for the next day once done, with the id the app chose" do
+        next_id = SecureRandom.uuid
+
+        result = update(completed: true, next_id: next_id)
+
+        expect(object(result, item[:id])).to include(recurrenceRules: nil, repeatFrom: nil)
+        expect(object(result, item[:id])[:completedAt]).not_to be_nil
+        expect(object(result, next_id)).to include(
+          content: "Water the plants", taskListId: list[:id], assigneeUserId: user[:id],
+          due: "#{(today + 1).iso8601}T09:00:00", recurrenceRules: daily, repeatFrom: "due", completedAt: nil
+        )
+      end
+
+      it "brings it back without an id from the app too" do
+        update(completed: true)
+
+        expect(DB[:task_items].where(task_list_id: list[:id], completed_at: nil).count).to eq(1)
+      end
+
+      it "refuses an id another task has" do
+        other = TestFactories.task_item(task_list: list, user: user)
+
+        result = update(completed: true, next_id: other[:id])
+
+        expect(result.failure?).to be true
+        expect(DB[:task_items].where(id: item[:id]).get(:completed_at)).to be_nil
+      end
+
+      it "moves everyone's reminders on to the next one" do
+        allow(TaskAlerts::Schedule).to receive(:for_task_item)
+        alert = TestFactories.task_alert(task_item: item, user: user)
+        next_id = SecureRandom.uuid
+
+        update(completed: true, next_id: next_id)
+
+        expect(DB[:task_alerts].where(id: alert[:id]).get(:task_item_id)).to eq(next_id)
+        expect(TaskAlerts::Schedule).to have_received(:for_task_item).with(next_id)
+      end
+
+      it "drops the repeat with the due date" do
+        result = update(due: nil)
+
+        expect(object(result, item[:id])).to include(recurrenceRules: nil, repeatFrom: nil)
+      end
+
+      it "stops repeating" do
+        result = update(recurrence_rules: nil)
+
+        expect(object(result, item[:id])).to include(recurrenceRules: nil, repeatFrom: nil)
+      end
+    end
+
+    it "creates nothing when a task that doesn't repeat is done" do
+      update(completed: true, next_id: SecureRandom.uuid)
+
+      expect(DB[:task_items].where(task_list_id: list[:id]).count).to eq(1)
+    end
+  end
 end

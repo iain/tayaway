@@ -16,7 +16,18 @@ module SyncOverwrites
   Seen = Data.define(:entry, :id, :workspace_id, :values, :before)
 
   # A field that changes with another, whose notice already tells it
-  FOLLOWS = { "completedByUserId" => "completedAt" }.freeze
+  FOLLOWS = { "completedByUserId" => "completedAt", "repeatFrom" => "recurrenceRules" }.freeze
+
+  # Fields people know by another name
+  LABELS = { "recurrenceRules" => "repeat" }.freeze
+
+  # How a repeat's frequency reads, once or every N times
+  FREQUENCIES = {
+    "daily" => %w[daily days],
+    "weekly" => %w[weekly weeks],
+    "monthly" => %w[monthly months],
+    "yearly" => %w[yearly years]
+  }.freeze
 
   # A field holding a user, as `assigneeUserId`: shown as who, not an id
   USER_FIELD = /UserId\z/
@@ -182,12 +193,28 @@ module SyncOverwrites
     end
 
     def shown_value(field, value)
-      if !USER_FIELD.match?(field)
+      if field == "recurrenceRules"
+        repeat_in_words(value&.first)
+      elsif !USER_FIELD.match?(field)
         value.to_s
       elsif value.nil?
         "nobody"
       else
         DB[:users].where(id: value).get(:name) || "Someone"
+      end
+    end
+
+    def repeat_in_words(rule)
+      if rule
+        once, unit = FREQUENCIES.fetch(rule["frequency"])
+        interval = rule["interval"] || 1
+        if interval == 1
+          once
+        else
+          "every #{interval} #{unit}"
+        end
+      else
+        "no repeat"
       end
     end
 
@@ -198,7 +225,7 @@ module SyncOverwrites
         workspace_id: seen.workspace_id,
         data: {
           object_label: seen.before[:name] || seen.entry.client_type,
-          field_label: field.sub(USER_FIELD, "").gsub(/([A-Z])/, ' \1').downcase,
+          field_label: LABELS.fetch(field) { field.sub(USER_FIELD, "").gsub(/([A-Z])/, ' \1').downcase },
           # evilution:equivalent: a replaced field is one the object has
           your_value: shown_value(field, seen.before[field.to_sym]),
           by_name: user.name || "Someone",

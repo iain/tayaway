@@ -408,14 +408,23 @@ async function handleSetDue(
   item: PoolTaskItem,
   changes: DueChanges
 ): Promise<void> {
-  const dueChanged =
-    changes.due !== item.due || changes.showWithoutTime !== item.showWithoutTime
+  // Only what changed, so a partner's change to the rest stays
+  const itemChanges: Parameters<typeof taskItemsStore.updateItem>[2] = {}
+  if (
+    changes.due !== item.due ||
+    changes.showWithoutTime !== item.showWithoutTime
+  ) {
+    itemChanges.due = changes.due
+    itemChanges.showWithoutTime = changes.showWithoutTime
+  }
+  // Without a due date the repeat goes with it
+  if (changes.due !== null && repeatChanged(item, changes)) {
+    itemChanges.recurrenceRules = changes.recurrenceRules
+    itemChanges.repeatFrom = changes.repeatFrom
+  }
   try {
-    if (dueChanged) {
-      await taskItemsStore.updateItem(props.taskList.id, item.id, {
-        due: changes.due,
-        showWithoutTime: changes.showWithoutTime,
-      })
+    if (Object.keys(itemChanges).length > 0) {
+      await taskItemsStore.updateItem(props.taskList.id, item.id, itemChanges)
     }
     await taskAlertsStore.setAlert(
       props.taskList.workspaceId,
@@ -425,6 +434,17 @@ async function handleSetDue(
     )
   } catch {
     // error shown via store
+  }
+}
+
+function repeatChanged(item: PoolTaskItem, changes: DueChanges): boolean {
+  const rulesChanged =
+    JSON.stringify(changes.recurrenceRules) !==
+    JSON.stringify(item.recurrenceRules)
+  if (changes.recurrenceRules === null) {
+    return rulesChanged
+  } else {
+    return rulesChanged || changes.repeatFrom !== item.repeatFrom
   }
 }
 

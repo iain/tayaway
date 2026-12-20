@@ -197,6 +197,8 @@ class World {
       showWithoutTime: false,
       assigneeUserId: null,
       completedByUserId: null,
+      recurrenceRules: null,
+      repeatFrom: null,
       createdAt: now,
       updatedAt: now,
     }

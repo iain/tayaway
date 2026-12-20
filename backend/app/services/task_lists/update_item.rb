@@ -1,7 +1,9 @@
 # frozen_string_literal: true
 
 module TaskLists
-  # Service to update a task item (content, completion, position, list, due date and/or assignee).
+  # Service to update a task item (content, completion, position, list, due
+  # date, assignee and/or repeat). A repeating task, done, comes back as a
+  # new one (TaskLists::Repeat), with `next_id` if the app gave one.
   module UpdateItem
     class << self
       # evilution:equivalent: re-evaluating the file in place keeps the first include
@@ -14,8 +16,9 @@ module TaskLists
         # evilution:equivalent: an empty content changes nothing, as nil doesn't
         content: nil,
         completed: nil, position: nil, new_task_list_id: nil,
-        # :unset leaves the due date and the assignee alone; nil removes them
-        due: :unset, show_without_time: false, assignee_user_id: :unset
+        # :unset leaves the due date, assignee and repeat alone; nil removes them
+        due: :unset, show_without_time: false, assignee_user_id: :unset,
+        recurrence_rules: :unset, repeat_from: "due", next_id: nil
       )
         Auditable.around(
           service: "TaskLists::UpdateItem",
@@ -35,12 +38,15 @@ module TaskLists
             .bind { |(item, target)| validate_length(content, max: ValidationLimits::MEDIUM_TEXT, field: "Content").fmap { [item, target] } }
             .bind { |(item, target)| validate_due(due, show_without_time).fmap { [item, target] } }
             .bind { |(item, target)| validate_assignee(assignee_user_id, target.workspace_id).fmap { [item, target] } }
+            .bind { |(item, target)| validate_repeat(item, recurrence_rules, repeat_from, due).fmap { [item, target] } }
+            .bind { |(item, target)| unused_next_id(next_id).fmap { [item, target] } }
             .bind do |(item, target)|
               changes = {
                 content: content, completed: completed, position: position,
-                due: due, show_without_time: show_without_time, assignee_user_id: assignee_user_id
+                due: due, show_without_time: show_without_time, assignee_user_id: assignee_user_id,
+                recurrence_rules: recurrence_rules, repeat_from: repeat_from, next_id: next_id
               }
-              update_item(item, target, membership, changes)
+              DB.transaction { update_item(item, target, membership, changes) }
             end
         end
       end
@@ -75,6 +81,23 @@ module TaskLists
         end
       end
 
+      # Against the due date the task will have after this update
+      def validate_repeat(item, rules, repeat_from, due)
+        if due == :unset
+          validate_recurrence(rules, repeat_from, item.due)
+        else
+          validate_recurrence(rules, repeat_from, due)
+        end
+      end
+
+      def unused_next_id(next_id)
+        if next_id.nil?
+          Success()
+        else
+          ClientId.unused(TaskItem, next_id)
+        end
+      end
+
       def update_item(item, target_list, membership, changes)
         content, completed, position, due, show_without_time, assignee_user_id =
           changes.values_at(:content, :completed, :position, :due, :show_without_time, :assignee_user_id)
@@ -99,6 +122,8 @@ module TaskLists
           updates[:show_without_time] = show_without_time
         end
 
+        updates.merge!(repeat_updates(due, changes[:recurrence_rules], changes[:repeat_from]))
+
         updates[:position] = position unless position.nil?
         updates[:task_list_id] = target_list.id unless target_list.id == item.task_list_id
 
@@ -115,9 +140,27 @@ module TaskLists
           end
           updated_item = TaskItem.find(item.id)
           pool = PoolSerializer.new(membership: membership)
+          if completed == true && updated_item.recurrence_rules
+            time_zone = Workspace.find(target_list.workspace_id).timezone
+            next_id = Repeat.bring_back(updated_item, next_id: changes[:next_id], time_zone: time_zone)
+            TaskAlerts::Schedule.for_task_item(next_id)
+            pool.add(:task_item, TaskItem.find(next_id))
+            updated_item = TaskItem.find(item.id)
+          end
           pool.add(:task_item, updated_item)
 
           Success({ objects: pool.to_a })
+        end
+      end
+
+      # A repeat goes with the due date it counts from
+      def repeat_updates(due, rules, repeat_from)
+        if due.nil? || rules.nil?
+          { recurrence_rules: nil, repeat_from: nil }
+        elsif rules == :unset
+          {}
+        else
+          { recurrence_rules: Sequel.pg_jsonb(rules), repeat_from: repeat_from }
         end
       end
 

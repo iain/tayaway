@@ -24,6 +24,8 @@ function mkItem(overrides: Partial<PoolTaskItem> = {}): PoolTaskItem {
     showWithoutTime: false,
     assigneeUserId: null,
     completedByUserId: null,
+    recurrenceRules: null,
+    repeatFrom: null,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
     ...overrides,
@@ -309,6 +311,30 @@ describe('TaskItemRow', () => {
     const wrapper = mountRow(mkItem({ due: '2027-01-21T20:00:00' }))
 
     expect(wrapper.find('[data-testid="task-item-alert"]').exists()).toBe(true)
+  })
+
+  it('says how a repeating task repeats', () => {
+    const wrapper = mountRow(
+      mkItem({
+        due: '2027-01-21T20:00:00',
+        recurrenceRules: [
+          { '@type': 'RecurrenceRule', frequency: 'weekly', interval: 2 },
+        ],
+        repeatFrom: 'completion',
+      })
+    )
+
+    expect(wrapper.get('[data-testid="task-item-repeat"]').text()).toBe(
+      ', repeats every 2 weeks, counting from when it’s done'
+    )
+  })
+
+  it('shows no repeat on a task that doesn’t repeat', () => {
+    const wrapper = mountRow(mkItem({ due: '2027-01-21T20:00:00' }))
+
+    expect(wrapper.find('[data-testid="task-item-repeat"]').exists()).toBe(
+      false
+    )
   })
 
   describe('assignee', () => {

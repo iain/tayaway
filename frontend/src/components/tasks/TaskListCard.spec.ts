@@ -108,6 +108,8 @@ describe('TaskListCard', () => {
       due: '2099-05-04T09:30:00',
       showWithoutTime: false,
       alertOffset: '-PT15M',
+      recurrenceRules: null,
+      repeatFrom: 'due',
     })
     await flushPromises()
 
@@ -118,6 +120,41 @@ describe('TaskListCard', () => {
       'item-1',
       '-PT15M'
     )
+  })
+
+  it('sends a repeat chosen with the due date, and only what changed', async () => {
+    const taskList = makeTaskList()
+    seedPool(
+      useObjectPoolStore(),
+      taskList,
+      makeTaskItem({
+        id: 'item-1',
+        taskListId: taskList.id,
+        due: '2099-05-04T09:30:00',
+        showWithoutTime: false,
+      })
+    )
+    const updateItem = vi
+      .spyOn(useTaskItemsStore(), 'updateItem')
+      .mockResolvedValue(undefined)
+    vi.spyOn(useTaskAlertsStore(), 'setAlert').mockResolvedValue(undefined)
+    wrapper = mount(TaskListCard, { props: { taskList } })
+
+    const daily = [{ '@type': 'RecurrenceRule', frequency: 'daily' }] as const
+    const row = wrapper.findComponent(TaskItemRow)
+    row.vm.$emit('setDue', row.props('item'), {
+      due: '2099-05-04T09:30:00',
+      showWithoutTime: false,
+      alertOffset: null,
+      recurrenceRules: daily,
+      repeatFrom: 'completion',
+    })
+    await flushPromises()
+
+    expect(updateItem).toHaveBeenCalledWith(taskList.id, 'item-1', {
+      recurrenceRules: daily,
+      repeatFrom: 'completion',
+    })
   })
 
   describe('assignee', () => {
