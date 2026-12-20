@@ -138,6 +138,24 @@ describe('choiceFor', () => {
     }
   })
 
+  it('finds the preset for a rule back from the database, its keys reordered', () => {
+    const stored = JSON.parse(
+      '[{"@type": "RecurrenceRule", "byDay": [{"day": "tu", "@type": "NDay"}], "frequency": "weekly"}]'
+    ) as RecurrenceRule[]
+
+    expect(choiceFor(stored, 'due', TUESDAY)).toBe('weekly')
+  })
+
+  it('reads an interval of 1 as the default', () => {
+    expect(
+      choiceFor(
+        [{ '@type': 'RecurrenceRule', frequency: 'daily', interval: 1 }],
+        'due',
+        TUESDAY
+      )
+    ).toBe('daily')
+  })
+
   it('is custom for any other rule', () => {
     const everyOtherDay = {
       '@type': 'RecurrenceRule',

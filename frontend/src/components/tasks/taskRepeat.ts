@@ -342,14 +342,25 @@ function sameRule(a: RecurrenceRule | null, b: RecurrenceRule): boolean {
   return JSON.stringify(normalized(a)) === JSON.stringify(normalized(b))
 }
 
-// Keys sorted, the default interval left out, so rules compare by meaning
+// The default interval left out and keys sorted at every level (the
+// database returns them in its own order), so rules compare by meaning
 function normalized(rule: RecurrenceRule | null): unknown {
   if (!rule) {
     return null
   } else {
-    const plain = withInterval({ ...rule }, rule.interval ?? 1)
-    const keys = Object.keys(plain).sort() as (keyof RecurrenceRule)[]
-    return keys.map((key) => [key, plain[key]])
+    const { interval, ...rest } = rule
+    return sortedKeys(withInterval(rest, interval ?? 1))
+  }
+}
+
+function sortedKeys(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(sortedKeys)
+  } else if (value !== null && typeof value === 'object') {
+    const entries = Object.entries(value).sort(([a], [b]) => a.localeCompare(b))
+    return entries.map(([key, inner]) => [key, sortedKeys(inner)])
+  } else {
+    return value
   }
 }
 
