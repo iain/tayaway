@@ -34,7 +34,25 @@ module TaskLists
       end
     end
 
+    def validate_assignee(assignee_user_id, workspace_id)
+      return Success() if assignee_user_id == :unset || assignee_user_id.nil?
+
+      if member_of?(assignee_user_id, workspace_id)
+        Success()
+      else
+        Failure(ServiceError.validation("Assignee must be a member of this workspace"))
+      end
+    end
+
     private
+
+    def member_of?(user_id, workspace_id)
+      if UUID::REGEX.match?(user_id.to_s)
+        !WorkspaceMembership.find_by_workspace_and_user(workspace_id, user_id).nil?
+      else
+        false
+      end
+    end
 
     def local_date_time?(value)
       match = LOCAL_DATE_TIME.match(value.to_s)

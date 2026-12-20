@@ -123,6 +123,17 @@ RSpec.describe "Task lists endpoints" do
       expect(item["content"]).to eq("Buy milk")
     end
 
+    it "adds an item assigned to someone" do
+      list = TestFactories.task_list(workspace: workspace, user: user)
+
+      post "/api/task-lists/#{list[:id]}/items",
+           { content: "Buy milk", assignee_user_id: user[:id] }.to_json,
+           auth_headers.merge("CONTENT_TYPE" => "application/json")
+
+      item = JSON.parse(last_response.body)["objects"].find { |o| o["objectType"] == "taskItem" }
+      expect(item["assigneeUserId"]).to eq(user[:id])
+    end
+
     it "returns 422 when content is missing" do
       list = TestFactories.task_list(workspace: workspace, user: user)
 
@@ -164,6 +175,23 @@ RSpec.describe "Task lists endpoints" do
         .to include("due" => "2027-01-15T00:00:00", "showWithoutTime" => true)
       expect(put_item.call(completed: true)).to include("due" => "2027-01-15T00:00:00", "showWithoutTime" => true)
       expect(put_item.call(due: nil)).to include("due" => nil, "showWithoutTime" => false)
+    end
+
+    it "assigns, keeps and unassigns a task" do
+      list = TestFactories.task_list(workspace: workspace, user: user)
+      item = TestFactories.task_item(task_list: list, user: user)
+      put_item = lambda do |params|
+        put "/api/task-lists/#{list[:id]}/items/#{item[:id]}",
+            params.to_json,
+            auth_headers.merge("CONTENT_TYPE" => "application/json")
+        expect(last_response.status).to eq(200)
+        JSON.parse(last_response.body)["objects"].find { |o| o["id"] == item[:id] }
+      end
+
+      expect(put_item.call(assignee_user_id: user[:id])).to include("assigneeUserId" => user[:id])
+      expect(put_item.call(completed: true))
+        .to include("assigneeUserId" => user[:id], "completedByUserId" => user[:id])
+      expect(put_item.call(assignee_user_id: nil)).to include("assigneeUserId" => nil)
     end
   end
 

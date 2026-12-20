@@ -10,7 +10,11 @@ import type { PoolApiResponse, PoolTaskItem } from '@/types/pool'
 export const useTaskItemsStore = defineStore('taskItems', () => {
   const { loading, error, create, update, destroy } = useMutation()
 
-  async function addItem(taskListId: string, content: string) {
+  async function addItem(
+    taskListId: string,
+    content: string,
+    { assigneeUserId = null }: { assigneeUserId?: string | null } = {}
+  ) {
     const itemId = crypto.randomUUID()
     const now = nowIso()
     const tempItem: PoolTaskItem = {
@@ -23,8 +27,15 @@ export const useTaskItemsStore = defineStore('taskItems', () => {
       position: Date.now(), // temporary; server assigns real position
       due: null,
       showWithoutTime: false,
+      assigneeUserId,
+      completedByUserId: null,
       createdAt: now,
       updatedAt: now,
+    }
+
+    const body: Record<string, unknown> = { content, id: itemId }
+    if (assigneeUserId) {
+      body.assignee_user_id = assigneeUserId
     }
 
     const result = await create(
@@ -34,10 +45,7 @@ export const useTaskItemsStore = defineStore('taskItems', () => {
         commandQueue.enqueue<PoolApiResponse>(
           'POST',
           `/task-lists/${taskListId}/items`,
-          {
-            content,
-            id: itemId,
-          }
+          body
         )
     )
     return { itemId, queued: result.queued }
@@ -52,6 +60,8 @@ export const useTaskItemsStore = defineStore('taskItems', () => {
       // A null due removes it; showWithoutTime travels with it
       due?: string | null
       showWithoutTime?: boolean
+      // A null assignee unassigns it
+      assigneeUserId?: string | null
     }
   ) {
     const poolChanges: Partial<PoolTaskItem> = {}
@@ -60,9 +70,18 @@ export const useTaskItemsStore = defineStore('taskItems', () => {
       poolChanges.content = changes.content
       body.content = changes.content
     }
-    if (changes.completed !== undefined) {
-      poolChanges.completedAt = changes.completed ? nowIso() : null
-      body.completed = changes.completed
+    if (changes.completed === true) {
+      poolChanges.completedAt = nowIso()
+      poolChanges.completedByUserId = useAuthStore().currentUserId ?? null
+      body.completed = true
+    } else if (changes.completed === false) {
+      poolChanges.completedAt = null
+      poolChanges.completedByUserId = null
+      body.completed = false
+    }
+    if (changes.assigneeUserId !== undefined) {
+      poolChanges.assigneeUserId = changes.assigneeUserId
+      body.assignee_user_id = changes.assigneeUserId
     }
     if (changes.due !== undefined) {
       const showWithoutTime = changes.due !== null && !!changes.showWithoutTime

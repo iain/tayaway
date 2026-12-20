@@ -162,6 +162,8 @@ export interface ObjectTypeMap {
     // JSCalendar Task: a LocalDateTime read in the workspace's time zone
     due: string | null
     showWithoutTime: boolean
+    assigneeUserId: string | null
+    completedByUserId: string | null
     createdAt: string
   }
   expense: PoolObjectBase<'expense'> & {

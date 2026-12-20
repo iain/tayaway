@@ -2,7 +2,9 @@ import { Scope } from '@/api/scope'
 import { describe, it, expect, beforeEach } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import { nextTick } from 'vue'
 import TaskItemRow from './TaskItemRow.vue'
+import TaskAssigneeDialog from './TaskAssigneeDialog.vue'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { makeMember, makeWorkspace, seedPool } from '@/test/factories'
 import { useAuthStore } from '@/stores/auth'
@@ -20,6 +22,8 @@ function mkItem(overrides: Partial<PoolTaskItem> = {}): PoolTaskItem {
     position: 1,
     due: null,
     showWithoutTime: false,
+    assigneeUserId: null,
+    completedByUserId: null,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
     ...overrides,
@@ -305,6 +309,78 @@ describe('TaskItemRow', () => {
     const wrapper = mountRow(mkItem({ due: '2027-01-21T20:00:00' }))
 
     expect(wrapper.find('[data-testid="task-item-alert"]').exists()).toBe(true)
+  })
+
+  describe('assignee', () => {
+    beforeEach(() => {
+      seedPool(
+        useObjectPoolStore(),
+        makeMember({ id: 'm-1', userId: 'user-1', name: 'Sam' }),
+        makeMember({ id: 'm-2', userId: 'user-2', name: 'Alex' })
+      )
+      useWorkspaceStore().currentWorkspaceId = 'ws-1'
+      useAuthStore().user = {
+        id: 'user-1',
+        email: 'sam@example.com',
+        name: 'Sam',
+        phoneNumber: null,
+        birthday: null,
+        locationName: null,
+        latitude: null,
+        longitude: null,
+        iban: null,
+        ibanHolderName: null,
+        timezone: null,
+      }
+    })
+
+    it('shows no one on an unassigned task', () => {
+      const wrapper = mountRow()
+
+      expect(wrapper.find('[data-testid="task-item-assignee"]').exists()).toBe(
+        false
+      )
+    })
+
+    it("shows who it's assigned to, and you as You", () => {
+      const theirs = mountRow(mkItem({ assigneeUserId: 'user-2' }))
+      const yours = mountRow(mkItem({ assigneeUserId: 'user-1' }))
+
+      expect(theirs.get('[data-testid="task-item-assignee"]').text()).toBe(
+        'Alex'
+      )
+      expect(yours.get('[data-testid="task-item-assignee"]').text()).toBe('You')
+    })
+
+    it('assigns it from the menu', async () => {
+      const wrapper = mount(TaskItemRow, {
+        props: { item: mkItem() },
+        global: { stubs: { teleport: true } },
+      })
+      await wrapper.get('[data-testid="item-menu-button"]').trigger('click')
+      await wrapper.get('[data-testid="assign-button"]').trigger('click')
+
+      wrapper.findComponent(TaskAssigneeDialog).vm.$emit('pick', 'user-2')
+      await nextTick()
+
+      expect(wrapper.emitted('assign')).toEqual([
+        [expect.objectContaining({ id: 'item-1' }), 'user-2'],
+      ])
+      expect(wrapper.findComponent(TaskAssigneeDialog).exists()).toBe(false)
+    })
+
+    it('opens the same dialog from the name on the row', async () => {
+      const wrapper = mount(TaskItemRow, {
+        props: { item: mkItem({ assigneeUserId: 'user-2' }) },
+        global: { stubs: { teleport: true } },
+      })
+
+      await wrapper.get('[data-testid="task-item-assignee"]').trigger('click')
+
+      expect(
+        wrapper.findComponent(TaskAssigneeDialog).props('assigneeUserId')
+      ).toBe('user-2')
+    })
   })
 
   describe('history rows', () => {

@@ -10,12 +10,18 @@ import {
   nextTick,
 } from 'vue'
 import { storeToRefs } from 'pinia'
-import { ClipboardDocumentListIcon, PlusIcon } from '@heroicons/vue/24/outline'
+import { useRoute, useRouter } from 'vue-router'
+import {
+  ClipboardDocumentListIcon,
+  PlusIcon,
+  UserIcon,
+} from '@heroicons/vue/24/outline'
 import { VueDraggable } from 'vue-draggable-plus'
 import type { SortableEvent } from 'vue-draggable-plus'
 import { useTaskListsStore, useNotificationsStore } from '@/stores'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useWorkspaceStore } from '@/stores/workspace'
+import { useAuthStore } from '@/stores/auth'
 import PageHeader from '@/components/common/PageHeader.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import AppButton from '@/components/common/AppButton.vue'
@@ -33,6 +39,28 @@ const taskListsStore = useTaskListsStore()
 const pool = useObjectPoolStore()
 const workspaceStore = useWorkspaceStore()
 const { currentWorkspaceId } = storeToRefs(workspaceStore)
+const authStore = useAuthStore()
+const route = useRoute()
+const router = useRouter()
+
+// "Assigned to me" lives in the URL, so it survives a reload and Back
+const assignedTo = computed(() => {
+  if (route.query.assigned === 'me') {
+    return authStore.currentUserId
+  } else {
+    return null
+  }
+})
+
+function toggleAssignedToMe(): void {
+  const query = { ...route.query }
+  if (assignedTo.value) {
+    delete query.assigned
+  } else {
+    query.assigned = 'me'
+  }
+  void router.replace({ query })
+}
 
 const { pendingNewList, resetNewList } = useTaskActions()
 
@@ -91,6 +119,7 @@ const { now } = useMinuteTicker()
 const allItems = computed(() => {
   const byList = new Map<string, PoolTaskItem[]>()
   for (const item of pool.getAll('taskItem')) {
+    if (assignedTo.value && item.assigneeUserId !== assignedTo.value) continue
     const items = byList.get(item.taskListId)
     if (items) {
       items.push(item)
@@ -270,6 +299,24 @@ const collectionReady = useCollectionReady('taskList')
       </AppButton>
     </PageHeader>
 
+    <div v-if="taskListsLocal.length > 0" class="mb-4">
+      <button
+        type="button"
+        :aria-pressed="assignedTo !== null"
+        data-testid="assigned-to-me-toggle"
+        class="flex min-h-[44px] items-center gap-1.5 rounded-full px-3 text-sm font-medium outline-1 -outline-offset-1"
+        :class="
+          assignedTo
+            ? 'bg-primary text-primary-ink outline-transparent'
+            : 'text-ink outline-line hover:bg-surface-sunken'
+        "
+        @click="toggleAssignedToMe"
+      >
+        <UserIcon class="size-4" aria-hidden="true" />
+        Assigned to me
+      </button>
+    </div>
+
     <AlertBox v-if="formError" class="mb-4">
       {{ formError }}
     </AlertBox>
@@ -345,6 +392,7 @@ const collectionReady = useCollectionReady('taskList')
         :ref="(el) => setCardRef(taskList.id, el)"
         :task-list="taskList"
         :highlighted-item-id="highlightedItemId"
+        :assigned-to="assignedTo"
         @highlight="highlightedItemId = $event"
       />
     </VueDraggable>

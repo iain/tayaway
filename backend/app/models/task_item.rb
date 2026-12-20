@@ -5,7 +5,7 @@
 # workspace's time zone.
 class TaskItem < Data.define(
   :id, :task_list_id, :user_id, :content, :completed_at, :position, :due, :show_without_time,
-  :created_at, :updated_at
+  :assignee_user_id, :completed_by_user_id, :created_at, :updated_at
 )
   LOCAL_DATE_TIME = "%Y-%m-%dT%H:%M:%S"
 
@@ -56,6 +56,8 @@ class TaskItem < Data.define(
         position: row[:position].to_f,
         due: row[:due]&.strftime(LOCAL_DATE_TIME),
         show_without_time: row[:show_without_time],
+        assignee_user_id: row[:assignee_user_id] ? UUID.new(row[:assignee_user_id]) : nil,
+        completed_by_user_id: row[:completed_by_user_id] ? UUID.new(row[:completed_by_user_id]) : nil,
         created_at: row[:created_at],
         updated_at: row[:updated_at]
       )

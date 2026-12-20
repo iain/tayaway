@@ -27,6 +27,8 @@ import type { PoolTaskList, PoolTaskItem } from '@/types/pool'
 const props = defineProps<{
   taskList: PoolTaskList
   highlightedItemId?: string | null
+  /** Show only this person's tasks; what's added is theirs too. */
+  assignedTo?: string | null
 }>()
 
 const emit = defineEmits<{
@@ -109,7 +111,8 @@ watchEffect(() => {
       .filter(
         (item) =>
           item.taskListId === props.taskList.id &&
-          !clearedIds.value.has(item.id)
+          !clearedIds.value.has(item.id) &&
+          (!props.assignedTo || item.assigneeUserId === props.assignedTo)
       ),
     now.value,
     heldIds.value
@@ -296,6 +299,16 @@ async function handleItemDragAdd(event: SortableEvent) {
   )
 }
 
+function addItem(content: string) {
+  if (props.assignedTo) {
+    return taskItemsStore.addItem(props.taskList.id, content, {
+      assigneeUserId: props.assignedTo,
+    })
+  } else {
+    return taskItemsStore.addItem(props.taskList.id, content)
+  }
+}
+
 async function handleAddItem(): Promise<void> {
   const content = newItemContent.value.trim()
   if (!content) return
@@ -303,7 +316,7 @@ async function handleAddItem(): Promise<void> {
   newItemContent.value = ''
   isAddingItem.value = true
   try {
-    const { queued } = await taskItemsStore.addItem(props.taskList.id, content)
+    const { queued } = await addItem(content)
     if (queued) {
       useNotificationsStore().showInfo('Item will be added when back online')
     }
@@ -369,6 +382,19 @@ async function handleEditItem(
 ): Promise<void> {
   try {
     await taskItemsStore.updateItem(props.taskList.id, item.id, { content })
+  } catch {
+    // error shown via store
+  }
+}
+
+async function handleAssign(
+  item: PoolTaskItem,
+  userId: string | null
+): Promise<void> {
+  try {
+    await taskItemsStore.updateItem(props.taskList.id, item.id, {
+      assigneeUserId: userId,
+    })
   } catch {
     // error shown via store
   }
@@ -559,6 +585,13 @@ defineExpose({
         <!-- Items (always rendered so empty lists can receive cross-list drops).
              The wrapper gives the sink FLIP a stable element to measure rows in. -->
         <div ref="listWrap">
+          <p
+            v-if="assignedTo && items.length === 0 && historyItems.length === 0"
+            data-testid="none-assigned"
+            class="text-ink-muted py-2 text-sm"
+          >
+            Nothing here is assigned to you.
+          </p>
           <VueDraggable
             v-model="itemsLocal"
             tag="ul"
@@ -581,6 +614,7 @@ defineExpose({
               @delete="handleDeleteItem"
               @edit="handleEditItem"
               @set-due="handleSetDue"
+              @assign="handleAssign"
               @highlight="emit('highlight', $event.id)"
             />
           </VueDraggable>
@@ -623,6 +657,7 @@ defineExpose({
               @delete="handleDeleteItem"
               @edit="handleEditItem"
               @set-due="handleSetDue"
+              @assign="handleAssign"
               @highlight="emit('highlight', $event.id)"
             />
           </ul>

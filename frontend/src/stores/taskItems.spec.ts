@@ -21,6 +21,8 @@ function makeTaskItem(
     position: 1000,
     due: null,
     showWithoutTime: false,
+    assigneeUserId: null,
+    completedByUserId: null,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
     ...overrides,
@@ -67,6 +69,28 @@ describe('taskItems store', () => {
   })
 
   describe('addItem', () => {
+    it('adds an item assigned to someone', async () => {
+      const pool = useObjectPoolStore()
+      const store = useTaskItemsStore()
+
+      let assigneeDuringCall: unknown
+      enqueueImpl = async () => {
+        assigneeDuringCall = pool.getAll('taskItem')[0]?.assigneeUserId
+        return okResponse({ objects: [] })
+      }
+
+      const { itemId } = await store.addItem('list-1', 'Tent', {
+        assigneeUserId: 'user-1',
+      })
+
+      expect(assigneeDuringCall).toBe('user-1')
+      expect(enqueueMock.mock.lastCall![2]).toEqual({
+        content: 'Tent',
+        id: itemId,
+        assignee_user_id: 'user-1',
+      })
+    })
+
     it('inserts a temp task item into the pool optimistically', async () => {
       const pool = useObjectPoolStore()
       const store = useTaskItemsStore()
@@ -198,6 +222,58 @@ describe('taskItems store', () => {
         '/task-lists/list-1/items/item-1',
         { due: '2027-01-15T00:00:00', show_without_time: true },
       ])
+    })
+
+    it('assigns a task, shown at once', async () => {
+      const pool = useObjectPoolStore()
+      pool.importObjects([makeTaskItem()], { scope: Scope.workspace('test') })
+      const store = useTaskItemsStore()
+
+      let duringCall: unknown
+      enqueueImpl = async () => {
+        duringCall = pool.get('taskItem', 'item-1')?.assigneeUserId
+        return okResponse({ objects: [] })
+      }
+
+      await store.updateItem('list-1', 'item-1', { assigneeUserId: 'user-2' })
+
+      expect(duringCall).toBe('user-2')
+      const [method, path, body] = enqueueMock.mock.lastCall!
+      expect([method, path, body]).toEqual([
+        'PUT',
+        '/task-lists/list-1/items/item-1',
+        { assignee_user_id: 'user-2' },
+      ])
+    })
+
+    it('unassigns a task', async () => {
+      const pool = useObjectPoolStore()
+      pool.importObjects([makeTaskItem({ assigneeUserId: 'user-2' })], {
+        scope: Scope.workspace('test'),
+      })
+      const store = useTaskItemsStore()
+
+      await store.updateItem('list-1', 'item-1', { assigneeUserId: null })
+
+      expect(enqueueMock.mock.lastCall![2]).toEqual({ assignee_user_id: null })
+    })
+
+    it('shows you as the one who completed it, and no one once undone', async () => {
+      const pool = useObjectPoolStore()
+      pool.importObjects([makeTaskItem()], { scope: Scope.workspace('test') })
+      const store = useTaskItemsStore()
+
+      let duringCall: unknown
+      enqueueImpl = async () => {
+        duringCall = pool.get('taskItem', 'item-1')?.completedByUserId
+        return okResponse({ objects: [] })
+      }
+
+      await store.updateItem('list-1', 'item-1', { completed: true })
+      expect(duringCall).toBe('user-1')
+
+      await store.updateItem('list-1', 'item-1', { completed: false })
+      expect(duringCall).toBeNull()
     })
 
     it('rolls back update on server error', async () => {

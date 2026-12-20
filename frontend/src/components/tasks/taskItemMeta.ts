@@ -5,7 +5,7 @@ import type { PoolTaskItem } from '@/types/pool'
 
 type Pool = ReturnType<typeof useObjectPoolStore>
 
-// Who added an item and when, plus the completion moment for checked items.
+// Who added an item and when, plus who checked it off and when.
 // The server assigns the times; until it has, the phone's guess isn't shown
 // as final (SYNC-G-406).
 export function taskItemMeta(
@@ -25,6 +25,11 @@ export function taskItemMeta(
     server !== undefined && server.completedAt !== item.completedAt
   if (item.completedAt && completionPending) {
     lines.push('Completed just now, not saved yet')
+  } else if (item.completedAt && item.completedByUserId) {
+    const name = getMemberName(item.completedByUserId, pool)
+    lines.push(
+      `Completed by ${name}, ${formatDateTime(item.completedAt, locale)}`
+    )
   } else if (item.completedAt) {
     lines.push(`Completed ${formatDateTime(item.completedAt, locale)}`)
   }

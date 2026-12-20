@@ -195,6 +195,8 @@ class World {
       position: this.items.size + 1,
       due: null,
       showWithoutTime: false,
+      assigneeUserId: null,
+      completedByUserId: null,
       createdAt: now,
       updatedAt: now,
     }

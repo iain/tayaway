@@ -118,4 +118,83 @@ describe('TaskListCard', () => {
       '-PT15M'
     )
   })
+
+  describe('assignee', () => {
+    it('assigns a task picked on its row', async () => {
+      const taskList = makeTaskList()
+      const item = makeTaskItem({ id: 'item-1' })
+      seedPool(useObjectPoolStore(), taskList, item)
+      const updateItem = vi
+        .spyOn(useTaskItemsStore(), 'updateItem')
+        .mockResolvedValue()
+      wrapper = mount(TaskListCard, { props: { taskList } })
+
+      wrapper.findComponent(TaskItemRow).vm.$emit('assign', item, 'user-2')
+      await flushPromises()
+
+      expect(updateItem).toHaveBeenCalledWith(taskList.id, 'item-1', {
+        assigneeUserId: 'user-2',
+      })
+    })
+
+    it("shows only one person's tasks when asked to", () => {
+      const taskList = makeTaskList()
+      seedPool(
+        useObjectPoolStore(),
+        taskList,
+        makeTaskItem({ id: 'mine', content: 'Mine', assigneeUserId: 'user-1' }),
+        makeTaskItem({
+          id: 'theirs',
+          content: 'Theirs',
+          assigneeUserId: 'user-2',
+        }),
+        makeTaskItem({ id: 'nobodys', content: 'Nobody’s' })
+      )
+
+      wrapper = mount(TaskListCard, {
+        props: { taskList, assignedTo: 'user-1' },
+      })
+
+      const contents = wrapper
+        .findAll('[data-testid="task-item-content"]')
+        .map((el) => el.text())
+      expect(contents).toEqual(['Mine'])
+    })
+
+    it('says so when none of the tasks are theirs', () => {
+      const taskList = makeTaskList()
+      seedPool(
+        useObjectPoolStore(),
+        taskList,
+        makeTaskItem({ id: 'theirs', assigneeUserId: 'user-2' })
+      )
+
+      wrapper = mount(TaskListCard, {
+        props: { taskList, assignedTo: 'user-1' },
+      })
+
+      expect(wrapper.get('[data-testid="none-assigned"]').text()).toBe(
+        'Nothing here is assigned to you.'
+      )
+    })
+
+    it('assigns what you add to the person whose tasks it shows', async () => {
+      const taskList = makeTaskList()
+      seedPool(useObjectPoolStore(), taskList)
+      const addItem = vi
+        .spyOn(useTaskItemsStore(), 'addItem')
+        .mockResolvedValue({ itemId: crypto.randomUUID(), queued: false })
+      wrapper = mount(TaskListCard, {
+        props: { taskList, assignedTo: 'user-1' },
+      })
+
+      const addInput = wrapper.get('input[placeholder="Add an item..."]')
+      await addInput.setValue('Milk')
+      await addInput.trigger('keyup.enter')
+
+      expect(addItem).toHaveBeenCalledWith(taskList.id, 'Milk', {
+        assigneeUserId: 'user-1',
+      })
+    })
+  })
 })

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, nextTick, computed } from 'vue'
-import { BellIcon, CalendarIcon } from '@heroicons/vue/16/solid'
+import { BellIcon, CalendarIcon, UserIcon } from '@heroicons/vue/16/solid'
 import ActionMenu from '@/components/common/ActionMenu.vue'
 import type { ActionMenuAction } from '@/components/common/ActionMenu.vue'
 import { useObjectPoolStore } from '@/stores/objectPool'
@@ -13,6 +13,8 @@ import { deviceTimezone } from '@/utils/timezone'
 import { taskItemMeta } from './taskItemMeta'
 import { dueLabel, dueTooltip } from './taskDue'
 import TaskDueDialog from './TaskDueDialog.vue'
+import TaskAssigneeDialog from './TaskAssigneeDialog.vue'
+import { getMemberName } from '@/utils/member'
 import type { DueChanges } from './TaskDueDialog.vue'
 import { TEXT_LIMITS } from '@/constants/limits'
 import type { PoolTaskItem } from '@/types/pool'
@@ -29,6 +31,8 @@ const emit = defineEmits<{
   delete: [item: PoolTaskItem]
   edit: [item: PoolTaskItem, content: string]
   setDue: [item: PoolTaskItem, changes: DueChanges]
+  // null unassigns it
+  assign: [item: PoolTaskItem, userId: string | null]
   highlight: [item: PoolTaskItem]
 }>()
 
@@ -43,6 +47,7 @@ const isEditing = ref(false)
 const editValue = ref('')
 const editInput = ref<HTMLInputElement | null>(null)
 const dueDialogOpen = ref(false)
+const assigneeDialogOpen = ref(false)
 
 const due = computed(() => {
   if (props.item.due) {
@@ -56,6 +61,17 @@ const due = computed(() => {
     }
   } else {
     return null
+  }
+})
+
+const assignee = computed(() => {
+  const userId = props.item.assigneeUserId
+  if (userId === null) {
+    return null
+  } else if (userId === authStore.currentUserId) {
+    return 'You'
+  } else {
+    return getMemberName(userId, pool)
   }
 })
 
@@ -73,6 +89,13 @@ const menuActions = computed<ActionMenuAction[]>(() => [
     },
   },
   {
+    label: 'Assign to…',
+    testid: 'assign-button',
+    onPick: () => {
+      assigneeDialogOpen.value = true
+    },
+  },
+  {
     label: 'Delete item',
     danger: true,
     testid: 'delete-item-button',
@@ -83,6 +106,11 @@ const menuActions = computed<ActionMenuAction[]>(() => [
 function saveDue(changes: DueChanges): void {
   dueDialogOpen.value = false
   emit('setDue', props.item, changes)
+}
+
+function pickAssignee(userId: string | null): void {
+  assigneeDialogOpen.value = false
+  emit('assign', props.item, userId)
 }
 
 // Surfaced in the overflow menu so the row itself stays a clean tap target.
@@ -170,8 +198,8 @@ function cancelEdit(): void {
       @keyup.escape="cancelEdit"
       @blur="commitEdit"
     />
-    <!-- The due date sits under the text, so a long task keeps the row's
-         width; tapping it changes it. -->
+    <!-- The due date and assignee sit under the text, so a long task keeps
+         the row's width; tapping either changes it. -->
     <div v-else class="flex min-w-0 flex-1 flex-col items-start">
       <button
         type="button"
@@ -183,29 +211,48 @@ function cancelEdit(): void {
       >
         {{ item.content }}
       </button>
-      <button
-        v-if="due"
-        type="button"
-        data-testid="task-item-due-button"
-        :title="due.tooltip"
-        class="-mt-0.5 mb-0.5 flex items-center gap-1 text-xs"
-        :class="
-          due.overdue ? 'text-state-danger-ink font-medium' : 'text-ink-muted'
-        "
-        @click="dueDialogOpen = true"
+      <div
+        v-if="due || assignee"
+        class="-mt-0.5 mb-0.5 flex max-w-full min-w-0 items-center gap-3 text-xs"
       >
-        <CalendarIcon class="size-3.5" aria-hidden="true" />
-        <span class="sr-only">{{ due.overdue ? 'Overdue, due' : 'Due' }}</span>
-        <span
-          data-testid="task-item-due"
-          :data-overdue="due.overdue ? 'true' : undefined"
-          >{{ due.text }}</span
+        <button
+          v-if="due"
+          type="button"
+          data-testid="task-item-due-button"
+          :title="due.tooltip"
+          class="flex shrink-0 items-center gap-1"
+          :class="
+            due.overdue ? 'text-state-danger-ink font-medium' : 'text-ink-muted'
+          "
+          @click="dueDialogOpen = true"
         >
-        <span v-if="alertOffset" data-testid="task-item-alert">
-          <BellIcon class="size-3.5" aria-hidden="true" />
-          <span class="sr-only">, reminder set</span>
-        </span>
-      </button>
+          <CalendarIcon class="size-3.5" aria-hidden="true" />
+          <span class="sr-only">{{
+            due.overdue ? 'Overdue, due' : 'Due'
+          }}</span>
+          <span
+            data-testid="task-item-due"
+            :data-overdue="due.overdue ? 'true' : undefined"
+            >{{ due.text }}</span
+          >
+          <span v-if="alertOffset" data-testid="task-item-alert">
+            <BellIcon class="size-3.5" aria-hidden="true" />
+            <span class="sr-only">, reminder set</span>
+          </span>
+        </button>
+        <button
+          v-if="assignee"
+          type="button"
+          class="text-ink-muted flex min-w-0 items-center gap-1"
+          @click="assigneeDialogOpen = true"
+        >
+          <UserIcon class="size-3.5 shrink-0" aria-hidden="true" />
+          <span class="sr-only">Assigned to</span>
+          <span data-testid="task-item-assignee" class="truncate">{{
+            assignee
+          }}</span>
+        </button>
+      </div>
     </div>
 
     <!-- Only while open: one dialog per row would fill the page. In the
@@ -219,6 +266,13 @@ function cancelEdit(): void {
         :alert-offset="alertOffset"
         @close="dueDialogOpen = false"
         @save="saveDue"
+      />
+      <TaskAssigneeDialog
+        v-if="assigneeDialogOpen"
+        :open="assigneeDialogOpen"
+        :assignee-user-id="item.assigneeUserId"
+        @close="assigneeDialogOpen = false"
+        @pick="pickAssignee"
       />
     </Teleport>
 
