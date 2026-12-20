@@ -27,8 +27,8 @@ function civilDate(timeZone: string, days: number): string {
 
 async function openDueDialog(page: Page, row: Locator) {
   await row.getByTestId('item-menu-button').click()
-  await page.getByRole('menuitem', { name: /due date/ }).click()
-  const dialog = page.getByRole('dialog', { name: 'Due date' })
+  await page.getByRole('menuitem', { name: 'Schedule…' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Schedule' })
   await expect(dialog).toBeVisible()
   return dialog
 }

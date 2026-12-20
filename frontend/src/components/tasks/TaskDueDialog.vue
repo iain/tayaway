@@ -257,7 +257,7 @@ function remove(): void {
 </script>
 
 <template>
-  <BaseModal :open="open" title="Due date" size="sm" @close="emit('close')">
+  <BaseModal :open="open" title="Schedule" size="sm" @close="emit('close')">
     <form class="space-y-4" @submit.prevent="save">
       <FormInput
         :id="`${idPrefix}-date`"

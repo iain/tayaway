@@ -99,7 +99,7 @@ const alertOffset = computed(
 
 const menuActions = computed<ActionMenuAction[]>(() => [
   {
-    label: props.item.due ? 'Change due date' : 'Set due date',
+    label: 'Schedule…',
     testid: 'due-date-button',
     onPick: () => {
       dueDialogOpen.value = true
