@@ -66,9 +66,12 @@ Written down so we don't drift into them:
   - `due` is a LocalDateTime (`2027-01-15T09:30:00`), stored as `timestamp without time zone` and read in the workspace's time zone, which isn't copied onto each task: a household that moves keeps its 9:00 at 9:00. A due date shown without a time is stored at midnight, so each day has one spelling. "Today" and overdue are the workspace's, not the phone's. (Decided and built, 2026-12-20.)
   - The repeat rule is a JSCalendar `RecurrenceRule` object in a JSON column, not an RRULE string: both frontend and backend read its fields directly, with no parser. The fields mirror RRULE one-to-one, so RRULE and VTODO are produced only at the edges (a calendar feed, an export).
   - The interface offers only the shapes under In; the server validates the rule against that subset, so wider shapes can come later without reshaping tasks.
-  - A task repeats from its `start` if set, otherwise from its `due`, as the standard says. Moving one occurrence doesn't move the series.
+  - A task repeats from its `start` if set, otherwise from its `due`, as the standard says. A repeat needs a due date; removing the due date stops it.
+  - A rule from the due date names its own day (`byDay`, `byMonthDay`, `byMonth`), so "weekly on Tuesday" stays Tuesday when one occurrence is moved: the next counts from the task just done, and the rule picks the day. A month day the month lacks falls back to its last day (`skip: backward`): monthly on the 31st is 28 February, then 31 March. (Decided and built, 2026-12-20.)
   - Two things the standard lacks are ours: a `repeatFrom` flag (due date or completion; from completion allows only frequency and interval), and how a completed occurrence is recorded.
-  - Only the server computes the next occurrence.
+  - Completing a repeating task completes that row, so it sinks and goes to History like any other task and keeps who completed it. The server creates the next occurrence as a new row with an ID the client supplied (SYNC-G-203); the rule, assignee and reminders move to it. The client shows it at once, also offline, from the same rules (both check `backend/spec/fixtures/task_recurrence.json`); the server's copy wins. Undoing the completed one doesn't take the next one back. (Decided and built, 2026-12-20.)
+  - Missed occurrences are skipped: the next due date is the first one after the old one that isn't before today in the workspace's time zone. From completion, it's the interval after the day it was done. Either keeps the time of day.
+  - The due date dialog offers Daily, Weekdays, and weekly, monthly or yearly on the due date's day; Custom… sets every N days, weeks (on chosen days), months or years, and whether to count from the due date or completion.
   - Watch [JSCalendar 2.0](https://datatracker.ietf.org/doc/draft-ietf-calext-jscalendarbis/), close to final in December 2026, for changes to recurrence.
 - **A reminder belongs to the person who set it**, as in To Do: setting one on a shared task doesn't ping the partner. (Decided and built, 2026-12-20.)
   - Reminders are their own entity, `task_alerts (id, user_id, task_item_id, workspace_id, trigger…)`, after JSCalendar's `Alert`, which JMAP Calendars makes per-user. Code and data use the standard's name (`TaskAlert`, `taskAlert`, `trigger`, later `acknowledged`); people see "Remind me", the word To Do and Apple use. This doc says reminder because it describes what people see.
@@ -94,9 +97,7 @@ Written down so we don't drift into them:
 
 **How we got here:** [prior-art.md](prior-art.md) has the evidence: To Do itself, the apps people are moving to, household apps, open source, and what users said when the shutdown was announced. Its last section lists the questions it raised; this doc answers them.
 
-**Still open**, to settle before building the item it affects:
-
-- **How a completed occurrence of a repeating task is recorded.** The proposal: completing it marks that row complete, so it sinks and goes to History like any other task, and the server creates the next occurrence as a new row with an ID the client supplied (SYNC-G-203), so it appears offline too. The alternative is one row whose due date moves on, as To Do does, which loses "who completed it, when". Missed occurrences are skipped: the next due date is the first one after the old one that isn't before today in the workspace's time zone.
+**Still open:** nothing at the moment. Add a question here when one comes up, to settle before building the item it affects.
 
 **Where things are today:**
 
