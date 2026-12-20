@@ -31,7 +31,34 @@ RSpec.describe TaskAlerts::Send do
     )
   end
 
+  it "links to the tasks of the reminder's own workspace" do
+    described_class.call(task_alert_id: alert_id, fire_at: scheduled_for)
+
+    expect(Notifications::Dispatch).to have_received(:call).with(
+      hash_including(data: hash_including(tasks_url: end_with("/tasks?workspace=#{workspace[:id]}")))
+    )
+  end
+
+  it "queues it again when its moment moved later without a reschedule, as new zone rules can" do
+    allow(Jobs::Queue).to receive(:enqueue)
+    an_hour_early = (Time.iso8601(scheduled_for) - 3600).iso8601
+
+    described_class.call(task_alert_id: alert_id, fire_at: an_hour_early)
+
+    expect(Notifications::Dispatch).not_to have_received(:call)
+    expect(Jobs::Queue).to have_received(:enqueue).with(hash_including(scheduled_at: Time.iso8601(scheduled_for)))
+  end
+
+  it "sends nothing once the workspace no longer uses tasks" do
+    DB[:workspaces].where(id: workspace[:id]).update(features: Sequel.pg_array(["events"], :text))
+
+    described_class.call(task_alert_id: alert_id, fire_at: scheduled_for)
+
+    expect(Notifications::Dispatch).not_to have_received(:call)
+  end
+
   it "sends nothing when the due date moved since it was queued" do
+    allow(Jobs::Queue).to receive(:enqueue)
     DB[:task_items].where(id: item[:id]).update(due: "2099-05-05T09:30:00")
 
     described_class.call(task_alert_id: alert_id, fire_at: scheduled_for)

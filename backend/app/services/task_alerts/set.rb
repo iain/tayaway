@@ -20,22 +20,25 @@ module TaskAlerts
         ) do
           Success()
             .bind { TaskList.find_result(task_list_id) }
-            .bind { |task_list| validate_workspace(task_list, membership) }
+            .bind { |task_list| validate_in_workspace(task_list, membership) }
             .bind { |task_list| TaskItem.find_result(task_item_id).fmap { |item| [task_list, item] } }
             .bind { |(task_list, item)| validate_belongs_to_list(item, task_list) }
+            .bind { |item| validate_unused_id(item, membership, id).fmap { item } }
             .bind { |item| validate_trigger(trigger).fmap { |valid| [item, valid] } }
             .bind { |(item, valid)| save(item, membership, id, valid) }
-            .bind { |alert| schedule(alert) }
+            .bind { |alert| schedule(alert, id) }
         end
       end
 
       private
 
-      def validate_workspace(task_list, membership)
-        if task_list.workspace_id == membership.workspace_id
-          Success(task_list)
+      # Changing a reminder sends its own id; a new one brings a fresh id
+      def validate_unused_id(item, membership, id)
+        existing = TaskAlert.find_by_task_item_and_user(item.id, membership.user_id)
+        if existing && existing.id.to_s == id
+          Success()
         else
-          Failure(ServiceError.not_found("Task list not found"))
+          ClientId.unused(TaskAlert, id)
         end
       end
 
@@ -53,27 +56,34 @@ module TaskAlerts
         trigger["@type"] == "OffsetTrigger" && trigger["relativeTo"] == "end"
       end
 
+      # Another device may have set this member's reminder first; then that
+      # one gets the new trigger and keeps its id
       def save(item, membership, id, trigger)
-        DB[:task_alerts]
-          .insert_conflict(
-            target: %i[task_item_id user_id],
-            update: { trigger: Sequel[:excluded][:trigger] }
-          )
-          .insert(
-            id: id || SecureRandom.uuid,
-            user_id: membership.user_id,
-            workspace_id: membership.workspace_id,
-            task_item_id: item.id,
-            trigger: Sequel.pg_jsonb(trigger)
-          )
-        Success(TaskAlert.find_by_task_item_and_user(item.id, membership.user_id))
+        rows = DB[:task_alerts]
+               .insert_conflict(
+                 target: %i[task_item_id user_id],
+                 update: { trigger: Sequel[:excluded][:trigger] }
+               )
+               .returning(:id)
+               .insert(
+                 id: id || SecureRandom.uuid,
+                 user_id: membership.user_id,
+                 workspace_id: membership.workspace_id,
+                 task_item_id: item.id,
+                 trigger: Sequel.pg_jsonb(trigger)
+               )
+        TaskAlert.find_result(rows.first[:id])
       end
 
-      def schedule(alert)
+      def schedule(alert, id)
         Schedule.call(alert: alert)
         pool = PoolSerializer.new
         pool.add(:task_alert, alert)
-        Success({ objects: pool.to_a })
+        if id.nil? || alert.id.to_s == id
+          Success({ objects: pool.to_a })
+        else
+          Success({ objects: pool.to_a, deleted: [{ objectType: "taskAlert", id: id }] })
+        end
       end
     end
   end

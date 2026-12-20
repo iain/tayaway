@@ -51,6 +51,12 @@ RSpec.describe TaskAlerts::Schedule do
       expect(fire_at("2027-03-28T03:30:00", "-PT1H")).to eq(Time.utc(2027, 3, 28, 0, 30))
     end
 
+    it "takes the first of a time that happens twice, when the clocks go back" do
+      # 02:30 on 31 October 2027 comes once in summer time, then again in winter
+      expect(fire_at("2027-10-31T02:30:00", "PT0S")).to eq(Time.utc(2027, 10, 31, 0, 30))
+      expect(fire_at("2027-10-31T00:00:00", "PT2H30M", show_without_time: true)).to eq(Time.utc(2027, 10, 31, 0, 30))
+    end
+
     it "reads the offset of a due date without a time on the wall clock" do
       # Exactly nine hours after midnight would be 10:00 on the day the clocks go forward
       expect(fire_at("2027-03-28T00:00:00", "PT9H", show_without_time: true)).to eq(amsterdam(2027, 3, 28, 9, 0))

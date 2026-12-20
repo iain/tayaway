@@ -16,6 +16,7 @@ module TaskAlerts
         ) do
           Success()
             .bind { TaskList.find_result(task_list_id) }
+            .bind { |task_list| validate_in_workspace(task_list, membership) }
             .bind { |task_list| TaskItem.find_result(task_item_id).fmap { |item| [task_list, item] } }
             .bind { |(task_list, item)| validate_belongs_to_list(item, task_list) }
             .bind { |item| remove(item, membership) }

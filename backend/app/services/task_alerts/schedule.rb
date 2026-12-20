@@ -12,12 +12,15 @@ module TaskAlerts
 
     class << self
       def call(alert:)
-        cancel(alert)
-        Success()
-          .bind { TaskItem.find_result(alert.task_item_id) }
-          .bind { |item| pending(item) }
-          .bind { |item| Workspace.find_result(alert.workspace_id).fmap { |workspace| [item, workspace] } }
-          .bind { |(item, workspace)| enqueue(alert, item, workspace) }
+        DB.transaction do
+          take_turn(alert)
+          cancel(alert)
+          Success()
+            .bind { TaskItem.find_result(alert.task_item_id) }
+            .bind { |item| pending(item) }
+            .bind { |item| Workspace.find_result(alert.workspace_id).fmap { |workspace| [item, workspace] } }
+            .bind { |(item, workspace)| enqueue(alert, item, workspace) }
+        end
       end
 
       def for_task_item(task_item_id)
@@ -74,6 +77,12 @@ module TaskAlerts
         else
           Failure(:past)
         end
+      end
+
+      # Two schedules of one reminder at once would each drop the other's
+      # waiting job and queue their own, and it would go off twice
+      def take_turn(alert)
+        DB[:task_alerts].where(id: alert.id).for_update.first
       end
 
       # A job already in flight (locked by a worker) is left alone: Send

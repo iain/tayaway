@@ -26,7 +26,7 @@ class App
         result = Workspaces::Create.call(
           user_id: user.id.to_s,
           name: r.params["name"]&.strip,
-          timezone: r.params["timezone"],
+          timezone: r.params["timezone"]&.strip,
           id: r.params["id"],
           features: r.params["features"]
         )
@@ -78,7 +78,7 @@ class App
             workspace_id: workspace.id,
             membership: membership,
             name: r.params["name"]&.strip,
-            timezone: r.params["timezone"],
+            timezone: r.params["timezone"]&.strip,
             features: r.params["features"]
           )
 

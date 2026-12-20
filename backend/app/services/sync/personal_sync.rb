@@ -24,6 +24,9 @@ module Sync
         pool.add(:workspace, Workspace.for_user(user_id))
         pool.add(:member, WorkspaceMembership.for_user(user_id))
         pool.add(:notification, Notification.for_user(user_id, limit: APP_CONFIG.personal_sync_notification_limit))
+        # A client from before reminders drops these as an unknown type, so
+        # its divergence check (every six hours at most) resets this scope
+        # once each time, until it updates. Cheap enough not to gate on.
         pool.add(:task_alert, TaskAlert.for_user(user_id))
         pool.to_a
       end

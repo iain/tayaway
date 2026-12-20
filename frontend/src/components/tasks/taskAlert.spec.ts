@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { DateTime } from 'luxon'
 import { alertChoices, alertHint, alertLabel, alertMoment } from './taskAlert'
+import { dueLabel } from './taskDue'
 
 describe('alertLabel', () => {
   it('names an offset from a due time', () => {
@@ -71,6 +72,16 @@ describe('alertMoment', () => {
     )
   })
 
+  it('takes the first of a time that happens twice, when the clocks go back', () => {
+    // 02:30 on 31 October 2027 comes once in summer time, then again in winter
+    expect(moment('2027-10-31T02:30:00', 'PT0S')).toBe(
+      Date.UTC(2027, 9, 31, 0, 30)
+    )
+    expect(moment('2027-10-31T00:00:00', 'PT2H30M', true)).toBe(
+      Date.UTC(2027, 9, 31, 0, 30)
+    )
+  })
+
   it('reads the offset of a due date without a time on the wall clock', () => {
     expect(moment('2027-03-28T00:00:00', 'PT9H', true)).toBe(
       amsterdam('2027-03-28T09:00:00')
@@ -89,13 +100,13 @@ describe('alertHint', () => {
   function hint(
     due: string,
     offset: string,
-    { showWithoutTime = false, viewerZone = ZONE } = {}
+    { showWithoutTime = false, viewerZone = ZONE, locale = 'en-GB' } = {}
   ) {
     return alertHint({ due, showWithoutTime }, offset, {
       timeZone: ZONE,
       viewerZone,
       now: NOW,
-      locale: 'en-GB',
+      locale,
     })
   }
 
@@ -108,10 +119,24 @@ describe('alertHint', () => {
     ).toBe('Goes off Sunday, 09:00')
   })
 
+  it('says when in a language that writes its own digits', () => {
+    expect(hint('2027-01-25T09:30:00', '-PT15M', { locale: 'ar-EG' })).toBe(
+      `Goes off ${dueLabel({ due: '2027-01-25T09:15:00', showWithoutTime: false, completedAt: null }, ZONE, NOW, 'ar-EG').text}`
+    )
+  })
+
   it('adds the time where the viewer is, when that zone differs', () => {
     expect(
       hint('2027-01-21T09:30:00', '-PT15M', { viewerZone: 'America/New_York' })
     ).toBe('Goes off tomorrow, 09:15 (03:15 your time)')
+  })
+
+  it('names the viewer’s day too, when theirs is another', () => {
+    expect(
+      hint('2027-01-21T08:30:00', '-PT15M', {
+        viewerZone: 'America/Los_Angeles',
+      })
+    ).toBe('Goes off tomorrow, 08:15 (Wed 20 Jan, 23:15 your time)')
   })
 
   it("warns when that moment has passed, as the server won't send it", () => {

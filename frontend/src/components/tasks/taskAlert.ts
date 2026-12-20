@@ -1,5 +1,5 @@
 import { DateTime } from 'luxon'
-import { dueLabel } from './taskDue'
+import { dueLabel, yourTime } from './taskDue'
 
 // "Remind me", in words, and when it goes off. A reminder's offset is a JSCalendar SignedDuration
 // from the task's due date ("-PT15M"). From a due time it reads as a length
@@ -54,16 +54,29 @@ export function alertMoment(
   // Wall-clock arithmetic, on a clock that never changes
   const wallClock = DateTime.fromISO(task.due, { zone: 'utc' }).plus({ days })
   if (task.showWithoutTime) {
-    return wallClock
-      .plus({ seconds })
-      .setZone(timeZone, { keepLocalTime: true })
-      .toMillis()
+    return inZone(wallClock.plus({ seconds }), timeZone).toMillis()
   } else {
-    return wallClock
-      .setZone(timeZone, { keepLocalTime: true })
-      .plus({ seconds })
-      .toMillis()
+    return inZone(wallClock, timeZone).plus({ seconds }).toMillis()
   }
+}
+
+// A wall-clock time in a zone. One the clocks pass twice, as they go back,
+// is the first time, as the server's Timezones.resolve has it; luxon picks
+// the second.
+function inZone(wallClock: DateTime, timeZone: string): DateTime {
+  const picked = wallClock.setZone(timeZone, { keepLocalTime: true })
+  const shift = picked.minus({ hours: 3 }).offset - picked.offset
+  const earlier = picked.minus({ minutes: shift })
+  if (shift > 0 && sameWallClock(earlier, picked)) {
+    return earlier
+  } else {
+    return picked
+  }
+}
+
+function sameWallClock(a: DateTime, b: DateTime): boolean {
+  const local = { includeOffset: false } as const
+  return a.toISO(local) === b.toISO(local)
 }
 
 // Under "Remind me": when it goes off, in the words the due date uses, or
@@ -90,7 +103,8 @@ function goesOff(
 ): string {
   const { text } = dueLabel(
     {
-      due: moment.toFormat("yyyy-MM-dd'T'HH:mm:ss"),
+      // Western digits, whatever the viewer's language writes
+      due: moment.setLocale('en').toFormat("yyyy-MM-dd'T'HH:mm:ss"),
       showWithoutTime: false,
       completedAt: null,
     },
@@ -102,10 +116,7 @@ function goesOff(
   if (where.viewerZone === where.timeZone) {
     return when
   } else {
-    const yourTime = moment
-      .setZone(where.viewerZone)
-      .toLocaleString({ hour: '2-digit', minute: '2-digit' })
-    return `${when} (${yourTime} your time)`
+    return `${when} (${yourTime(moment, where.viewerZone)} your time)`
   }
 }
 
@@ -146,24 +157,21 @@ function offsetInMinutes(offset: string): number {
 function fromDueTime(minutes: number): string {
   if (minutes === 0) {
     return 'At the due time'
-  }
-  const length = Math.abs(minutes)
-  const days = Math.floor(length / MINUTES_PER_DAY)
-  const hours = Math.floor((length % MINUTES_PER_DAY) / 60)
-  const rest = length % 60
-  const parts = [
-    counted(days, 'day'),
-    counted(hours, 'hour'),
-    counted(rest, 'minute'),
-  ].filter((part) => part !== '')
-
-  let direction: string
-  if (minutes < 0) {
-    direction = 'before'
+  } else if (minutes < 0) {
+    return `${length(-minutes)} before`
   } else {
-    direction = 'after'
+    return `${length(minutes)} after`
   }
-  return `${parts.join(' ')} ${direction}`
+}
+
+// "1 day 2 hours 30 minutes"
+function length(minutes: number): string {
+  const days = Math.floor(minutes / MINUTES_PER_DAY)
+  const hours = Math.floor((minutes % MINUTES_PER_DAY) / 60)
+  const rest = minutes % 60
+  return [counted(days, 'day'), counted(hours, 'hour'), counted(rest, 'minute')]
+    .filter((part) => part !== '')
+    .join(' ')
 }
 
 function fromDueDay(minutes: number): string {

@@ -157,14 +157,15 @@ function remove(): void {
           label="Remind me"
           :options="remindOptions"
           :disabled="!date"
-          :aria-describedby="remindHint ? `${idPrefix}-remind-hint` : undefined"
+          :aria-describedby="`${idPrefix}-remind-hint`"
         />
+        <!-- Always there: a live region announces changes only once it exists -->
         <p
-          v-if="remindHint"
           :id="`${idPrefix}-remind-hint`"
           data-testid="remind-hint"
           aria-live="polite"
-          class="text-ink-muted mt-1 text-sm"
+          class="text-ink-muted text-sm"
+          :class="{ 'mt-1': remindHint }"
         >
           {{ remindHint }}
         </p>

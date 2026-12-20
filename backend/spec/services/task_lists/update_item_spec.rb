@@ -297,6 +297,18 @@ RSpec.describe TaskLists::UpdateItem do
         expect(item_object(result)).to include(due: nil, showWithoutTime: false)
       end
 
+      it "drops everyone's reminders on the task with it, as they count from the due date" do
+        membership
+        partner = TestFactories.user
+        TestFactories.workspace_membership(workspace: workspace, user: partner)
+        TestFactories.task_alert(task_item: item, user: user)
+        TestFactories.task_alert(task_item: item, user: partner)
+
+        update(due: nil)
+
+        expect(DB[:task_alerts].where(task_item_id: item[:id]).count).to eq(0)
+      end
+
       it "keeps it through other changes" do
         result = update(content: "Pay rent")
 

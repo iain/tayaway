@@ -33,6 +33,15 @@ RSpec.describe TaskAlerts::Remove do
     expect(DB[:task_alerts].select_map(:id)).to eq([theirs])
   end
 
+  it "refuses a task in another workspace" do
+    other_list = TestFactories.task_list(workspace: TestFactories.workspace)
+    other_item = TestFactories.task_item(task_list: other_list)
+
+    result = described_class.call(task_list_id: other_list[:id], task_item_id: other_item[:id], membership: membership)
+
+    expect(result.failure.message).to eq("Task list not found")
+  end
+
   it "is done already when there's no reminder" do
     result = described_class.call(task_list_id: list[:id], task_item_id: item[:id], membership: membership)
 

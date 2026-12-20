@@ -4970,6 +4970,19 @@ describe('labelForRefs', () => {
       ])
     ).toBe('event')
   })
+
+  it('calls a task alert what the screen calls it, a reminder', () => {
+    expect(
+      labelForRefs([
+        {
+          kind: 'update',
+          objectType: 'taskAlert',
+          objectId: 'a',
+          pendingId: 'p',
+        },
+      ])
+    ).toBe('reminder')
+  })
 })
 
 describe('commandQueue store — more of the queue', () => {

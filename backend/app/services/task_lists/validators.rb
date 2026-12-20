@@ -3,6 +3,14 @@
 module TaskLists
   # Shared validators for TaskLists services.
   module Validators
+    def validate_in_workspace(task_list, membership)
+      if task_list.workspace_id == membership.workspace_id
+        Success(task_list)
+      else
+        Failure(ServiceError.not_found("Task list not found"))
+      end
+    end
+
     def validate_belongs_to_list(item, task_list)
       if item.task_list_id == task_list.id
         Success(item)

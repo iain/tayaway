@@ -5,6 +5,7 @@ import { useWorkspaceStore } from './workspace'
 import { useObjectPoolStore } from './objectPool'
 import * as poolDb from '@/api/poolDb'
 import type { PoolObject } from '@/types/pool'
+import { makeWorkspace } from '@/test/factories'
 
 vi.mock('@/api/poolDb', () => ({
   PERSONAL_SCOPE: Scope.personal(),
@@ -258,5 +259,51 @@ describe('workspace store — restoreFromCache', () => {
 
     expect(store.currentWorkspaceId).toBeNull()
     expect(localStorage.getItem('current_workspace_id')).toBeNull()
+  })
+})
+
+describe('workspace store — openFromLink', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    localStorage.clear()
+    sendSwitchWorkspaceMock.mockReset()
+  })
+
+  function seedWorkspaces(...ids: string[]) {
+    useObjectPoolStore().importObjects(
+      ids.map((id) => makeWorkspace({ id })),
+      { scope: Scope.personal() }
+    )
+  }
+
+  it("switches to a linked workspace the user belongs to, such as a reminder's", async () => {
+    seedWorkspaces('ws-1', 'ws-2')
+    const store = useWorkspaceStore()
+    store.initialize(['ws-1', 'ws-2'])
+
+    await store.openFromLink('ws-2')
+
+    expect(store.currentWorkspaceId).toBe('ws-2')
+    expect(sendSwitchWorkspaceMock).toHaveBeenCalledWith('ws-2')
+  })
+
+  it("ignores a workspace the user doesn't belong to", async () => {
+    seedWorkspaces('ws-1')
+    const store = useWorkspaceStore()
+    store.initialize(['ws-1'])
+
+    await store.openFromLink('ws-other')
+
+    expect(store.currentWorkspaceId).toBe('ws-1')
+    expect(sendSwitchWorkspaceMock).not.toHaveBeenCalled()
+  })
+
+  it('before startup has chosen, leaves it for startup to pick if the user belongs to it', async () => {
+    const store = useWorkspaceStore()
+
+    await store.openFromLink('ws-2')
+    store.initialize(['ws-1', 'ws-2'])
+
+    expect(store.currentWorkspaceId).toBe('ws-2')
   })
 })

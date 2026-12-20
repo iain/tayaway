@@ -44,6 +44,28 @@ RSpec.describe TaskAlerts::Set do
     expect(DB[:task_alerts].where(task_item_id: item[:id]).count).to eq(1)
   end
 
+  it "keeps the reminder another device set first, dropping the id this one made up" do
+    first_id = SecureRandom.uuid
+    set("-PT15M", id: first_id)
+    second_id = SecureRandom.uuid
+
+    result = set("-PT1H", id: second_id)
+
+    expect(result.value![:objects]).to include(include(id: first_id, trigger: include("offset" => "-PT1H")))
+    expect(result.value![:deleted]).to eq([{ objectType: "taskAlert", id: second_id }])
+  end
+
+  it "refuses an id that another reminder has" do
+    other_item = TestFactories.task_item(task_list: list, user: user)
+    taken = SecureRandom.uuid
+    set("-PT15M", id: taken, task_item_id: other_item[:id])
+
+    result = set("-PT1H", id: taken)
+
+    expect(result.failure.code).to eq(:conflict)
+    expect(DB[:task_alerts].where(task_item_id: item[:id]).count).to eq(0)
+  end
+
   it "gives each member their own reminder on a shared task" do
     partner = TestFactories.user
     partner_membership = WorkspaceMembership.find(

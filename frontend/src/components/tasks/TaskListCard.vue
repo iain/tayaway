@@ -378,11 +378,15 @@ async function handleSetDue(
   item: PoolTaskItem,
   changes: DueChanges
 ): Promise<void> {
+  const dueChanged =
+    changes.due !== item.due || changes.showWithoutTime !== item.showWithoutTime
   try {
-    await taskItemsStore.updateItem(props.taskList.id, item.id, {
-      due: changes.due,
-      showWithoutTime: changes.showWithoutTime,
-    })
+    if (dueChanged) {
+      await taskItemsStore.updateItem(props.taskList.id, item.id, {
+        due: changes.due,
+        showWithoutTime: changes.showWithoutTime,
+      })
+    }
     await taskAlertsStore.setAlert(
       props.taskList.workspaceId,
       props.taskList.id,
