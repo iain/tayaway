@@ -371,6 +371,17 @@ async function handleEditItem(
   }
 }
 
+async function handleSetDue(
+  item: PoolTaskItem,
+  changes: { due: string | null; showWithoutTime: boolean }
+): Promise<void> {
+  try {
+    await taskItemsStore.updateItem(props.taskList.id, item.id, changes)
+  } catch {
+    // error shown via store
+  }
+}
+
 async function handleClearCompleted(): Promise<void> {
   // Merge pool-derived completed IDs with locally-tracked ones. The local set
   // covers the race where an in-flight addItem response clears the pending
@@ -553,6 +564,7 @@ defineExpose({
               @toggle="handleToggle"
               @delete="handleDeleteItem"
               @edit="handleEditItem"
+              @set-due="handleSetDue"
               @highlight="emit('highlight', $event.id)"
             />
           </VueDraggable>
@@ -594,6 +606,7 @@ defineExpose({
               @toggle="handleToggle"
               @delete="handleDeleteItem"
               @edit="handleEditItem"
+              @set-due="handleSetDue"
               @highlight="emit('highlight', $event.id)"
             />
           </ul>

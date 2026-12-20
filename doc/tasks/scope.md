@@ -63,6 +63,7 @@ Written down so we don't drift into them:
 
 - **Tasks follow JSCalendar's `Task`** ([RFC 8984](https://www.rfc-editor.org/rfc/rfc8984.html)), the JSON successor to iCalendar's VTODO. We model after it and build only what's under In. (Decided.)
   - Field names and meanings come from the standard: `due`, `start` (later), `showWithoutTime` for all-day, `timeZone` (the workspace's).
+  - `due` is a LocalDateTime (`2027-01-15T09:30:00`), stored as `timestamp without time zone` and read in the workspace's time zone, which isn't copied onto each task: a household that moves keeps its 9:00 at 9:00. A due date shown without a time is stored at midnight, so each day has one spelling. "Today" and overdue are the workspace's, not the phone's. (Decided and built, 2026-12-20.)
   - The repeat rule is a JSCalendar `RecurrenceRule` object in a JSON column, not an RRULE string: both frontend and backend read its fields directly, with no parser. The fields mirror RRULE one-to-one, so RRULE and VTODO are produced only at the edges (a calendar feed, an export).
   - The interface offers only the shapes under In; the server validates the rule against that subset, so wider shapes can come later without reshaping tasks.
   - A task repeats from its `start` if set, otherwise from its `due`, as the standard says. Moving one occurrence doesn't move the series.

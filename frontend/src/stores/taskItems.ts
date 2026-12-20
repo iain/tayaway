@@ -21,6 +21,8 @@ export const useTaskItemsStore = defineStore('taskItems', () => {
       content,
       completedAt: null,
       position: Date.now(), // temporary; server assigns real position
+      due: null,
+      showWithoutTime: false,
       createdAt: now,
       updatedAt: now,
     }
@@ -44,14 +46,30 @@ export const useTaskItemsStore = defineStore('taskItems', () => {
   async function updateItem(
     taskListId: string,
     itemId: string,
-    changes: { content?: string; completed?: boolean }
+    changes: {
+      content?: string
+      completed?: boolean
+      // A null due removes it; showWithoutTime travels with it
+      due?: string | null
+      showWithoutTime?: boolean
+    }
   ) {
     const poolChanges: Partial<PoolTaskItem> = {}
+    const body: Record<string, unknown> = {}
     if (changes.content !== undefined) {
       poolChanges.content = changes.content
+      body.content = changes.content
     }
     if (changes.completed !== undefined) {
       poolChanges.completedAt = changes.completed ? nowIso() : null
+      body.completed = changes.completed
+    }
+    if (changes.due !== undefined) {
+      const showWithoutTime = changes.due !== null && !!changes.showWithoutTime
+      poolChanges.due = changes.due
+      poolChanges.showWithoutTime = showWithoutTime
+      body.due = changes.due
+      body.show_without_time = showWithoutTime
     }
 
     await update(
@@ -63,7 +81,7 @@ export const useTaskItemsStore = defineStore('taskItems', () => {
         commandQueue.enqueue<PoolApiResponse>(
           'PUT',
           `/task-lists/${taskListId}/items/${itemId}`,
-          changes
+          body
         )
     )
   }

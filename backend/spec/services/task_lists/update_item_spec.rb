@@ -242,4 +242,66 @@ RSpec.describe TaskLists::UpdateItem do
       expect([row[:task_list_id], row[:position], row[:content]]).to eq([to[:id], 4.0, "Tent"])
     end
   end
+
+  describe "due" do
+    let(:workspace) { TestFactories.workspace }
+    let(:user) { TestFactories.user }
+    let(:membership) do
+      WorkspaceMembership.find(TestFactories.workspace_membership(workspace: workspace, user: user)[:id])
+    end
+    let(:list) { TestFactories.task_list(workspace: workspace, user: user) }
+    let(:item) { TestFactories.task_item(task_list: list, user: user) }
+
+    def update(**changes)
+      described_class.call(task_list_id: list[:id], task_item_id: item[:id], membership: membership, **changes)
+    end
+
+    def item_object(result)
+      result.value![:objects].find { |o| o[:objectType] == "taskItem" && o[:id] == item[:id] }
+    end
+
+    it "sets a due date with a time" do
+      result = update(due: "2027-01-15T09:30:00", show_without_time: false)
+
+      expect(item_object(result)).to include(due: "2027-01-15T09:30:00", showWithoutTime: false)
+    end
+
+    it "refuses anything but a JSCalendar LocalDateTime" do
+      ["2027-01-15", "2027-02-30T00:00:00", "2027-01-15T09:30:00Z", "tomorrow", 20_270_115].each do |due|
+        result = update(due: due)
+
+        expect(result.failure.message).to eq("Due must be a date and time, like 2027-01-15T09:30:00"), due.inspect
+      end
+      expect(DB[:task_items].where(id: item[:id]).get(:due)).to be_nil
+    end
+
+    it "sets a due date without a time" do
+      result = update(due: "2027-01-15T00:00:00", show_without_time: true)
+
+      expect(item_object(result)).to include(due: "2027-01-15T00:00:00", showWithoutTime: true)
+    end
+
+    # One way to write each day, so two copies of a task never disagree on it
+    it "refuses a time on a due date shown without one" do
+      result = update(due: "2027-01-15T09:30:00", show_without_time: true)
+
+      expect(result.failure.message).to eq("A due date without a time must be at midnight")
+    end
+
+    context "with a due date set" do
+      before { DB[:task_items].where(id: item[:id]).update(due: "2027-01-15T00:00:00", show_without_time: true) }
+
+      it "removes it" do
+        result = update(due: nil)
+
+        expect(item_object(result)).to include(due: nil, showWithoutTime: false)
+      end
+
+      it "keeps it through other changes" do
+        result = update(content: "Pay rent")
+
+        expect(item_object(result)).to include(due: "2027-01-15T00:00:00", showWithoutTime: true)
+      end
+    end
+  end
 end

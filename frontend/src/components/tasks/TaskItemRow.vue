@@ -1,10 +1,16 @@
 <script setup lang="ts">
-import { ref, nextTick } from 'vue'
+import { ref, nextTick, computed } from 'vue'
+import { CalendarIcon } from '@heroicons/vue/16/solid'
 import ActionMenu from '@/components/common/ActionMenu.vue'
 import type { ActionMenuAction } from '@/components/common/ActionMenu.vue'
 import { useObjectPoolStore } from '@/stores/objectPool'
+import { useWorkspaceStore } from '@/stores/workspace'
 import { useLocale } from '@/composables/useLocale'
+import { useMinuteTicker } from '@/composables/useMinuteTicker'
+import { deviceTimezone } from '@/utils/timezone'
 import { taskItemMeta } from './taskItemMeta'
+import { dueLabel } from './taskDue'
+import TaskDueDialog from './TaskDueDialog.vue'
 import { TEXT_LIMITS } from '@/constants/limits'
 import type { PoolTaskItem } from '@/types/pool'
 
@@ -19,24 +25,61 @@ const emit = defineEmits<{
   toggle: [item: PoolTaskItem]
   delete: [item: PoolTaskItem]
   edit: [item: PoolTaskItem, content: string]
+  setDue: [
+    item: PoolTaskItem,
+    changes: { due: string | null; showWithoutTime: boolean },
+  ]
   highlight: [item: PoolTaskItem]
 }>()
 
 const pool = useObjectPoolStore()
+const workspaceStore = useWorkspaceStore()
 const { locale } = useLocale()
+const { now } = useMinuteTicker()
 
 const isEditing = ref(false)
 const editValue = ref('')
 const editInput = ref<HTMLInputElement | null>(null)
+const dueDialogOpen = ref(false)
 
-const menuActions: ActionMenuAction[] = [
+const due = computed(() => {
+  if (props.item.due) {
+    const timeZone =
+      workspaceStore.currentWorkspace?.timezone ?? deviceTimezone()
+    return dueLabel(
+      { ...props.item, due: props.item.due },
+      timeZone,
+      now.value,
+      locale.value
+    )
+  } else {
+    return null
+  }
+})
+
+const menuActions = computed<ActionMenuAction[]>(() => [
+  {
+    label: props.item.due ? 'Change due date' : 'Set due date',
+    testid: 'due-date-button',
+    onPick: () => {
+      dueDialogOpen.value = true
+    },
+  },
   {
     label: 'Delete item',
     danger: true,
     testid: 'delete-item-button',
     onPick: () => emit('delete', props.item),
   },
-]
+])
+
+function saveDue(changes: {
+  due: string | null
+  showWithoutTime: boolean
+}): void {
+  dueDialogOpen.value = false
+  emit('setDue', props.item, changes)
+}
 
 // Surfaced in the overflow menu so the row itself stays a clean tap target.
 // A getter (not a computed bound into the row) so the member lookup and
@@ -123,17 +166,46 @@ function cancelEdit(): void {
       @keyup.escape="cancelEdit"
       @blur="commitEdit"
     />
-    <button
-      v-else
-      type="button"
-      data-testid="task-item-content"
-      class="min-w-0 flex-1 py-1 text-left text-base break-words hyphens-auto"
-      :class="item.completedAt ? 'text-ink-muted line-through' : 'text-ink'"
-      :data-completed="item.completedAt ? 'true' : undefined"
-      @click="startEdit"
-    >
-      {{ item.content }}
-    </button>
+    <!-- The due date sits under the text, so a long task keeps the row's
+         width; tapping it changes it. -->
+    <div v-else class="flex min-w-0 flex-1 flex-col items-start">
+      <button
+        type="button"
+        data-testid="task-item-content"
+        class="w-full py-1 text-left text-base break-words hyphens-auto"
+        :class="item.completedAt ? 'text-ink-muted line-through' : 'text-ink'"
+        :data-completed="item.completedAt ? 'true' : undefined"
+        @click="startEdit"
+      >
+        {{ item.content }}
+      </button>
+      <button
+        v-if="due"
+        type="button"
+        class="-mt-0.5 mb-0.5 flex items-center gap-1 text-xs"
+        :class="
+          due.overdue ? 'text-state-danger-ink font-medium' : 'text-ink-muted'
+        "
+        @click="dueDialogOpen = true"
+      >
+        <CalendarIcon class="size-3.5" aria-hidden="true" />
+        <span class="sr-only">{{ due.overdue ? 'Overdue, due' : 'Due' }}</span>
+        <span
+          data-testid="task-item-due"
+          :data-overdue="due.overdue ? 'true' : undefined"
+          >{{ due.text }}</span
+        >
+      </button>
+    </div>
+
+    <!-- Only while open: one dialog per row would fill the page -->
+    <TaskDueDialog
+      v-if="dueDialogOpen"
+      :open="dueDialogOpen"
+      :item="item"
+      @close="dueDialogOpen = false"
+      @save="saveDue"
+    />
 
     <!-- @trigger-mousedown cancels an in-progress inline edit before the
          input's blur can commit, so no spurious content update races the

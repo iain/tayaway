@@ -1,7 +1,14 @@
 # frozen_string_literal: true
 
-# Read-only TaskItem model.
-class TaskItem < Data.define(:id, :task_list_id, :user_id, :content, :completed_at, :position, :created_at, :updated_at)
+# Read-only TaskItem model. `due` and `show_without_time` follow JSCalendar's
+# Task: `due` is a LocalDateTime ("2027-01-15T09:30:00"), read in the
+# workspace's time zone.
+class TaskItem < Data.define(
+  :id, :task_list_id, :user_id, :content, :completed_at, :position, :due, :show_without_time,
+  :created_at, :updated_at
+)
+  LOCAL_DATE_TIME = "%Y-%m-%dT%H:%M:%S"
+
   class << self
     include Findable
     include ManyFindable
@@ -47,6 +54,8 @@ class TaskItem < Data.define(:id, :task_list_id, :user_id, :content, :completed_
         content: row[:content],
         completed_at: row[:completed_at],
         position: row[:position].to_f,
+        due: row[:due]&.strftime(LOCAL_DATE_TIME),
+        show_without_time: row[:show_without_time],
         created_at: row[:created_at],
         updated_at: row[:updated_at]
       )

@@ -193,6 +193,8 @@ class World {
       content: id,
       completedAt: null,
       position: this.items.size + 1,
+      due: null,
+      showWithoutTime: false,
       createdAt: now,
       updatedAt: now,
     }

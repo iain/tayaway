@@ -95,13 +95,21 @@ class App
 
         # /api/task-lists/:id/items/:item_id routes
         r.on String do |item_id|
-          # PUT /api/task-lists/:id/items/:item_id - Update an item (content, completion, position, and/or list)
+          # PUT /api/task-lists/:id/items/:item_id - Update an item (content, completion, position, list, and/or due date)
           r.put do
             completed_param = r.params["completed"]
             completed = completed_param == true || completed_param == "true" ? true : (completed_param == false || completed_param == "false" ? false : nil)
 
             position_param = r.params["position"]
             position = position_param ? position_param.to_f : nil
+
+            # Tri-state: absent leaves the due date alone; null removes it
+            due =
+              if r.params.key?("due")
+                r.params["due"]
+              else
+                :unset
+              end
 
             result = TaskLists::UpdateItem.call(
               task_list_id: task_list.id,
@@ -110,7 +118,9 @@ class App
               content: r.params["content"]&.strip,
               completed: completed,
               position: position,
-              new_task_list_id: r.params["task_list_id"]
+              new_task_list_id: r.params["task_list_id"],
+              due: due,
+              show_without_time: r.params["show_without_time"] == true
             )
             handle_result(result)
           end

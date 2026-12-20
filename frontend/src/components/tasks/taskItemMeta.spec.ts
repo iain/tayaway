@@ -14,6 +14,8 @@ function item(overrides: Partial<PoolTaskItem> = {}): PoolTaskItem {
     content: 'Buy milk',
     completedAt: null,
     position: 1,
+    due: null,
+    showWithoutTime: false,
     createdAt: '2026-07-10T09:30:00.000Z',
     updatedAt: '2026-07-10T09:30:00.000Z',
     ...overrides,
