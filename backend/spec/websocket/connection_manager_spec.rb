@@ -270,7 +270,7 @@ RSpec.describe Websocket::ConnectionManager do
       Sync do |task|
         ping = task.async { manager.ping_all(idle_timeout: 90) }
 
-        task.sleep(0.01)
+        sleep(0.01)
         expect(fast.written).not_to be_empty
         expect(slow.write_count).to eq(0)
 

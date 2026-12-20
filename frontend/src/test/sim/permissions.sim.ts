@@ -3,7 +3,7 @@
 // permissions the device holds are the ones the server would send it now,
 // whenever it has caught up, whatever the network lost on the way.
 import { describe, expect, it } from 'vitest'
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { Scope } from '@/api/scope'
 import type { PoolObject } from '@/types/pool'
 import { SimClient } from './client'
@@ -238,10 +238,10 @@ describe('permissions under generated role and membership changes', () => {
     '[SYNC-G-702 property] holds the permissions the server gives now once caught up, whatever roles and members changed and whatever the network lost',
     async () => {
       await fc.assert(
-        fc.asyncProperty(fc.array(stepArb, { maxLength: 20 }), checkHistory),
+        fc.property(fc.array(stepArb, { maxLength: 20 }), checkHistory),
         {
           numRuns: RUNS,
-          timeout: RUN_TIMEOUT_MS,
+          plugins: [fc.timeout(RUN_TIMEOUT_MS)],
           seed: process.env.SIM_SEED ? Number(process.env.SIM_SEED) : undefined,
           path: process.env.SIM_PATH,
         }

@@ -8,7 +8,7 @@ RSpec.describe Websocket::SyncPoker do
   before { allow(described_class).to receive(:deliver) }
 
   def after_the_debounce
-    Async::Task.current.sleep(described_class::DEBOUNCE * 2)
+    sleep(described_class::DEBOUNCE * 2)
   end
 
   it "listens on the change log's channel, and waits 50 ms for more pokes" do

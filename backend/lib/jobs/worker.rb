@@ -56,7 +56,7 @@ module Jobs
           APP_LOGGER.error do
             "[Jobs::Worker] Loop error: #{e.class}: #{e.message}\n#{e.backtrace&.first(5)&.join("\n")}"
           end
-          Async::Task.current.sleep(RETRY_DELAY)
+          sleep(RETRY_DELAY)
         end
       end
 

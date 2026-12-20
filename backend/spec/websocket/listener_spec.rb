@@ -16,11 +16,9 @@ RSpec.describe Websocket::Listener do
   end
 
   describe ".run" do
-    let(:task) { instance_double(Async::Task) }
     let(:logged) { [] }
 
     before do
-      allow(Async::Task).to receive(:current).and_return(task)
       allow(APP_LOGGER).to receive(:error) { |&block| logged << [:error, block.call] }
       allow(APP_LOGGER).to receive(:info) { |&block| logged << [:info, block.call] }
     end
@@ -29,7 +27,7 @@ RSpec.describe Websocket::Listener do
     # shutdown does, so a loop missing its sleep or its listen still ends
     def fail_then_stop(error, times: 1)
       attempts = 0
-      allow(task).to receive(:sleep)
+      allow(described_class).to receive(:sleep)
       allow(described_class).to receive(:listen_once) do
         attempts += 1
         raise Async::Stop if attempts > times
@@ -55,7 +53,7 @@ RSpec.describe Websocket::Listener do
       run(connections: manager)
 
       expect(described_class).to have_received(:listen_once).with(manager).exactly(3).times
-      expect(task).to have_received(:sleep).with(1).twice
+      expect(described_class).to have_received(:sleep).with(1).twice
       expect(logged.first(2)).to eq([
                                       [:error, "[Listener] Error: StandardError: gone\napp.rb:1\napp.rb:2\napp.rb:3\napp.rb:4\napp.rb:5"],
                                       [:info, "[Listener] Retrying in 1s"]

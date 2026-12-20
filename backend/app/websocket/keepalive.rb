@@ -17,7 +17,7 @@ module Websocket
       def run(connections: ConnectionManager.instance)
         APP_LOGGER.info { "[Keepalive] Started (interval=#{PING_INTERVAL}s, idle_timeout=#{IDLE_TIMEOUT}s)" }
         loop do
-          Async::Task.current.sleep(PING_INTERVAL)
+          sleep(PING_INTERVAL)
           tick(connections)
         end
       end

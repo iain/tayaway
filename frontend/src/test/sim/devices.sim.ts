@@ -5,7 +5,7 @@
 // does, and every device what the server holds: a user's changes reach
 // their other device the same way they reach anyone (SYNC-G-902).
 import { describe, expect, it } from 'vitest'
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { Scope } from '@/api/scope'
 import { SimClient } from './client'
 import { debug } from './transport'
@@ -96,13 +96,13 @@ describe("a user's devices against the real server", () => {
     "[SYNC-G-902 property] [SYNC-S-031 property] brings every device's changes to the user's other device as to another member's, whatever each device's network and crashes did",
     async () => {
       await fc.assert(
-        fc.asyncProperty(
+        fc.property(
           fc.array(stepArb(DEVICES), { maxLength: 25 }),
           checkHistory
         ),
         {
           numRuns: RUNS,
-          timeout: RUN_TIMEOUT_MS,
+          plugins: [fc.timeout(RUN_TIMEOUT_MS)],
           seed: process.env.SIM_SEED ? Number(process.env.SIM_SEED) : undefined,
           path: process.env.SIM_PATH,
         }

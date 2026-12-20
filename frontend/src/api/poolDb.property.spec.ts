@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto'
 import { describe, it, expect, beforeEach } from 'vitest'
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import * as poolDb from './poolDb'
 import { Scope } from './scope'
 import type { ObjectType, PendingUpdate, PoolObject } from '@/types/pool'
@@ -237,16 +237,10 @@ describe('poolDb against a model', () => {
 
   it('stores what the model says, after any sequence of writes', async () => {
     await fc.assert(
-      fc.asyncProperty(
-        fc.commands(commands, { maxCommands: 15 }),
-        async (cmds) => {
-          await poolDb.clearAll()
-          await fc.asyncModelRun(
-            () => ({ model: emptyModel(), real: {} }),
-            cmds
-          )
-        }
-      ),
+      fc.property(fc.commands(commands, { maxCommands: 15 }), async (cmds) => {
+        await poolDb.clearAll()
+        await fc.asyncModelRun(() => ({ model: emptyModel(), real: {} }), cmds)
+      }),
       { numRuns: 100 }
     )
   })

@@ -7,7 +7,7 @@
 // one the server assigned (SYNC-G-406).
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { createPinia, setActivePinia } from 'pinia'
 import { setTabCoordinatorForTests } from '@/api/tabCoordinator'
 import type { MutationOptions } from '@/api/client'
@@ -426,7 +426,7 @@ describe('task item times over generated histories', () => {
 
   it('[SYNC-G-406 property] shows a time as final only once the server assigned it, and never its own confirmed change as someone else’s, however answers and sync messages come', async () => {
     await fc.assert(
-      fc.asyncProperty(fc.array(stepArb, { maxLength: 25 }), async (steps) => {
+      fc.property(fc.array(stepArb, { maxLength: 25 }), async (steps) => {
         await clearAll()
         localStorage.clear()
         setActivePinia(createPinia())

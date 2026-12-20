@@ -3,7 +3,7 @@
 // the current build starting from them against the real server, crashing
 // anywhere in that first start (SYNC-G-807).
 import { describe, expect, it } from 'vitest'
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { Scope } from '@/api/scope'
 import type { PoolTaskList } from '@/types/pool'
 import { PROTOCOL_VERSION } from '@/api/protocolVersion'
@@ -227,9 +227,9 @@ describe('command queues left by older builds', () => {
   it(
     '[SYNC-G-807 property] sends or reports every command any older schema and protocol left, wherever the first start crashes',
     async () => {
-      await fc.assert(fc.asyncProperty(caseArb, checkUpgrade), {
+      await fc.assert(fc.property(caseArb, checkUpgrade), {
         numRuns: RUNS,
-        timeout: RUN_TIMEOUT_MS,
+        plugins: [fc.timeout(RUN_TIMEOUT_MS)],
         seed: process.env.SIM_SEED ? Number(process.env.SIM_SEED) : undefined,
       })
     },

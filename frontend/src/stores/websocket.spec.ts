@@ -28,7 +28,7 @@ import {
   makeTaskList,
 } from '@/test/factories'
 import { checksumOf } from '@/api/checksum'
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 
 // ---- WebSocket mock --------------------------------------------------------
 
@@ -626,7 +626,7 @@ describe('useWebSocketStore — pulling scopes', () => {
     await store.connect()
     authenticate()
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         cursorArb,
         fc.option(cursorArb),
         cursorArb,
@@ -919,126 +919,123 @@ describe('useWebSocketStore — pulling scopes', () => {
       fc.record({ kind: fc.constant('lose' as const), pick: fc.nat() })
     )
     await fc.assert(
-      fc.asyncProperty(
-        fc.array(actionArb, { maxLength: 25 }),
-        async (actions) => {
-          setActivePinia(createPinia())
-          const { useWebSocketStore } = await import('./websocket')
-          const socket = useWebSocketStore()
-          await socket.connect()
+      fc.property(fc.array(actionArb, { maxLength: 25 }), async (actions) => {
+        setActivePinia(createPinia())
+        const { useWebSocketStore } = await import('./websocket')
+        const socket = useWebSocketStore()
+        await socket.connect()
 
-          // The server: its objects, the id each change touched (change n
-          // takes cursor `c${n}` to `c${n + 1}`), and the cursors before
-          // `oldest` that compaction forgot
-          const held = new Map<string, ReturnType<typeof makeEvent>>()
-          const changes: string[] = []
-          let oldest = 0
-          let lastSent: string | null = null
-          let version = 0
-          let inFlight: Record<string, unknown>[] = []
-          let pullsAnswered = 0
+        // The server: its objects, the id each change touched (change n
+        // takes cursor `c${n}` to `c${n + 1}`), and the cursors before
+        // `oldest` that compaction forgot
+        const held = new Map<string, ReturnType<typeof makeEvent>>()
+        const changes: string[] = []
+        let oldest = 0
+        let lastSent: string | null = null
+        let version = 0
+        let inFlight: Record<string, unknown>[] = []
+        let pullsAnswered = 0
 
-          function catchUpFrom(cursor: string | null) {
-            const head = `c${changes.length}`
-            const since = Number(cursor?.slice(1))
-            if (since >= oldest && since <= changes.length) {
-              const touched = [...new Set(changes.slice(since))]
-              return syncMessage({
-                reset: false,
-                from: cursor,
-                to: head,
-                objects: touched.flatMap((id) => held.get(id) ?? []),
-                deleted: touched
-                  .filter((id) => !held.has(id))
-                  .map((id) => ({ objectType: 'event', id })),
-              })
-            } else {
-              return syncMessage({
-                reset: true,
-                from: cursor,
-                to: head,
-                objects: [...held.values()],
-              })
-            }
+        function catchUpFrom(cursor: string | null) {
+          const head = `c${changes.length}`
+          const since = Number(cursor?.slice(1))
+          if (since >= oldest && since <= changes.length) {
+            const touched = [...new Set(changes.slice(since))]
+            return syncMessage({
+              reset: false,
+              from: cursor,
+              to: head,
+              objects: touched.flatMap((id) => held.get(id) ?? []),
+              deleted: touched
+                .filter((id) => !held.has(id))
+                .map((id) => ({ objectType: 'event', id })),
+            })
+          } else {
+            return syncMessage({
+              reset: true,
+              from: cursor,
+              to: head,
+              objects: [...held.values()],
+            })
           }
-
-          function send(cursor: string | null): void {
-            inFlight.push(catchUpFrom(cursor))
-            lastSent = `c${changes.length}`
-          }
-
-          function answerPulls(): void {
-            const pulls = sent('pull').filter(
-              (pull) => pull.scope === 'workspace:ws-1'
-            )
-            for (const pull of pulls.slice(pullsAnswered)) {
-              send(pull.cursor as string | null)
-            }
-            pullsAnswered = pulls.length
-          }
-
-          function settle(): void {
-            answerPulls()
-            let delivered = 0
-            while (inFlight.length > 0) {
-              receive(inFlight.shift()!)
-              answerPulls()
-              delivered++
-              expect(delivered).toBeLessThan(500)
-            }
-          }
-
-          authenticate()
-          for (const action of actions) {
-            answerPulls()
-            if (action.kind === 'put') {
-              version++
-              held.set(
-                action.id,
-                makeEvent({
-                  id: action.id,
-                  workspaceId: 'ws-1',
-                  name: `v${version}`,
-                  updatedAt: new Date(
-                    Date.UTC(2026, 0, 1, 0, 0, version)
-                  ).toISOString(),
-                })
-              )
-              changes.push(action.id)
-              send(lastSent)
-            } else if (action.kind === 'delete') {
-              held.delete(action.id)
-              changes.push(action.id)
-              send(lastSent)
-            } else if (action.kind === 'compact') {
-              oldest = changes.length
-            } else if (inFlight.length > 0) {
-              const index = action.pick % inFlight.length
-              const message = inFlight[index]
-              if (action.kind === 'lose' || !action.repeat) {
-                inFlight = inFlight.filter((_, i) => i !== index)
-              }
-              if (action.kind === 'deliver') {
-                receive(message)
-              }
-            }
-          }
-          settle()
-          socket.pullScope('workspace:ws-1')
-          settle()
-
-          const inPool = new Map(
-            useObjectPoolStore()
-              .getAll('event')
-              .map((event) => [event.id, event.name])
-          )
-          const onServer = new Map(
-            [...held.values()].map((event) => [event.id, event.name])
-          )
-          expect(inPool).toEqual(onServer)
-          expect(socket.getCursor('workspace:ws-1')).toBe(`c${changes.length}`)
         }
-      ),
+
+        function send(cursor: string | null): void {
+          inFlight.push(catchUpFrom(cursor))
+          lastSent = `c${changes.length}`
+        }
+
+        function answerPulls(): void {
+          const pulls = sent('pull').filter(
+            (pull) => pull.scope === 'workspace:ws-1'
+          )
+          for (const pull of pulls.slice(pullsAnswered)) {
+            send(pull.cursor as string | null)
+          }
+          pullsAnswered = pulls.length
+        }
+
+        function settle(): void {
+          answerPulls()
+          let delivered = 0
+          while (inFlight.length > 0) {
+            receive(inFlight.shift()!)
+            answerPulls()
+            delivered++
+            expect(delivered).toBeLessThan(500)
+          }
+        }
+
+        authenticate()
+        for (const action of actions) {
+          answerPulls()
+          if (action.kind === 'put') {
+            version++
+            held.set(
+              action.id,
+              makeEvent({
+                id: action.id,
+                workspaceId: 'ws-1',
+                name: `v${version}`,
+                updatedAt: new Date(
+                  Date.UTC(2026, 0, 1, 0, 0, version)
+                ).toISOString(),
+              })
+            )
+            changes.push(action.id)
+            send(lastSent)
+          } else if (action.kind === 'delete') {
+            held.delete(action.id)
+            changes.push(action.id)
+            send(lastSent)
+          } else if (action.kind === 'compact') {
+            oldest = changes.length
+          } else if (inFlight.length > 0) {
+            const index = action.pick % inFlight.length
+            const message = inFlight[index]
+            if (action.kind === 'lose' || !action.repeat) {
+              inFlight = inFlight.filter((_, i) => i !== index)
+            }
+            if (action.kind === 'deliver') {
+              receive(message)
+            }
+          }
+        }
+        settle()
+        socket.pullScope('workspace:ws-1')
+        settle()
+
+        const inPool = new Map(
+          useObjectPoolStore()
+            .getAll('event')
+            .map((event) => [event.id, event.name])
+        )
+        const onServer = new Map(
+          [...held.values()].map((event) => [event.id, event.name])
+        )
+        expect(inPool).toEqual(onServer)
+        expect(socket.getCursor('workspace:ws-1')).toBe(`c${changes.length}`)
+      }),
       { numRuns: 500 }
     )
   })
@@ -1068,156 +1065,153 @@ describe('useWebSocketStore — pulling scopes', () => {
       fc.record({ kind: fc.constant('lose' as const), pick: fc.nat() })
     )
     await fc.assert(
-      fc.asyncProperty(
-        fc.array(actionArb, { maxLength: 30 }),
-        async (actions) => {
-          setActivePinia(createPinia())
-          const { useWebSocketStore } = await import('./websocket')
-          const socket = useWebSocketStore()
-          const pool = useObjectPoolStore()
-          await socket.connect()
+      fc.property(fc.array(actionArb, { maxLength: 30 }), async (actions) => {
+        setActivePinia(createPinia())
+        const { useWebSocketStore } = await import('./websocket')
+        const socket = useWebSocketStore()
+        const pool = useObjectPoolStore()
+        await socket.connect()
 
-          let version = 0
-          type Event = ReturnType<typeof makeEvent>
-          function stamped(id: string, fields: Partial<Event>) {
-            version++
-            return makeEvent({
-              id,
-              workspaceId: 'ws-1',
-              name: 'Before',
-              description: 'Before',
-              ...fields,
-              updatedAt: new Date(
-                Date.UTC(2026, 0, 1, 0, 0, version)
-              ).toISOString(),
+        let version = 0
+        type Event = ReturnType<typeof makeEvent>
+        function stamped(id: string, fields: Partial<Event>) {
+          version++
+          return makeEvent({
+            id,
+            workspaceId: 'ws-1',
+            name: 'Before',
+            description: 'Before',
+            ...fields,
+            updatedAt: new Date(
+              Date.UTC(2026, 0, 1, 0, 0, version)
+            ).toISOString(),
+          })
+        }
+        const held = new Map(IDS.map((id) => [id, stamped(id, {})]))
+        const changes: string[] = []
+        let oldest = 0
+        let lastSent: string | null = null
+        let inFlight: Record<string, unknown>[] = []
+        let pullsAnswered = 0
+        // This client's waiting changes, oldest first
+        const mine: { id: string; pendingId: string; name: string }[] = []
+
+        function catchUpFrom(cursor: string | null) {
+          const head = `c${changes.length}`
+          const since = Number(cursor?.slice(1))
+          if (cursor === null || since < oldest) {
+            return syncMessage({
+              from: cursor,
+              to: head,
+              objects: [...held.values()],
             })
-          }
-          const held = new Map(IDS.map((id) => [id, stamped(id, {})]))
-          const changes: string[] = []
-          let oldest = 0
-          let lastSent: string | null = null
-          let inFlight: Record<string, unknown>[] = []
-          let pullsAnswered = 0
-          // This client's waiting changes, oldest first
-          const mine: { id: string; pendingId: string; name: string }[] = []
-
-          function catchUpFrom(cursor: string | null) {
-            const head = `c${changes.length}`
-            const since = Number(cursor?.slice(1))
-            if (cursor === null || since < oldest) {
-              return syncMessage({
-                from: cursor,
-                to: head,
-                objects: [...held.values()],
-              })
-            } else {
-              const touched = [...new Set(changes.slice(since))]
-              return syncMessage({
-                reset: false,
-                from: cursor,
-                to: head,
-                objects: touched.map((id) => held.get(id)!),
-              })
-            }
-          }
-
-          function send(cursor: string | null): void {
-            inFlight.push(catchUpFrom(cursor))
-            lastSent = `c${changes.length}`
-          }
-
-          function answerPulls(): void {
-            const pulls = sent('pull').filter(
-              (pull) => pull.scope === 'workspace:ws-1'
-            )
-            for (const pull of pulls.slice(pullsAnswered)) {
-              send(pull.cursor as string | null)
-            }
-            pullsAnswered = pulls.length
-          }
-
-          // Others' values for every field, and this client's own on top
-          // where it has one waiting
-          function expectShown(object: Event): void {
-            const waiting = mine.filter((change) => change.id === object.id)
-            let name = object.name
-            if (waiting.length > 0) {
-              name = waiting[waiting.length - 1]!.name
-            }
-            const shown = pool.get('event', object.id)
-            expect({
-              id: object.id,
-              name: shown?.name,
-              description: shown?.description,
-            }).toEqual({
-              id: object.id,
-              name,
-              description: object.description,
+          } else {
+            const touched = [...new Set(changes.slice(since))]
+            return syncMessage({
+              reset: false,
+              from: cursor,
+              to: head,
+              objects: touched.map((id) => held.get(id)!),
             })
-          }
-
-          // A message the client takes in shows every change it carries
-          // at once
-          function deliver(message: Record<string, unknown>): void {
-            receive(message)
-            if (socket.getCursor('workspace:ws-1') === message.to) {
-              for (const object of message.objects as Event[]) {
-                expectShown(object)
-              }
-            }
-          }
-
-          authenticate()
-          for (const action of actions) {
-            answerPulls()
-            if (action.kind === 'theirs') {
-              held.set(
-                action.id,
-                stamped(action.id, {
-                  ...held.get(action.id)!,
-                  [action.field]: `theirs-${version + 1}`,
-                })
-              )
-              changes.push(action.id)
-              send(lastSent)
-            } else if (action.kind === 'mine') {
-              const name = `mine-${mine.length + 1}`
-              const pendingId = pool.addPending('event', action.id, { name })
-              mine.push({ id: action.id, pendingId, name })
-            } else if (action.kind === 'refused') {
-              if (mine.length > 0) {
-                const [change] = mine.splice(action.pick % mine.length, 1)
-                pool.removePending(change!.pendingId)
-              }
-            } else if (action.kind === 'compact') {
-              oldest = changes.length
-            } else if (inFlight.length > 0) {
-              const index = action.pick % inFlight.length
-              const message = inFlight[index]!
-              if (action.kind === 'lose' || !action.repeat) {
-                inFlight = inFlight.filter((_, i) => i !== index)
-              }
-              if (action.kind === 'deliver') {
-                deliver(message)
-              }
-            }
-          }
-          answerPulls()
-          socket.pullScope('workspace:ws-1')
-          let delivered = 0
-          answerPulls()
-          while (inFlight.length > 0) {
-            deliver(inFlight.shift()!)
-            answerPulls()
-            delivered++
-            expect(delivered).toBeLessThan(500)
-          }
-
-          for (const object of held.values()) {
-            expectShown(object)
           }
         }
-      ),
+
+        function send(cursor: string | null): void {
+          inFlight.push(catchUpFrom(cursor))
+          lastSent = `c${changes.length}`
+        }
+
+        function answerPulls(): void {
+          const pulls = sent('pull').filter(
+            (pull) => pull.scope === 'workspace:ws-1'
+          )
+          for (const pull of pulls.slice(pullsAnswered)) {
+            send(pull.cursor as string | null)
+          }
+          pullsAnswered = pulls.length
+        }
+
+        // Others' values for every field, and this client's own on top
+        // where it has one waiting
+        function expectShown(object: Event): void {
+          const waiting = mine.filter((change) => change.id === object.id)
+          let name = object.name
+          if (waiting.length > 0) {
+            name = waiting[waiting.length - 1]!.name
+          }
+          const shown = pool.get('event', object.id)
+          expect({
+            id: object.id,
+            name: shown?.name,
+            description: shown?.description,
+          }).toEqual({
+            id: object.id,
+            name,
+            description: object.description,
+          })
+        }
+
+        // A message the client takes in shows every change it carries
+        // at once
+        function deliver(message: Record<string, unknown>): void {
+          receive(message)
+          if (socket.getCursor('workspace:ws-1') === message.to) {
+            for (const object of message.objects as Event[]) {
+              expectShown(object)
+            }
+          }
+        }
+
+        authenticate()
+        for (const action of actions) {
+          answerPulls()
+          if (action.kind === 'theirs') {
+            held.set(
+              action.id,
+              stamped(action.id, {
+                ...held.get(action.id)!,
+                [action.field]: `theirs-${version + 1}`,
+              })
+            )
+            changes.push(action.id)
+            send(lastSent)
+          } else if (action.kind === 'mine') {
+            const name = `mine-${mine.length + 1}`
+            const pendingId = pool.addPending('event', action.id, { name })
+            mine.push({ id: action.id, pendingId, name })
+          } else if (action.kind === 'refused') {
+            if (mine.length > 0) {
+              const [change] = mine.splice(action.pick % mine.length, 1)
+              pool.removePending(change!.pendingId)
+            }
+          } else if (action.kind === 'compact') {
+            oldest = changes.length
+          } else if (inFlight.length > 0) {
+            const index = action.pick % inFlight.length
+            const message = inFlight[index]!
+            if (action.kind === 'lose' || !action.repeat) {
+              inFlight = inFlight.filter((_, i) => i !== index)
+            }
+            if (action.kind === 'deliver') {
+              deliver(message)
+            }
+          }
+        }
+        answerPulls()
+        socket.pullScope('workspace:ws-1')
+        let delivered = 0
+        answerPulls()
+        while (inFlight.length > 0) {
+          deliver(inFlight.shift()!)
+          answerPulls()
+          delivered++
+          expect(delivered).toBeLessThan(500)
+        }
+
+        for (const object of held.values()) {
+          expectShown(object)
+        }
+      }),
       { numRuns: 300 }
     )
   })
@@ -1239,7 +1233,7 @@ describe('useWebSocketStore — pulling scopes', () => {
       deleted: fc.subarray(IDS),
     })
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.array(messageArb, { minLength: 1, maxLength: 8 }),
         async (messages) => {
           setActivePinia(createPinia())
@@ -2366,69 +2360,66 @@ describe('useWebSocketStore — pulling scopes', () => {
         })
       )
       await fc.assert(
-        fc.asyncProperty(
-          fc.array(stepArb, { maxLength: 12 }),
-          async (steps) => {
-            setActivePinia(createPinia())
-            const { useWebSocketStore } = await import('./websocket')
-            const socket = useWebSocketStore()
-            await socket.connect()
-            authenticate()
-            const model = new Map<string, Arrived>()
-            for (const step of steps) {
-              const held = model.get(step.scope)
-              if (step.kind === 'first') {
-                receive(
-                  syncMessage({
-                    scope: step.scope,
-                    to: null,
-                    complete: false,
-                    completeTypes: step.types,
-                    completeEventId: step.eventId,
-                  })
-                )
-                model.set(step.scope, {
-                  types: step.types,
-                  eventId: step.eventId,
+        fc.property(fc.array(stepArb, { maxLength: 12 }), async (steps) => {
+          setActivePinia(createPinia())
+          const { useWebSocketStore } = await import('./websocket')
+          const socket = useWebSocketStore()
+          await socket.connect()
+          authenticate()
+          const model = new Map<string, Arrived>()
+          for (const step of steps) {
+            const held = model.get(step.scope)
+            if (step.kind === 'first') {
+              receive(
+                syncMessage({
+                  scope: step.scope,
+                  to: null,
+                  complete: false,
+                  completeTypes: step.types,
+                  completeEventId: step.eventId,
                 })
-              } else if (step.kind === 'rest' && held && held !== 'all') {
-                receive(
-                  syncMessage({
-                    scope: step.scope,
-                    reset: false,
-                    from: null,
-                    complete: true,
-                  })
-                )
-                model.set(step.scope, 'all')
-              } else if (step.kind === 'reset') {
-                receive(syncMessage({ scope: step.scope }))
-                model.set(step.scope, 'all')
+              )
+              model.set(step.scope, {
+                types: step.types,
+                eventId: step.eventId,
+              })
+            } else if (step.kind === 'rest' && held && held !== 'all') {
+              receive(
+                syncMessage({
+                  scope: step.scope,
+                  reset: false,
+                  from: null,
+                  complete: true,
+                })
+              )
+              model.set(step.scope, 'all')
+            } else if (step.kind === 'reset') {
+              receive(syncMessage({ scope: step.scope }))
+              model.set(step.scope, 'all')
+            }
+            for (const scope of SCOPES) {
+              const arrived = model.get(scope)
+              for (const type of TYPES) {
+                let expected = false
+                if (arrived === 'all') {
+                  expected = true
+                } else if (arrived) {
+                  expected = arrived.types.includes(type)
+                }
+                expect(socket.isComplete(scope, type)).toBe(expected)
               }
-              for (const scope of SCOPES) {
-                const arrived = model.get(scope)
-                for (const type of TYPES) {
-                  let expected = false
-                  if (arrived === 'all') {
-                    expected = true
-                  } else if (arrived) {
-                    expected = arrived.types.includes(type)
-                  }
-                  expect(socket.isComplete(scope, type)).toBe(expected)
+              for (const eventId of EVENTS) {
+                let expected = false
+                if (arrived === 'all') {
+                  expected = true
+                } else if (arrived) {
+                  expected = arrived.eventId === eventId
                 }
-                for (const eventId of EVENTS) {
-                  let expected = false
-                  if (arrived === 'all') {
-                    expected = true
-                  } else if (arrived) {
-                    expected = arrived.eventId === eventId
-                  }
-                  expect(socket.isEventComplete(scope, eventId)).toBe(expected)
-                }
+                expect(socket.isEventComplete(scope, eventId)).toBe(expected)
               }
             }
           }
-        ),
+        }),
         { numRuns: 100 }
       )
     })

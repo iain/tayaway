@@ -2,7 +2,7 @@
 // once, each with its own network, crashing on its own: the steps, what the
 // users accepted, and healing afterwards. See devices.sim.ts and
 // tabs.sim.ts.
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { Scope } from '@/api/scope'
 import type { PoolObject, PoolTaskList } from '@/types/pool'
 import type { StoredCommand } from '@/api/commandDb'

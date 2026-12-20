@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { nextTick } from 'vue'
 import { Scope } from '@/api/scope'
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 
 const ws = vi.hoisted(() => ({
   state: 'authenticated',
@@ -511,8 +511,8 @@ describe('syncStatus store', () => {
       overwrites: fc.nat({ max: 50 }),
     })
 
-    it('[SYNC-G-806 property] traces every queued, rejected and unapplied change and every cursor, without what the user typed', () => {
-      fc.assert(
+    it('[SYNC-G-806 property] traces every queued, rejected and unapplied change and every cursor, without what the user typed', async () => {
+      await fc.assert(
         fc.property(stateArb, (state) => {
           setActivePinia(createPinia())
           const socket = useWebSocketStore()

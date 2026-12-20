@@ -19,7 +19,7 @@ vi.mock('@/api/commandDb', () => ({
   }),
 }))
 
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { checkStorage } from './storageHealth'
 
 function stubStorage(options: { persisted?: boolean; quota?: number }) {
@@ -151,59 +151,56 @@ describe('checkStorage', () => {
       })
     )
     await fc.assert(
-      fc.asyncProperty(
-        fc.array(eventArb, { maxLength: 30 }),
-        async (events) => {
-          localStorage.clear()
-          db.marker = undefined
-          // What the device holds, as the history knows it: whether the
-          // database holds the marker, and whether localStorage remembers
-          // one the database held
-          let databaseHolds = false
-          let remembers = false
-          for (const event of events) {
-            if (event.kind === 'evict') {
-              db.marker = undefined
-              databaseHolds = false
-            } else if (event.kind === 'endSession') {
-              localStorage.clear()
-              remembers = false
+      fc.property(fc.array(eventArb, { maxLength: 30 }), async (events) => {
+        localStorage.clear()
+        db.marker = undefined
+        // What the device holds, as the history knows it: whether the
+        // database holds the marker, and whether localStorage remembers
+        // one the database held
+        let databaseHolds = false
+        let remembers = false
+        for (const event of events) {
+          if (event.kind === 'evict') {
+            db.marker = undefined
+            databaseHolds = false
+          } else if (event.kind === 'endSession') {
+            localStorage.clear()
+            remembers = false
+          } else {
+            stubStorage({
+              persisted: event.persisted,
+              quota: event.smallQuota ? 20e6 : 10e9,
+            })
+            db.readable = event.readable
+            db.writable = event.readable && event.writable
+            const canKeep = event.readable && (databaseHolds || db.writable)
+            db.crashAfterWrite = event.crash
+            if (event.crash && canKeep && !databaseHolds) {
+              void checkStorage()
+              await new Promise((resolve) => setTimeout(resolve, 0))
+              expect(db.marker).toBeDefined()
+              databaseHolds = true
             } else {
-              stubStorage({
-                persisted: event.persisted,
-                quota: event.smallQuota ? 20e6 : 10e9,
-              })
-              db.readable = event.readable
-              db.writable = event.readable && event.writable
-              const canKeep = event.readable && (databaseHolds || db.writable)
-              db.crashAfterWrite = event.crash
-              if (event.crash && canKeep && !databaseHolds) {
-                void checkStorage()
-                await new Promise((resolve) => setTimeout(resolve, 0))
-                expect(db.marker).toBeDefined()
-                databaseHolds = true
-              } else {
-                const health = await checkStorage()
+              const health = await checkStorage()
 
-                expect({ event, health }).toEqual({
-                  event,
-                  health: {
-                    persisted: event.persisted,
-                    lost: event.readable && remembers && !databaseHolds,
-                    atRisk: event.smallQuota || !canKeep,
-                  },
-                })
-                if (canKeep) {
-                  databaseHolds = true
-                  remembers = true
-                } else if (event.readable) {
-                  remembers = false
-                }
+              expect({ event, health }).toEqual({
+                event,
+                health: {
+                  persisted: event.persisted,
+                  lost: event.readable && remembers && !databaseHolds,
+                  atRisk: event.smallQuota || !canKeep,
+                },
+              })
+              if (canKeep) {
+                databaseHolds = true
+                remembers = true
+              } else if (event.readable) {
+                remembers = false
               }
             }
           }
         }
-      ),
+      }),
       { numRuns: 2000 }
     )
   })
