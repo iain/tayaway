@@ -38,6 +38,26 @@ export interface OffsetTrigger {
   relativeTo: 'end'
 }
 
+export type Frequency = 'daily' | 'weekly' | 'monthly' | 'yearly'
+
+export type Weekday = 'mo' | 'tu' | 'we' | 'th' | 'fr' | 'sa' | 'su'
+
+// The subset of JSCalendar's RecurrenceRule the app offers: a weekly,
+// monthly or yearly rule from the due date names its own day, and a
+// month day past the month's end falls back to its last day
+export interface RecurrenceRule {
+  '@type': 'RecurrenceRule'
+  frequency: Frequency
+  interval?: number
+  byDay?: { '@type': 'NDay'; day: Weekday }[]
+  byMonthDay?: number[]
+  byMonth?: string[]
+  skip?: 'backward'
+}
+
+// Whether the next due date counts from the due date or from completion
+export type RepeatFrom = 'due' | 'completion'
+
 export const OBJECT_TYPES = [
   'member',
   'event',
@@ -164,6 +184,9 @@ export interface ObjectTypeMap {
     showWithoutTime: boolean
     assigneeUserId: string | null
     completedByUserId: string | null
+    // JSCalendar recurrenceRules: at most one rule, only when there's a due
+    recurrenceRules: RecurrenceRule[] | null
+    repeatFrom: RepeatFrom | null
     createdAt: string
   }
   expense: PoolObjectBase<'expense'> & {

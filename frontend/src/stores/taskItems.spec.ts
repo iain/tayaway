@@ -1,11 +1,12 @@
 import { Scope } from '@/api/scope'
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { useTaskItemsStore } from './taskItems'
 import { useObjectPoolStore } from './objectPool'
 import { useWorkspaceStore } from './workspace'
 import { CommandQueuedError } from '@/stores/commandQueue'
-import type { ObjectTypeMap } from '@/types/pool'
+import type { ObjectTypeMap, PoolTaskItem, RecurrenceRule } from '@/types/pool'
+import type { OptimisticRef } from '@/api/commandDb'
 import type { ApiResponse } from '@/api/client'
 
 function makeTaskItem(
@@ -23,6 +24,8 @@ function makeTaskItem(
     showWithoutTime: false,
     assigneeUserId: null,
     completedByUserId: null,
+    recurrenceRules: null,
+    repeatFrom: null,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
     ...overrides,
@@ -310,6 +313,189 @@ describe('taskItems store', () => {
 
       expect(pool.get('taskItem', 'item-1')?.content).toBe('Changed')
       expect(pool.hasPending('taskItem', 'item-1')).toBe(true)
+    })
+  })
+
+  describe('repeating tasks', () => {
+    const DAILY: RecurrenceRule = {
+      '@type': 'RecurrenceRule',
+      frequency: 'daily',
+    }
+
+    function repeating() {
+      const pool = useObjectPoolStore()
+      pool.importObjects(
+        [
+          makeTaskItem({
+            due: '2027-01-15T09:00:00',
+            recurrenceRules: [DAILY],
+            repeatFrom: 'due',
+            assigneeUserId: 'user-2',
+          }),
+        ],
+        { scope: Scope.workspace('test') }
+      )
+      return pool
+    }
+
+    function sentBody(): Record<string, unknown> {
+      return enqueueMock.mock.lastCall![2] as Record<string, unknown>
+    }
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(new Date('2027-01-15T12:00:00Z'))
+      enqueueMock.mockClear()
+    })
+
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    it('sets a repeat, shown at once and sent as JSCalendar fields', async () => {
+      const pool = useObjectPoolStore()
+      pool.importObjects([makeTaskItem({ due: '2027-01-15T09:00:00' })], {
+        scope: Scope.workspace('test'),
+      })
+      const store = useTaskItemsStore()
+
+      await store.updateItem('list-1', 'item-1', {
+        recurrenceRules: [DAILY],
+        repeatFrom: 'completion',
+      })
+
+      expect(sentBody()).toEqual({
+        recurrence_rules: [DAILY],
+        repeat_from: 'completion',
+      })
+    })
+
+    it('brings it back once done, shown at once', async () => {
+      const pool = repeating()
+      const store = useTaskItemsStore()
+
+      let duringCall: PoolTaskItem[] = []
+      enqueueImpl = async () => {
+        duringCall = pool.getAll('taskItem').map((item) => ({ ...item }))
+        return okResponse({ objects: [] })
+      }
+
+      await store.updateItem('list-1', 'item-1', { completed: true })
+
+      const nextId = sentBody().next_id
+      expect(nextId).toEqual(expect.any(String))
+      const done = duringCall.find((item) => item.id === 'item-1')!
+      const next = duringCall.find((item) => item.id === nextId)!
+      expect(done.completedAt).not.toBeNull()
+      expect(done.recurrenceRules).toBeNull()
+      expect(next).toMatchObject({
+        taskListId: 'list-1',
+        content: 'Buy groceries',
+        completedAt: null,
+        due: '2027-01-16T09:00:00',
+        assigneeUserId: 'user-2',
+        recurrenceRules: [DAILY],
+        repeatFrom: 'due',
+      })
+    })
+
+    it('stores the next one with the command, to show it again offline', async () => {
+      repeating()
+      const store = useTaskItemsStore()
+      enqueueImpl = async () => {
+        throw new CommandQueuedError()
+      }
+
+      await store.updateItem('list-1', 'item-1', { completed: true })
+
+      const refs = enqueueMock.mock.lastCall![3] as OptimisticRef[]
+      expect(refs.map((ref) => ref.kind)).toEqual(['update', 'create'])
+      expect(refs[1]).toMatchObject({ objectId: sentBody().next_id })
+      expect(useObjectPoolStore().getAll('taskItem')).toHaveLength(2)
+    })
+
+    it('doesn’t count the rule it clears as seen, so no partner is told it was replaced', async () => {
+      repeating()
+      const store = useTaskItemsStore()
+
+      await store.updateItem('list-1', 'item-1', { completed: true })
+
+      const refs = enqueueMock.mock.lastCall![3] as OptimisticRef[]
+      const update = refs[0] as Extract<OptimisticRef, { kind: 'update' }>
+      expect(Object.keys(update.base ?? {})).not.toContain('recurrenceRules')
+      expect(Object.keys(update.base ?? {})).not.toContain('repeatFrom')
+      expect(update.overlay?.changes).toMatchObject({ recurrenceRules: null })
+    })
+
+    it('puts the next one just after it, as the server does', async () => {
+      const pool = repeating()
+      pool.importObjects(
+        [
+          makeTaskItem({ id: 'item-2', position: 1004 }),
+          makeTaskItem({ id: 'item-3', position: 1010 }),
+          makeTaskItem({
+            id: 'other-list',
+            taskListId: 'list-2',
+            position: 1001,
+          }),
+        ],
+        { scope: Scope.workspace('test') }
+      )
+      const store = useTaskItemsStore()
+
+      await store.updateItem('list-1', 'item-1', { completed: true })
+
+      const nextId = sentBody().next_id as string
+      expect(pool.get('taskItem', nextId)?.position).toBe(1002)
+    })
+
+    it('completes a task whose due date went while its repeat waits to be sent', async () => {
+      const pool = useObjectPoolStore()
+      pool.importObjects(
+        [
+          makeTaskItem({
+            due: null,
+            recurrenceRules: [DAILY],
+            repeatFrom: 'due',
+          }),
+        ],
+        { scope: Scope.workspace('test') }
+      )
+      const store = useTaskItemsStore()
+
+      await store.updateItem('list-1', 'item-1', { completed: true })
+
+      expect(sentBody()).toEqual({ completed: true })
+    })
+
+    it('takes the next one away again when refused', async () => {
+      const pool = repeating()
+      const store = useTaskItemsStore()
+      enqueueImpl = async () => {
+        throw new Error('Server error')
+      }
+
+      await expect(
+        store.updateItem('list-1', 'item-1', { completed: true })
+      ).rejects.toThrow()
+
+      expect(pool.getAll('taskItem')).toHaveLength(1)
+      expect(pool.get('taskItem', 'item-1')?.recurrenceRules).toEqual([DAILY])
+    })
+
+    it('drops the repeat with the due date', async () => {
+      const pool = repeating()
+      const store = useTaskItemsStore()
+      enqueueImpl = async () => {
+        throw new CommandQueuedError()
+      }
+
+      await store.updateItem('list-1', 'item-1', { due: null })
+
+      expect(pool.get('taskItem', 'item-1')).toMatchObject({
+        recurrenceRules: null,
+        repeatFrom: null,
+      })
     })
   })
 

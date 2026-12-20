@@ -14,21 +14,16 @@ import {
   createTaskList,
   addTaskItem,
   newApiContext,
+  civilDate,
 } from '../helpers'
 
 const TEST_EMAIL = 'e2e-tasks-due@example.com'
 const TEST_NAME = 'E2E Due Dates User'
 
-// "YYYY-MM-DD" in the workspace's zone, `days` from today
-function civilDate(timeZone: string, days: number): string {
-  const date = new Date(Date.now() + days * 24 * 60 * 60 * 1000)
-  return new Intl.DateTimeFormat('en-CA', { timeZone }).format(date)
-}
-
 async function openDueDialog(page: Page, row: Locator) {
   await row.getByTestId('item-menu-button').click()
-  await page.getByRole('menuitem', { name: /due date/ }).click()
-  const dialog = page.getByRole('dialog', { name: 'Due date' })
+  await page.getByRole('menuitem', { name: 'Schedule…' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Schedule' })
   await expect(dialog).toBeVisible()
   return dialog
 }

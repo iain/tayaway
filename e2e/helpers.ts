@@ -313,3 +313,13 @@ export async function createResolvedEvent(
 
   return { eventId, winnerDateRangeId: dateRangeIds[0] }
 }
+
+// "YYYY-MM-DD" in the workspace's zone, `days` calendar days from today
+// there. Counted on the date, not in milliseconds, so a clock change in
+// between can't move it to another day.
+export function civilDate(timeZone: string, days: number): string {
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone }).format(new Date())
+  const date = new Date(`${today}T00:00:00Z`)
+  date.setUTCDate(date.getUTCDate() + days)
+  return date.toISOString().slice(0, 10)
+}

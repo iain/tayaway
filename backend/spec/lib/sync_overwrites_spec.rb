@@ -317,6 +317,48 @@ RSpec.describe SyncOverwrites do
           hash_including(data: hash_including(field_label: "completed at"))
         )
       end
+
+      it "tells about a replaced repeat once, in words" do
+        daily = Sequel.pg_jsonb([{ "@type" => "RecurrenceRule", "frequency" => "daily" }])
+        every_other_week = Sequel.pg_jsonb([{ "@type" => "RecurrenceRule", "frequency" => "weekly", "interval" => 2 }])
+        set_item(workspace_author, { recurrenceRules: nil, repeatFrom: nil },
+                 recurrence_rules: daily, repeat_from: "completion"
+        )
+        set_item(me, { recurrenceRules: nil, repeatFrom: nil },
+                 recurrence_rules: every_other_week, repeat_from: "due"
+        )
+
+        expect(Notifications::Dispatch).to have_received(:call).once
+        expect(Notifications::Dispatch).to have_received(:call).with(
+          hash_including(data: hash_including(field_label: "repeat", your_value: "daily"))
+        )
+      end
+
+      it "says what to count from when only that was replaced" do
+        daily = Sequel.pg_jsonb([{ "@type" => "RecurrenceRule", "frequency" => "daily" }])
+        DB[:task_items].where(id: item[:id]).update(recurrence_rules: daily, repeat_from: "due")
+        set_item(workspace_author, { repeatFrom: "due" }, repeat_from: "completion")
+        set_item(me, { repeatFrom: "due" }, repeat_from: "due")
+
+        expect(Notifications::Dispatch).to have_received(:call).once.with(
+          hash_including(data: hash_including(field_label: "repeat", your_value: "counting from when it’s done"))
+        )
+      end
+
+      it "says no repeat for one they stopped" do
+        weekly = Sequel.pg_jsonb([{ "@type" => "RecurrenceRule", "frequency" => "weekly", "interval" => 2 }])
+        DB[:task_items].where(id: item[:id]).update(recurrence_rules: weekly, repeat_from: "completion")
+        set_item(workspace_author, { recurrenceRules: weekly.to_a, repeatFrom: "completion" },
+                 recurrence_rules: nil, repeat_from: nil
+        )
+        set_item(me, { recurrenceRules: weekly.to_a, repeatFrom: "completion" },
+                 recurrence_rules: Sequel.pg_jsonb([{ "@type" => "RecurrenceRule", "frequency" => "daily" }]), repeat_from: "completion"
+        )
+
+        expect(Notifications::Dispatch).to have_received(:call).once.with(
+          hash_including(data: hash_including(field_label: "repeat", your_value: "no repeat"))
+        )
+      end
     end
 
     it "finds the author of this type's field only" do

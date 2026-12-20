@@ -15,6 +15,8 @@ function mkItem(overrides: Partial<PoolTaskItem>): PoolTaskItem {
     showWithoutTime: false,
     assigneeUserId: null,
     completedByUserId: null,
+    recurrenceRules: null,
+    repeatFrom: null,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
     ...overrides,

@@ -5,7 +5,15 @@ import { useObjectPoolStore } from './objectPool'
 import { useCommandQueueStore, CommandQueuedError } from './commandQueue'
 import { useAuthStore } from './auth'
 import { positionBetween } from '@/utils/position'
-import type { PoolApiResponse, PoolTaskItem } from '@/types/pool'
+import { DateTime } from 'luxon'
+import { deviceTimezone } from '@/utils/timezone'
+import { nextDue } from '@/components/tasks/taskRepeat'
+import type {
+  PoolApiResponse,
+  PoolTaskItem,
+  RecurrenceRule,
+  RepeatFrom,
+} from '@/types/pool'
 
 export const useTaskItemsStore = defineStore('taskItems', () => {
   const { loading, error, create, update, destroy } = useMutation()
@@ -29,6 +37,8 @@ export const useTaskItemsStore = defineStore('taskItems', () => {
       showWithoutTime: false,
       assigneeUserId,
       completedByUserId: null,
+      recurrenceRules: null,
+      repeatFrom: null,
       createdAt: now,
       updatedAt: now,
     }
@@ -62,10 +72,17 @@ export const useTaskItemsStore = defineStore('taskItems', () => {
       showWithoutTime?: boolean
       // A null assignee unassigns it
       assigneeUserId?: string | null
+      // A null rule stops the repeat; repeatFrom travels with it
+      recurrenceRules?: RecurrenceRule[] | null
+      repeatFrom?: RepeatFrom
     }
   ) {
+    const pool = useObjectPoolStore()
+    const item = pool.get('taskItem', itemId)
     const poolChanges: Partial<PoolTaskItem> = {}
     const body: Record<string, unknown> = {}
+    const creates: PoolTaskItem[] = []
+    const unseen: (keyof PoolTaskItem)[] = []
     if (changes.content !== undefined) {
       poolChanges.content = changes.content
       body.content = changes.content
@@ -74,6 +91,16 @@ export const useTaskItemsStore = defineStore('taskItems', () => {
       poolChanges.completedAt = nowIso()
       poolChanges.completedByUserId = useAuthStore().currentUserId ?? null
       body.completed = true
+      // A repeating task comes back as a new task; the done one keeps
+      // no rule, so undoing it doesn't bring it back twice
+      if (item?.recurrenceRules && item.due && !item.completedAt) {
+        const next = nextOccurrence(item)
+        creates.push(next)
+        poolChanges.recurrenceRules = null
+        poolChanges.repeatFrom = null
+        unseen.push('recurrenceRules', 'repeatFrom')
+        body.next_id = next.id
+      }
     } else if (changes.completed === false) {
       poolChanges.completedAt = null
       poolChanges.completedByUserId = null
@@ -89,6 +116,21 @@ export const useTaskItemsStore = defineStore('taskItems', () => {
       poolChanges.showWithoutTime = showWithoutTime
       body.due = changes.due
       body.show_without_time = showWithoutTime
+      // The server drops the repeat with the due date
+      if (changes.due === null) {
+        poolChanges.recurrenceRules = null
+        poolChanges.repeatFrom = null
+      }
+    }
+    if (changes.recurrenceRules !== undefined) {
+      poolChanges.recurrenceRules = changes.recurrenceRules
+      body.recurrence_rules = changes.recurrenceRules
+      if (changes.recurrenceRules === null) {
+        poolChanges.repeatFrom = null
+      } else {
+        poolChanges.repeatFrom = changes.repeatFrom ?? 'due'
+        body.repeat_from = poolChanges.repeatFrom
+      }
     }
 
     await update(
@@ -101,8 +143,53 @@ export const useTaskItemsStore = defineStore('taskItems', () => {
           'PUT',
           `/task-lists/${taskListId}/items/${itemId}`,
           body
-        )
+        ),
+      { creates, unseen }
     )
+  }
+
+  // Between the done task and the one after it in its list, as the server
+  // places it, so the two never share a position once one is undone
+  function positionAfter(item: PoolTaskItem): number {
+    const following = useObjectPoolStore()
+      .getAll('taskItem')
+      .filter(
+        (other) =>
+          other.taskListId === item.taskListId && other.position > item.position
+      )
+      .map((other) => other.position)
+    if (following.length > 0) {
+      return (item.position + Math.min(...following)) / 2
+    } else {
+      return item.position + 1
+    }
+  }
+
+  // The task a repeating one comes back as, worked out as the server will.
+  // Its reminders move to it on the server.
+  function nextOccurrence(item: PoolTaskItem): PoolTaskItem {
+    const pool = useObjectPoolStore()
+    const list = pool.get('taskList', item.taskListId)
+    const workspace = list && pool.get('workspace', list.workspaceId)
+    const timeZone = workspace?.timezone ?? deviceTimezone()
+    const today = DateTime.now().setZone(timeZone).toISODate()!
+    const now = nowIso()
+    return {
+      ...item,
+      id: crypto.randomUUID(),
+      position: positionAfter(item),
+      completedAt: null,
+      completedByUserId: null,
+      due: nextDue({
+        due: item.due!,
+        rule: item.recurrenceRules![0]!,
+        repeatFrom: item.repeatFrom ?? 'due',
+        completedOn: today,
+        today,
+      }),
+      createdAt: now,
+      updatedAt: now,
+    }
   }
 
   async function repositionItem(

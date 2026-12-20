@@ -1,0 +1,235 @@
+{
+  "_comment": "When a repeating task comes back, checked by both TaskRecurrence (backend) and nextDue (frontend). Dates are civil dates in the workspace's time zone; `today` and `completedOn` are too.",
+  "cases": [
+    {
+      "name": "daily, done on its day",
+      "due": "2027-01-15T09:00:00",
+      "rule": { "@type": "RecurrenceRule", "frequency": "daily" },
+      "repeatFrom": "due",
+      "completedOn": "2027-01-15",
+      "today": "2027-01-15",
+      "next": "2027-01-16T09:00:00"
+    },
+    {
+      "name": "daily, missed days are skipped up to today",
+      "due": "2027-01-10T09:00:00",
+      "rule": { "@type": "RecurrenceRule", "frequency": "daily" },
+      "repeatFrom": "due",
+      "completedOn": "2027-01-15",
+      "today": "2027-01-15",
+      "next": "2027-01-15T09:00:00"
+    },
+    {
+      "name": "every 3 days, keeping its rhythm past the missed ones",
+      "due": "2027-01-10T00:00:00",
+      "rule": { "@type": "RecurrenceRule", "frequency": "daily", "interval": 3 },
+      "repeatFrom": "due",
+      "completedOn": "2027-01-15",
+      "today": "2027-01-15",
+      "next": "2027-01-16T00:00:00"
+    },
+    {
+      "name": "weekdays, from a Friday to the Monday",
+      "due": "2027-01-15T08:00:00",
+      "rule": {
+        "@type": "RecurrenceRule",
+        "frequency": "weekly",
+        "byDay": [
+          { "@type": "NDay", "day": "mo" },
+          { "@type": "NDay", "day": "tu" },
+          { "@type": "NDay", "day": "we" },
+          { "@type": "NDay", "day": "th" },
+          { "@type": "NDay", "day": "fr" }
+        ]
+      },
+      "repeatFrom": "due",
+      "completedOn": "2027-01-15",
+      "today": "2027-01-15",
+      "next": "2027-01-18T08:00:00"
+    },
+    {
+      "name": "every 2 weeks on Tuesday",
+      "due": "2027-01-19T00:00:00",
+      "rule": {
+        "@type": "RecurrenceRule",
+        "frequency": "weekly",
+        "interval": 2,
+        "byDay": [{ "@type": "NDay", "day": "tu" }]
+      },
+      "repeatFrom": "due",
+      "completedOn": "2027-01-19",
+      "today": "2027-01-19",
+      "next": "2027-02-02T00:00:00"
+    },
+    {
+      "name": "every 2 weeks on Monday and Thursday, within the week",
+      "due": "2027-01-18T00:00:00",
+      "rule": {
+        "@type": "RecurrenceRule",
+        "frequency": "weekly",
+        "interval": 2,
+        "byDay": [
+          { "@type": "NDay", "day": "mo" },
+          { "@type": "NDay", "day": "th" }
+        ]
+      },
+      "repeatFrom": "due",
+      "completedOn": "2027-01-18",
+      "today": "2027-01-18",
+      "next": "2027-01-21T00:00:00"
+    },
+    {
+      "name": "every 2 weeks on Monday and Thursday, on to the next week but one",
+      "due": "2027-01-21T00:00:00",
+      "rule": {
+        "@type": "RecurrenceRule",
+        "frequency": "weekly",
+        "interval": 2,
+        "byDay": [
+          { "@type": "NDay", "day": "mo" },
+          { "@type": "NDay", "day": "th" }
+        ]
+      },
+      "repeatFrom": "due",
+      "completedOn": "2027-01-21",
+      "today": "2027-01-21",
+      "next": "2027-02-01T00:00:00"
+    },
+    {
+      "name": "weekly, long overdue, comes back on the first Monday from today",
+      "due": "2027-01-04T00:00:00",
+      "rule": {
+        "@type": "RecurrenceRule",
+        "frequency": "weekly",
+        "byDay": [{ "@type": "NDay", "day": "mo" }]
+      },
+      "repeatFrom": "due",
+      "completedOn": "2027-03-03",
+      "today": "2027-03-03",
+      "next": "2027-03-08T00:00:00"
+    },
+    {
+      "name": "monthly on the 31st, the last day of February",
+      "due": "2027-01-31T00:00:00",
+      "rule": {
+        "@type": "RecurrenceRule",
+        "frequency": "monthly",
+        "byMonthDay": [31],
+        "skip": "backward"
+      },
+      "repeatFrom": "due",
+      "completedOn": "2027-01-31",
+      "today": "2027-01-31",
+      "next": "2027-02-28T00:00:00"
+    },
+    {
+      "name": "monthly on the 31st, back to the 31st after February",
+      "due": "2027-02-28T00:00:00",
+      "rule": {
+        "@type": "RecurrenceRule",
+        "frequency": "monthly",
+        "byMonthDay": [31],
+        "skip": "backward"
+      },
+      "repeatFrom": "due",
+      "completedOn": "2027-02-28",
+      "today": "2027-02-28",
+      "next": "2027-03-31T00:00:00"
+    },
+    {
+      "name": "every 3 months on the 15th",
+      "due": "2027-01-15T10:30:00",
+      "rule": {
+        "@type": "RecurrenceRule",
+        "frequency": "monthly",
+        "interval": 3,
+        "byMonthDay": [15],
+        "skip": "backward"
+      },
+      "repeatFrom": "due",
+      "completedOn": "2027-01-15",
+      "today": "2027-01-15",
+      "next": "2027-04-15T10:30:00"
+    },
+    {
+      "name": "monthly on the 15th, from a due date moved before it",
+      "due": "2027-01-10T00:00:00",
+      "rule": {
+        "@type": "RecurrenceRule",
+        "frequency": "monthly",
+        "byMonthDay": [15],
+        "skip": "backward"
+      },
+      "repeatFrom": "due",
+      "completedOn": "2027-01-10",
+      "today": "2027-01-10",
+      "next": "2027-01-15T00:00:00"
+    },
+    {
+      "name": "yearly on 29 February, in a year without one",
+      "due": "2028-02-29T00:00:00",
+      "rule": {
+        "@type": "RecurrenceRule",
+        "frequency": "yearly",
+        "byMonth": ["2"],
+        "byMonthDay": [29],
+        "skip": "backward"
+      },
+      "repeatFrom": "due",
+      "completedOn": "2028-02-29",
+      "today": "2028-02-29",
+      "next": "2029-02-28T00:00:00"
+    },
+    {
+      "name": "yearly on 29 February, back on a leap year",
+      "due": "2031-02-28T00:00:00",
+      "rule": {
+        "@type": "RecurrenceRule",
+        "frequency": "yearly",
+        "byMonth": ["2"],
+        "byMonthDay": [29],
+        "skip": "backward"
+      },
+      "repeatFrom": "due",
+      "completedOn": "2031-02-28",
+      "today": "2031-02-28",
+      "next": "2032-02-29T00:00:00"
+    },
+    {
+      "name": "every 2 weeks from when it was done, a week late",
+      "due": "2027-01-08T18:00:00",
+      "rule": { "@type": "RecurrenceRule", "frequency": "weekly", "interval": 2 },
+      "repeatFrom": "completion",
+      "completedOn": "2027-01-15",
+      "today": "2027-01-15",
+      "next": "2027-01-29T18:00:00"
+    },
+    {
+      "name": "monthly from when it was done, on the 31st",
+      "due": "2027-01-20T00:00:00",
+      "rule": { "@type": "RecurrenceRule", "frequency": "monthly" },
+      "repeatFrom": "completion",
+      "completedOn": "2027-01-31",
+      "today": "2027-01-31",
+      "next": "2027-02-28T00:00:00"
+    },
+    {
+      "name": "every 10 days from when it was done, early",
+      "due": "2027-01-20T07:15:00",
+      "rule": { "@type": "RecurrenceRule", "frequency": "daily", "interval": 10 },
+      "repeatFrom": "completion",
+      "completedOn": "2027-01-12",
+      "today": "2027-01-12",
+      "next": "2027-01-22T07:15:00"
+    },
+    {
+      "name": "yearly from when it was done",
+      "due": "2027-03-01T00:00:00",
+      "rule": { "@type": "RecurrenceRule", "frequency": "yearly" },
+      "repeatFrom": "completion",
+      "completedOn": "2027-03-04",
+      "today": "2027-03-04",
+      "next": "2028-03-04T00:00:00"
+    }
+  ]
+}
