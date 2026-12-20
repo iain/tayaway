@@ -248,7 +248,7 @@ async function handleSubmit(): Promise<void> {
       try {
         await datePollsStore.createPoll(eventId, pollDeadline.value)
         emit('close')
-        router.push(`/events/${eventId}/planning/date-ranges`)
+        void router.push(`/events/${eventId}/planning/date-ranges`)
         return
       } catch {
         // Event created but poll failed — still navigate to event
@@ -256,7 +256,7 @@ async function handleSubmit(): Promise<void> {
     }
 
     emit('close')
-    router.push(`/events/${eventId}`)
+    void router.push(`/events/${eventId}`)
   } catch {
     // Error handled by store
   } finally {

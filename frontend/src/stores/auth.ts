@@ -324,7 +324,7 @@ export const useAuthStore = defineStore('auth', () => {
     poolPersistence.startPersisting()
 
     const ws = useWebSocketStore()
-    ws.connect()
+    void ws.connect()
 
     // Reads the queue back from IndexedDB: an expired session keeps it for
     // this user's next sign-in, possibly across a reload.

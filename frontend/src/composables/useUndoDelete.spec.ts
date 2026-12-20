@@ -244,7 +244,7 @@ describe('useUndoDelete', () => {
     expect(pool.get('taskItem', 'item-1')).toBeUndefined()
 
     const notifications = useNotificationsStore()
-    notifications.notifications[0]!.action!()
+    void notifications.notifications[0]!.action!()
     await vi.advanceTimersByTimeAsync(0)
 
     expect(cancelHeldMock).toHaveBeenCalledWith('cmd-1')
@@ -264,7 +264,7 @@ describe('useUndoDelete', () => {
       apiPath: '/task-lists/list-1/items/item-1',
     })
     const notifications = useNotificationsStore()
-    notifications.notifications[0]!.action!()
+    void notifications.notifications[0]!.action!()
     await vi.advanceTimersByTimeAsync(0)
 
     expect(pool.get('taskItem', 'item-1')).toBeUndefined()

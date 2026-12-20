@@ -19,6 +19,19 @@ export default tseslint.config(
     },
   },
   {
+    // A promise nobody awaits fails without anyone noticing, and a test's
+    // assertion in one never counts. Mark a deliberate one with `void`.
+    files: ['src/**/*.ts', 'src/**/*.vue'],
+    languageOptions: {
+      parserOptions: {
+        projectService: true,
+        extraFileExtensions: ['.vue'],
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
+    rules: { '@typescript-eslint/no-floating-promises': 'error' },
+  },
+  {
     // App code runs in the browser, where there is no `process`: a debug
     // write left in throws for every user, though tests, run in Node, pass
     files: ['src/**/*.ts', 'src/**/*.vue'],

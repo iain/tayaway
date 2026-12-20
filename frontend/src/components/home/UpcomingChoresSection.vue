@@ -18,7 +18,7 @@ defineProps<{
 const router = useRouter()
 
 function navigateToRoster(eventId: string): void {
-  router.push(`/events/${eventId}/chores`)
+  void router.push(`/events/${eventId}/chores`)
 }
 
 function dayLabel(item: UpcomingChoreItem): string {

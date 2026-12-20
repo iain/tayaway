@@ -55,7 +55,7 @@ function endSession(id: string) {
   sessions.value = sessions.value.filter((s) => s.id !== id)
 
   const timer = setTimeout(() => {
-    executeRevoke(id)
+    void executeRevoke(id)
   }, 4000)
 
   pendingRevokes.value.set(id, { session, timer })
@@ -148,7 +148,7 @@ watch(
 onUnmounted(() => {
   for (const [id, { timer }] of pendingRevokes.value) {
     clearTimeout(timer)
-    executeRevoke(id)
+    void executeRevoke(id)
   }
 })
 </script>

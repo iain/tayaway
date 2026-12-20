@@ -186,9 +186,9 @@ watch(
   ([events, tasks, routeName, synced]) => {
     if (typeof routeName !== 'string' || !synced) return
     if (!events && isEventsRoute(routeName)) {
-      router.replace('/tasks')
+      void router.replace('/tasks')
     } else if (!tasks && routeName === 'tasks') {
-      router.replace('/')
+      void router.replace('/')
     }
   },
   { immediate: true }

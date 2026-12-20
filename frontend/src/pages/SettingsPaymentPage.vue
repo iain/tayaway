@@ -77,7 +77,7 @@ function onIbanInput(event: Event): void {
     newCursor++
   }
 
-  nextTick(() => input.setSelectionRange(newCursor, newCursor))
+  void nextTick(() => input.setSelectionRange(newCursor, newCursor))
 }
 
 async function persist(

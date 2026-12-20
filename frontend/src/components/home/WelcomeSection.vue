@@ -43,11 +43,11 @@ const inviteLabel = computed(() => {
 })
 
 function navigateToMembers(): void {
-  router.push(props.manageMembersLink ?? '/members')
+  void router.push(props.manageMembersLink ?? '/members')
 }
 
 function navigateToTasks(): void {
-  router.push('/tasks')
+  void router.push('/tasks')
 }
 </script>
 

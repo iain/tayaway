@@ -22,7 +22,7 @@ defineProps<{
 const router = useRouter()
 
 function navigateToEventPage(eventId: string): void {
-  router.push(`/events/${eventId}`)
+  void router.push(`/events/${eventId}`)
 }
 </script>
 

@@ -57,7 +57,7 @@ async function handlePasskeyLogin() {
 
   try {
     await authStore.authenticateWithPasskey()
-    router.push('/')
+    void router.push('/')
   } catch (e) {
     // Don't show error if user cancelled the ceremony
     if (e instanceof Error && e.name === 'NotAllowedError') return
@@ -88,7 +88,7 @@ onMounted(async () => {
       mediation: 'conditional',
       signal: abortController.value.signal,
     })
-    router.push('/')
+    void router.push('/')
   } catch {
     // User cancelled or passkey failed — fall through to email form
   }

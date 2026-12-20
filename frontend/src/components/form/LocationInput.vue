@@ -75,7 +75,7 @@ function handleInput(e: Event): void {
 
   activeIndex.value = -1
   debounceTimer = setTimeout(() => {
-    fetchSuggestions(value.trim())
+    void fetchSuggestions(value.trim())
   }, 300)
 }
 

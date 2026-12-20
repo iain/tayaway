@@ -47,8 +47,8 @@ const roleError = ref<string | null>(null)
 // Settings reaches workspaces this client isn't subscribed to, whose roster
 // the pool therefore only knows us from. Ask for the rest.
 function load(): void {
-  membersStore.fetchMembers(workspaceId.value)
-  membersStore.fetchInvites(workspaceId.value)
+  void membersStore.fetchMembers(workspaceId.value)
+  void membersStore.fetchInvites(workspaceId.value)
 }
 
 onMounted(load)

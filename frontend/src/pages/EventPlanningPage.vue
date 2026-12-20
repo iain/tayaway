@@ -47,7 +47,7 @@ const canOpenOrReopenPoll = computed(() => {
 })
 
 function handleVote(): void {
-  router.push(`/events/${eventId.value}/planning/vote`)
+  void router.push(`/events/${eventId.value}/planning/vote`)
 }
 
 function handleOpenPoll(): void {
@@ -66,7 +66,7 @@ async function handlePollModalConfirm(deadline: string): Promise<void> {
       await datePollsStore.reopenPoll(eventId.value, deadline)
     } else {
       await datePollsStore.createPoll(eventId.value, deadline)
-      router.push(`/events/${eventId.value}/planning/date-ranges`)
+      void router.push(`/events/${eventId.value}/planning/date-ranges`)
     }
     showPollModal.value = false
   } catch {

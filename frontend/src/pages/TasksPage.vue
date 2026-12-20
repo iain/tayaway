@@ -43,7 +43,7 @@ const newListInput = ref<HTMLInputElement | null>(null)
 watch(pendingNewList, (val) => {
   if (val) {
     resetNewList()
-    openNewListInput()
+    void openNewListInput()
   }
 })
 

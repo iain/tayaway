@@ -22,7 +22,7 @@ async function handleSignIn() {
 
   try {
     await authStore.verifyToken(token)
-    router.push('/')
+    void router.push('/')
   } catch {
     error.value =
       'This login link has expired or was already used. Request a new one to log in.'

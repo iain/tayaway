@@ -396,12 +396,12 @@ function onSelect(item: CommandItem | null) {
     if (item.run) {
       void item.run()
     } else if (item.href) {
-      router.push(item.href)
+      void router.push(item.href)
     }
   } else if (item.type === 'event') {
-    router.push(`/events/${item.id}`)
+    void router.push(`/events/${item.id}`)
   } else {
-    router.push('/tasks')
+    void router.push('/tasks')
   }
 }
 

@@ -66,7 +66,7 @@ async function startCeremony() {
     pendingPasskey.value = passkey
     passkeyName.value = passkey.name || ''
     registerStep.value = 'name'
-    nextTick(() => document.getElementById('passkey-name')?.focus())
+    void nextTick(() => document.getElementById('passkey-name')?.focus())
   } catch (e) {
     const name = e instanceof Error ? e.name : ''
     if (name === 'NotAllowedError') {
@@ -120,7 +120,7 @@ async function closeRegisterModal() {
 function startEditing(passkey: Passkey) {
   editingId.value = passkey.id
   editName.value = passkey.name || ''
-  nextTick(() => {
+  void nextTick(() => {
     const input = document.getElementById(`rename-${passkey.id}`)
     input?.focus()
   })
@@ -168,7 +168,7 @@ function deletePasskey(id: string) {
   editingId.value = null
 
   const timer = setTimeout(() => {
-    executeDelete(id)
+    void executeDelete(id)
   }, UNDO_DELAY_MS)
 
   pendingDeletes.value.set(id, { passkey, timer })
@@ -220,7 +220,7 @@ watch(
 onUnmounted(() => {
   for (const [id, { timer }] of pendingDeletes.value) {
     clearTimeout(timer)
-    executeDelete(id)
+    void executeDelete(id)
   }
 })
 </script>
