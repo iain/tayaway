@@ -169,14 +169,21 @@ function remove(): void {
           {{ remindHint }}
         </p>
       </div>
-      <TextButton v-if="item.due" variant="danger" @click="remove">
-        Remove due date
-      </TextButton>
       <FormActions
         :disabled="!date"
         submit-testid="save-due-button"
         @cancel="emit('close')"
-      />
+      >
+        <template v-if="item.due" #start>
+          <TextButton
+            variant="danger"
+            aria-label="Remove due date"
+            @click="remove"
+          >
+            Remove
+          </TextButton>
+        </template>
+      </FormActions>
     </form>
   </BaseModal>
 </template>
