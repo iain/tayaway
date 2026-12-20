@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DateTime } from 'luxon'
-import { dueLabel } from './taskDue'
+import { dueLabel, dueTooltip } from './taskDue'
 
 const ZONE = 'Europe/Amsterdam'
 // Wednesday 20 January 2027, 10:00 in Amsterdam
@@ -70,5 +70,42 @@ describe('dueLabel', () => {
 
       expect(done.overdue).toBe(false)
     })
+  })
+})
+
+describe('dueTooltip', () => {
+  function tooltip(due: string, showWithoutTime: boolean, viewerZone: string) {
+    return dueTooltip({ due, showWithoutTime }, ZONE, viewerZone, 'en-GB')
+  }
+
+  it('names the workspace zone', () => {
+    expect(tooltip('2027-01-21T20:00:00', false, ZONE)).toBe(
+      '20:00 CET (Europe/Amsterdam)'
+    )
+  })
+
+  it('adds the time where the viewer is, when that zone differs', () => {
+    expect(tooltip('2027-01-21T20:00:00', false, 'America/New_York')).toBe(
+      '20:00 CET (Europe/Amsterdam) · 14:00 your time'
+    )
+  })
+
+  it('adds the day where the viewer is, when that differs too', () => {
+    expect(tooltip('2027-01-21T20:00:00', false, 'Pacific/Auckland')).toBe(
+      '20:00 CET (Europe/Amsterdam) · Fri 22 Jan, 08:00 your time'
+    )
+  })
+
+  it('follows the clock change in both zones', () => {
+    // Amsterdam is on summer time from 28 March, New York already since the 14th
+    expect(tooltip('2027-03-29T09:00:00', false, 'America/New_York')).toBe(
+      '09:00 CEST (Europe/Amsterdam) · 03:00 your time'
+    )
+  })
+
+  it('names only the zone of a due date without a time', () => {
+    expect(tooltip('2027-01-21T00:00:00', true, 'America/New_York')).toBe(
+      'All day · Europe/Amsterdam'
+    )
   })
 })

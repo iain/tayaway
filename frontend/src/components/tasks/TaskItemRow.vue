@@ -5,11 +5,12 @@ import ActionMenu from '@/components/common/ActionMenu.vue'
 import type { ActionMenuAction } from '@/components/common/ActionMenu.vue'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useWorkspaceStore } from '@/stores/workspace'
+import { useAuthStore } from '@/stores/auth'
 import { useLocale } from '@/composables/useLocale'
 import { useMinuteTicker } from '@/composables/useMinuteTicker'
 import { deviceTimezone } from '@/utils/timezone'
 import { taskItemMeta } from './taskItemMeta'
-import { dueLabel } from './taskDue'
+import { dueLabel, dueTooltip } from './taskDue'
 import TaskDueDialog from './TaskDueDialog.vue'
 import { TEXT_LIMITS } from '@/constants/limits'
 import type { PoolTaskItem } from '@/types/pool'
@@ -34,6 +35,7 @@ const emit = defineEmits<{
 
 const pool = useObjectPoolStore()
 const workspaceStore = useWorkspaceStore()
+const authStore = useAuthStore()
 const { locale } = useLocale()
 const { now } = useMinuteTicker()
 
@@ -44,14 +46,14 @@ const dueDialogOpen = ref(false)
 
 const due = computed(() => {
   if (props.item.due) {
+    const task = { ...props.item, due: props.item.due }
     const timeZone =
       workspaceStore.currentWorkspace?.timezone ?? deviceTimezone()
-    return dueLabel(
-      { ...props.item, due: props.item.due },
-      timeZone,
-      now.value,
-      locale.value
-    )
+    const viewerZone = authStore.user?.timezone ?? deviceTimezone()
+    return {
+      ...dueLabel(task, timeZone, now.value, locale.value),
+      tooltip: dueTooltip(task, timeZone, viewerZone, locale.value),
+    }
   } else {
     return null
   }
@@ -182,6 +184,8 @@ function cancelEdit(): void {
       <button
         v-if="due"
         type="button"
+        data-testid="task-item-due-button"
+        :title="due.tooltip"
         class="-mt-0.5 mb-0.5 flex items-center gap-1 text-xs"
         :class="
           due.overdue ? 'text-state-danger-ink font-medium' : 'text-ink-muted'

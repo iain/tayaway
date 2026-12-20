@@ -4,7 +4,9 @@ import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import TaskItemRow from './TaskItemRow.vue'
 import { useObjectPoolStore } from '@/stores/objectPool'
-import { makeMember, seedPool } from '@/test/factories'
+import { makeMember, makeWorkspace, seedPool } from '@/test/factories'
+import { useAuthStore } from '@/stores/auth'
+import { useWorkspaceStore } from '@/stores/workspace'
 import type { PoolTaskItem } from '@/types/pool'
 
 function mkItem(overrides: Partial<PoolTaskItem> = {}): PoolTaskItem {
@@ -231,6 +233,38 @@ describe('TaskItemRow', () => {
       const meta = wrapper.get('[data-testid="action-menu-meta"]').text()
       expect(meta).toContain('Added by Unknown')
       expect(meta).toMatch(/Completed .*Jul/)
+    })
+  })
+
+  describe('due date', () => {
+    it('gives the time where the viewer is, beside the workspace zone', () => {
+      seedPool(
+        useObjectPoolStore(),
+        makeWorkspace({ timezone: 'Europe/Amsterdam' })
+      )
+      useWorkspaceStore().currentWorkspaceId = 'ws-1'
+      useAuthStore().user = {
+        id: 'user-1',
+        email: 'user-1@example.com',
+        name: null,
+        phoneNumber: null,
+        birthday: null,
+        locationName: null,
+        latitude: null,
+        longitude: null,
+        iban: null,
+        ibanHolderName: null,
+        timezone: 'America/New_York',
+      }
+
+      const wrapper = mountRow(mkItem({ due: '2027-01-21T20:00:00' }))
+
+      const tooltip = wrapper
+        .get('[data-testid="task-item-due-button"]')
+        .attributes('title')
+      expect(tooltip).toMatch(
+        /^20:00 .+ \(Europe\/Amsterdam\) · 14:00 your time$/
+      )
     })
   })
 

@@ -36,6 +36,37 @@ export function dueLabel(
   return { text, overdue }
 }
 
+// The due date's full picture, for its tooltip: the workspace zone it is
+// read in, and the same moment where the viewer is, when that differs.
+export function dueTooltip(
+  task: Pick<Due, 'due' | 'showWithoutTime'>,
+  timeZone: string,
+  viewerZone: string,
+  locale: string
+): string {
+  if (task.showWithoutTime) {
+    return `All day · ${timeZone}`
+  }
+
+  const due = DateTime.fromISO(task.due, { zone: timeZone, locale })
+  const inWorkspace = `${due.toFormat('HH:mm')} ${due.toFormat('ZZZZ')} (${timeZone})`
+  if (viewerZone === timeZone) {
+    return inWorkspace
+  }
+
+  const there = due.setZone(viewerZone)
+  let yourTime = there.toFormat('HH:mm')
+  if (there.toISODate() !== due.toISODate()) {
+    const day = there.toLocaleString({
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+    })
+    yourTime = `${day}, ${yourTime}`
+  }
+  return `${inWorkspace} · ${yourTime} your time`
+}
+
 function dayName(due: DateTime, days: number, thisYear: number): string {
   if (days === 0) {
     return 'Today'
