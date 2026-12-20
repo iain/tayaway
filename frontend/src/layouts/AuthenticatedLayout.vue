@@ -44,6 +44,7 @@ import {
 } from '@/composables/useStaleness'
 import TimeAnchor from '@/components/common/TimeAnchor.vue'
 import { getInitials } from '@/utils/member'
+import { hasArea, isEventsRoute } from '@/utils/workspaceAreas'
 import AppAvatar from '@/components/common/AppAvatar.vue'
 import CommandPalette from '@/components/common/CommandPalette.vue'
 import NotificationBell from '@/components/common/NotificationBell.vue'
@@ -153,13 +154,45 @@ const searchShortcut = /Mac|iPhone|iPad/.test(navigator.userAgent)
   ? '⌘K'
   : 'Ctrl K'
 
-const navigation = [
+const allNavigation = [
   { name: 'Dashboard', href: '/', routeName: 'home' },
   { name: 'Events', href: '/events', routeName: 'events' },
   { name: 'Tasks', href: '/tasks', routeName: 'tasks' },
   { name: 'Settle up', href: '/settle-up', routeName: 'settle-up' },
   { name: 'Members', href: '/members', routeName: 'members' },
 ]
+
+const eventsOn = computed(() => hasArea(currentWorkspace.value, 'events'))
+const tasksOn = computed(() => hasArea(currentWorkspace.value, 'tasks'))
+
+const navigation = computed(() =>
+  allNavigation.filter((item) => {
+    if (isEventsRoute(item.routeName)) {
+      return eventsOn.value
+    } else if (item.routeName === 'tasks') {
+      return tasksOn.value
+    } else {
+      return true
+    }
+  })
+)
+
+// A workspace without events opens on its lists, and an old link into the
+// events area lands there too; the same the other way round. It waits for the
+// sync, because the copy on this device may be from before an area came back
+// on, and a link sent about it would be lost.
+watch(
+  [eventsOn, tasksOn, () => route.name, hasSynced],
+  ([events, tasks, routeName, synced]) => {
+    if (typeof routeName !== 'string' || !synced) return
+    if (!events && isEventsRoute(routeName)) {
+      router.replace('/tasks')
+    } else if (!tasks && routeName === 'tasks') {
+      router.replace('/')
+    }
+  },
+  { immediate: true }
+)
 
 const userNavigation = [{ name: 'Settings', href: '/settings' }]
 
@@ -207,7 +240,9 @@ const focusBarSuppressedRoutes = new Set(['events', 'events-new'])
 // so chores/settle-up/dashboard all say which event they're about.
 const subheaderEvent = computed(() => {
   const name = route.name as string
-  if (currentEvent.value) {
+  if (!eventsOn.value) {
+    return null
+  } else if (currentEvent.value) {
     return currentEvent.value
   } else if (
     focusBarSuppressedRoutes.has(name) ||

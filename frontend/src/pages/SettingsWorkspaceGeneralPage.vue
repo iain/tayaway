@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useTemplateRef } from 'vue'
 import { useRoute } from 'vue-router'
-import { Cog6ToothIcon } from '@heroicons/vue/24/outline'
+import { Cog6ToothIcon, Squares2X2Icon } from '@heroicons/vue/24/outline'
 import BaseCard from '@/components/common/BaseCard.vue'
 import SectionHeading from '@/components/common/SectionHeading.vue'
 import DefinitionRow from '@/components/common/DefinitionRow.vue'
@@ -13,6 +13,13 @@ import { useWorkspaceStore } from '@/stores/workspace'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { formatZoneName } from '@/utils/timezone'
 import { TEXT_LIMITS } from '@/constants/limits'
+import FormCheckbox from '@/components/form/FormCheckbox.vue'
+import {
+  WORKSPACE_AREAS,
+  areasOf,
+  hasArea,
+  type WorkspaceArea,
+} from '@/utils/workspaceAreas'
 
 type WorkspaceField = 'name' | 'timezone'
 
@@ -84,6 +91,51 @@ function saveName(): Promise<void> {
 
 function saveTimezone(): Promise<void> {
   return persist('timezone', { timezone: editTimezone.value })
+}
+
+const areaOptions: {
+  area: WorkspaceArea
+  label: string
+  description: string
+}[] = [
+  {
+    area: 'events',
+    label: 'Events',
+    description: 'Planning, polls, RSVPs, expenses and chores',
+  },
+  { area: 'tasks', label: 'Tasks', description: 'Shared lists' },
+]
+
+const savingAreas = ref(false)
+const areasError = ref<string | null>(null)
+
+function areaChecked(area: WorkspaceArea): boolean {
+  return hasArea(workspace.value, area)
+}
+
+// The last area on can't go: a workspace with nothing in it has no page
+function areaLocked(area: WorkspaceArea): boolean {
+  const features = areasOf(workspace.value)
+  return features.length === 1 && features[0] === area
+}
+
+async function toggleArea(area: WorkspaceArea, on: boolean): Promise<void> {
+  const current = areasOf(workspace.value)
+  let next: WorkspaceArea[]
+  if (on) {
+    next = WORKSPACE_AREAS.filter((a) => a === area || current.includes(a))
+  } else {
+    next = current.filter((a) => a !== area)
+  }
+  savingAreas.value = true
+  areasError.value = null
+  try {
+    await workspaceStore.updateWorkspace(workspaceId.value, { features: next })
+  } catch {
+    areasError.value = "Couldn't save. Try again."
+  } finally {
+    savingAreas.value = false
+  }
 }
 </script>
 
@@ -211,5 +263,36 @@ function saveTimezone(): Promise<void> {
         </DefinitionRow>
       </dl>
     </BaseCard>
+
+    <template v-if="workspace">
+      <SectionHeading :icon="Squares2X2Icon" title="Areas" class="mt-8" />
+      <BaseCard padded>
+        <fieldset :aria-busy="savingAreas">
+          <legend class="text-ink-muted text-meta">
+            What this workspace is for. Switching an area off hides it and
+            deletes nothing.
+          </legend>
+          <div class="mt-4 space-y-4">
+            <FormCheckbox
+              v-for="option in areaOptions"
+              :id="`workspace-area-${option.area}`"
+              :key="option.area"
+              :label="option.label"
+              :description="option.description"
+              :model-value="areaChecked(option.area)"
+              :disabled="savingAreas || areaLocked(option.area)"
+              @update:model-value="toggleArea(option.area, $event)"
+            />
+          </div>
+          <p
+            v-if="areasError"
+            role="alert"
+            class="text-state-danger-ink mt-2 text-sm"
+          >
+            {{ areasError }}
+          </p>
+        </fieldset>
+      </BaseCard>
+    </template>
   </div>
 </template>

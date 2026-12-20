@@ -5,6 +5,8 @@
 // 2. Add the interface to ObjectTypeMap
 // That's it! PoolObject and ObjectType are derived automatically.
 
+import type { WorkspaceArea } from '@/utils/workspaceAreas'
+
 export type VoteResponse = 'yes' | 'no' | 'preferably_not'
 
 export interface Permission {
@@ -130,6 +132,8 @@ export interface ObjectTypeMap {
     name: string
     // The group's default IANA zone; events fall back to it.
     timezone: string
+    // The areas it uses; at least one
+    features: WorkspaceArea[]
     memberIds: string[]
     createdAt: string
   }
