@@ -75,7 +75,7 @@ interface PoolCacheDB {
 // pending updates that may carry an intent. A wipe means one full pull.
 // Bumped to 23 when workspaces gained `features`; cached rows lack it.
 // Bumped to 24 when task items gained `due` and `showWithoutTime`.
-const CACHE_VERSION = 24
+const CACHE_VERSION = 25
 
 const CACHE_VERSION_META_KEY = 'cacheVersion'
 const SYNCED_AT_META_PREFIX = 'syncedAt:'

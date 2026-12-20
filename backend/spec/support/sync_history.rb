@@ -34,7 +34,8 @@ class SyncHistory
     "chore" => [%w[chore_roster make_chore]],
     "chore_assignment" => [%w[chore make_chore_assignment]],
     "workspace_invite" => [%w[workspace make_workspace_invite]],
-    "notification" => [%w[workspace make_notification]]
+    "notification" => [%w[workspace make_notification]],
+    "task_alert" => [%w[task_item make_task_alert]]
   }.freeze
 
   # registry key => the method that takes a row out of its scope, for every
@@ -320,6 +321,10 @@ class SyncHistory
 
   def make_notification(workspace, person)
     TestFactories.notification(user: person, workspace: workspace)
+  end
+
+  def make_task_alert(task_item, person)
+    TestFactories.task_alert(task_item: task_item, user: person)
   end
 end
 

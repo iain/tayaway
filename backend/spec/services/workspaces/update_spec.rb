@@ -65,6 +65,15 @@ RSpec.describe Workspaces::Update do
     expect(DB[:workspaces].where(id: workspace[:id]).get(:name)).to eq("Alpha")
   end
 
+  it "moves the workspace's reminders with its time zone" do
+    allow(TaskAlerts::Schedule).to receive(:for_workspace)
+
+    described_class.call(workspace_id: workspace[:id], membership: owner_membership, timezone: "Pacific/Auckland")
+    described_class.call(workspace_id: workspace[:id], membership: owner_membership, name: "Beta")
+
+    expect(TaskAlerts::Schedule).to have_received(:for_workspace).with(workspace[:id]).once
+  end
+
   it "validates the name and the timezone" do
     blank = described_class.call(
       workspace_id: workspace[:id], membership: owner_membership, name: " ", timezone: nil

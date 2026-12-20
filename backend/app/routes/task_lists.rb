@@ -95,6 +95,32 @@ class App
 
         # /api/task-lists/:id/items/:item_id routes
         r.on String do |item_id|
+          # The member's own reminder on the item ("Remind me"). Before the
+          # item's routes, whose verbs match any remaining path.
+          r.is "alert" do
+            # PUT /api/task-lists/:id/items/:item_id/alert - Set it, or change its trigger
+            r.put do
+              result = TaskAlerts::Set.call(
+                task_list_id: task_list.id,
+                task_item_id: item_id,
+                membership: current_membership,
+                id: r.params["id"],
+                trigger: r.params["trigger"]
+              )
+              handle_result(result)
+            end
+
+            # DELETE /api/task-lists/:id/items/:item_id/alert - Remove it
+            r.delete do
+              result = TaskAlerts::Remove.call(
+                task_list_id: task_list.id,
+                task_item_id: item_id,
+                membership: current_membership
+              )
+              handle_result(result)
+            end
+          end
+
           # PUT /api/task-lists/:id/items/:item_id - Update an item (content, completion, position, list, and/or due date)
           r.put do
             completed_param = r.params["completed"]

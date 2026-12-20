@@ -192,6 +192,7 @@ const CASCADE_RULES: Partial<
   choreRoster: [{ childType: 'chore', foreignKey: 'choreRosterId' }],
   chore: [{ childType: 'choreAssignment', foreignKey: 'choreId' }],
   taskList: [{ childType: 'taskItem', foreignKey: 'taskListId' }],
+  taskItem: [{ childType: 'taskAlert', foreignKey: 'taskItemId' }],
   expense: [{ childType: 'expenseParticipant', foreignKey: 'expenseId' }],
 }
 

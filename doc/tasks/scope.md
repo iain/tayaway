@@ -70,12 +70,15 @@ Written down so we don't drift into them:
   - Two things the standard lacks are ours: a `repeatFrom` flag (due date or completion; from completion allows only frequency and interval), and how a completed occurrence is recorded.
   - Only the server computes the next occurrence.
   - Watch [JSCalendar 2.0](https://datatracker.ietf.org/doc/draft-ietf-calext-jscalendarbis/), close to final in December 2026, for changes to recurrence.
-- **A reminder belongs to the person who set it**, as in To Do: setting one on a shared task doesn't ping the partner. (Decided.)
+- **A reminder belongs to the person who set it**, as in To Do: setting one on a shared task doesn't ping the partner. (Decided and built, 2026-12-20.)
   - Reminders are their own entity, `task_alerts (id, user_id, task_item_id, workspace_id, trigger…)`, after JSCalendar's `Alert`, which JMAP Calendars makes per-user. Code and data use the standard's name (`TaskAlert`, `taskAlert`, `trigger`, later `acknowledged`); people see "Remind me", the word To Do and Apple use. This doc says reminder because it describes what people see.
   - They sync in the user's own scope (`user:<id>`, `audience: :user` in `ObjectRegistry`), the way notifications do; the sync engine needs no changes. Per-object permissions can't do this: they govern what a member may do with an object, not whether they receive it, and every member following a workspace scope receives every row in it.
   - The trigger is an offset from the task's `due`, not an absolute time, so it carries over to each occurrence of a repeating task and follows a due date a partner moves. A reminder points at the repeating task, not one occurrence.
-  - Deleting a task cascades to its reminders; leaving a workspace deletes that person's reminders there, in the same transaction.
-  - The server sends the push from a job that reads the current due date when it runs, like `ChoreRosters::ScheduleReminder`.
+  - `trigger` is stored as the standard's object, `{"@type": "OffsetTrigger", "offset": "-PT15M", "relativeTo": "end"}` (`end` is a task's `due`), one per person and task. A task needs a due date to have one, so "Remind me" sits in the due date dialog; removing the due date removes your reminder.
+  - Weeks and days in the offset are calendar days and hours are exact, as the standard says, except on a due date without a time: that is a day, not a moment, so its offset is read on the wall clock and "on the day, 09:00" stays 09:00 on the day the clocks change.
+  - "Remind me" offers at the due time, 15 minutes, an hour or a day before; without a time, 09:00 on the day or the day before. The server accepts any offset up to 28 days either way.
+  - Deleting a task cascades to its reminders; leaving a workspace deletes that person's reminders there: their key points at the membership, so the database does it, whatever removes the member.
+  - The server sends the push from a job queued for the moment (`TaskAlerts::Schedule`), requeued when the due date, the workspace's zone or the reminder changes. The job reads everything again and sends nothing if its moment is no longer current, like `ChoreRosters::SendReminder`.
   - My Day, a personal star and snooze (JSCalendar's `acknowledged`) later use the same per-user pattern.
 
 - **A workspace lists the areas it uses**, `features` on `workspaces`: `events` and `tasks` today, at least one on. Expenses and chores belong to events, so there's no separate switch for them. Switching an area off hides its pages and deletes nothing; it's a preference, not a permission, so the server doesn't refuse event routes. A workspace without events opens on its lists. (Decided and built, 2026-12-18.)

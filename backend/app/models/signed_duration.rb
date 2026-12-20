@@ -1,0 +1,48 @@
+# frozen_string_literal: true
+
+# JSCalendar's SignedDuration (RFC 8984, section 1.4.7), such as "-PT15M" or
+# "-P1DT15H". Weeks and days are nominal: a day is a calendar day, whatever
+# its length. Hours, minutes and seconds are exact.
+class SignedDuration < Data.define(:negative, :weeks, :days, :hours, :minutes, :seconds)
+  FORMAT = /\A(-|\+)?P(?:(\d+)W)?(?:(\d+)D)?(?:T(?=\d)(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?\z/
+
+  class << self
+    # nil when `value` isn't a SignedDuration
+    def parse(value)
+      match = FORMAT.match(value.to_s) if value.is_a?(String)
+      if match && value != "P" && !value.end_with?("P")
+        sign, weeks, days, hours, minutes, seconds = match.captures
+        new(
+          negative: sign == "-",
+          weeks: weeks.to_i, days: days.to_i,
+          hours: hours.to_i, minutes: minutes.to_i, seconds: seconds.to_i
+        )
+      end
+    end
+  end
+
+  # Calendar days to move, with the sign
+  def nominal_days
+    signed((weeks * 7) + days)
+  end
+
+  # Seconds to move after the calendar days, with the sign
+  def exact_seconds
+    signed((hours * 3600) + (minutes * 60) + seconds)
+  end
+
+  # Roughly how far it reaches, for bounds
+  def length_in_seconds
+    (((weeks * 7) + days) * 86_400) + (hours * 3600) + (minutes * 60) + seconds
+  end
+
+  private
+
+  def signed(amount)
+    if negative
+      -amount
+    else
+      amount
+    end
+  end
+end

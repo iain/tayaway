@@ -303,5 +303,15 @@ RSpec.describe TaskLists::UpdateItem do
         expect(item_object(result)).to include(due: "2027-01-15T00:00:00", showWithoutTime: true)
       end
     end
+
+    it "moves the reminders on the task with its due date" do
+      allow(TaskAlerts::Schedule).to receive(:for_task_item)
+
+      update(due: "2099-01-15T09:30:00", show_without_time: false)
+      update(completed: false)
+      update(content: "Renamed")
+
+      expect(TaskAlerts::Schedule).to have_received(:for_task_item).with(item[:id]).twice
+    end
   end
 end

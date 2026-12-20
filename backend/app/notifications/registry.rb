@@ -25,6 +25,7 @@ module Notifications
       payment_status_changed: Kinds::PaymentStatusChanged,
       expense_added: Kinds::ExpenseAdded,
       chore_reminder: Kinds::ChoreReminder,
+      task_reminder: Kinds::TaskReminder,
       change_overwritten: Kinds::ChangeOverwritten
     }.freeze
 

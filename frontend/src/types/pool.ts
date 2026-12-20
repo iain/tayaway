@@ -30,6 +30,14 @@ export type DatePollStatus = 'open' | 'expired' | 'resolved'
 
 export type AttendanceStatus = 'pending' | 'going' | 'declined'
 
+// JSCalendar's OffsetTrigger, from a task's due date ("end")
+export interface OffsetTrigger {
+  '@type': 'OffsetTrigger'
+  // A SignedDuration, such as "-PT15M"
+  offset: string
+  relativeTo: 'end'
+}
+
 export const OBJECT_TYPES = [
   'member',
   'event',
@@ -50,6 +58,7 @@ export const OBJECT_TYPES = [
   'workspaceInvite',
   'expenseParticipant',
   'notification',
+  'taskAlert',
 ] as const
 
 export interface ObjectTypeMap {
@@ -230,6 +239,15 @@ export interface ObjectTypeMap {
     lastRemindedAt: string | null
     createdAt: string
   }
+  // A person's reminder on a task, after JSCalendar's Alert. Synced only to
+  // the person who set it.
+  taskAlert: PoolObjectBase<'taskAlert'> & {
+    userId: string
+    workspaceId: string
+    taskItemId: string
+    trigger: OffsetTrigger
+    createdAt: string
+  }
   notification: PoolObjectBase<'notification'> & {
     userId: string
     workspaceId: string | null
@@ -280,6 +298,7 @@ export type PoolChoreAssignment = ObjectTypeMap['choreAssignment']
 export type PoolExpenseParticipant = ObjectTypeMap['expenseParticipant']
 export type PoolWorkspaceInvite = ObjectTypeMap['workspaceInvite']
 export type PoolNotification = ObjectTypeMap['notification']
+export type PoolTaskAlert = ObjectTypeMap['taskAlert']
 
 // API response wrapper - all endpoints include objects array
 export interface PoolApiResponse {
