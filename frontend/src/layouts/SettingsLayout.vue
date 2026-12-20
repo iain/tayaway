@@ -122,7 +122,7 @@ let mq: MediaQueryList | null = null
 function redirectIfDesktopIndex() {
   if (!mq?.matches) return
   if (route.name === 'settings') {
-    router.replace('/settings/profile')
+    void router.replace('/settings/profile')
   }
 }
 
@@ -139,7 +139,7 @@ onUnmounted(() => {
 watch(() => route.name, redirectIfDesktopIndex)
 
 function onWorkspaceCreated(workspaceId: string): void {
-  router.push(`/settings/workspaces/${workspaceId}/general`)
+  void router.push(`/settings/workspaces/${workspaceId}/general`)
 }
 </script>
 

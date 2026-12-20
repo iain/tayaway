@@ -117,7 +117,7 @@ async function handleDeleteEvent(): Promise<void> {
   try {
     await eventsStore.deleteEvent(eventId.value)
     showDeleteConfirm.value = false
-    router.push('/events')
+    void router.push('/events')
   } catch {
     // Error handled by store
   } finally {

@@ -3859,7 +3859,7 @@ describe('commandQueue store — observable state', () => {
       .mockResolvedValue([])
     mockedApi.put.mockImplementation(async (path: string) => {
       seen.push(`${path}: ${store.progress?.done}/${store.progress?.total}`)
-      if (path === '/api/events/a') store.processQueue()
+      if (path === '/api/events/a') void store.processQueue()
       return okResponse(null)
     })
 

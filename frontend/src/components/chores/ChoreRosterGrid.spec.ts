@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import ChoreRosterGrid from './ChoreRosterGrid.vue'
 import { makeChore } from '@/test/factories'
@@ -7,11 +7,27 @@ import { makeChore } from '@/test/factories'
 const updateChoreSpy = vi.fn().mockResolvedValue(undefined)
 
 vi.mock('@/stores/choreRosters', () => ({
-  useChoreRostersStore: () => ({ updateChore: updateChoreSpy }),
+  useChoreRostersStore: () => ({
+    // A spy handles its own rejections; this promise is the component's to handle
+    updateChore: async (...args: unknown[]) => {
+      await updateChoreSpy(...args)
+    },
+  }),
 }))
 
-// SortableJS needs a real DOM; the keyboard path under test doesn't, so stub it.
-vi.mock('vue-draggable-plus', () => ({ useDraggable: () => ({}) }))
+type DragEnd = (event: {
+  oldDraggableIndex: number
+  newDraggableIndex: number
+}) => void
+
+// SortableJS needs a real DOM, so stub it and end a drag by hand.
+const draggable = vi.hoisted(() => ({ onEnd: null as DragEnd | null }))
+vi.mock('vue-draggable-plus', () => ({
+  useDraggable: (_el: unknown, _list: unknown, options: { onEnd: DragEnd }) => {
+    draggable.onEnd = options.onEnd
+    return {}
+  },
+}))
 
 describe('ChoreRosterGrid keyboard reorder', () => {
   beforeEach(() => {
@@ -59,6 +75,28 @@ describe('ChoreRosterGrid keyboard reorder', () => {
     await handles[0].trigger('keydown', { key: 'ArrowLeft' })
     await handles[2].trigger('keydown', { key: 'ArrowRight' })
     expect(updateChoreSpy).not.toHaveBeenCalled()
+  })
+
+  // The API client has already told the user. Vitest fails the run on a
+  // rejection nobody handles.
+  it('handles a keyboard move that fails to save', async () => {
+    updateChoreSpy.mockRejectedValueOnce(new Error('refused'))
+    const handles = mountGrid().findAll('.chore-drag-handle')
+
+    await handles[1].trigger('keydown', { key: 'ArrowRight' })
+    await flushPromises()
+
+    expect(updateChoreSpy).toHaveBeenCalledOnce()
+  })
+
+  it('handles a drag that fails to save', async () => {
+    updateChoreSpy.mockRejectedValueOnce(new Error('refused'))
+    mountGrid()
+
+    draggable.onEnd?.({ oldDraggableIndex: 0, newDraggableIndex: 1 })
+    await flushPromises()
+
+    expect(updateChoreSpy).toHaveBeenCalledOnce()
   })
 
   it('keeps the chore name out of the reorder handle so getByText stays unique', () => {

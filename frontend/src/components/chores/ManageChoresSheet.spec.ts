@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import ManageChoresSheet from './ManageChoresSheet.vue'
 import { makeChore } from '@/test/factories'
 
@@ -8,7 +8,10 @@ const deleteChoreSpy = vi.fn().mockResolvedValue(undefined)
 
 vi.mock('@/stores/choreRosters', () => ({
   useChoreRostersStore: () => ({
-    updateChore: updateChoreSpy,
+    // A spy handles its own rejections; this promise is the component's to handle
+    updateChore: async (...args: unknown[]) => {
+      await updateChoreSpy(...args)
+    },
     deleteChore: deleteChoreSpy,
   }),
 }))
@@ -72,6 +75,29 @@ describe('ManageChoresSheet', () => {
     await input.setValue('')
     await input.trigger('change')
     expect(updateChoreSpy).toHaveBeenCalledWith('r1', 'a', { time: null })
+  })
+
+  // The API client has already told the user. Vitest fails the run on a
+  // rejection nobody handles.
+  it('handles a move that fails to save', async () => {
+    updateChoreSpy.mockRejectedValueOnce(new Error('refused'))
+
+    await mountSheet().get('[data-testid="move-up-b"]').trigger('click')
+    await flushPromises()
+
+    expect(updateChoreSpy).toHaveBeenCalledOnce()
+  })
+
+  it('handles a time that fails to save', async () => {
+    updateChoreSpy.mockRejectedValueOnce(new Error('refused'))
+    const input = mountSheet()
+      .get('[data-chore-id="b"]')
+      .get('input[type="time"]')
+
+    await input.setValue('07:15')
+    await flushPromises()
+
+    expect(updateChoreSpy).toHaveBeenCalled()
   })
 
   it('deletes a chore only after an inline confirm', async () => {

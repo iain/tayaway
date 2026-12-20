@@ -72,7 +72,7 @@ async function enable(): Promise<void> {
   } else if (push.error.value) {
     useNotificationsStore().showError(push.error.value)
   }
-  router.push({ name: 'settings-notifications' })
+  void router.push({ name: 'settings-notifications' })
 }
 </script>
 

@@ -41,5 +41,5 @@ export async function startSync(): Promise<void> {
   // Connect last: loadFromCache restored the sync cursors, so the
   // partial-vs-full decision on the connect URL describes a cached
   // baseline that is actually in the pool.
-  useWebSocketStore().connect()
+  void useWebSocketStore().connect()
 }

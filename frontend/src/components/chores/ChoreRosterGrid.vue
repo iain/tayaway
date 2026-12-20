@@ -55,6 +55,14 @@ watchEffect(() => {
   choresSorted.value = [...props.chores]
 })
 
+async function savePosition(choreId: string, position: number): Promise<void> {
+  try {
+    await choreRostersStore.updateChore(props.rosterId, choreId, { position })
+  } catch {
+    // Error notification handled by api client
+  }
+}
+
 const headerRow = ref<HTMLElement | null>(null)
 
 useDraggable(headerRow, choresSorted, {
@@ -84,9 +92,7 @@ useDraggable(headerRow, choresSorted, {
         ? (list[newDraggableIndex + 1]?.position ?? null)
         : null
 
-    choreRostersStore.updateChore(props.rosterId, movedChore.id, {
-      position: positionBetween(before, after),
-    })
+    void savePosition(movedChore.id, positionBetween(before, after))
   },
 })
 
@@ -123,13 +129,14 @@ function moveChore(chore: PoolChore, direction: 'left' | 'right') {
   const target = direction === 'left' ? i - 1 : i + 1
   if (target < 0 || target >= list.length) return
 
-  choreRostersStore.updateChore(props.rosterId, chore.id, {
-    position: positionForReorder(
+  void savePosition(
+    chore.id,
+    positionForReorder(
       list.map((c) => c.position),
       i,
       direction === 'left' ? 'up' : 'down'
-    ),
-  })
+    )
+  )
   reorderAnnouncement.value = `${chore.name} moved to position ${target + 1} of ${list.length}`
 }
 

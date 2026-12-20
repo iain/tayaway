@@ -16,7 +16,7 @@ const { focusedEvent } = useFocusedEvent()
 
 watchEffect(() => {
   const event = focusedEvent.value
-  if (event) router.replace(`/events/${event.id}/chores`)
+  if (event) void router.replace(`/events/${event.id}/chores`)
 })
 </script>
 

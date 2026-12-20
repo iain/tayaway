@@ -86,7 +86,7 @@ function handleDeleteClick(dateRange: HydratedDateRange): void {
   if (dateRange.votes.length > 0) {
     confirmingDateRange.value = dateRange
   } else {
-    deleteRange(dateRange.id)
+    void deleteRange(dateRange.id)
   }
 }
 

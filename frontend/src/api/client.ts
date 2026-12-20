@@ -192,7 +192,7 @@ class RawApiClient {
         response.status === 401 &&
         !AUTH_PATHS.some((p) => path.startsWith(p))
       ) {
-        handleSessionExpired()
+        void handleSessionExpired()
       }
 
       // 426: the server no longer supports this client's protocol version.

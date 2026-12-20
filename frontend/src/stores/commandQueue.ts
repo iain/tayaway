@@ -856,7 +856,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     showPending(commands)
 
     if (pendingCount.value > 0) {
-      processQueue()
+      void processQueue()
     }
   }
 

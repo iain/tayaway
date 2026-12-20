@@ -512,10 +512,10 @@ export const useWebSocketStore = defineStore('websocket', () => {
         handlePong(message as unknown as { type: 'pong'; gitSha?: string })
         break
       case 'session_revoked':
-        handleSessionRevoked()
+        void handleSessionRevoked()
         break
       case 'update_required':
-        handleUpdateRequiredMessage()
+        void handleUpdateRequiredMessage()
         break
       case 'error':
         console.warn('[WebSocket] Server error:', message.message)
@@ -608,9 +608,9 @@ export const useWebSocketStore = defineStore('websocket', () => {
     }, PING_INTERVAL_MS)
 
     // Process any queued commands on reconnect
-    import('./commandQueue').then(({ useCommandQueueStore }) => {
+    void import('./commandQueue').then(({ useCommandQueueStore }) => {
       const commandQueue = useCommandQueueStore()
-      commandQueue.processQueue()
+      void commandQueue.processQueue()
     })
   }
 
@@ -954,7 +954,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     state.value = 'disconnected'
     reconnectAttempts = 0
 
-    connect()
+    void connect()
   }
 
   // Named ref so removeEventListener can target it exactly.

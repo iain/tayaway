@@ -15,7 +15,7 @@ const emit = defineEmits<{
 }>()
 
 function handleAction(notification: Notification) {
-  notification.action?.()
+  void notification.action?.()
   emit('dismiss', notification.id)
 }
 </script>

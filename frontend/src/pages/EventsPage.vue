@@ -44,7 +44,7 @@ function getOwnerName(userId: string): string {
 }
 
 function handleView(id: string): void {
-  router.push(`/events/${id}`)
+  void router.push(`/events/${id}`)
 }
 
 function formatDateRangeSummary(

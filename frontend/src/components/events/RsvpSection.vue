@@ -200,8 +200,8 @@ function actionsFor(attendance: HydratedAttendance | null): RsvpAction[] {
 }
 
 function handlePick(userId: string, kind: RsvpActionKind): void {
-  if (kind === 'attend') setStatusFor(userId, 'going')
-  else if (kind === 'decline') setStatusFor(userId, 'declined')
+  if (kind === 'attend') void setStatusFor(userId, 'going')
+  else if (kind === 'decline') void setStatusFor(userId, 'declined')
   else openDayPicker(userId)
 }
 
@@ -523,7 +523,7 @@ function handleGuestPick(
 ): void {
   if (kind === 'change-dates' || kind === 'set-dates') openGuestDays(attendance)
   else if (kind === 'rename') openRenameGuest(attendance)
-  else if (kind === 'decline') handleRemoveGuest(attendance)
+  else if (kind === 'decline') void handleRemoveGuest(attendance)
 }
 
 function guestActions(attendance: HydratedAttendance): RsvpAction[] {

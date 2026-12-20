@@ -31,14 +31,14 @@ async function handleSubmit(data: EventFormData): Promise<void> {
       const notifications = useNotificationsStore()
       notifications.showInfo('Event will be created when back online')
     }
-    router.push('/events')
+    void router.push('/events')
   } catch {
     formError.value = error.value || 'Failed to create event'
   }
 }
 
 function handleCancel(): void {
-  router.push('/events')
+  void router.push('/events')
 }
 </script>
 

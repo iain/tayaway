@@ -102,10 +102,10 @@ function getDb(): Promise<IDBPDatabase<PoolCacheDB>> {
         if (oldVersion < 3) {
           // Multi-workspace cache: old entries lack `scope` and use a
           // non-scoped key format. Wipe them and create the new index.
-          objectsStore.clear()
+          void objectsStore.clear()
           objectsStore.createIndex('scope', 'scope')
-          tx.objectStore('meta').clear()
-          tx.objectStore('pendingUpdates').clear()
+          void tx.objectStore('meta').clear()
+          void tx.objectStore('pendingUpdates').clear()
         }
         // Versions 1-3 had a standalone `objectType` index. Hydration loads
         // one (scope, objectType) bucket at a time; that index would force
@@ -146,9 +146,9 @@ export async function writeObjects(writes: ObjectWrite[]): Promise<void> {
   const tx = db.transaction('objects', 'readwrite')
   for (const write of writes) {
     if (write.kind === 'put') {
-      tx.store.put(stored(write.scope, write.object))
+      void tx.store.put(stored(write.scope, write.object))
     } else {
-      tx.store.delete(toKey(write.scope, write.objectType, write.id))
+      void tx.store.delete(toKey(write.scope, write.objectType, write.id))
     }
   }
   await tx.done
@@ -159,9 +159,9 @@ export async function savePendingUpdates(
 ): Promise<void> {
   const db = await getDb()
   const tx = db.transaction('pendingUpdates', 'readwrite')
-  tx.store.clear()
+  void tx.store.clear()
   for (const [key, updates] of entries) {
-    tx.store.put({ key, updates })
+    void tx.store.put({ key, updates })
   }
   await tx.done
 }
@@ -185,26 +185,26 @@ export async function replaceScope(
   const scopeIndex = objectStore.index('scope')
   let cursor = await scopeIndex.openCursor(IDBKeyRange.only(scope))
   while (cursor) {
-    cursor.delete()
+    void cursor.delete()
     cursor = await cursor.continue()
   }
 
   for (const obj of objects) {
-    objectStore.put(stored(scope, obj))
+    void objectStore.put(stored(scope, obj))
   }
 
-  tx.objectStore('meta').put({
+  void tx.objectStore('meta').put({
     key: CACHE_VERSION_META_KEY,
     cacheVersion: CACHE_VERSION,
   })
   if (syncedAt) {
-    tx.objectStore('meta').put({
+    void tx.objectStore('meta').put({
       key: `${SYNCED_AT_META_PREFIX}${scope}`,
       syncedAt,
     })
   }
   if (fullSyncedAt) {
-    tx.objectStore('meta').put({
+    void tx.objectStore('meta').put({
       key: `${FULL_SYNCED_AT_META_PREFIX}${scope}`,
       syncedAt: fullSyncedAt,
     })
@@ -213,12 +213,12 @@ export async function replaceScope(
   // older one no longer describes what is stored
   // Stryker disable next-line ConditionalExpression: a cursor row without a cursor reads as none
   if (pullCursor) {
-    tx.objectStore('meta').put({
+    void tx.objectStore('meta').put({
       key: `${CURSOR_META_PREFIX}${scope}`,
       ...pullCursor,
     })
   } else {
-    tx.objectStore('meta').delete(`${CURSOR_META_PREFIX}${scope}`)
+    void tx.objectStore('meta').delete(`${CURSOR_META_PREFIX}${scope}`)
   }
   await tx.done
 }
@@ -229,12 +229,12 @@ export async function clearScope(scope: Scope): Promise<void> {
   const scopeIndex = tx.objectStore('objects').index('scope')
   let cursor = await scopeIndex.openCursor(IDBKeyRange.only(scope))
   while (cursor) {
-    cursor.delete()
+    void cursor.delete()
     cursor = await cursor.continue()
   }
-  tx.objectStore('meta').delete(`${SYNCED_AT_META_PREFIX}${scope}`)
-  tx.objectStore('meta').delete(`${FULL_SYNCED_AT_META_PREFIX}${scope}`)
-  tx.objectStore('meta').delete(`${CURSOR_META_PREFIX}${scope}`)
+  void tx.objectStore('meta').delete(`${SYNCED_AT_META_PREFIX}${scope}`)
+  void tx.objectStore('meta').delete(`${FULL_SYNCED_AT_META_PREFIX}${scope}`)
+  void tx.objectStore('meta').delete(`${CURSOR_META_PREFIX}${scope}`)
   await tx.done
 }
 
@@ -354,9 +354,9 @@ export async function saveCursor(
 export async function clearServerData(): Promise<void> {
   const db = await getDb()
   const tx = db.transaction(['objects', 'meta'], 'readwrite')
-  tx.objectStore('objects').clear()
-  tx.objectStore('meta').clear()
-  tx.objectStore('meta').put({
+  void tx.objectStore('objects').clear()
+  void tx.objectStore('meta').clear()
+  void tx.objectStore('meta').put({
     key: CACHE_VERSION_META_KEY,
     cacheVersion: CACHE_VERSION,
   })
@@ -366,8 +366,8 @@ export async function clearServerData(): Promise<void> {
 export async function clearAll(): Promise<void> {
   const db = await getDb()
   const tx = db.transaction(['objects', 'meta', 'pendingUpdates'], 'readwrite')
-  tx.objectStore('objects').clear()
-  tx.objectStore('meta').clear()
-  tx.objectStore('pendingUpdates').clear()
+  void tx.objectStore('objects').clear()
+  void tx.objectStore('meta').clear()
+  void tx.objectStore('pendingUpdates').clear()
   await tx.done
 }

@@ -35,13 +35,24 @@ const sortedChores = computed(() =>
 
 const confirmingId = ref<string | null>(null)
 
+async function save(
+  chore: PoolChore,
+  changes: { position?: number; time?: string | null }
+): Promise<void> {
+  try {
+    await store.updateChore(props.rosterId, chore.id, changes)
+  } catch {
+    // Error notification handled by api client
+  }
+}
+
 function move(chore: PoolChore, direction: 'up' | 'down'): void {
   const list = sortedChores.value
   const i = list.findIndex((c) => c.id === chore.id)
   const target = direction === 'up' ? i - 1 : i + 1
   if (target < 0 || target >= list.length) return
 
-  store.updateChore(props.rosterId, chore.id, {
+  void save(chore, {
     position: positionForReorder(
       list.map((c) => c.position),
       i,
@@ -53,7 +64,7 @@ function move(chore: PoolChore, direction: 'up' | 'down'): void {
 function onTimeChange(chore: PoolChore, event: Event): void {
   const next = (event.target as HTMLInputElement).value || null
   if (next !== (chore.time ?? null)) {
-    store.updateChore(props.rosterId, chore.id, { time: next })
+    void save(chore, { time: next })
   }
 }
 
