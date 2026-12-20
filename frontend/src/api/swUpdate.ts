@@ -20,3 +20,24 @@ export async function checkForServiceWorkerUpdate(): Promise<void> {
     console.warn('SW update check failed:', err)
   }
 }
+
+export type UpdateCheck = 'found' | 'none' | 'failed'
+
+/**
+ * Asks the server for a newer version now, for "Check for updates". Once a
+ * found version has installed, onNeedRefresh offers it (autoUpdate.ts).
+ */
+export async function checkForUpdate(): Promise<UpdateCheck> {
+  const registration = await navigator.serviceWorker?.getRegistration()
+  if (!registration) return 'none'
+  try {
+    await registration.update()
+  } catch {
+    return 'failed'
+  }
+  if (registration.installing || registration.waiting) {
+    return 'found'
+  } else {
+    return 'none'
+  }
+}

@@ -43,6 +43,10 @@ describe('SyncStatusPanel', () => {
     vi.clearAllMocks()
   })
 
+  it('says which version this device runs, with a way to update it', () => {
+    expect(render().text()).toContain('Version development')
+  })
+
   it('[SYNC-G-1009] says when everything is saved', () => {
     expect(render().text()).toContain(
       'All changes are saved, and everything is downloaded.'

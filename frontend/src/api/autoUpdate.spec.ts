@@ -193,3 +193,28 @@ describe('scheduleAutoUpdate', () => {
     expect(second).toHaveBeenCalledOnce()
   })
 })
+
+describe('updateReady', () => {
+  beforeEach(() => {
+    vi.resetModules()
+    vi.useFakeTimers()
+    setVisibility('visible')
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    delete (document as { visibilityState?: string }).visibilityState
+  })
+
+  it('says an update is waiting, until it is applied', async () => {
+    const { scheduleAutoUpdate, applyPendingUpdate, updateReady } =
+      await importModule()
+    expect(updateReady.value).toBe(false)
+
+    scheduleAutoUpdate(vi.fn())
+    expect(updateReady.value).toBe(true)
+
+    applyPendingUpdate('/tasks')
+    expect(updateReady.value).toBe(false)
+  })
+})

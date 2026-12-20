@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import BaseModal from '@/components/common/BaseModal.vue'
 import AppButton from '@/components/common/AppButton.vue'
 import TimeAnchor from '@/components/common/TimeAnchor.vue'
+import AppVersionSection from '@/components/sync/AppVersionSection.vue'
 import { useSyncStatusStore } from '@/stores/syncStatus'
 import { useCommandQueueStore } from '@/stores/commandQueue'
 import {
@@ -40,13 +41,14 @@ async function copyDiagnostics(): Promise<void> {
             {{ connectionLabel(status.connection) }}
           </p>
           <p v-if="status.lastContactAt" class="text-ink-muted text-xs">
-            <TimeAnchor :at="new Date(status.lastContactAt).toISOString()">
-              Last heard from the server
-            </TimeAnchor>
+            <TimeAnchor :at="new Date(status.lastContactAt).toISOString()"
+              >Last heard from the server</TimeAnchor
+            >
           </p>
         </div>
         <AppButton
           v-if="status.connection !== 'connected'"
+          class="shrink-0 whitespace-nowrap"
           data-testid="retry-connection"
           size="sm"
           variant="secondary"
@@ -117,29 +119,33 @@ async function copyDiagnostics(): Promise<void> {
         </ul>
       </div>
       <div class="border-line border-t pt-3">
+        <AppVersionSection />
+      </div>
+
+      <div class="border-line border-t pt-3">
         <p class="text-ink-muted text-xs">
           If something looks wrong, reload everything from the server. Changes
           that are not saved yet are kept and sent afterwards.
         </p>
-        <AppButton
-          class="mt-2"
-          data-testid="repair"
-          :disabled="status.connection === 'offline'"
-          size="sm"
-          variant="secondary"
-          @click="status.repair()"
-        >
-          Reload from the server
-        </AppButton>
-        <AppButton
-          class="mt-2 ml-2"
-          data-testid="copy-diagnostics"
-          size="sm"
-          variant="secondary"
-          @click="copyDiagnostics"
-        >
-          {{ copied ? 'Copied' : 'Copy diagnostics' }}
-        </AppButton>
+        <div class="mt-2 flex flex-wrap gap-2">
+          <AppButton
+            data-testid="repair"
+            :disabled="status.connection === 'offline'"
+            size="sm"
+            variant="secondary"
+            @click="status.repair()"
+          >
+            Reload from the server
+          </AppButton>
+          <AppButton
+            data-testid="copy-diagnostics"
+            size="sm"
+            variant="secondary"
+            @click="copyDiagnostics"
+          >
+            {{ copied ? 'Copied' : 'Copy diagnostics' }}
+          </AppButton>
+        </div>
         <details class="mt-2 text-sm" data-testid="diagnostics-preview">
           <summary class="text-ink-muted cursor-pointer">
             What diagnostics include
