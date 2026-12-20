@@ -424,6 +424,49 @@ RSpec.describe TaskLists::UpdateItem do
     end
   end
 
+  describe "note" do
+    let(:workspace) { TestFactories.workspace }
+    let(:user) { TestFactories.user }
+    let(:membership) do
+      WorkspaceMembership.find(TestFactories.workspace_membership(workspace: workspace, user: user)[:id])
+    end
+    let(:list) { TestFactories.task_list(workspace: workspace, user: user) }
+    let(:item) { TestFactories.task_item(task_list: list, user: user, content: "Milk") }
+
+    def update(**changes)
+      described_class.call(task_list_id: list[:id], task_item_id: item[:id], membership: membership, **changes)
+    end
+
+    def note(result)
+      result.value![:objects].find { |o| o[:id] == item[:id] }[:description]
+    end
+
+    it "keeps a note, as JSCalendar's description" do
+      result = update(description: "The oat one,\nnot the soy")
+
+      expect(note(result)).to eq("The oat one,\nnot the soy")
+    end
+
+    it "removes a note left empty or blank" do
+      update(description: "Something")
+
+      expect(note(update(description: "  \n "))).to be_nil
+      expect(note(update(description: nil))).to be_nil
+    end
+
+    it "leaves the note alone when the update is about something else" do
+      update(description: "Something")
+
+      expect(note(update(content: "Oat milk"))).to eq("Something")
+    end
+
+    it "refuses a note longer than the long-text limit" do
+      result = update(description: "a" * (ValidationLimits::LONG_TEXT + 1))
+
+      expect(result.failure.message).to eq("Note is too long (maximum 5000 characters)")
+    end
+  end
+
   describe "repeat" do
     let(:workspace) { TestFactories.workspace }
     let(:user) { TestFactories.user }
