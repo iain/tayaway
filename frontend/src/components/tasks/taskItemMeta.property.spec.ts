@@ -199,6 +199,7 @@ class World {
       completedByUserId: null,
       recurrenceRules: null,
       repeatFrom: null,
+      description: null,
       createdAt: now,
       updatedAt: now,
     }

@@ -371,11 +371,9 @@ test.describe('Tasks Feature', () => {
         timeout: PAGE_LOAD_TIMEOUT,
       })
 
-      // Tapping the text turns it into an inline editor. Scope the input lookup
-      // to the card, not a `hasText: 'Buy milk'` row filter — once editing
-      // starts the text lives in an input value, which `hasText` won't match.
+      // Tapping the text opens the task sheet, where its title is edited
       await card.getByTestId('task-item-content').click()
-      const editInput = card.getByTestId('task-item-edit-input')
+      const editInput = page.getByTestId('task-sheet').getByLabel('Title')
       await expect(editInput).toBeVisible()
       await editInput.fill('Buy oat milk')
       await editInput.press('Enter')

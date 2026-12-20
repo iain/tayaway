@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import BaseModal from '@/components/common/BaseModal.vue'
+import { computed, ref } from 'vue'
 import TextButton from '@/components/common/TextButton.vue'
 import FormInput from '@/components/form/FormInput.vue'
 import FormActions from '@/components/form/FormActions.vue'
@@ -43,13 +42,12 @@ export interface DueChanges {
 }
 
 const props = defineProps<{
-  open: boolean
   item: PoolTaskItem
   alertOffset: string | null
 }>()
 
 const emit = defineEmits<{
-  close: []
+  cancel: []
   save: [changes: DueChanges]
 }>()
 
@@ -61,25 +59,21 @@ const remind = ref(NO_REMINDER)
 const repeat = ref<RepeatChoice>('never')
 const custom = ref<CustomRepeat>(customFrom(null, null, todayDate()))
 
-// Start from the task's own due date each time the dialog opens
-watch(
-  () => props.open,
-  (open) => {
-    if (open) {
-      date.value = props.item.due?.slice(0, 10) ?? ''
-      if (props.item.due && !props.item.showWithoutTime) {
-        time.value = props.item.due.slice(11, 16)
-      } else {
-        time.value = ''
-      }
-      remind.value = props.alertOffset ?? NO_REMINDER
-      const dueDate = date.value || todayDate()
-      const { recurrenceRules, repeatFrom } = props.item
-      repeat.value = choiceFor(recurrenceRules, repeatFrom, dueDate)
-      custom.value = customFrom(recurrenceRules, repeatFrom, dueDate)
-    }
-  },
-  { immediate: true }
+// Starts from the task's own schedule each time it's shown
+date.value = props.item.due?.slice(0, 10) ?? ''
+if (props.item.due && !props.item.showWithoutTime) {
+  time.value = props.item.due.slice(11, 16)
+}
+remind.value = props.alertOffset ?? NO_REMINDER
+repeat.value = choiceFor(
+  props.item.recurrenceRules,
+  props.item.repeatFrom,
+  date.value || todayDate()
+)
+custom.value = customFrom(
+  props.item.recurrenceRules,
+  props.item.repeatFrom,
+  date.value || todayDate()
 )
 
 // A reminder is an offset from the due date: from its time, or, without
@@ -280,7 +274,7 @@ function remove(): void {
 </script>
 
 <template>
-  <BaseModal :open="open" title="Schedule" size="sm" @close="emit('close')">
+  <div data-testid="task-schedule-form">
     <form class="space-y-4" @submit.prevent="save">
       <FormInput
         :id="`${idPrefix}-date`"
@@ -394,7 +388,7 @@ function remove(): void {
       <FormActions
         :disabled="!date"
         submit-testid="save-due-button"
-        @cancel="emit('close')"
+        @cancel="emit('cancel')"
       >
         <template v-if="item.due" #start>
           <TextButton
@@ -407,5 +401,5 @@ function remove(): void {
         </template>
       </FormActions>
     </form>
-  </BaseModal>
+  </div>
 </template>

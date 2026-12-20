@@ -187,6 +187,8 @@ export interface ObjectTypeMap {
     // JSCalendar recurrenceRules: at most one rule, only when there's a due
     recurrenceRules: RecurrenceRule[] | null
     repeatFrom: RepeatFrom | null
+    // JSCalendar's description: the task's note, plain text
+    description: string | null
     createdAt: string
   }
   expense: PoolObjectBase<'expense'> & {

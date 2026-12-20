@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { ref, nextTick, computed } from 'vue'
+import { computed } from 'vue'
 import {
   ArrowPathIcon,
   BellIcon,
   CalendarIcon,
+  DocumentTextIcon,
   UserIcon,
 } from '@heroicons/vue/16/solid'
 import { repeatSummary } from './taskRepeat'
@@ -18,11 +19,8 @@ import { useMinuteTicker } from '@/composables/useMinuteTicker'
 import { deviceTimezone } from '@/utils/timezone'
 import { taskItemMeta } from './taskItemMeta'
 import { dueLabel, dueTooltip } from './taskDue'
-import TaskDueDialog from './TaskDueDialog.vue'
-import TaskAssigneeDialog from './TaskAssigneeDialog.vue'
 import { getMemberName } from '@/utils/member'
-import type { DueChanges } from './TaskDueDialog.vue'
-import { TEXT_LIMITS } from '@/constants/limits'
+import type { TaskSheetSection } from './TaskSheet.vue'
 import type { PoolTaskItem } from '@/types/pool'
 
 const props = defineProps<{
@@ -35,10 +33,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   toggle: [item: PoolTaskItem]
   delete: [item: PoolTaskItem]
-  edit: [item: PoolTaskItem, content: string]
-  setDue: [item: PoolTaskItem, changes: DueChanges]
-  // null unassigns it
-  assign: [item: PoolTaskItem, userId: string | null]
+  // The section is where the sheet opens: null for its top
+  open: [item: PoolTaskItem, section: TaskSheetSection | null]
   highlight: [item: PoolTaskItem]
 }>()
 
@@ -49,11 +45,7 @@ const taskAlertsStore = useTaskAlertsStore()
 const { locale } = useLocale()
 const { now } = useMinuteTicker()
 
-const isEditing = ref(false)
-const editValue = ref('')
-const editInput = ref<HTMLInputElement | null>(null)
-const dueDialogOpen = ref(false)
-const assigneeDialogOpen = ref(false)
+const hasNote = computed(() => Boolean(props.item.description?.trim()))
 
 const due = computed(() => {
   if (props.item.due) {
@@ -101,16 +93,12 @@ const menuActions = computed<ActionMenuAction[]>(() => [
   {
     label: 'Schedule…',
     testid: 'due-date-button',
-    onPick: () => {
-      dueDialogOpen.value = true
-    },
+    onPick: () => emit('open', props.item, 'schedule'),
   },
   {
     label: 'Assign to…',
     testid: 'assign-button',
-    onPick: () => {
-      assigneeDialogOpen.value = true
-    },
+    onPick: () => emit('open', props.item, 'assignee'),
   },
   {
     label: 'Delete item',
@@ -120,44 +108,11 @@ const menuActions = computed<ActionMenuAction[]>(() => [
   },
 ])
 
-function saveDue(changes: DueChanges): void {
-  dueDialogOpen.value = false
-  emit('setDue', props.item, changes)
-}
-
-function pickAssignee(userId: string | null): void {
-  assigneeDialogOpen.value = false
-  emit('assign', props.item, userId)
-}
-
 // Surfaced in the overflow menu so the row itself stays a clean tap target.
 // A getter (not a computed bound into the row) so the member lookup and
 // date formatting only run once the menu is opened, not on every row render.
 function menuMeta(): string[] {
   return taskItemMeta(props.item, pool, locale.value)
-}
-
-async function startEdit(): Promise<void> {
-  editValue.value = props.item.content
-  isEditing.value = true
-  await nextTick()
-  editInput.value?.focus()
-  editInput.value?.select()
-}
-
-function commitEdit(): void {
-  if (!isEditing.value) return
-  isEditing.value = false
-  const content = editValue.value.trim()
-  // Compare against the trimmed stored value so merely opening and closing the
-  // editor on an item with surrounding whitespace doesn't fire a no-op rewrite.
-  if (content && content !== props.item.content.trim()) {
-    emit('edit', props.item, content)
-  }
-}
-
-function cancelEdit(): void {
-  isEditing.value = false
 }
 </script>
 
@@ -203,33 +158,21 @@ function cancelEdit(): void {
       />
     </label>
 
-    <input
-      v-if="isEditing"
-      ref="editInput"
-      v-model="editValue"
-      type="text"
-      data-testid="task-item-edit-input"
-      :maxlength="TEXT_LIMITS.shortText"
-      class="bg-surface-sunken text-ink outline-line focus:outline-focus min-w-0 flex-1 rounded-md px-2 py-1.5 text-base outline-1 -outline-offset-1 focus:outline-2 focus:outline-offset-2"
-      @keyup.enter="commitEdit"
-      @keyup.escape="cancelEdit"
-      @blur="commitEdit"
-    />
-    <!-- The due date and assignee sit under the text, so a long task keeps
-         the row's width; tapping either changes it. -->
-    <div v-else class="flex min-w-0 flex-1 flex-col items-start">
+    <!-- The due date, assignee and note sit under the text, so a long task
+         keeps the row's width; tapping any of them opens the task there. -->
+    <div class="flex min-w-0 flex-1 flex-col items-start">
       <button
         type="button"
         data-testid="task-item-content"
         class="w-full py-1 text-left text-base break-words hyphens-auto"
         :class="item.completedAt ? 'text-ink-muted line-through' : 'text-ink'"
         :data-completed="item.completedAt ? 'true' : undefined"
-        @click="startEdit"
+        @click="emit('open', item, null)"
       >
         {{ item.content }}
       </button>
       <div
-        v-if="due || assignee"
+        v-if="due || assignee || hasNote"
         class="-mt-0.5 mb-0.5 flex max-w-full min-w-0 items-center gap-3 text-xs"
       >
         <button
@@ -241,7 +184,7 @@ function cancelEdit(): void {
           :class="
             due.overdue ? 'text-state-danger-ink font-medium' : 'text-ink-muted'
           "
-          @click="dueDialogOpen = true"
+          @click="emit('open', item, 'schedule')"
         >
           <CalendarIcon class="size-3.5" aria-hidden="true" />
           <span class="sr-only">{{
@@ -265,7 +208,7 @@ function cancelEdit(): void {
           v-if="assignee"
           type="button"
           class="text-ink-muted flex min-w-0 items-center gap-1"
-          @click="assigneeDialogOpen = true"
+          @click="emit('open', item, 'assignee')"
         >
           <UserIcon class="size-3.5 shrink-0" aria-hidden="true" />
           <span class="sr-only">Assigned to</span>
@@ -273,40 +216,23 @@ function cancelEdit(): void {
             assignee
           }}</span>
         </button>
+        <span
+          v-if="hasNote"
+          data-testid="task-item-note"
+          class="text-ink-muted shrink-0"
+        >
+          <DocumentTextIcon class="size-3.5" aria-hidden="true" />
+          <span class="sr-only">, has a note</span>
+        </span>
       </div>
     </div>
 
-    <!-- Only while open: one dialog per row would fill the page. In the
-         body, because a dialog moved along with its row (a sync re-sorts
-         the list) stops being modal. -->
-    <Teleport to="body">
-      <TaskDueDialog
-        v-if="dueDialogOpen"
-        :open="dueDialogOpen"
-        :item="item"
-        :alert-offset="alertOffset"
-        @close="dueDialogOpen = false"
-        @save="saveDue"
-      />
-      <TaskAssigneeDialog
-        v-if="assigneeDialogOpen"
-        :open="assigneeDialogOpen"
-        :assignee-user-id="item.assigneeUserId"
-        @close="assigneeDialogOpen = false"
-        @pick="pickAssignee"
-      />
-    </Teleport>
-
-    <!-- @trigger-mousedown cancels an in-progress inline edit before the
-         input's blur can commit, so no spurious content update races the
-         action picked from the menu. -->
     <ActionMenu
       :label="`Options for ${item.content}`"
       :title="item.content"
       :actions="menuActions"
       :meta="menuMeta"
       trigger-testid="item-menu-button"
-      @trigger-mousedown="cancelEdit"
     />
   </li>
 </template>

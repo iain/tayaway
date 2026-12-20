@@ -78,7 +78,8 @@ interface PoolCacheDB {
 // Bumped to 25 when task alerts (taskAlert) joined the personal scope.
 // Bumped to 26 when task items gained `assigneeUserId` and `completedByUserId`.
 // Bumped to 27 when task items gained `recurrenceRules` and `repeatFrom`.
-const CACHE_VERSION = 27
+// Bumped to 28 when task items gained `description`, their note.
+const CACHE_VERSION = 28
 
 const CACHE_VERSION_META_KEY = 'cacheVersion'
 const SYNCED_AT_META_PREFIX = 'syncedAt:'

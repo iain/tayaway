@@ -21,6 +21,7 @@ function item(overrides: Partial<PoolTaskItem> = {}): PoolTaskItem {
     completedByUserId: null,
     recurrenceRules: null,
     repeatFrom: null,
+    description: null,
     createdAt: '2026-07-10T09:30:00.000Z',
     updatedAt: '2026-07-10T09:30:00.000Z',
     ...overrides,

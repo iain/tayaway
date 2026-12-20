@@ -12,15 +12,13 @@ import {
   useNotificationsStore,
 } from '@/stores'
 import { useObjectPoolStore } from '@/stores/objectPool'
-import { useTaskAlertsStore } from '@/stores/taskAlerts'
 import { useAuthStore } from '@/stores/auth'
 import { useUndoDelete } from '@/composables/useUndoDelete'
 import { useMediaQuery } from '@/composables/useMediaQuery'
 import { useMinuteTicker } from '@/composables/useMinuteTicker'
 import { useTaskListPrefs } from '@/composables/useTaskListPrefs'
-import { sameRule } from './taskRepeat'
 import TaskItemRow from './TaskItemRow.vue'
-import type { DueChanges } from './TaskDueDialog.vue'
+import type { TaskSheetSection } from './TaskSheet.vue'
 import BaseCard from '@/components/common/BaseCard.vue'
 import { groupTaskItems } from './groupTaskItems'
 import { TEXT_LIMITS } from '@/constants/limits'
@@ -35,11 +33,11 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   highlight: [itemId: string]
+  open: [item: PoolTaskItem, section: TaskSheetSection | null]
 }>()
 
 const taskListsStore = useTaskListsStore()
 const taskItemsStore = useTaskItemsStore()
-const taskAlertsStore = useTaskAlertsStore()
 const authStore = useAuthStore()
 const pool = useObjectPoolStore()
 const { undoableDelete } = useUndoDelete()
@@ -379,77 +377,6 @@ function handleDeleteItem(item: PoolTaskItem): void {
   })
 }
 
-async function handleEditItem(
-  item: PoolTaskItem,
-  content: string
-): Promise<void> {
-  try {
-    await taskItemsStore.updateItem(props.taskList.id, item.id, { content })
-  } catch {
-    // error shown via store
-  }
-}
-
-async function handleAssign(
-  item: PoolTaskItem,
-  userId: string | null
-): Promise<void> {
-  if (userId !== item.assigneeUserId) {
-    try {
-      await taskItemsStore.updateItem(props.taskList.id, item.id, {
-        assigneeUserId: userId,
-      })
-    } catch {
-      // error shown via store
-    }
-  }
-}
-
-async function handleSetDue(
-  item: PoolTaskItem,
-  changes: DueChanges
-): Promise<void> {
-  // Only what changed, so a partner's change to the rest stays
-  const itemChanges: Parameters<typeof taskItemsStore.updateItem>[2] = {}
-  if (
-    changes.due !== item.due ||
-    changes.showWithoutTime !== item.showWithoutTime
-  ) {
-    itemChanges.due = changes.due
-    itemChanges.showWithoutTime = changes.showWithoutTime
-  }
-  // Without a due date the repeat goes with it
-  if (changes.due !== null && repeatChanged(item, changes)) {
-    itemChanges.recurrenceRules = changes.recurrenceRules
-    itemChanges.repeatFrom = changes.repeatFrom
-  }
-  try {
-    if (Object.keys(itemChanges).length > 0) {
-      await taskItemsStore.updateItem(props.taskList.id, item.id, itemChanges)
-    }
-    await taskAlertsStore.setAlert(
-      props.taskList.workspaceId,
-      props.taskList.id,
-      item.id,
-      changes.alertOffset
-    )
-  } catch {
-    // error shown via store
-  }
-}
-
-function repeatChanged(item: PoolTaskItem, changes: DueChanges): boolean {
-  const rulesChanged = !sameRule(
-    changes.recurrenceRules?.[0],
-    item.recurrenceRules?.[0]
-  )
-  if (changes.recurrenceRules === null) {
-    return rulesChanged
-  } else {
-    return rulesChanged || changes.repeatFrom !== item.repeatFrom
-  }
-}
-
 function isShown(item: PoolTaskItem | undefined): boolean {
   if (props.assignedToMe) {
     return item?.assigneeUserId === authStore.currentUserId
@@ -648,9 +575,7 @@ defineExpose({
               :highlighted="item.id === highlightedItemId"
               @toggle="handleToggle"
               @delete="handleDeleteItem"
-              @edit="handleEditItem"
-              @set-due="handleSetDue"
-              @assign="handleAssign"
+              @open="(task, section) => emit('open', task, section)"
               @highlight="emit('highlight', $event.id)"
             />
           </VueDraggable>
@@ -691,9 +616,7 @@ defineExpose({
               :highlighted="item.id === highlightedItemId"
               @toggle="handleToggle"
               @delete="handleDeleteItem"
-              @edit="handleEditItem"
-              @set-due="handleSetDue"
-              @assign="handleAssign"
+              @open="(task, section) => emit('open', task, section)"
               @highlight="emit('highlight', $event.id)"
             />
           </ul>

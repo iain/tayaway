@@ -25,7 +25,8 @@ const PARTNER_NAME = 'E2E Reminders Partner'
 async function openDueDialog(page: Page, row: Locator) {
   await row.getByTestId('item-menu-button').click()
   await page.getByRole('menuitem', { name: 'Schedule…' }).click()
-  const dialog = page.getByRole('dialog', { name: 'Schedule' })
+  // The menu opens the task sheet with its schedule unfolded
+  const dialog = page.getByTestId('task-sheet').getByTestId('task-schedule-form')
   await expect(dialog).toBeVisible()
   return dialog
 }

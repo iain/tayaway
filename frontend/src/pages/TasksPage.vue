@@ -27,6 +27,8 @@ import EmptyState from '@/components/common/EmptyState.vue'
 import AppButton from '@/components/common/AppButton.vue'
 import AlertBox from '@/components/common/AlertBox.vue'
 import TaskListCard from '@/components/tasks/TaskListCard.vue'
+import TaskSheet from '@/components/tasks/TaskSheet.vue'
+import type { TaskSheetSection } from '@/components/tasks/TaskSheet.vue'
 import { groupTaskItems } from '@/components/tasks/groupTaskItems'
 import { sortTaskLists } from '@/components/tasks/sortTaskLists'
 import { useTaskActions } from '@/composables/useTaskActions'
@@ -54,6 +56,52 @@ function toggleAssignedToMe(): void {
     query.assigned = 'me'
   }
   void router.replace({ query })
+}
+
+// The open task is in the URL too, so a link or a reload opens it again
+const openTaskId = computed(() => {
+  const id = route.query.task
+  if (typeof id === 'string') {
+    return id
+  } else {
+    return null
+  }
+})
+const openTaskSection = ref<TaskSheetSection | null>(null)
+// Opening the task already open starts its sheet afresh at the part asked for
+const timesOpened = ref(0)
+// Opened from a row here, rather than arriving by link: closing goes Back
+const openedHere = ref(false)
+
+function openTask(item: PoolTaskItem, section: TaskSheetSection | null): void {
+  openTaskSection.value = section
+  timesOpened.value += 1
+  const query = { ...route.query, task: item.id }
+  if (openTaskId.value) {
+    void router.replace({ query })
+  } else {
+    openedHere.value = true
+    void router.push({ query })
+  }
+}
+
+async function closeTask(): Promise<void> {
+  const itemId = openTaskId.value
+  if (openedHere.value) {
+    openedHere.value = false
+    router.back()
+  } else {
+    const query = { ...route.query }
+    delete query.task
+    await router.replace({ query })
+  }
+  // Back to the row it was opened from, so the keyboard carries on there
+  await nextTick()
+  document
+    .querySelector<HTMLElement>(
+      `[data-item-id="${itemId}"] [data-testid="task-item-content"]`
+    )
+    ?.focus()
 }
 
 const { pendingNewList, resetNewList } = useTaskActions()
@@ -159,10 +207,13 @@ function isInputActive(): boolean {
   )
 }
 
-// A dialog's keys are its own: Space on its Save button must save, not
-// complete the task highlighted behind it.
+// A dialog's keys are its own, and so are the task sheet's: Space on its
+// Save button must save, not complete the task highlighted behind it.
 function isInDialog(e: KeyboardEvent): boolean {
-  return e.target instanceof Element && e.target.closest('dialog') !== null
+  return (
+    e.target instanceof Element &&
+    e.target.closest('dialog, [role="dialog"]') !== null
+  )
 }
 
 async function handleKeydown(e: KeyboardEvent): Promise<void> {
@@ -209,6 +260,14 @@ async function handleKeydown(e: KeyboardEvent): Promise<void> {
     const idx = items.indexOf(item)
     highlightedItemId.value = items[idx + 1]?.id ?? items[idx - 1]?.id ?? null
     cardRefs.value[item.taskListId]?.deleteItem(item)
+  } else if (e.key === 'Enter') {
+    // A focused button or link already does its own thing with Enter
+    if (e.target instanceof Element && e.target.closest('button, a')) return
+    if (highlightedItemId.value === null) return
+    const item = items.find((i) => i.id === highlightedItemId.value)
+    if (!item) return
+    e.preventDefault()
+    openTask(item, null)
   } else if (e.key === 'i') {
     e.preventDefault()
     if (highlightedItemId.value !== null) {
@@ -290,7 +349,9 @@ const collectionReady = useCollectionReady('taskList')
 </script>
 
 <template>
-  <div>
+  <!-- On a wide screen the task sheet is a panel on the right: the lists
+       make room for it rather than hide under it -->
+  <div :class="openTaskId ? 'lg:pr-[26rem]' : ''">
     <PageHeader
       title="Tasks"
       data-testid="page-title"
@@ -383,7 +444,8 @@ const collectionReady = useCollectionReady('taskList')
     <VueDraggable
       v-else-if="taskListsLocal.length > 0"
       v-model="taskListsLocal"
-      class="grid grid-cols-1 items-start gap-6 lg:grid-cols-2"
+      class="grid grid-cols-1 items-start gap-6"
+      :class="openTaskId ? 'xl:grid-cols-2' : 'lg:grid-cols-2'"
       handle=".list-drag-handle"
       :animation="150"
       ghost-class="opacity-50"
@@ -397,7 +459,16 @@ const collectionReady = useCollectionReady('taskList')
         :highlighted-item-id="highlightedItemId"
         :assigned-to-me="assignedToMe"
         @highlight="highlightedItemId = $event"
+        @open="openTask"
       />
     </VueDraggable>
+
+    <TaskSheet
+      v-if="openTaskId"
+      :key="`${openTaskId}:${timesOpened}`"
+      :item-id="openTaskId"
+      :section="openTaskSection"
+      @close="closeTask"
+    />
   </div>
 </template>

@@ -26,7 +26,7 @@ function taskRow(page: Page, listName: string, content: string): Locator {
 async function openAssignDialog(page: Page, row: Locator) {
   await row.getByTestId('item-menu-button').click()
   await page.getByRole('menuitem', { name: 'Assign to…' }).click()
-  const dialog = page.getByRole('dialog', { name: 'Assign to' })
+  const dialog = page.getByTestId('task-sheet').getByTestId('task-assignee-chooser')
   await expect(dialog).toBeVisible()
   return dialog
 }
@@ -99,12 +99,12 @@ test.describe('Assigning tasks', () => {
     // The owner sees who did it
     await expect(row.getByRole('checkbox')).toBeChecked()
     await row.getByTestId('item-menu-button').click()
-    await expect(page.getByText(`Completed by ${PARTNER_NAME}`)).toBeVisible()
+    await expect(page.getByTestId('action-menu-meta').getByText(`Completed by ${PARTNER_NAME}`)).toBeVisible()
 
     // Unassigning takes it off the partner's list
     await page.getByRole('menuitem', { name: 'Assign to…' }).click()
     await page
-      .getByRole('dialog', { name: 'Assign to' })
+      .getByTestId('task-assignee-chooser')
       .getByRole('button', { name: 'Nobody' })
       .click()
     await expect(row.getByTestId('task-item-assignee')).toHaveCount(0)

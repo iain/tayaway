@@ -123,8 +123,8 @@ test.describe('[SYNC-G-102] lost responses', () => {
       })
 
       await card.getByTestId('task-item-content').click()
-      await card.getByTestId('task-item-edit-input').fill('Oat milk')
-      await card.getByTestId('task-item-edit-input').press('Enter')
+      await page.getByTestId('task-sheet').getByLabel('Title').fill('Oat milk')
+      await page.getByTestId('task-sheet').getByLabel('Title').press('Enter')
       network.release()
       await waitForQueueToDrain(page)
 
@@ -204,8 +204,8 @@ test.describe('[SYNC-G-102] lost responses', () => {
       })
 
       await card.getByTestId('task-item-content').click()
-      await card.getByTestId('task-item-edit-input').fill('Twelve eggs')
-      await card.getByTestId('task-item-edit-input').press('Enter')
+      await page.getByTestId('task-sheet').getByLabel('Title').fill('Twelve eggs')
+      await page.getByTestId('task-sheet').getByLabel('Title').press('Enter')
       network.release()
       await waitForQueueToDrain(page)
 

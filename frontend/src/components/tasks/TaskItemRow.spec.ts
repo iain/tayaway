@@ -2,9 +2,7 @@ import { Scope } from '@/api/scope'
 import { describe, it, expect, beforeEach } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { nextTick } from 'vue'
 import TaskItemRow from './TaskItemRow.vue'
-import TaskAssigneeDialog from './TaskAssigneeDialog.vue'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { makeMember, makeWorkspace, seedPool } from '@/test/factories'
 import { useAuthStore } from '@/stores/auth'
@@ -26,6 +24,7 @@ function mkItem(overrides: Partial<PoolTaskItem> = {}): PoolTaskItem {
     completedByUserId: null,
     recurrenceRules: null,
     repeatFrom: null,
+    description: null,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
     ...overrides,
@@ -53,126 +52,60 @@ describe('TaskItemRow', () => {
     })
   })
 
-  describe('tap to edit', () => {
-    it('shows the content as text (not an input) by default', () => {
+  describe('opening the task', () => {
+    it('shows the content as a button that opens the task sheet', async () => {
       const wrapper = mountRow()
-      expect(wrapper.get('[data-testid="task-item-content"]').text()).toBe(
-        'Buy milk'
-      )
-      expect(
-        wrapper.find('[data-testid="task-item-edit-input"]').exists()
-      ).toBe(false)
-    })
 
-    it('swaps to an input pre-filled with the content when tapped', async () => {
-      const wrapper = mountRow()
+      expect(wrapper.find('input[type="text"]').exists()).toBe(false)
       await wrapper.get('[data-testid="task-item-content"]').trigger('click')
 
-      const input = wrapper.get('[data-testid="task-item-edit-input"]')
-      expect((input.element as HTMLInputElement).value).toBe('Buy milk')
-    })
-
-    it('emits edit with the trimmed new content on Enter', async () => {
-      const wrapper = mountRow()
-      await wrapper.get('[data-testid="task-item-content"]').trigger('click')
-
-      const input = wrapper.get('[data-testid="task-item-edit-input"]')
-      await input.setValue('  Buy oat milk  ')
-      await input.trigger('keyup.enter')
-
-      expect(wrapper.emitted('edit')).toBeTruthy()
-      expect(wrapper.emitted('edit')![0]).toEqual([
-        expect.objectContaining({ id: 'item-1' }),
-        'Buy oat milk',
-      ])
-      // leaves edit mode
-      expect(
-        wrapper.find('[data-testid="task-item-edit-input"]').exists()
-      ).toBe(false)
-    })
-
-    it('commits on blur', async () => {
-      const wrapper = mountRow()
-      await wrapper.get('[data-testid="task-item-content"]').trigger('click')
-
-      const input = wrapper.get('[data-testid="task-item-edit-input"]')
-      await input.setValue('Buy oat milk')
-      await input.trigger('blur')
-
-      expect(wrapper.emitted('edit')![0]).toEqual([
-        expect.objectContaining({ id: 'item-1' }),
-        'Buy oat milk',
+      expect(wrapper.emitted('open')).toEqual([
+        [expect.objectContaining({ id: 'item-1' }), null],
       ])
     })
 
-    it('does not emit edit when the content is unchanged', async () => {
-      const wrapper = mountRow()
-      await wrapper.get('[data-testid="task-item-content"]').trigger('click')
+    it('opens it at the schedule or the assignee from the menu', async () => {
+      const wrapper = mount(TaskItemRow, {
+        props: { item: mkItem() },
+        global: { stubs: { teleport: true } },
+      })
 
-      const input = wrapper.get('[data-testid="task-item-edit-input"]')
-      await input.trigger('keyup.enter')
+      await wrapper.get('[data-testid="item-menu-button"]').trigger('click')
+      await wrapper.get('[data-testid="due-date-button"]').trigger('click')
+      await wrapper.get('[data-testid="item-menu-button"]').trigger('click')
+      await wrapper.get('[data-testid="assign-button"]').trigger('click')
 
-      expect(wrapper.emitted('edit')).toBeFalsy()
+      expect(wrapper.emitted('open')!.map(([, section]) => section)).toEqual([
+        'schedule',
+        'assignee',
+      ])
     })
 
-    it('does not emit edit when the value only differs by surrounding whitespace', async () => {
-      // Stored content has leading/trailing space; opening and closing the
-      // editor without real changes must not fire a no-op rewrite.
-      const wrapper = mountRow(mkItem({ content: '  Buy milk  ' }))
-      await wrapper.get('[data-testid="task-item-content"]').trigger('click')
-
-      const input = wrapper.get('[data-testid="task-item-edit-input"]')
-      await input.trigger('keyup.enter')
-
-      expect(wrapper.emitted('edit')).toBeFalsy()
-    })
-
-    it('cancels the edit instead of committing when the item menu opens mid-edit', async () => {
-      const wrapper = mountRow()
-      await wrapper.get('[data-testid="task-item-content"]').trigger('click')
-
-      const input = wrapper.get('[data-testid="task-item-edit-input"]')
-      await input.setValue('Buy oat milk')
-
-      // Opening the menu cancels the edit before the input's blur can commit,
-      // so no spurious content update races the action picked from the menu.
-      const menuTrigger = wrapper.get('[data-testid="item-menu-button"]')
-      await menuTrigger.trigger('mousedown')
-      await input.trigger('blur')
-      await menuTrigger.trigger('click')
-      await wrapper.get('[data-testid="delete-item-button"]').trigger('click')
-
-      expect(wrapper.emitted('edit')).toBeFalsy()
-      expect(wrapper.emitted('delete')).toBeTruthy()
-    })
-
-    it('does not emit edit when cleared to empty', async () => {
-      const wrapper = mountRow()
-      await wrapper.get('[data-testid="task-item-content"]').trigger('click')
-
-      const input = wrapper.get('[data-testid="task-item-edit-input"]')
-      await input.setValue('   ')
-      await input.trigger('keyup.enter')
-
-      expect(wrapper.emitted('edit')).toBeFalsy()
-    })
-
-    it('cancels on Escape without emitting', async () => {
-      const wrapper = mountRow()
-      await wrapper.get('[data-testid="task-item-content"]').trigger('click')
-
-      const input = wrapper.get('[data-testid="task-item-edit-input"]')
-      await input.setValue('changed')
-      await input.trigger('keyup.escape')
-
-      expect(wrapper.emitted('edit')).toBeFalsy()
-      expect(
-        wrapper.find('[data-testid="task-item-edit-input"]').exists()
-      ).toBe(false)
-      // original text restored
-      expect(wrapper.get('[data-testid="task-item-content"]').text()).toBe(
-        'Buy milk'
+    it('opens it at the schedule or the assignee from what the row shows', async () => {
+      const wrapper = mountRow(
+        mkItem({ due: '2027-01-21T20:00:00', assigneeUserId: 'user-2' })
       )
+
+      await wrapper.get('[data-testid="task-item-due-button"]').trigger('click')
+      await wrapper.get('[data-testid="task-item-assignee"]').trigger('click')
+
+      expect(wrapper.emitted('open')!.map(([, section]) => section)).toEqual([
+        'schedule',
+        'assignee',
+      ])
+    })
+
+    it('says the task has a note, and only when it has one', () => {
+      expect(
+        mountRow(mkItem({ description: 'Oat' }))
+          .get('[data-testid="task-item-note"]')
+          .text()
+      ).toBe(', has a note')
+      expect(
+        mountRow(mkItem({ description: null }))
+          .find('[data-testid="task-item-note"]')
+          .exists()
+      ).toBe(false)
     })
   })
 
@@ -386,36 +319,6 @@ describe('TaskItemRow', () => {
         'Alex'
       )
       expect(yours.get('[data-testid="task-item-assignee"]').text()).toBe('You')
-    })
-
-    it('assigns it from the menu', async () => {
-      const wrapper = mount(TaskItemRow, {
-        props: { item: mkItem() },
-        global: { stubs: { teleport: true } },
-      })
-      await wrapper.get('[data-testid="item-menu-button"]').trigger('click')
-      await wrapper.get('[data-testid="assign-button"]').trigger('click')
-
-      wrapper.findComponent(TaskAssigneeDialog).vm.$emit('pick', 'user-2')
-      await nextTick()
-
-      expect(wrapper.emitted('assign')).toEqual([
-        [expect.objectContaining({ id: 'item-1' }), 'user-2'],
-      ])
-      expect(wrapper.findComponent(TaskAssigneeDialog).exists()).toBe(false)
-    })
-
-    it('opens the same dialog from the name on the row', async () => {
-      const wrapper = mount(TaskItemRow, {
-        props: { item: mkItem({ assigneeUserId: 'user-2' }) },
-        global: { stubs: { teleport: true } },
-      })
-
-      await wrapper.get('[data-testid="task-item-assignee"]').trigger('click')
-
-      expect(
-        wrapper.findComponent(TaskAssigneeDialog).props('assigneeUserId')
-      ).toBe('user-2')
     })
   })
 
