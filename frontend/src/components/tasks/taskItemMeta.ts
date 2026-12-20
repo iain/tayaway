@@ -1,11 +1,11 @@
 import type { useObjectPoolStore } from '@/stores/objectPool'
 import { getMemberName } from '@/utils/member'
 import { formatDateTime } from '@/utils/date'
-import type { PoolTaskItem } from '@/types/pool'
+import type { PoolMember, PoolTaskItem } from '@/types/pool'
 
 type Pool = ReturnType<typeof useObjectPoolStore>
 
-// Who added an item and when, plus the completion moment for checked items.
+// Who added an item and when, plus who checked it off and when.
 // The server assigns the times; until it has, the phone's guess isn't shown
 // as final (SYNC-G-406).
 export function taskItemMeta(
@@ -23,10 +23,26 @@ export function taskItemMeta(
   const server = pool.getServer('taskItem', item.id)
   const completionPending =
     server !== undefined && server.completedAt !== item.completedAt
+  const completedBy = completer(item, pool)
   if (item.completedAt && completionPending) {
     lines.push('Completed just now, not saved yet')
+  } else if (item.completedAt && completedBy) {
+    const name = completedBy.name ?? completedBy.email
+    lines.push(
+      `Completed by ${name}, ${formatDateTime(item.completedAt, locale)}`
+    )
   } else if (item.completedAt) {
     lines.push(`Completed ${formatDateTime(item.completedAt, locale)}`)
   }
   return lines
+}
+
+// Who checked it off, while they're still a member: someone who left is no
+// longer in the pool, and "Completed by Unknown" says less than nothing
+function completer(item: PoolTaskItem, pool: Pool): PoolMember | undefined {
+  if (item.completedByUserId) {
+    return pool.findBy('member', 'userId', item.completedByUserId)
+  } else {
+    return undefined
+  }
 }

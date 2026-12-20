@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { Scope } from '@/api/scope'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import type { PoolTaskItem } from '@/types/pool'
+import { makeMember } from '@/test/factories'
 import { taskItemMeta } from './taskItemMeta'
 
 function item(overrides: Partial<PoolTaskItem> = {}): PoolTaskItem {
@@ -16,6 +17,8 @@ function item(overrides: Partial<PoolTaskItem> = {}): PoolTaskItem {
     position: 1,
     due: null,
     showWithoutTime: false,
+    assigneeUserId: null,
+    completedByUserId: null,
     createdAt: '2026-07-10T09:30:00.000Z',
     updatedAt: '2026-07-10T09:30:00.000Z',
     ...overrides,
@@ -43,5 +46,33 @@ describe('taskItemMeta', () => {
     pool.set(done, { scope: Scope.workspace('test') })
 
     expect(taskItemMeta(done, pool, 'en')[2]).toMatch(/^Completed .*Jul/)
+  })
+
+  it('says who completed it', () => {
+    const pool = useObjectPoolStore()
+    pool.set(makeMember({ userId: 'user-2', name: 'Alex' }), {
+      scope: Scope.workspace('test'),
+    })
+    const done = item({
+      completedAt: '2026-07-11T14:05:00.000Z',
+      completedByUserId: 'user-2',
+    })
+    pool.set(done, { scope: Scope.workspace('test') })
+
+    expect(taskItemMeta(done, pool, 'en')[2]).toMatch(
+      /^Completed by Alex, .*Jul/
+    )
+  })
+
+  it("leaves out who completed it once they're gone", () => {
+    const pool = useObjectPoolStore()
+    const done = item({
+      completedAt: '2026-07-11T14:05:00.000Z',
+      completedByUserId: 'user-gone',
+    })
+    pool.set(done, { scope: Scope.workspace('test') })
+
+    expect(taskItemMeta(done, pool, 'en')[2]).toMatch(/^Completed .*Jul/)
+    expect(taskItemMeta(done, pool, 'en')[2]).not.toContain('Unknown')
   })
 })

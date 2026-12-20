@@ -5,6 +5,7 @@ import TaskListCard from './TaskListCard.vue'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useTaskItemsStore } from '@/stores'
 import { useTaskAlertsStore } from '@/stores/taskAlerts'
+import { useAuthStore } from '@/stores/auth'
 import TaskItemRow from './TaskItemRow.vue'
 import { makeTaskItem, makeTaskList, seedPool } from '@/test/factories'
 
@@ -117,5 +118,151 @@ describe('TaskListCard', () => {
       'item-1',
       '-PT15M'
     )
+  })
+
+  describe('assignee', () => {
+    beforeEach(() => {
+      useAuthStore().user = {
+        id: 'user-1',
+        email: 'sam@example.com',
+        name: 'Sam',
+        phoneNumber: null,
+        birthday: null,
+        locationName: null,
+        latitude: null,
+        longitude: null,
+        iban: null,
+        ibanHolderName: null,
+        timezone: null,
+      }
+    })
+
+    it('assigns a task picked on its row', async () => {
+      const taskList = makeTaskList()
+      const item = makeTaskItem({ id: 'item-1' })
+      seedPool(useObjectPoolStore(), taskList, item)
+      const updateItem = vi
+        .spyOn(useTaskItemsStore(), 'updateItem')
+        .mockResolvedValue()
+      wrapper = mount(TaskListCard, { props: { taskList } })
+
+      wrapper.findComponent(TaskItemRow).vm.$emit('assign', item, 'user-2')
+      await flushPromises()
+
+      expect(updateItem).toHaveBeenCalledWith(taskList.id, 'item-1', {
+        assigneeUserId: 'user-2',
+      })
+    })
+
+    it('sends nothing when the task already has that person', async () => {
+      const taskList = makeTaskList()
+      const item = makeTaskItem({ id: 'item-1', assigneeUserId: 'user-2' })
+      seedPool(useObjectPoolStore(), taskList, item)
+      const updateItem = vi
+        .spyOn(useTaskItemsStore(), 'updateItem')
+        .mockResolvedValue()
+      wrapper = mount(TaskListCard, { props: { taskList } })
+
+      wrapper.findComponent(TaskItemRow).vm.$emit('assign', item, 'user-2')
+      await flushPromises()
+
+      expect(updateItem).not.toHaveBeenCalled()
+    })
+
+    it("shows only one person's tasks when asked to", () => {
+      const taskList = makeTaskList()
+      seedPool(
+        useObjectPoolStore(),
+        taskList,
+        makeTaskItem({ id: 'mine', content: 'Mine', assigneeUserId: 'user-1' }),
+        makeTaskItem({
+          id: 'theirs',
+          content: 'Theirs',
+          assigneeUserId: 'user-2',
+        }),
+        makeTaskItem({ id: 'nobodys', content: 'Nobody’s' })
+      )
+
+      wrapper = mount(TaskListCard, {
+        props: { taskList, assignedToMe: true },
+      })
+
+      const contents = wrapper
+        .findAll('[data-testid="task-item-content"]')
+        .map((el) => el.text())
+      expect(contents).toEqual(['Mine'])
+    })
+
+    it('says so when none of the tasks are theirs', () => {
+      const taskList = makeTaskList()
+      seedPool(
+        useObjectPoolStore(),
+        taskList,
+        makeTaskItem({ id: 'theirs', assigneeUserId: 'user-2' })
+      )
+
+      wrapper = mount(TaskListCard, {
+        props: { taskList, assignedToMe: true },
+      })
+
+      expect(wrapper.get('[data-testid="none-assigned"]').text()).toBe(
+        'Nothing here is assigned to you.'
+      )
+    })
+
+    it('clears only the shown tasks, not one ticked off before the filter hid it', async () => {
+      const taskList = makeTaskList()
+      const theirs = makeTaskItem({ id: 'theirs', assigneeUserId: 'user-2' })
+      seedPool(
+        useObjectPoolStore(),
+        taskList,
+        theirs,
+        makeTaskItem({
+          id: 'mine',
+          assigneeUserId: 'user-1',
+          completedAt: '2026-01-05T10:00:00.000Z',
+        })
+      )
+      vi.spyOn(useTaskItemsStore(), 'updateItem').mockResolvedValue()
+      const clearCompleted = vi
+        .spyOn(useTaskItemsStore(), 'clearCompleted')
+        .mockResolvedValue()
+      vi.useFakeTimers()
+      wrapper = mount(TaskListCard, { props: { taskList } })
+      ;(
+        wrapper.vm as unknown as { toggleItem(i: typeof theirs): void }
+      ).toggleItem(theirs)
+      // Past the hold, so it's no longer kept back as mid-sink
+      vi.advanceTimersByTime(2000)
+      vi.useRealTimers()
+      await flushPromises()
+
+      await wrapper.setProps({ assignedToMe: true })
+      await wrapper.get('[data-testid="list-menu-button"]').trigger('click')
+      await wrapper
+        .get('[data-testid="clear-completed-button"]')
+        .trigger('click')
+
+      expect(clearCompleted).toHaveBeenCalledWith(taskList.id, ['mine'])
+    })
+
+    it('assigns what you add to the person whose tasks it shows', async () => {
+      const taskList = makeTaskList()
+      seedPool(useObjectPoolStore(), taskList)
+      const addItem = vi
+        .spyOn(useTaskItemsStore(), 'addItem')
+        .mockResolvedValue({ itemId: crypto.randomUUID(), queued: false })
+      wrapper = mount(TaskListCard, {
+        props: { taskList, assignedToMe: true },
+      })
+
+      const addInput = wrapper.get('input[placeholder="Add an item..."]')
+      await addInput.setValue('Milk')
+      await addInput.trigger('keyup.enter')
+
+      expect(addItem).toHaveBeenCalledWith(taskList.id, 'Milk', {
+        assigneeUserId: 'user-1',
+      })
+    })
   })
 })

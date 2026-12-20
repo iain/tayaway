@@ -76,7 +76,8 @@ interface PoolCacheDB {
 // Bumped to 23 when workspaces gained `features`; cached rows lack it.
 // Bumped to 24 when task items gained `due` and `showWithoutTime`.
 // Bumped to 25 when task alerts (taskAlert) joined the personal scope.
-const CACHE_VERSION = 25
+// Bumped to 26 when task items gained `assigneeUserId` and `completedByUserId`.
+const CACHE_VERSION = 26
 
 const CACHE_VERSION_META_KEY = 'cacheVersion'
 const SYNCED_AT_META_PREFIX = 'syncedAt:'

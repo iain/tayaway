@@ -14,6 +14,8 @@ class TaskItemSerializer
           position: item.position,
           due: item.due,
           showWithoutTime: item.show_without_time,
+          assigneeUserId: item.assignee_user_id&.to_s,
+          completedByUserId: item.completed_by_user_id&.to_s,
           createdAt: item.created_at.iso8601(3),
           updatedAt: item.updated_at.iso8601(6)
         }

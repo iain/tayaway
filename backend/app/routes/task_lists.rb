@@ -87,7 +87,8 @@ class App
               task_list_id: task_list.id,
               membership: current_membership,
               content: r.params["content"]&.strip,
-              id: r.params["id"]
+              id: r.params["id"],
+              assignee_user_id: r.params["assignee_user_id"]
             )
             handle_result(result, success_status: 201)
           end
@@ -121,7 +122,7 @@ class App
             end
           end
 
-          # PUT /api/task-lists/:id/items/:item_id - Update an item (content, completion, position, list, and/or due date)
+          # PUT /api/task-lists/:id/items/:item_id - Update an item (content, completion, position, list, due date and/or assignee)
           r.put do
             completed_param = r.params["completed"]
             completed = completed_param == true || completed_param == "true" ? true : (completed_param == false || completed_param == "false" ? false : nil)
@@ -137,6 +138,14 @@ class App
                 :unset
               end
 
+            # Tri-state, like the due date
+            assignee_user_id =
+              if r.params.key?("assignee_user_id")
+                r.params["assignee_user_id"]
+              else
+                :unset
+              end
+
             result = TaskLists::UpdateItem.call(
               task_list_id: task_list.id,
               task_item_id: item_id,
@@ -146,7 +155,8 @@ class App
               position: position,
               new_task_list_id: r.params["task_list_id"],
               due: due,
-              show_without_time: r.params["show_without_time"] == true
+              show_without_time: r.params["show_without_time"] == true,
+              assignee_user_id: assignee_user_id
             )
             handle_result(result)
           end
@@ -163,10 +173,13 @@ class App
         end
       end
 
-      # POST /api/task-lists/:id/clear-completed - Delete all completed items
+      # POST /api/task-lists/:id/clear-completed - Delete the completed items
+      # whose ids are given; all of them when none are (older clients)
       r.on "clear-completed" do
         r.post do
-          result = TaskLists::ClearCompleted.call(task_list_id: task_list.id, membership: current_membership)
+          ids = r.params["ids"]
+          ids = nil unless ids.is_a?(Array)
+          result = TaskLists::ClearCompleted.call(task_list_id: task_list.id, membership: current_membership, ids: ids)
           handle_result(result)
         end
       end

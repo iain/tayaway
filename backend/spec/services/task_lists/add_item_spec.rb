@@ -116,4 +116,27 @@ RSpec.describe TaskLists::AddItem do
 
     expect(DB[:task_items].where(task_list_id: list[:id]).select_map(:position)).to contain_exactly(1.0, 2.0)
   end
+
+  describe "assignee" do
+    let(:workspace) { TestFactories.workspace }
+    let(:user) { TestFactories.user }
+    let(:membership) { WorkspaceMembership.find(TestFactories.workspace_membership(workspace: workspace, user: user)[:id]) }
+    let(:list) { TestFactories.task_list(workspace: workspace, user: user) }
+
+    it "adds the item assigned to a member" do
+      result = described_class.call(task_list_id: list[:id], membership: membership, content: "Tent", assignee_user_id: user[:id])
+
+      item = result.value![:objects].find { |o| o[:objectType] == "taskItem" }
+      expect(item).to include(assigneeUserId: user[:id])
+    end
+
+    it "refuses someone who isn't a member of the workspace" do
+      outsider = TestFactories.user
+
+      result = described_class.call(task_list_id: list[:id], membership: membership, content: "Tent", assignee_user_id: outsider[:id])
+
+      expect(result.failure.message).to eq("Assignee must be a member of this workspace")
+      expect(DB[:task_items].where(task_list_id: list[:id]).count).to eq(0)
+    end
+  end
 end

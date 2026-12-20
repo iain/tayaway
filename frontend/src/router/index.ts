@@ -228,11 +228,14 @@ router.afterEach((to) => {
 
 // A new app version waiting to activate turns the next in-app navigation
 // into a hard load of the target URL: the user was leaving the page anyway,
-// so this is a free quiet moment to pick up the update.
+// so this is a free quiet moment to pick up the update. A change of query
+// alone, such as a filter, stays on the page and isn't one.
 export function pendingUpdateGuard(
-  to: Pick<RouteLocationNormalized, 'fullPath'>
+  to: Pick<RouteLocationNormalized, 'fullPath' | 'path'>,
+  from?: Pick<RouteLocationNormalized, 'path'>
 ): false | undefined {
-  if (hasPendingUpdate()) {
+  const leaving = from === undefined || from.path !== to.path
+  if (hasPendingUpdate() && leaving) {
     applyPendingUpdate(router.resolve(to.fullPath).href)
     return false
   }

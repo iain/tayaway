@@ -81,6 +81,13 @@ Written down so we don't drift into them:
   - The server sends the push from a job queued for the moment (`TaskAlerts::Schedule`), requeued when the due date, the workspace's zone or the reminder changes. The job reads everything again and sends nothing if its moment is no longer current, like `ChoreRosters::SendReminder`; a moment still ahead (new zone rules can move it) is queued again. Nothing is sent while the workspace has tasks switched off. The push opens that workspace's lists, whichever workspace the app last had open.
   - My Day, a personal star and snooze (JSCalendar's `acknowledged`) later use the same per-user pattern.
 
+- **A task has at most one assignee, a member of its workspace** (Decided and built, 2026-12-20.)
+  - JSCalendar has no single assignee: its `participants` map, with roles and a `progress` each, says far more than a household needs. Tasks get `assignee_user_id` and `completed_by_user_id` (`assigneeUserId`, `completedByUserId`); a calendar feed or export can turn them into participants at the edge.
+  - A member who leaves a workspace drops off its tasks (a trigger on `workspace_memberships`, whatever removes them). Who completed a task stays: it's history.
+  - "Assigned to me" is a filter on the Tasks page (`?assigned=me`), within the open workspace. Lists stay visible while it's on, and what you add then is yours.
+  - Assigning someone doesn't notify them yet. To Do pushes "assigned to you"; that's a candidate for later.
+  - A reminder stays with the person who set it, also on a task assigned to someone else: reminders are personal, and "remind my partner" would be its own feature.
+
 - **A workspace lists the areas it uses**, `features` on `workspaces`: `events` and `tasks` today, at least one on. Expenses and chores belong to events, so there's no separate switch for them. Switching an area off hides its pages and deletes nothing; it's a preference, not a permission, so the server doesn't refuse event routes. A workspace without events opens on its lists. (Decided and built, 2026-12-18.)
 
 ## Before you build
@@ -90,7 +97,6 @@ Written down so we don't drift into them:
 **Still open**, to settle before building the item it affects:
 
 - **How a completed occurrence of a repeating task is recorded.** The proposal: completing it marks that row complete, so it sinks and goes to History like any other task, and the server creates the next occurrence as a new row with an ID the client supplied (SYNC-G-203), so it appears offline too. The alternative is one row whose due date moves on, as To Do does, which loses "who completed it, when". Missed occurrences are skipped: the next due date is the first one after the old one that isn't before today in the workspace's time zone.
-- **Who a new task's reminder is for when it's assigned to someone else.** The person who set it, or the assignee.
 
 **Where things are today:**
 

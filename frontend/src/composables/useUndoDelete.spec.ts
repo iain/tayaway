@@ -19,6 +19,8 @@ function makeTaskItem(
     position: 1000,
     due: null,
     showWithoutTime: false,
+    assigneeUserId: null,
+    completedByUserId: null,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
     ...overrides,

@@ -326,4 +326,93 @@ RSpec.describe TaskLists::UpdateItem do
       expect(TaskAlerts::Schedule).to have_received(:for_task_item).with(item[:id]).twice
     end
   end
+
+  describe "assignee" do
+    let(:workspace) { TestFactories.workspace }
+    let(:user) { TestFactories.user }
+    let(:partner) { TestFactories.user }
+    let(:membership) do
+      WorkspaceMembership.find(TestFactories.workspace_membership(workspace: workspace, user: user)[:id])
+    end
+    let(:list) { TestFactories.task_list(workspace: workspace, user: user) }
+    let(:item) { TestFactories.task_item(task_list: list, user: user) }
+
+    before { TestFactories.workspace_membership(workspace: workspace, user: partner) }
+
+    def update(**changes)
+      described_class.call(task_list_id: list[:id], task_item_id: item[:id], membership: membership, **changes)
+    end
+
+    def item_object(result)
+      result.value![:objects].find { |o| o[:objectType] == "taskItem" && o[:id] == item[:id] }
+    end
+
+    it "assigns the task to a member" do
+      result = update(assignee_user_id: partner[:id])
+
+      expect(item_object(result)).to include(assigneeUserId: partner[:id])
+    end
+
+    it "refuses someone who isn't a member of the workspace" do
+      outsider = TestFactories.user
+
+      result = update(assignee_user_id: outsider[:id])
+
+      expect(result.failure.message).to eq("Assignee must be a member of this workspace")
+      expect(DB[:task_items].where(id: item[:id]).get(:assignee_user_id)).to be_nil
+    end
+
+    it "refuses an id that isn't a user's" do
+      result = update(assignee_user_id: "not-a-uuid")
+
+      expect(result.failure.message).to eq("Assignee must be a member of this workspace")
+    end
+
+    context "with an assignee" do
+      before { DB[:task_items].where(id: item[:id]).update(assignee_user_id: partner[:id]) }
+
+      it "unassigns it" do
+        result = update(assignee_user_id: nil)
+
+        expect(item_object(result)).to include(assigneeUserId: nil)
+      end
+
+      it "keeps it through other changes" do
+        result = update(content: "Pay rent", completed: true)
+
+        expect(item_object(result)).to include(assigneeUserId: partner[:id])
+      end
+    end
+  end
+
+  describe "who completed it" do
+    let(:workspace) { TestFactories.workspace }
+    let(:user) { TestFactories.user }
+    let(:membership) do
+      WorkspaceMembership.find(TestFactories.workspace_membership(workspace: workspace, user: user)[:id])
+    end
+    let(:list) { TestFactories.task_list(workspace: workspace, user: user) }
+    let(:item) { TestFactories.task_item(task_list: list, user: TestFactories.user) }
+
+    def update(**changes)
+      result = described_class.call(task_list_id: list[:id], task_item_id: item[:id], membership: membership, **changes)
+      result.value![:objects].find { |o| o[:objectType] == "taskItem" && o[:id] == item[:id] }
+    end
+
+    it "records the member who completes it" do
+      expect(update(completed: true)).to include(completedByUserId: user[:id])
+    end
+
+    it "forgets them when it's not done after all" do
+      update(completed: true)
+
+      expect(update(completed: false)).to include(completedAt: nil, completedByUserId: nil)
+    end
+
+    it "keeps them through other changes" do
+      update(completed: true)
+
+      expect(update(content: "Renamed")).to include(completedByUserId: user[:id])
+    end
+  end
 end

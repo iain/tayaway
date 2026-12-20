@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 module TaskLists
-  # Service to update a task item (content, completion, position, and/or list).
+  # Service to update a task item (content, completion, position, list, due date and/or assignee).
   module UpdateItem
     class << self
       # evilution:equivalent: re-evaluating the file in place keeps the first include
@@ -14,8 +14,8 @@ module TaskLists
         # evilution:equivalent: an empty content changes nothing, as nil doesn't
         content: nil,
         completed: nil, position: nil, new_task_list_id: nil,
-        # :unset leaves the due date alone; nil removes it
-        due: :unset, show_without_time: false
+        # :unset leaves the due date and the assignee alone; nil removes them
+        due: :unset, show_without_time: false, assignee_user_id: :unset
       )
         Auditable.around(
           service: "TaskLists::UpdateItem",
@@ -34,10 +34,11 @@ module TaskLists
             .bind { |(item, target)| validate_move(item, target, position).fmap { [item, target] } }
             .bind { |(item, target)| validate_length(content, max: ValidationLimits::MEDIUM_TEXT, field: "Content").fmap { [item, target] } }
             .bind { |(item, target)| validate_due(due, show_without_time).fmap { [item, target] } }
+            .bind { |(item, target)| validate_assignee(assignee_user_id, target.workspace_id).fmap { [item, target] } }
             .bind do |(item, target)|
               changes = {
                 content: content, completed: completed, position: position,
-                due: due, show_without_time: show_without_time
+                due: due, show_without_time: show_without_time, assignee_user_id: assignee_user_id
               }
               update_item(item, target, membership, changes)
             end
@@ -75,17 +76,23 @@ module TaskLists
       end
 
       def update_item(item, target_list, membership, changes)
-        content, completed, position, due, show_without_time =
-          changes.values_at(:content, :completed, :position, :due, :show_without_time)
+        content, completed, position, due, show_without_time, assignee_user_id =
+          changes.values_at(:content, :completed, :position, :due, :show_without_time, :assignee_user_id)
         now = Time.now
         # evilution:equivalent: the row's trigger stamps updated_at on every update
         updates = { updated_at: now }
 
         updates[:content] = content if content && !content.empty?
 
-        unless completed.nil?
-          updates[:completed_at] = completed ? now : nil
+        if completed == true
+          updates[:completed_at] = now
+          updates[:completed_by_user_id] = membership.user_id
+        elsif completed == false
+          updates[:completed_at] = nil
+          updates[:completed_by_user_id] = nil
         end
+
+        updates[:assignee_user_id] = assignee_user_id unless assignee_user_id == :unset
 
         unless due == :unset
           updates[:due] = due
