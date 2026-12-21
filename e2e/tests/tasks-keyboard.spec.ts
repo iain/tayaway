@@ -181,7 +181,7 @@ test.describe('Task Keyboard Navigation', () => {
     const card = page
       .getByTestId('task-list-card')
       .filter({ hasText: `KB Input ${uid}` })
-    const addInput = card.getByPlaceholder('Add an item...')
+    const addInput = card.getByPlaceholder('Add a task…')
     const row = card.getByTestId('task-item-row').first()
 
     await expect(row).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
@@ -235,7 +235,7 @@ test.describe('Task Keyboard Navigation', () => {
     const card = page
       .getByTestId('task-list-card')
       .filter({ hasText: `KB Escape ${uid}` })
-    const addInput = card.getByPlaceholder('Add an item...')
+    const addInput = card.getByPlaceholder('Add a task…')
     const rows = card.getByTestId('task-item-row')
 
     await expect(card.getByText('Second item')).toBeVisible({
@@ -261,5 +261,38 @@ test.describe('Task Keyboard Navigation', () => {
     await page.keyboard.press('j')
     await expect(rows.nth(1)).toHaveAttribute('data-highlighted', 'true')
     await expect(rows.nth(0)).not.toHaveAttribute('data-highlighted', 'true')
+  })
+
+  test('j and k step the open task sheet through the list', async ({ page }) => {
+    const listId = await createTaskList(apiContext, workspaceId, `KB Sheet ${uid}`)
+    await addTaskItem(apiContext, listId, 'Alpha')
+    await addTaskItem(apiContext, listId, 'Beta')
+    await addTaskItem(apiContext, listId, 'Gamma')
+
+    await setupAuthenticatedPage(page, sessionToken)
+    await page.goto('/tasks')
+
+    const card = page.getByTestId('task-list-card').filter({ hasText: `KB Sheet ${uid}` })
+    const rows = card.getByTestId('task-item-row')
+    await expect(card.getByText('Gamma')).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
+
+    await rows.nth(0).hover()
+    await page.keyboard.press('Enter')
+    const title = page.getByTestId('task-sheet').getByLabel('Title')
+    await expect(title).toHaveValue('Alpha')
+
+    await page.keyboard.press('j')
+    await expect(title).toHaveValue('Beta')
+    await page.keyboard.press('j')
+    await expect(title).toHaveValue('Gamma')
+    await page.keyboard.press('k')
+    await expect(title).toHaveValue('Beta')
+    await expect(rows.nth(1)).toHaveAttribute('data-highlighted', 'true')
+
+    // Back in the title, the keys are letters again
+    await title.focus()
+    await page.keyboard.press('End')
+    await page.keyboard.press('j')
+    await expect(title).toHaveValue('Betaj')
   })
 })

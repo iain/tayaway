@@ -125,8 +125,8 @@ test.describe('Assigning tasks', () => {
     await page.getByRole('button', { name: 'Assigned to me' }).click()
     // A list with nothing of yours stays, so you can add to it
     await expect(card).toBeVisible()
-    await card.getByPlaceholder('Add an item...').fill('Water the plants')
-    await card.getByPlaceholder('Add an item...').press('Enter')
+    await card.getByPlaceholder('Add a task…').fill('Water the plants')
+    await card.getByPlaceholder('Add a task…').press('Enter')
 
     const row = taskRow(page, listName, 'Water the plants')
     await expect(row.getByTestId('task-item-assignee')).toHaveText('You')

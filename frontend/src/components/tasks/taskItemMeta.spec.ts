@@ -33,6 +33,29 @@ describe('taskItemMeta', () => {
     setActivePinia(createPinia())
   })
 
+  it('says who added it and when, on one line', () => {
+    const pool = useObjectPoolStore()
+    pool.set(makeMember({ userId: 'user-1', name: 'Alex' }), {
+      scope: Scope.workspace('test'),
+    })
+    const added = item()
+    pool.set(added, { scope: Scope.workspace('test') })
+
+    expect(taskItemMeta(added, pool, 'en')).toEqual([
+      expect.stringMatching(/^Added by Alex, .*Jul/),
+    ])
+  })
+
+  it('[SYNC-G-406] says who added it, but not when, while it is not saved yet', () => {
+    const pool = useObjectPoolStore()
+    const added = item()
+    pool.set(added, { isTemp: true, scope: Scope.workspace('test') })
+
+    expect(taskItemMeta(added, pool, 'en')).toEqual([
+      'Added by Unknown just now, not saved yet',
+    ])
+  })
+
   it('[SYNC-G-406] shows the completion time of an item the pool has no server copy of', () => {
     const lines = taskItemMeta(
       item({ completedAt: '2026-07-11T14:05:00.000Z' }),
@@ -40,7 +63,7 @@ describe('taskItemMeta', () => {
       'en'
     )
 
-    expect(lines[2]).toMatch(/^Completed .*Jul/)
+    expect(lines[1]).toMatch(/^Completed .*Jul/)
   })
 
   it('[SYNC-G-406] shows a saved completion as final', () => {
@@ -48,7 +71,7 @@ describe('taskItemMeta', () => {
     const done = item({ completedAt: '2026-07-11T14:05:00.000Z' })
     pool.set(done, { scope: Scope.workspace('test') })
 
-    expect(taskItemMeta(done, pool, 'en')[2]).toMatch(/^Completed .*Jul/)
+    expect(taskItemMeta(done, pool, 'en')[1]).toMatch(/^Completed .*Jul/)
   })
 
   it('says who completed it', () => {
@@ -62,7 +85,7 @@ describe('taskItemMeta', () => {
     })
     pool.set(done, { scope: Scope.workspace('test') })
 
-    expect(taskItemMeta(done, pool, 'en')[2]).toMatch(
+    expect(taskItemMeta(done, pool, 'en')[1]).toMatch(
       /^Completed by Alex, .*Jul/
     )
   })
@@ -75,7 +98,7 @@ describe('taskItemMeta', () => {
     })
     pool.set(done, { scope: Scope.workspace('test') })
 
-    expect(taskItemMeta(done, pool, 'en')[2]).toMatch(/^Completed .*Jul/)
-    expect(taskItemMeta(done, pool, 'en')[2]).not.toContain('Unknown')
+    expect(taskItemMeta(done, pool, 'en')[1]).toMatch(/^Completed .*Jul/)
+    expect(taskItemMeta(done, pool, 'en')[1]).not.toContain('Unknown')
   })
 })

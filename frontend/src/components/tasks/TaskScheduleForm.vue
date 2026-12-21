@@ -29,16 +29,20 @@ import type {
   Weekday,
 } from '@/types/pool'
 
+// Only the parts edited here, so a change made elsewhere to the rest stays
 export interface DueChanges {
   // JSCalendar's Task fields; a null due removes it
-  due: string | null
-  showWithoutTime: boolean
+  due?: string | null
+  showWithoutTime?: boolean
   // The user's own reminder, an offset from the due date; null for none
-  alertOffset: string | null
-  // JSCalendar recurrenceRules; null when it doesn't repeat
-  recurrenceRules: RecurrenceRule[] | null
-  repeatFrom: RepeatFrom
+  alertOffset?: string | null
+  // JSCalendar recurrenceRules; null when it doesn't repeat. With repeatFrom.
+  recurrenceRules?: RecurrenceRule[] | null
+  repeatFrom?: RepeatFrom
 }
+
+// The parts of the schedule that save on their own
+type Part = 'due' | 'remind' | 'repeat'
 
 const props = defineProps<{
   item: PoolTaskItem
@@ -63,41 +67,51 @@ const fields = ref<HTMLElement | null>(null)
 const dateInput = computed(() =>
   fields.value?.querySelector<HTMLInputElement>('input[type="date"]')
 )
+const timeInput = computed(() =>
+  fields.value?.querySelector<HTMLInputElement>('input[type="time"]')
+)
 let saveTimer: ReturnType<typeof setTimeout> | undefined
+// Edited here and not saved yet
+const edited = new Set<Part>()
 
+// The parts not being edited show the task as it is. A repeat reads
+// against the date, so a date being edited keeps the repeat too.
 function fromTask(): void {
-  date.value = props.item.due?.slice(0, 10) ?? ''
-  if (props.item.due && !props.item.showWithoutTime) {
-    time.value = props.item.due.slice(11, 16)
-  } else {
-    time.value = ''
+  if (!edited.has('due')) {
+    date.value = props.item.due?.slice(0, 10) ?? ''
+    if (props.item.due && !props.item.showWithoutTime) {
+      time.value = props.item.due.slice(11, 16)
+    } else {
+      time.value = ''
+    }
   }
-  remind.value = props.alertOffset ?? NO_REMINDER
-  repeat.value = choiceFor(
-    props.item.recurrenceRules,
-    props.item.repeatFrom,
-    date.value || todayDate()
-  )
-  custom.value = customFrom(
-    props.item.recurrenceRules,
-    props.item.repeatFrom,
-    date.value || todayDate()
-  )
+  if (!edited.has('remind')) {
+    remind.value = props.alertOffset ?? NO_REMINDER
+  }
+  if (!edited.has('due') && !edited.has('repeat')) {
+    repeat.value = choiceFor(
+      props.item.recurrenceRules,
+      props.item.repeatFrom,
+      date.value || todayDate()
+    )
+    custom.value = customFrom(
+      props.item.recurrenceRules,
+      props.item.repeatFrom,
+      date.value || todayDate()
+    )
+  }
 }
 
 fromTask()
 
 // Each change saves once you pause, like the note
-watch(
-  [date, time, remind, repeat, custom],
-  () => {
-    clearTimeout(saveTimer)
-    saveTimer = setTimeout(save, SAVE_DELAY_MS)
-  },
-  { deep: true }
-)
+function edit(part: Part): void {
+  edited.add(part)
+  clearTimeout(saveTimer)
+  saveTimer = setTimeout(save, SAVE_DELAY_MS)
+}
 
-// A change made elsewhere shows, unless you're in the middle of your own
+// A change made elsewhere shows at once
 watch(
   () => [
     props.item.due,
@@ -106,12 +120,7 @@ watch(
     props.item.repeatFrom,
     props.alertOffset,
   ],
-  () => {
-    const editing = fields.value?.contains(document.activeElement) ?? false
-    if (saveTimer === undefined && !editing) {
-      fromTask()
-    }
-  },
+  fromTask,
   { deep: true }
 )
 
@@ -131,7 +140,7 @@ defineExpose({ focus })
 // one, a time of day. One set before stays on offer, described as it is.
 const remindOptions = computed(() => {
   const withoutTime = !time.value
-  const options = alertChoices(withoutTime).map((choice) => ({
+  const options = alertChoices(withoutTime, locale.value).map((choice) => ({
     value: choice.offset,
     label: choice.label,
   }))
@@ -139,7 +148,7 @@ const remindOptions = computed(() => {
   if (remind.value !== NO_REMINDER && !offered) {
     options.push({
       value: remind.value,
-      label: alertLabel(remind.value, withoutTime),
+      label: alertLabel(remind.value, withoutTime, locale.value),
     })
   }
   return [{ value: NO_REMINDER, label: 'No reminder' }, ...options]
@@ -208,11 +217,29 @@ const dateField = computed({
       custom.value = followDate(custom.value, date.value, value)
     }
     date.value = value
+    edit('due')
   },
 })
 
-// A done task is history; only the next one repeats
-const repeatDisabled = computed(() => !date.value || !!props.item.completedAt)
+const timeField = computed({
+  get: () => time.value,
+  set: (value: string) => {
+    time.value = value
+    edit('due')
+  },
+})
+
+const remindField = computed({
+  get: () => remind.value,
+  set: (value: string) => {
+    remind.value = value
+    edit('remind')
+  },
+})
+
+// A done task is history; only the next one reminds and repeats
+const done = computed(() => !!props.item.completedAt)
+const repeatDisabled = computed(() => !date.value || done.value)
 
 const UNIT_OPTIONS = [
   { value: 'daily', label: 'days' },
@@ -247,12 +274,14 @@ function toggleWeekday(day: Weekday): void {
   } else {
     custom.value.weekdays = [...days, day]
   }
+  edit('repeat')
 }
 
 const interval = computed({
   get: () => String(custom.value.interval),
   set: (value: string) => {
     custom.value.interval = Number(value)
+    edit('repeat')
   },
 })
 
@@ -260,6 +289,7 @@ const frequency = computed({
   get: () => custom.value.frequency,
   set: (value: string) => {
     custom.value.frequency = value as CustomRepeat['frequency']
+    edit('repeat')
   },
 })
 
@@ -267,6 +297,7 @@ const countFrom = computed({
   get: () => custom.value.repeatFrom,
   set: (value: string) => {
     custom.value.repeatFrom = value as RepeatFrom
+    edit('repeat')
   },
 })
 
@@ -274,6 +305,7 @@ const repeatChoice = computed({
   get: () => repeat.value,
   set: (value: string) => {
     repeat.value = value as RepeatChoice
+    edit('repeat')
   },
 })
 
@@ -298,28 +330,55 @@ function wholeDate(value: string): boolean {
   return /^\d{4}-\d{2}-\d{2}$/.test(value) && year >= 1900 && year <= 2999
 }
 
+// Halfway through typing, a date or time input reports no value at all
+function typing(input: HTMLInputElement | undefined | null): boolean {
+  return input?.validity.badInput ?? false
+}
+
+function dueUnfinished(): boolean {
+  if (edited.has('due')) {
+    const partDate = date.value !== '' && !wholeDate(date.value)
+    return typing(dateInput.value) || typing(timeInput.value) || partDate
+  } else {
+    return false
+  }
+}
+
+// The server takes an interval from 1 to 99
+function repeatUnfinished(): boolean {
+  const { interval } = custom.value
+  const whole = Number.isInteger(interval) && interval >= 1 && interval <= 99
+  return repeat.value === 'custom' && !whole
+}
+
+// The edited parts, once they're whole: until then, the next edit tries again
 function save(): void {
   clearTimeout(saveTimer)
   saveTimer = undefined
-  if (!wholeDate(date.value)) {
-    return
-  }
-  const repeatChanges = chosenRepeat(date.value)
-  if (time.value) {
-    emit('save', {
-      due: `${date.value}T${time.value}:00`,
-      showWithoutTime: false,
-      alertOffset: chosenOffset.value,
-      ...repeatChanges,
-    })
+  if (dueUnfinished() || repeatUnfinished()) {
+    // Not yet
+  } else if (edited.has('due') && date.value === '') {
+    clearDate()
   } else {
-    emit('save', {
-      due: `${date.value}T00:00:00`,
-      showWithoutTime: true,
-      alertOffset: chosenOffset.value,
-      ...repeatChanges,
-    })
+    emit('save', editedChanges())
+    edited.clear()
   }
+}
+
+function editedChanges(): DueChanges {
+  const changes: DueChanges = {}
+  if (edited.has('due')) {
+    changes.due = `${date.value}T${time.value || '00:00'}:00`
+    changes.showWithoutTime = !time.value
+  }
+  // A preset repeat reads against the date, so a moved date takes it along
+  if (edited.has('due') || edited.has('repeat')) {
+    Object.assign(changes, chosenRepeat(date.value))
+  }
+  if (edited.has('remind')) {
+    changes.alertOffset = chosenOffset.value
+  }
+  return changes
 }
 
 // Without a due date there's nothing for a reminder or a repeat to be
@@ -331,6 +390,7 @@ function clearDate(): void {
   repeat.value = 'never'
   clearTimeout(saveTimer)
   saveTimer = undefined
+  edited.clear()
   emit('save', {
     due: null,
     showWithoutTime: false,
@@ -359,24 +419,33 @@ function clearDate(): void {
       <FormInput
         v-if="date"
         :id="`${idPrefix}-time`"
-        v-model="time"
+        v-model="timeField"
         label="Time"
         type="time"
-        :aria-describedby="`${idPrefix}-time-hint`"
+        :aria-describedby="time ? undefined : `${idPrefix}-time-hint`"
       />
     </div>
     <template v-if="date">
-      <p :id="`${idPrefix}-time-hint`" class="text-ink-muted -mt-2 text-sm">
-        The time is optional: without one, it's any time that day.
+      <p
+        v-if="!time"
+        :id="`${idPrefix}-time-hint`"
+        class="text-ink-muted -mt-2 text-sm"
+      >
+        The time is optional: without one, it’s any time that day.
       </p>
       <div>
         <FormSelect
           :id="`${idPrefix}-remind`"
-          v-model="remind"
+          v-model="remindField"
           label="Remind me"
           :options="remindOptions"
-          :aria-describedby="`${idPrefix}-remind-hint`"
+          :disabled="done"
+          :aria-describedby="`${idPrefix}-remind-who ${idPrefix}-remind-hint`"
         />
+        <!-- The one part of a shared task that isn't shared -->
+        <p :id="`${idPrefix}-remind-who`" class="text-ink-muted mt-1 text-sm">
+          Only you get this reminder.
+        </p>
         <!-- Always there: a live region announces changes only once it exists -->
         <p
           :id="`${idPrefix}-remind-hint`"
@@ -395,6 +464,9 @@ function clearDate(): void {
         :options="repeatOptions"
         :disabled="repeatDisabled"
       />
+      <p v-if="done" class="text-ink-muted -mt-2 text-sm">
+        A done task doesn’t remind or repeat: only the next one does.
+      </p>
       <fieldset
         v-if="repeat === 'custom'"
         class="border-line-faint space-y-4 rounded-lg border p-3"

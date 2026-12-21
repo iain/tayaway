@@ -316,12 +316,12 @@ test.describe('Tasks Feature', () => {
       await expect(card).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
 
       // Add two items so clearing can distinguish completed from not
-      await card.getByPlaceholder('Add an item...').fill('Keep this')
-      await card.getByPlaceholder('Add an item...').press('Enter')
+      await card.getByPlaceholder('Add a task…').fill('Keep this')
+      await card.getByPlaceholder('Add a task…').press('Enter')
       await expect(card.getByText('Keep this')).toBeVisible()
 
-      await card.getByPlaceholder('Add an item...').fill('Mark done')
-      await card.getByPlaceholder('Add an item...').press('Enter')
+      await card.getByPlaceholder('Add a task…').fill('Mark done')
+      await card.getByPlaceholder('Add a task…').press('Enter')
       await expect(card.getByText('Mark done')).toBeVisible()
 
       // Check one item and verify the DOM reflects the completed state
@@ -486,7 +486,7 @@ test.describe('Tasks Feature', () => {
       await toggle.click()
       await expect(toggle).toHaveAttribute('aria-expanded', 'false')
       await expect(card.getByText('Hidden when collapsed')).not.toBeVisible()
-      await expect(card.getByPlaceholder('Add an item...')).not.toBeVisible()
+      await expect(card.getByPlaceholder('Add a task…')).not.toBeVisible()
 
       // The choice is a persisted per-user preference
       await page.reload()
@@ -524,8 +524,7 @@ test.describe('Tasks Feature', () => {
       // The three-dots menu carries the delete action plus who/when meta
       await row.getByTestId('item-menu-button').click()
       const meta = row.getByTestId('action-menu-meta')
-      await expect(meta).toContainText('Added by')
-      await expect(meta).toContainText('Added ')
+      await expect(meta).toContainText(/Added by .+, /)
 
       await row.getByTestId('delete-item-button').click()
       await expect(card.getByText('Menu target')).not.toBeVisible()

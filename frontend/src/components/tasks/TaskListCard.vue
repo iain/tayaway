@@ -27,6 +27,8 @@ import type { PoolTaskList, PoolTaskItem } from '@/types/pool'
 const props = defineProps<{
   taskList: PoolTaskList
   highlightedItemId?: string | null
+  /** The task whose sheet is open */
+  openItemId?: string | null
   /** Show only your tasks; what you add is yours too. */
   assignedToMe?: boolean
 }>()
@@ -372,7 +374,7 @@ function handleDeleteItem(item: PoolTaskItem): void {
   void undoableDelete({
     objectType: 'taskItem',
     objectId: item.id,
-    message: 'Item deleted',
+    message: 'Task deleted',
     apiPath: `/task-lists/${props.taskList.id}/items/${item.id}`,
   })
 }
@@ -573,6 +575,7 @@ defineExpose({
               :key="item.id"
               :item="item"
               :highlighted="item.id === highlightedItemId"
+              :open="item.id === openItemId"
               @toggle="handleToggle"
               @delete="handleDeleteItem"
               @open="(task, section) => emit('open', task, section)"
@@ -614,6 +617,7 @@ defineExpose({
               :item="item"
               in-history
               :highlighted="item.id === highlightedItemId"
+              :open="item.id === openItemId"
               @toggle="handleToggle"
               @delete="handleDeleteItem"
               @open="(task, section) => emit('open', task, section)"
@@ -634,7 +638,7 @@ defineExpose({
               ref="newItemInput"
               v-model="newItemContent"
               type="text"
-              placeholder="Add an item..."
+              placeholder="Add a task…"
               :maxlength="TEXT_LIMITS.shortText"
               class="bg-surface-sunken text-ink outline-line placeholder:text-ink-placeholder focus:outline-focus min-w-0 flex-1 rounded-md px-3 py-2 text-base outline-1 -outline-offset-1 focus:outline-2 focus:outline-offset-2"
               :disabled="isAddingItem"

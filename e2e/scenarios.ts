@@ -13,7 +13,7 @@ export function listItem(page: Page, list: string, content: string): Locator {
 }
 
 export async function addListItem(page: Page, list: string, content: string): Promise<void> {
-  const input = listCard(page, list).getByPlaceholder('Add an item...')
+  const input = listCard(page, list).getByPlaceholder('Add a task…')
   await input.fill(content)
   await input.press('Enter')
   await expect(listItem(page, list, content)).toBeVisible()

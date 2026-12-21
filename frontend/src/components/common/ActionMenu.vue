@@ -4,6 +4,8 @@ export interface ActionMenuAction {
   onPick: () => void
   danger?: boolean
   testid?: string
+  // The key that does the same from the list, shown beside it on desktop
+  shortcut?: string
 }
 </script>
 
@@ -16,7 +18,7 @@ import { useMediaQuery } from '@/composables/useMediaQuery'
 // The three-dots overflow menu: a Headless UI dropdown on desktop, a modal
 // bottom sheet on touch-sized viewports. One trigger API for both — the
 // consumer supplies actions (each carrying its own onPick handler) plus
-// optional read-only meta lines ("Added by Daisy", "Completed Jan 3, 14:05")
+// optional read-only meta lines ("Added by Daisy, Jan 2, 09:30")
 // that render in a non-interactive block under the actions. Pass meta as a
 // getter when the lines are costly to compute — it's only invoked once the
 // menu is actually open.
@@ -119,11 +121,17 @@ function handleSheetClick(event: MouseEvent): void {
             :class="[
               active ? 'bg-btn-secondary-fill' : '',
               action.danger ? 'text-state-danger-ink' : 'text-ink',
-              'block w-full px-4 py-2 text-left text-sm',
+              'flex w-full items-center justify-between gap-4 px-4 py-2 text-left text-sm',
             ]"
             @click="action.onPick()"
           >
             {{ action.label }}
+            <kbd
+              v-if="action.shortcut"
+              class="text-ink-muted font-sans text-xs"
+              :aria-label="`Shortcut: ${action.shortcut}`"
+              >{{ action.shortcut }}</kbd
+            >
           </button>
         </MenuItem>
         <div

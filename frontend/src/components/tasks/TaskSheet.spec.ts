@@ -8,8 +8,18 @@ import { useObjectPoolStore } from '@/stores/objectPool'
 import { useTaskItemsStore } from '@/stores'
 import { useTaskAlertsStore } from '@/stores/taskAlerts'
 import { useAuthStore } from '@/stores/auth'
-import { makeTaskItem, makeTaskList, seedPool } from '@/test/factories'
-import type { PoolTaskItem } from '@/types/pool'
+import { useSyncStatusStore } from '@/stores/syncStatus'
+import { useNotificationsStore } from '@/stores/notifications'
+import { useWebSocketStore } from '@/stores/websocket'
+import { useCommandQueueStore } from '@/stores/commandQueue'
+import { ref } from 'vue'
+import {
+  makeMember,
+  makeTaskItem,
+  makeTaskList,
+  seedPool,
+} from '@/test/factories'
+import type { PoolTaskAlert, PoolTaskItem } from '@/types/pool'
 
 describe('TaskSheet', () => {
   let wrapper: VueWrapper | undefined
@@ -153,15 +163,80 @@ describe('TaskSheet', () => {
     expect(updateItem).toHaveBeenCalledTimes(1)
   })
 
-  it('ticks the task off', async () => {
+  function renameElsewhere(changes: Partial<PoolTaskItem>) {
+    const pool = useObjectPoolStore()
+    pool.set({
+      ...pool.get('taskItem', 'item-1')!,
+      ...changes,
+      updatedAt: '2100-01-01T00:00:00Z',
+    })
+  }
+
+  it('keeps a partner’s new title when you only visited the field', async () => {
+    const updateItem = spyUpdate()
+    const sheet = open({ content: 'Milk' })
+    const title = sheet.get<HTMLInputElement>(
+      '[data-testid="task-sheet-title"]'
+    )
+
+    title.element.focus()
+    renameElsewhere({ content: 'Oat milk' })
+    await flushPromises()
+    await title.trigger('blur')
+
+    expect(updateItem).not.toHaveBeenCalled()
+    expect(title.element.value).toBe('Oat milk')
+  })
+
+  it('keeps a partner’s new note when you only visited the field', async () => {
+    const updateItem = spyUpdate()
+    const sheet = open({ description: 'Old' })
+    const note = sheet.get<HTMLTextAreaElement>(
+      '[data-testid="task-sheet-note"]'
+    )
+
+    await note.trigger('focus')
+    renameElsewhere({ description: 'The oat one' })
+    await flushPromises()
+    await note.trigger('blur')
+
+    expect(updateItem).not.toHaveBeenCalled()
+    expect(note.element.value).toBe('The oat one')
+  })
+
+  it('keeps a new title when the sheet closes before you leave the field', async () => {
+    const updateItem = spyUpdate()
+    const sheet = open({ content: 'Bread' })
+
+    await sheet.get('[data-testid="task-sheet-title"]').setValue('Sourdough')
+    sheet.unmount()
+    wrapper = undefined
+
+    expect(updateItem).toHaveBeenCalledWith(taskList.id, 'item-1', {
+      content: 'Sourdough',
+    })
+  })
+
+  it('links what a note links to, without the full stop after it', () => {
+    const sheet = open({
+      description:
+        'See https://shop.example/oat). And https://shop.example/oat.',
+    })
+
+    const links = sheet.findAll('a').map((a) => a.attributes('href'))
+    expect(links).toEqual(['https://shop.example/oat'])
+  })
+
+  it('asks for the task to be ticked off, as its row would', async () => {
     const updateItem = spyUpdate()
     const sheet = open()
 
     await sheet.get('[data-testid="task-sheet-done"]').setValue(true)
 
-    expect(updateItem).toHaveBeenCalledWith(taskList.id, 'item-1', {
-      completed: true,
-    })
+    expect(sheet.emitted('toggle')).toEqual([
+      [expect.objectContaining({ id: 'item-1' })],
+    ])
+    expect(updateItem).not.toHaveBeenCalled()
   })
 
   it('closes with its Close button and with Escape', async () => {
@@ -181,6 +256,45 @@ describe('TaskSheet', () => {
     await flushPromises()
 
     expect(sheet.emitted('close')).toHaveLength(1)
+  })
+
+  it('names who deleted it, when that was someone else', async () => {
+    const showInfo = vi.spyOn(useNotificationsStore(), 'showInfo')
+    seedPool(
+      useObjectPoolStore(),
+      makeMember({ userId: 'user-2', name: 'Alex' })
+    )
+    open()
+
+    useWebSocketStore().changedBy = { 'item-1': { userId: 'user-2', at: 1 } }
+    useObjectPoolStore().remove('taskItem', 'item-1')
+    await flushPromises()
+
+    expect(showInfo).toHaveBeenCalledWith('Alex deleted this task.')
+  })
+
+  it('adds nothing to the toast of a delete made on this device', async () => {
+    const showInfo = vi.spyOn(useNotificationsStore(), 'showInfo')
+    const sheet = open()
+
+    useCommandQueueStore().pendingList = [
+      {
+        id: 'cmd-1',
+        label: null,
+        method: 'DELETE',
+        path: `/task-lists/${taskList.id}/items/item-1`,
+        state: 'queued',
+        attempts: 0,
+        stuck: false,
+        held: true,
+        contested: false,
+      },
+    ] as ReturnType<typeof useCommandQueueStore>['pendingList']
+    useObjectPoolStore().remove('taskItem', 'item-1')
+    await flushPromises()
+
+    expect(sheet.emitted('close')).toHaveLength(1)
+    expect(showInfo).not.toHaveBeenCalled()
   })
 
   describe('schedule', () => {
@@ -298,6 +412,72 @@ describe('TaskSheet', () => {
       expect(document.activeElement).toBe(dateField(sheet).element)
     })
 
+    it('says the reminder is yours alone', () => {
+      const sheet = open({ due: '2099-05-04T09:30:00', showWithoutTime: false })
+
+      expect(sheet.text()).toContain('Only you get this reminder')
+    })
+
+    const timeHint = 'without one, it’s any time that day'
+
+    it('explains the time while there is none', () => {
+      const sheet = open({ due: '2099-05-04T00:00:00', showWithoutTime: true })
+
+      expect(sheet.text()).toContain(timeHint)
+    })
+
+    it('leaves the explanation out once there is a time', () => {
+      const sheet = open({ due: '2099-05-04T09:30:00', showWithoutTime: false })
+
+      expect(sheet.text()).not.toContain(timeHint)
+    })
+
+    it('offers no reminder or repeat on a done task, and says why', () => {
+      const sheet = open({
+        due: '2099-05-04T09:30:00',
+        showWithoutTime: false,
+        completedAt: '2099-05-04T10:00:00Z',
+      })
+
+      const selects = sheet.findAll('select')
+      expect(
+        selects.every((select) => select.attributes('disabled') !== undefined)
+      ).toBe(true)
+      expect(sheet.text()).toContain('A done task doesn’t remind or repeat')
+    })
+
+    it('offers to undo clearing the date', async () => {
+      const updateItem = spyUpdate()
+      const showInfo = vi.spyOn(useNotificationsStore(), 'showInfo')
+      const rule = [{ '@type': 'RecurrenceRule', frequency: 'daily' }] as const
+      const sheet = open({
+        due: '2099-05-04T09:30:00',
+        showWithoutTime: false,
+        recurrenceRules: [...rule],
+        repeatFrom: 'completion',
+      })
+
+      await sheet
+        .findAll('button')
+        .find((button) => button.text() === 'Clear date')!
+        .trigger('click')
+      await flushPromises()
+      expect(showInfo).toHaveBeenCalledWith(
+        'Date cleared',
+        expect.objectContaining({ actionLabel: 'Undo' })
+      )
+
+      updateItem.mockClear()
+      showInfo.mock.calls[0]![1]!.action!()
+      await flushPromises()
+      expect(updateItem).toHaveBeenCalledWith(taskList.id, 'item-1', {
+        due: '2099-05-04T09:30:00',
+        showWithoutTime: false,
+        recurrenceRules: [...rule],
+        repeatFrom: 'completion',
+      })
+    })
+
     it('shows a date changed elsewhere', async () => {
       const sheet = open({ due: '2099-05-04T09:30:00', showWithoutTime: false })
 
@@ -310,6 +490,165 @@ describe('TaskSheet', () => {
       await flushPromises()
 
       expect(dateField(sheet).element.value).toBe('2099-06-01')
+    })
+
+    it('shows a time changed elsewhere while the cursor is in the form, and keeps it', async () => {
+      vi.useFakeTimers()
+      try {
+        const updateItem = spyUpdate()
+        const setAlert = vi
+          .spyOn(useTaskAlertsStore(), 'setAlert')
+          .mockResolvedValue(undefined)
+        const sheet = open(
+          { due: '2099-05-04T09:30:00', showWithoutTime: false },
+          'schedule'
+        )
+        await flushPromises()
+
+        const pool = useObjectPoolStore()
+        pool.set({
+          ...pool.get('taskItem', 'item-1')!,
+          due: '2099-05-04T18:00:00',
+          updatedAt: '2100-01-01T00:00:00Z',
+        })
+        await flushPromises()
+        expect(
+          sheet.get<HTMLInputElement>('input[type="time"]').element.value
+        ).toBe('18:00')
+
+        await sheet.get('select').setValue('-PT15M')
+        await afterAPause()
+        expect(updateItem).not.toHaveBeenCalled()
+        expect(setAlert).toHaveBeenCalledWith(
+          taskList.workspaceId,
+          taskList.id,
+          'item-1',
+          '-PT15M'
+        )
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('saves nothing when the task changes elsewhere', async () => {
+      vi.useFakeTimers()
+      try {
+        const updateItem = spyUpdate()
+        const setAlert = vi
+          .spyOn(useTaskAlertsStore(), 'setAlert')
+          .mockResolvedValue(undefined)
+        const pool = useObjectPoolStore()
+        const alert: PoolTaskAlert = {
+          id: 'alert-1',
+          objectType: 'taskAlert',
+          userId: 'user-1',
+          workspaceId: taskList.workspaceId,
+          taskItemId: 'item-1',
+          trigger: {
+            '@type': 'OffsetTrigger',
+            offset: '-PT15M',
+            relativeTo: 'end',
+          },
+          createdAt: '2099-01-01T00:00:00Z',
+          updatedAt: '2099-01-01T00:00:00Z',
+        }
+        pool.set(alert)
+        open({ due: '2099-05-04T09:30:00', showWithoutTime: false })
+        await flushPromises()
+
+        // Ticked done: the reminder moves on to the next one
+        pool.set({
+          ...pool.get('taskItem', 'item-1')!,
+          completedAt: '2099-05-04T10:00:00Z',
+          updatedAt: '2100-01-01T00:00:00Z',
+        })
+        await flushPromises()
+        pool.remove('taskAlert', 'alert-1')
+        await afterAPause()
+
+        expect(updateItem).not.toHaveBeenCalled()
+        expect(setAlert).not.toHaveBeenCalled()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('clears the date when the field is emptied', async () => {
+      vi.useFakeTimers()
+      try {
+        const updateItem = spyUpdate()
+        vi.spyOn(useTaskAlertsStore(), 'setAlert').mockResolvedValue(undefined)
+        const sheet = open({
+          due: '2099-05-04T09:30:00',
+          showWithoutTime: false,
+        })
+
+        await dateField(sheet).setValue('')
+        await afterAPause()
+
+        expect(updateItem).toHaveBeenCalledWith(taskList.id, 'item-1', {
+          due: null,
+          showWithoutTime: false,
+        })
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('waits for a whole time before saving one', async () => {
+      vi.useFakeTimers()
+      try {
+        const updateItem = spyUpdate()
+        const sheet = open({
+          due: '2099-05-04T09:30:00',
+          showWithoutTime: false,
+        })
+
+        // Halfway through retyping, a time input reports no value
+        const timeInput = sheet.get<HTMLInputElement>('input[type="time"]')
+        Object.defineProperty(timeInput.element, 'validity', {
+          value: { badInput: true },
+        })
+        await timeInput.setValue('')
+        await afterAPause()
+
+        expect(updateItem).not.toHaveBeenCalled()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('waits for a custom repeat to be whole before saving it', async () => {
+      vi.useFakeTimers()
+      try {
+        const updateItem = spyUpdate()
+        const sheet = open({
+          due: '2099-05-04T09:30:00',
+          showWithoutTime: false,
+          recurrenceRules: [
+            { '@type': 'RecurrenceRule', frequency: 'daily', interval: 2 },
+          ],
+          repeatFrom: 'due',
+        })
+        const every = sheet.get('#task-due-item-1-interval')
+
+        await every.setValue('')
+        await afterAPause()
+        await every.setValue('100')
+        await afterAPause()
+        expect(updateItem).not.toHaveBeenCalled()
+
+        await every.setValue('3')
+        await afterAPause()
+        expect(updateItem).toHaveBeenCalledWith(taskList.id, 'item-1', {
+          recurrenceRules: [
+            expect.objectContaining({ frequency: 'daily', interval: 3 }),
+          ],
+          repeatFrom: 'due',
+        })
+      } finally {
+        vi.useRealTimers()
+      }
     })
 
     it('leaves the due date alone when only the reminder changed', async () => {
@@ -420,6 +759,134 @@ describe('TaskSheet', () => {
       await flushPromises()
 
       expect(updateItem).not.toHaveBeenCalled()
+    })
+
+    it('folds the list open and closed from its row, leaving the cursor on the person who has it', async () => {
+      const sheet = open()
+      const toggle = sheet.get('[data-testid="task-sheet-assignee"]')
+
+      await toggle.trigger('click')
+      await flushPromises()
+      expect(toggle.attributes('aria-expanded')).toBe('true')
+      expect(document.activeElement?.getAttribute('aria-pressed')).toBe('true')
+
+      await toggle.trigger('click')
+      expect(sheet.findComponent(TaskAssigneeChooser).exists()).toBe(false)
+      expect(toggle.attributes('aria-expanded')).toBe('false')
+    })
+
+    it('names the row by what it is for', () => {
+      const sheet = open({ assigneeUserId: 'user-1' })
+
+      expect(
+        sheet
+          .get('[data-testid="task-sheet-assignee"]')
+          .attributes('aria-label')
+      ).toBe('Assigned to You')
+    })
+
+    it('folds the list on Escape before closing the sheet', async () => {
+      const sheet = open({}, 'assignee')
+      await flushPromises()
+
+      document.activeElement!.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+      )
+      await flushPromises()
+      expect(sheet.findComponent(TaskAssigneeChooser).exists()).toBe(false)
+      expect(sheet.emitted('close')).toBeUndefined()
+      expect(document.activeElement).toBe(
+        sheet.get('[data-testid="task-sheet-assignee"]').element
+      )
+    })
+  })
+
+  it('closes on Escape when the cursor has left it', async () => {
+    const sheet = open()
+    ;(document.activeElement as HTMLElement | null)?.blur()
+
+    document.body.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+    )
+
+    expect(sheet.emitted('close')).toHaveLength(1)
+  })
+
+  describe('save status', () => {
+    function syncState(state: { pending: boolean; failed: boolean }) {
+      const current = ref({
+        ...state,
+        contested: false,
+        changedByOthers: false,
+        changedBy: null,
+      })
+      const syncStatus = useSyncStatusStore()
+      vi.spyOn(syncStatus, 'objectState').mockImplementation(
+        () => current.value
+      )
+      syncStatus.connection = 'connected'
+      return current
+    }
+
+    function status(sheet: VueWrapper) {
+      return sheet.find('[data-testid="task-sheet-status"]').text()
+    }
+
+    it('says nothing before anything changed', () => {
+      syncState({ pending: false, failed: false })
+
+      expect(status(open())).toBe('')
+    })
+
+    it('says nothing for a task still being added, that was only opened', async () => {
+      syncState({ pending: true, failed: false })
+
+      const sheet = open()
+      await flushPromises()
+
+      expect(status(sheet)).toBe('')
+    })
+
+    async function changeSomething(sheet: VueWrapper) {
+      spyUpdate()
+      await sheet.get('[data-testid="task-sheet-note"]').setValue('Oat')
+      await sheet.get('[data-testid="task-sheet-note"]').trigger('blur')
+    }
+
+    it('says a change is saving, then that it is saved', async () => {
+      const state = syncState({ pending: false, failed: false })
+      const sheet = open()
+      await changeSomething(sheet)
+
+      state.value = { ...state.value, pending: true }
+      await flushPromises()
+      expect(status(sheet)).toBe('Saving…')
+
+      state.value = { ...state.value, pending: false }
+      await flushPromises()
+      expect(status(sheet)).toBe('Saved')
+    })
+
+    it('says a change waits for a connection', async () => {
+      const state = syncState({ pending: false, failed: false })
+      const sheet = open()
+      await changeSomething(sheet)
+      useSyncStatusStore().connection = 'offline'
+
+      state.value = { ...state.value, pending: true }
+      await flushPromises()
+
+      expect(status(sheet)).toBe('Saved here, will sync when online')
+    })
+
+    it('says a change could not be saved', async () => {
+      const state = syncState({ pending: false, failed: false })
+      const sheet = open()
+
+      state.value = { ...state.value, failed: true }
+      await flushPromises()
+
+      expect(status(sheet)).toBe('Couldn’t save')
     })
   })
 })

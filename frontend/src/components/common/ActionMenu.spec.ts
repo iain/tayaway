@@ -120,5 +120,27 @@ describe('ActionMenu', () => {
       await wrapper.get('[data-testid="delete-action"]').trigger('click')
       expect(onDelete).toHaveBeenCalledOnce()
     })
+
+    it('shows the key that does the same, beside the action', async () => {
+      const wrapper = mount(ActionMenu, {
+        props: {
+          label: 'Task options',
+          title: 'Milk',
+          actions: [
+            {
+              label: 'Delete task',
+              shortcut: '⌫',
+              testid: 'delete',
+              onPick: onDelete,
+            },
+          ],
+          triggerTestid: 'menu-trigger',
+        },
+      })
+
+      await wrapper.get('[data-testid="menu-trigger"]').trigger('click')
+
+      expect(wrapper.get('[data-testid="delete"] kbd').text()).toBe('⌫')
+    })
   })
 })

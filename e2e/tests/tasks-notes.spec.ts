@@ -97,4 +97,47 @@ test.describe('Task notes and the task sheet', () => {
     await page.goBack()
     await expect(sheet).toBeHidden()
   })
+
+  test('closing the sheet puts the keyboard back on its row, and keeps a filter set meanwhile', async ({ page }) => {
+    const listName = `Focus ${crypto.randomUUID()}`
+    const listId = await createTaskList(apiContext, workspaceId, listName)
+    await addTaskItem(apiContext, listId, 'Milk')
+
+    await setupAuthenticatedPage(page, sessionToken)
+    await page.goto(`/tasks?workspace=${workspaceId}`)
+    const card = page.getByTestId('task-list-card').filter({ hasText: listName })
+    const row = card.getByTestId('task-item-row').filter({ hasText: 'Milk' })
+    await expect(row).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
+
+    await row.getByTestId('task-item-open').click()
+    const sheet = page.getByTestId('task-sheet')
+    await expect(sheet).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(sheet).toBeHidden()
+    await expect(row.getByTestId('task-item-open')).toBeFocused()
+
+    await row.getByTestId('task-item-open').click()
+    await expect(sheet).toBeVisible()
+    await page.getByRole('button', { name: 'Assigned to me' }).click()
+    await expect(page).toHaveURL(/assigned=me/)
+    await sheet.getByRole('button', { name: 'Close' }).click()
+    await expect(sheet).toBeHidden()
+    await expect(page).toHaveURL(/assigned=me/)
+    await expect(page).not.toHaveURL(/[?&]task=/)
+  })
+
+  test('a link to a task that is gone says so, and leaves no empty panel', async ({ page }) => {
+    const listName = `Gone ${crypto.randomUUID()}`
+    const listId = await createTaskList(apiContext, workspaceId, listName)
+    await addTaskItem(apiContext, listId, 'Keep')
+    const goneId = await addTaskItem(apiContext, listId, 'Gone')
+    await apiContext.delete(`${API_BASE}/api/task-lists/${listId}/items/${goneId}`)
+
+    await setupAuthenticatedPage(page, sessionToken)
+    await page.goto(`/tasks?workspace=${workspaceId}&task=${goneId}`)
+
+    await expect(page.getByText('That task isn’t here any more.')).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
+    await expect(page).not.toHaveURL(/[?&]task=/)
+    await expect(page.getByTestId('task-sheet')).toHaveCount(0)
+  })
 })

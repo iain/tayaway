@@ -1,6 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ChevronLeftIcon, UserIcon, XMarkIcon } from '@heroicons/vue/20/solid'
+import {
+  ChevronDownIcon,
+  ChevronLeftIcon,
+  UserIcon,
+  XMarkIcon,
+} from '@heroicons/vue/20/solid'
 import IconButton from '@/components/common/IconButton.vue'
 import TextButton from '@/components/common/TextButton.vue'
 import TaskScheduleForm, { type DueChanges } from './TaskScheduleForm.vue'
@@ -10,6 +15,8 @@ import { useTaskItemsStore } from '@/stores'
 import { useTaskAlertsStore } from '@/stores/taskAlerts'
 import { useAuthStore } from '@/stores/auth'
 import { useNotificationsStore } from '@/stores/notifications'
+import { useSyncStatusStore } from '@/stores/syncStatus'
+import { useCommandQueueStore } from '@/stores/commandQueue'
 import { useUndoDelete } from '@/composables/useUndoDelete'
 import { useLocale } from '@/composables/useLocale'
 import { getMemberName } from '@/utils/member'
@@ -18,7 +25,9 @@ import { sameRule } from './taskRepeat'
 import { taskItemMeta } from './taskItemMeta'
 import type { PoolTaskItem } from '@/types/pool'
 
-export type TaskSheetSection = 'schedule' | 'assignee'
+// Where the sheet starts: a part of it, or the sheet itself, for paging
+// through tasks from the keyboard
+export type TaskSheetSection = 'sheet' | 'schedule' | 'assignee'
 
 // One place for everything about a task (doc/tasks/task-sheet-and-planned.md):
 // its title, note, schedule and assignee. A panel beside the lists on a wide
@@ -31,6 +40,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   close: []
+  // Ticked as on its row, so the list keeps track of what it ticked
+  toggle: [item: PoolTaskItem]
 }>()
 
 const NOTE_SAVE_DELAY_MS = 800
@@ -40,6 +51,7 @@ const taskItemsStore = useTaskItemsStore()
 const taskAlertsStore = useTaskAlertsStore()
 const authStore = useAuthStore()
 const notifications = useNotificationsStore()
+const syncStatus = useSyncStatusStore()
 const { undoableDelete } = useUndoDelete()
 const { locale } = useLocale()
 
@@ -58,11 +70,20 @@ const title = ref(item.value?.content ?? '')
 // What the title was last saved as here, or last synced as: the store may
 // not show a save yet when the field loses focus right after it
 let savedTitle = title.value
+// Typed in since the last save; until then the field follows the task
+let titleEdited = false
 const note = ref(item.value?.description ?? '')
-// Like savedTitle, for the note
+// Like savedTitle and titleEdited, for the note
 let savedNote = note.value
+let noteEdited = false
 const scheduleFields = ref<InstanceType<typeof TaskScheduleForm> | null>(null)
 const assigneeOpen = ref(props.section === 'assignee')
+const assigneeToggle = ref<HTMLButtonElement | null>(null)
+const assigneeList = ref<HTMLElement | null>(null)
+const titleRow = ref<HTMLElement | null>(null)
+// The title shows in the header once it has scrolled out of view
+const titleOutOfView = ref(false)
+let titleObserver: IntersectionObserver | undefined
 let deletingHere = false
 let noteTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -75,7 +96,7 @@ watch(
   (content) => {
     if (content !== undefined) {
       savedTitle = content
-      if (document.activeElement !== titleInput.value) {
+      if (!titleEdited) {
         title.value = content
       }
     }
@@ -85,23 +106,41 @@ watch(
   () => item.value?.description,
   (description) => {
     savedNote = description ?? ''
-    if (noteTimer === undefined && !noteFocused.value) {
+    if (!noteEdited) {
       note.value = description ?? ''
     }
   }
 )
 
-// Gone from under the sheet: deleted here, by a partner, or with its list
+// Gone from under the sheet: deleted here, by a partner, or with its list.
+// A delete made on this device says so in its own toast.
+const listIdOnOpen = item.value?.taskListId
 watch(item, (current) => {
   if (!current) {
-    if (!deletingHere) {
+    const deleter = syncStatus.objectState('taskItem', props.itemId).changedBy
+    if (deletingHere || deletedOnThisDevice()) {
+      // Its own toast says so
+    } else if (deleter && deleter !== authStore.currentUserId) {
+      notifications.showInfo(
+        `${getMemberName(deleter, pool)} deleted this task.`
+      )
+    } else {
       notifications.showInfo('This task was deleted.')
     }
     emit('close')
   }
 })
 
-const noteFocused = ref(false)
+// The delete of the task, or of its list, waits in the queue
+function deletedOnThisDevice(): boolean {
+  const paths = [
+    `/task-lists/${listIdOnOpen}/items/${props.itemId}`,
+    `/task-lists/${listIdOnOpen}`,
+  ]
+  return useCommandQueueStore().pendingList.some(
+    (command) => command.method === 'DELETE' && paths.includes(command.path)
+  )
+}
 
 const alertOffset = computed(
   () => taskAlertsStore.alertFor(props.itemId)?.trigger.offset ?? null
@@ -118,10 +157,40 @@ const assigneeName = computed(() => {
   }
 })
 
+// Saving happens as you go, so the sheet says where it stands: only once
+// something has changed here, not for a task merely opened
+const changedHere = ref(false)
+const status = computed(() => {
+  const state = syncStatus.objectState('taskItem', props.itemId)
+  if (state.failed) {
+    return 'Couldn’t save'
+  } else if (!changedHere.value) {
+    return ''
+  } else if (state.pending && syncStatus.connection === 'offline') {
+    return 'Saved here, will sync when online'
+  } else if (state.pending) {
+    return 'Saving…'
+  } else {
+    return 'Saved'
+  }
+})
+
 // Links in a note open from here: a text box can't make them clickable
-const noteLinks = computed(
-  () => note.value.match(/https?:\/\/[^\s<>"]+/g) ?? []
-)
+const noteLinks = computed(() => {
+  const found = note.value.match(/https?:\/\/[^\s<>"]+/g) ?? []
+  return [...new Set(found.map(withoutTrailingPunctuation))]
+})
+
+// A sentence's full stop or closing bracket isn't part of the link it ends,
+// but a bracket the link opened is
+function withoutTrailingPunctuation(link: string): string {
+  const trimmed = link.replace(/[.,;:!?]+$/, '')
+  if (trimmed.endsWith(')') && !trimmed.includes('(')) {
+    return withoutTrailingPunctuation(trimmed.slice(0, -1))
+  } else {
+    return trimmed
+  }
+}
 
 const meta = computed(() => {
   if (item.value) {
@@ -138,6 +207,7 @@ function listId(): string {
 async function update(
   changes: Parameters<typeof taskItemsStore.updateItem>[2]
 ): Promise<void> {
+  changedHere.value = true
   try {
     await taskItemsStore.updateItem(listId(), props.itemId, changes)
   } catch {
@@ -150,15 +220,17 @@ function saveTitle(): void {
   if (!item.value) {
     return
   }
-  if (content && content !== savedTitle.trim()) {
+  if (titleEdited && content && content !== savedTitle.trim()) {
     savedTitle = content
     void update({ content })
   } else {
     title.value = savedTitle
   }
+  titleEdited = false
 }
 
 function noteChanged(): void {
+  noteEdited = true
   clearTimeout(noteTimer)
   noteTimer = setTimeout(saveNote, NOTE_SAVE_DELAY_MS)
 }
@@ -166,19 +238,16 @@ function noteChanged(): void {
 function saveNote(): void {
   clearTimeout(noteTimer)
   noteTimer = undefined
-  if (item.value && note.value.trim() !== savedNote.trim()) {
+  if (item.value && noteEdited && note.value.trim() !== savedNote.trim()) {
     savedNote = note.value
     void update({ description: note.value })
   }
+  noteEdited = false
 }
 
-function leaveNote(): void {
-  noteFocused.value = false
-  saveNote()
-}
-
-function toggleDone(event: Event): void {
-  void update({ completed: (event.target as HTMLInputElement).checked })
+function toggleDone(): void {
+  changedHere.value = true
+  emit('toggle', item.value!)
 }
 
 async function saveSchedule(changes: DueChanges): Promise<void> {
@@ -188,23 +257,34 @@ async function saveSchedule(changes: DueChanges): Promise<void> {
   }
   // Only what changed, so a partner's change to the rest stays
   const itemChanges: Parameters<typeof taskItemsStore.updateItem>[2] = {}
-  if (
+  const dueChanged =
     changes.due !== current.due ||
     changes.showWithoutTime !== current.showWithoutTime
-  ) {
+  if (changes.due !== undefined && dueChanged) {
     itemChanges.due = changes.due
     itemChanges.showWithoutTime = changes.showWithoutTime
   }
   // Without a due date the repeat goes with it
-  if (changes.due !== null && repeatChanged(current, changes)) {
+  if (
+    changes.due !== null &&
+    changes.recurrenceRules !== undefined &&
+    repeatChanged(current, changes)
+  ) {
     itemChanges.recurrenceRules = changes.recurrenceRules
     itemChanges.repeatFrom = changes.repeatFrom
   }
+  if (changes.due === null && current.due !== null) {
+    offerUndoClear(current, alertOffset.value)
+  }
+  changedHere.value = true
   try {
     if (Object.keys(itemChanges).length > 0) {
       await taskItemsStore.updateItem(listId(), props.itemId, itemChanges)
     }
-    if (changes.alertOffset !== alertOffset.value) {
+    if (
+      changes.alertOffset !== undefined &&
+      changes.alertOffset !== alertOffset.value
+    ) {
       await taskAlertsStore.setAlert(
         taskList.value!.workspaceId,
         listId(),
@@ -215,6 +295,40 @@ async function saveSchedule(changes: DueChanges): Promise<void> {
   } catch {
     // error shown via store
   }
+}
+
+// Clearing takes the time, reminder and repeat with it, and a custom repeat
+// is work to set up again. The toast outlives the sheet, so the undo works
+// from what it captured rather than from the sheet.
+function offerUndoClear(before: PoolTaskItem, offset: string | null): void {
+  const workspaceId = taskList.value!.workspaceId
+  const taskListId = before.taskListId
+  const itemId = before.id
+  notifications.showInfo('Date cleared', {
+    actionLabel: 'Undo',
+    action: () => {
+      void taskItemsStore
+        .updateItem(taskListId, itemId, {
+          due: before.due,
+          showWithoutTime: before.showWithoutTime,
+          recurrenceRules: before.recurrenceRules,
+          repeatFrom: before.repeatFrom ?? undefined,
+        })
+        .then(() => {
+          if (offset) {
+            return taskAlertsStore.setAlert(
+              workspaceId,
+              taskListId,
+              itemId,
+              offset
+            )
+          }
+        })
+        .catch(() => {
+          // error shown via store
+        })
+    },
+  })
 }
 
 function repeatChanged(current: PoolTaskItem, changes: DueChanges): boolean {
@@ -230,9 +344,54 @@ function repeatChanged(current: PoolTaskItem, changes: DueChanges): boolean {
 }
 
 function pickAssignee(userId: string | null): void {
-  assigneeOpen.value = false
+  foldAssignees()
   if (userId !== item.value?.assigneeUserId) {
     void update({ assigneeUserId: userId })
+  }
+}
+
+async function toggleAssignees(): Promise<void> {
+  if (assigneeOpen.value) {
+    assigneeOpen.value = false
+  } else {
+    assigneeOpen.value = true
+    await nextTick()
+    focusChosenAssignee()
+  }
+}
+
+// The list opens on whoever has it, so Tab and Enter start from there
+function focusChosenAssignee(): void {
+  assigneeList.value
+    ?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')
+    ?.focus()
+}
+
+function foldAssignees(): void {
+  const hadFocus = assigneeList.value?.contains(document.activeElement)
+  assigneeOpen.value = false
+  if (hadFocus) {
+    assigneeToggle.value?.focus()
+  }
+}
+
+// Escape folds an open list first, then closes the sheet. On the window,
+// so it still works when the cursor isn't in the sheet (after a click on
+// empty space), but not when it's in another field on the page, which may
+// use Escape for itself.
+function onEscape(event: KeyboardEvent): void {
+  if (event.key !== 'Escape' || event.defaultPrevented) {
+    return
+  }
+  const target = event.target
+  const inSheet = target instanceof Node && sheet.value?.contains(target)
+  const nowhere = target === document.body || target === document
+  if (assigneeOpen.value && inSheet) {
+    event.preventDefault()
+    foldAssignees()
+  } else if (inSheet || nowhere) {
+    event.preventDefault()
+    emit('close')
   }
 }
 
@@ -241,26 +400,45 @@ function remove(): void {
   void undoableDelete({
     objectType: 'taskItem',
     objectId: props.itemId,
-    message: 'Item deleted',
+    message: 'Task deleted',
     apiPath: `/task-lists/${listId()}/items/${props.itemId}`,
   })
 }
 
 // Typing on a wide screen; on a phone, reading first, without the keyboard
 onMounted(async () => {
+  window.addEventListener('keydown', onEscape)
   await nextTick()
-  if (props.section === 'schedule') {
+  if (titleRow.value && typeof IntersectionObserver !== 'undefined') {
+    titleObserver = new IntersectionObserver(
+      ([entry]) => {
+        titleOutOfView.value = !entry!.isIntersecting
+      },
+      { root: sheet.value, rootMargin: '-56px 0px 0px 0px' }
+    )
+    titleObserver.observe(titleRow.value)
+  }
+  const wide = window.matchMedia?.('(min-width: 1024px)').matches
+  if (props.section === 'assignee') {
+    focusChosenAssignee()
+  } else if (props.section === 'schedule') {
     scheduleFields.value?.focus()
-  } else if (window.matchMedia?.('(min-width: 1024px)').matches) {
+  } else if (props.section !== 'sheet' && wide) {
     titleInput.value?.focus()
   } else {
     sheet.value?.focus()
   }
 })
 
-// Closing with a note half-typed still keeps it
+// Closing with a title or note half-typed still keeps it: a field taken
+// away with the cursor in it isn't left, in every browser
 onBeforeUnmount(() => {
-  if (noteTimer !== undefined) {
+  window.removeEventListener('keydown', onEscape)
+  titleObserver?.disconnect()
+  if (titleEdited) {
+    saveTitle()
+  }
+  if (noteEdited) {
     saveNote()
   }
 })
@@ -276,7 +454,6 @@ onBeforeUnmount(() => {
     tabindex="-1"
     data-testid="task-sheet"
     class="bg-surface lg:border-line-faint fixed inset-0 z-50 flex flex-col overflow-y-auto focus:outline-none lg:inset-y-auto lg:top-16 lg:right-0 lg:bottom-0 lg:left-auto lg:z-30 lg:w-[26rem] lg:border-l lg:shadow-xl"
-    @keydown.escape.stop="emit('close')"
   >
     <header
       class="border-line-faint bg-surface sticky top-0 flex min-h-14 items-center gap-2 border-b px-2 lg:px-4"
@@ -284,16 +461,31 @@ onBeforeUnmount(() => {
       <IconButton label="Close" class="lg:hidden" @click="emit('close')">
         <ChevronLeftIcon class="size-6" aria-hidden="true" />
       </IconButton>
-      <span class="text-ink-muted min-w-0 flex-1 truncate text-sm">{{
-        taskList?.name
-      }}</span>
+      <span class="text-ink-muted min-w-0 flex-1 truncate text-sm">
+        <template v-if="titleOutOfView">
+          <span class="text-ink font-medium">{{ item.content }}</span>
+          <span aria-hidden="true"> · </span>
+        </template>
+        {{ taskList?.name }}
+      </span>
+      <span
+        data-testid="task-sheet-status"
+        role="status"
+        class="shrink-0 text-sm"
+        :class="
+          status === 'Couldn’t save'
+            ? 'text-state-danger-ink'
+            : 'text-ink-muted'
+        "
+        >{{ status }}</span
+      >
       <IconButton label="Close" class="max-lg:hidden" @click="emit('close')">
         <XMarkIcon class="size-5" aria-hidden="true" />
       </IconButton>
     </header>
 
     <div class="flex-1 space-y-6 px-4 py-5">
-      <div class="flex items-center gap-3">
+      <div ref="titleRow" class="flex items-center gap-3">
         <label class="-m-1 shrink-0 cursor-pointer p-1">
           <input
             type="checkbox"
@@ -313,8 +505,9 @@ onBeforeUnmount(() => {
             type="text"
             data-testid="task-sheet-title"
             :maxlength="TEXT_LIMITS.shortText"
-            class="text-ink hover:outline-line focus:outline-focus -mx-1 w-full rounded px-1 text-lg font-semibold hover:outline-1 focus:outline-2"
+            class="text-ink hover:outline-line focus:outline-focus pointer-coarse:outline-line-faint -mx-1 w-full rounded px-1 text-lg font-semibold hover:outline-1 focus:outline-2 pointer-coarse:outline-1"
             :class="{ 'text-ink-muted line-through': item.completedAt }"
+            @input="titleEdited = true"
             @keydown.enter.prevent="saveTitle"
             @blur="saveTitle"
           />
@@ -334,8 +527,7 @@ onBeforeUnmount(() => {
           placeholder="Add a note"
           class="bg-surface-sunken text-ink outline-line placeholder:text-ink-placeholder focus:outline-focus mt-2 block [field-sizing:content] min-h-16 w-full resize-none rounded-md px-3 py-2 text-base outline-1 -outline-offset-1 focus:outline-2 focus:outline-offset-2"
           @input="noteChanged"
-          @focus="noteFocused = true"
-          @blur="leaveNote"
+          @blur="saveNote"
         />
         <ul v-if="noteLinks.length > 0" class="mt-2 space-y-1">
           <li v-for="link in noteLinks" :key="link">
@@ -343,7 +535,7 @@ onBeforeUnmount(() => {
               :href="link"
               target="_blank"
               rel="noopener noreferrer"
-              class="text-ink-secondary hover:text-ink block truncate text-sm underline underline-offset-2"
+              class="block truncate text-sm text-cyan-700 underline underline-offset-2 hover:text-cyan-800 dark:text-cyan-400 dark:hover:text-cyan-300"
               >{{ link }}</a
             >
           </li>
@@ -363,26 +555,33 @@ onBeforeUnmount(() => {
 
       <div>
         <h3 class="text-eyebrow text-ink-faint">Assigned to</h3>
-        <TaskAssigneeChooser
-          v-if="assigneeOpen"
-          class="mt-2"
-          :assignee-user-id="item.assigneeUserId"
-          @pick="pickAssignee"
-        />
         <button
-          v-else
+          ref="assigneeToggle"
           type="button"
           data-testid="task-sheet-assignee"
-          class="hover:bg-surface-sunken text-ink -mx-2 mt-1 flex min-h-[44px] w-[calc(100%+1rem)] items-center gap-2 rounded-md px-2 text-left text-base"
-          @click="assigneeOpen = true"
+          :aria-label="`Assigned to ${assigneeName}`"
+          :aria-expanded="assigneeOpen ? 'true' : 'false'"
+          class="hover:bg-surface-sunken text-ink focus-visible:outline-focus -mx-2 mt-1 flex min-h-[44px] w-[calc(100%+1rem)] items-center gap-2 rounded-md px-2 text-left text-base focus-visible:outline-2"
+          @click="toggleAssignees"
         >
           <UserIcon class="text-ink-muted size-5 shrink-0" aria-hidden="true" />
           <span
-            class="min-w-0 truncate"
+            class="min-w-0 flex-1 truncate"
             :class="{ 'text-ink-muted': !item.assigneeUserId }"
             >{{ assigneeName }}</span
           >
+          <ChevronDownIcon
+            class="text-ink-muted size-5 shrink-0 transition-transform"
+            :class="{ 'rotate-180': assigneeOpen }"
+            aria-hidden="true"
+          />
         </button>
+        <div v-if="assigneeOpen" ref="assigneeList" class="mt-1">
+          <TaskAssigneeChooser
+            :assignee-user-id="item.assigneeUserId"
+            @pick="pickAssignee"
+          />
+        </div>
       </div>
     </div>
 

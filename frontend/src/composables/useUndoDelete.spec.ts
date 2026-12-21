@@ -67,7 +67,7 @@ describe('useUndoDelete', () => {
     await undoableDelete({
       objectType: 'taskItem',
       objectId: 'item-1',
-      message: 'Item deleted',
+      message: 'Task deleted',
       apiPath: '/task-lists/list-1/items/item-1',
     })
 
@@ -85,7 +85,7 @@ describe('useUndoDelete', () => {
     await undoableDelete({
       objectType: 'taskItem',
       objectId: 'item-1',
-      message: 'Item deleted',
+      message: 'Task deleted',
       apiPath: '/task-lists/list-1/items/item-1',
     })
 
@@ -127,7 +127,7 @@ describe('useUndoDelete', () => {
     const deleting = undoableDelete({
       objectType: 'taskItem',
       objectId: 'item-1',
-      message: 'Item deleted',
+      message: 'Task deleted',
       apiPath: '/task-lists/list-1/items/item-1',
     })
     await vi.advanceTimersByTimeAsync(0)
@@ -146,13 +146,13 @@ describe('useUndoDelete', () => {
     await undoableDelete({
       objectType: 'taskItem',
       objectId: 'item-1',
-      message: 'Item deleted',
+      message: 'Task deleted',
       apiPath: '/task-lists/list-1/items/item-1',
     })
 
     const notifications = useNotificationsStore()
     expect(notifications.notifications).toHaveLength(1)
-    expect(notifications.notifications[0]!.message).toBe('Item deleted')
+    expect(notifications.notifications[0]!.message).toBe('Task deleted')
     expect(notifications.notifications[0]!.actionLabel).toBe('Undo')
   })
 
@@ -165,7 +165,7 @@ describe('useUndoDelete', () => {
     await undoableDelete({
       objectType: 'taskItem',
       objectId: 'item-1',
-      message: 'Item deleted',
+      message: 'Task deleted',
       apiPath: '/task-lists/list-1/items/item-1',
     })
 
@@ -181,7 +181,7 @@ describe('useUndoDelete', () => {
     await undoableDelete({
       objectType: 'taskItem',
       objectId: 'item-1',
-      message: 'Item deleted',
+      message: 'Task deleted',
       apiPath: '/task-lists/list-1/items/item-1',
     })
 
@@ -201,7 +201,7 @@ describe('useUndoDelete', () => {
     await undoableDelete({
       objectType: 'taskItem',
       objectId: 'item-1',
-      message: 'Item deleted',
+      message: 'Task deleted',
       apiPath: '/task-lists/list-1/items/item-1',
     })
 
@@ -227,7 +227,7 @@ describe('useUndoDelete', () => {
     await undoableDelete({
       objectType: 'taskItem',
       objectId: 'item-1',
-      message: 'Item deleted',
+      message: 'Task deleted',
       apiPath: '/task-lists/list-1/items/item-1',
     })
 
@@ -242,7 +242,7 @@ describe('useUndoDelete', () => {
     await undoableDelete({
       objectType: 'taskItem',
       objectId: 'item-1',
-      message: 'Item deleted',
+      message: 'Task deleted',
       apiPath: '/task-lists/list-1/items/item-1',
     })
 
@@ -265,7 +265,7 @@ describe('useUndoDelete', () => {
     await undoableDelete({
       objectType: 'taskItem',
       objectId: 'item-1',
-      message: 'Item deleted',
+      message: 'Task deleted',
       apiPath: '/task-lists/list-1/items/item-1',
     })
     const notifications = useNotificationsStore()

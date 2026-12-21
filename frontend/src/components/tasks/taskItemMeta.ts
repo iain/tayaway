@@ -13,11 +13,12 @@ export function taskItemMeta(
   pool: Pool,
   locale: string
 ): string[] {
-  const lines = [`Added by ${getMemberName(item.userId, pool)}`]
+  const adder = getMemberName(item.userId, pool)
+  const lines: string[] = []
   if (pool.isTemp(item.id)) {
-    lines.push('Added just now, not saved yet')
+    lines.push(`Added by ${adder} just now, not saved yet`)
   } else {
-    lines.push(`Added ${formatDateTime(item.createdAt, locale)}`)
+    lines.push(`Added by ${adder}, ${formatDateTime(item.createdAt, locale)}`)
   }
   // Differs from the server's copy only while the toggle isn't saved
   const server = pool.getServer('taskItem', item.id)

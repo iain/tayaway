@@ -1,5 +1,5 @@
 import { Scope } from '@/api/scope'
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import TaskItemRow from './TaskItemRow.vue'
@@ -81,18 +81,66 @@ describe('TaskItemRow', () => {
       ])
     })
 
-    it('opens it at the schedule or the assignee from what the row shows', async () => {
+    it('opens it from anywhere on its text and details, one target read as one', async () => {
       const wrapper = mountRow(
-        mkItem({ due: '2027-01-21T20:00:00', assigneeUserId: 'user-2' })
+        mkItem({ due: '2027-01-21T20:00:00', description: 'Oat' })
       )
 
-      await wrapper.get('[data-testid="task-item-due-button"]').trigger('click')
-      await wrapper.get('[data-testid="task-item-assignee"]').trigger('click')
+      await wrapper.get('[data-testid="task-item-due"]').trigger('click')
+      await wrapper.get('[data-testid="task-item-note"]').trigger('click')
 
-      expect(wrapper.emitted('open')!.map(([, section]) => section)).toEqual([
-        'schedule',
-        'assignee',
-      ])
+      expect(wrapper.emitted('open')).toHaveLength(2)
+      const target = wrapper.get('[data-testid="task-item-open"]')
+      expect(target.text()).toContain('Buy milk')
+      expect(target.text()).toContain('has a note')
+    })
+
+    it('marks the task whose sheet is open', () => {
+      const open = mount(TaskItemRow, { props: { item: mkItem(), open: true } })
+      const closed = mountRow()
+
+      expect(
+        open.get('[data-testid="task-item-open"]').attributes('aria-current')
+      ).toBe('true')
+      expect(
+        closed.get('[data-testid="task-item-open"]').attributes('aria-current')
+      ).toBeUndefined()
+    })
+
+    it('shows when a done task in the history was done, not when it was due', () => {
+      const wrapper = mount(TaskItemRow, {
+        props: {
+          item: mkItem({
+            due: '2027-01-21T20:00:00',
+            completedAt: '2026-12-20T10:00:00Z',
+          }),
+          inHistory: true,
+        },
+      })
+
+      expect(wrapper.find('[data-testid="task-item-due"]').exists()).toBe(false)
+      expect(wrapper.get('[data-testid="task-item-done"]').text()).toBe(
+        'Done Dec 20'
+      )
+    })
+
+    it('gives the year of a task done in another year', () => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(new Date('2026-12-21T12:00:00Z'))
+      try {
+        const wrapper = mount(TaskItemRow, {
+          props: {
+            item: mkItem({ completedAt: '2025-12-20T10:00:00Z' }),
+            inHistory: true,
+          },
+        })
+
+        expect(wrapper.get('[data-testid="task-item-done"]').text()).toBe(
+          'Done Dec 20, 2025'
+        )
+      } finally {
+        vi.useRealTimers()
+      }
     })
 
     it('says the task has a note, and only when it has one', () => {
@@ -110,10 +158,12 @@ describe('TaskItemRow', () => {
   })
 
   describe('item menu', () => {
-    it('emits delete when Delete item is picked from the menu', async () => {
+    it('emits delete when Delete task is picked from the menu', async () => {
       const wrapper = mountRow()
       await wrapper.get('[data-testid="item-menu-button"]').trigger('click')
-      await wrapper.get('[data-testid="delete-item-button"]').trigger('click')
+      const deleteButton = wrapper.get('[data-testid="delete-item-button"]')
+      expect(deleteButton.text()).toContain('Delete task')
+      await deleteButton.trigger('click')
 
       expect(wrapper.emitted('delete')).toBeTruthy()
       expect(wrapper.emitted('delete')![0]).toEqual([
@@ -132,8 +182,7 @@ describe('TaskItemRow', () => {
       await wrapper.get('[data-testid="item-menu-button"]').trigger('click')
 
       const meta = wrapper.get('[data-testid="action-menu-meta"]').text()
-      expect(meta).toContain('Added by Alice')
-      expect(meta).toMatch(/Added .*Jul/)
+      expect(meta).toMatch(/Added by Alice, .*Jul/)
       expect(meta).not.toContain('Completed')
     })
 
@@ -145,7 +194,7 @@ describe('TaskItemRow', () => {
       await wrapper.get('[data-testid="item-menu-button"]').trigger('click')
 
       const meta = wrapper.get('[data-testid="action-menu-meta"]').text()
-      expect(meta).toContain('Added just now, not saved yet')
+      expect(meta).toContain('Added by Unknown just now, not saved yet')
       expect(meta).not.toMatch(/Jul/)
     })
 
@@ -199,8 +248,8 @@ describe('TaskItemRow', () => {
       const wrapper = mountRow(mkItem({ due: '2027-01-21T20:00:00' }))
 
       const tooltip = wrapper
-        .get('[data-testid="task-item-due-button"]')
-        .attributes('title')
+        .get('[data-testid="task-item-due"]')
+        .element.parentElement!.getAttribute('title')
       expect(tooltip).toMatch(
         /^20:00 .+ \(Europe\/Amsterdam\) · 14:00 your time$/
       )

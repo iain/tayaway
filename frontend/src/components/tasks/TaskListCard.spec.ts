@@ -36,7 +36,7 @@ describe('TaskListCard', () => {
       attachTo: document.body,
     })
 
-    const addInput = wrapper.get('input[placeholder="Add an item..."]')
+    const addInput = wrapper.get('input[placeholder="Add a task…"]')
     await addInput.setValue('Milk')
     await addInput.trigger('keyup.enter')
     ;(addInput.element as HTMLInputElement).blur()
@@ -63,17 +63,19 @@ describe('TaskListCard', () => {
     // The task sheet lives outside the card
     const sheetNote = document.createElement('textarea')
     document.body.append(sheetNote)
+    try {
+      const addInput = wrapper.get('input[placeholder="Add a task…"]')
+      await addInput.setValue('Milk')
+      await addInput.trigger('keyup.enter')
+      sheetNote.focus()
 
-    const addInput = wrapper.get('input[placeholder="Add an item..."]')
-    await addInput.setValue('Milk')
-    await addInput.trigger('keyup.enter')
-    sheetNote.focus()
+      settleAdd({ itemId: crypto.randomUUID(), queued: true })
+      await flushPromises()
 
-    settleAdd({ itemId: crypto.randomUUID(), queued: true })
-    await flushPromises()
-
-    expect(document.activeElement).toBe(sheetNote)
-    sheetNote.remove()
+      expect(document.activeElement).toBe(sheetNote)
+    } finally {
+      sheetNote.remove()
+    }
   })
 
   describe('assignee', () => {
@@ -180,7 +182,7 @@ describe('TaskListCard', () => {
         props: { taskList, assignedToMe: true },
       })
 
-      const addInput = wrapper.get('input[placeholder="Add an item..."]')
+      const addInput = wrapper.get('input[placeholder="Add a task…"]')
       await addInput.setValue('Milk')
       await addInput.trigger('keyup.enter')
 

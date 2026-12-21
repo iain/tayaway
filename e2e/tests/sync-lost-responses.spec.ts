@@ -149,8 +149,8 @@ test.describe('[SYNC-G-102] lost responses', () => {
       await expect(card).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
 
       const network = await loseFirstResponse(page)
-      await card.getByPlaceholder('Add an item...').fill('Bread')
-      await card.getByPlaceholder('Add an item...').press('Enter')
+      await card.getByPlaceholder('Add a task…').fill('Bread')
+      await card.getByPlaceholder('Add a task…').press('Enter')
       await expect(page.getByTestId('pending-changes-pill')).toBeVisible({
         timeout: 10_000,
       })
@@ -197,8 +197,8 @@ test.describe('[SYNC-G-102] lost responses', () => {
       await expect(card).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
 
       const network = await loseFirstResponse(page)
-      await card.getByPlaceholder('Add an item...').fill('Eggs')
-      await card.getByPlaceholder('Add an item...').press('Enter')
+      await card.getByPlaceholder('Add a task…').fill('Eggs')
+      await card.getByPlaceholder('Add a task…').press('Enter')
       await expect(page.getByTestId('pending-changes-pill')).toBeVisible({
         timeout: 10_000,
       })
