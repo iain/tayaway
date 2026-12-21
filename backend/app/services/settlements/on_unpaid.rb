@@ -24,7 +24,7 @@ module Settlements
               actor_name: actor.name || actor.email.to_s,
               amount: amount,
               actor_role: actor_role,
-              settle_up_url: APP_CONFIG.frontend_url.path("/workspaces/#{workspace_id}/settle-up")
+              settle_up_url: APP_CONFIG.frontend_url.path("/settle-up", workspace: workspace_id)
             }
           )
         end

@@ -32,7 +32,7 @@ RSpec.describe Settlements::OnPaid do
       )
 
       row = DB[:notifications].where(user_id: counterparty[:id], kind: "payment_status_changed").first
-      expect(row[:data]["href"]).to end_with("/workspaces/#{workspace[:id]}/settle-up")
+      expect(row[:data]["href"]).to end_with("/settle-up?workspace=#{workspace[:id]}")
     end
 
     it "doesn't notify the actor" do
