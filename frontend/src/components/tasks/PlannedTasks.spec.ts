@@ -1,0 +1,132 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import PlannedTasks from './PlannedTasks.vue'
+import { useObjectPoolStore } from '@/stores/objectPool'
+import { useTaskItemsStore } from '@/stores'
+import { useAuthStore } from '@/stores/auth'
+import { useWorkspaceStore } from '@/stores/workspace'
+import {
+  makeTaskItem,
+  makeTaskList,
+  makeWorkspace,
+  seedPool,
+} from '@/test/factories'
+import type { PoolTaskItem } from '@/types/pool'
+
+// Tuesday 12 January 2027, 12:00 in Amsterdam
+const NOW = new Date('2027-01-12T11:00:00.000Z')
+
+describe('PlannedTasks', () => {
+  let wrapper: VueWrapper | undefined
+  const workspace = makeWorkspace({ timezone: 'Europe/Amsterdam' })
+  const shop = makeTaskList({
+    id: 'shop',
+    workspaceId: workspace.id,
+    name: 'Shop',
+  })
+  const elsewhere = makeTaskList({
+    id: 'elsewhere',
+    workspaceId: 'other-ws',
+    name: 'Elsewhere',
+  })
+
+  beforeEach(() => {
+    vi.useFakeTimers({ now: NOW, shouldAdvanceTime: true })
+    setActivePinia(createPinia())
+    useWorkspaceStore().currentWorkspaceId = workspace.id
+    useAuthStore().user = {
+      id: 'me',
+      email: 'me@example.com',
+      name: 'Me',
+      phoneNumber: null,
+      birthday: null,
+      locationName: null,
+      latitude: null,
+      longitude: null,
+      iban: null,
+      ibanHolderName: null,
+      timezone: null,
+    }
+  })
+
+  afterEach(() => {
+    wrapper?.unmount()
+    vi.useRealTimers()
+  })
+
+  function task(overrides: Partial<PoolTaskItem>): PoolTaskItem {
+    return makeTaskItem({
+      id: crypto.randomUUID(),
+      taskListId: shop.id,
+      due: '2027-01-13T00:00:00',
+      showWithoutTime: true,
+      ...overrides,
+    })
+  }
+
+  function render(items: PoolTaskItem[], assignedToMe = false) {
+    seedPool(useObjectPoolStore(), workspace, shop, elsewhere, ...items)
+    wrapper = mount(PlannedTasks, { props: { assignedToMe } })
+    return wrapper
+  }
+
+  function headings(view: VueWrapper) {
+    return view.findAll('[data-testid="planned-group"] h2').map((h) => h.text())
+  }
+
+  it('shows the workspace’s dated tasks by when they’re due, each with its list', () => {
+    const view = render([
+      task({ content: 'Rent', due: '2027-01-11T00:00:00' }),
+      task({ content: 'Milk' }),
+      task({ content: 'Undated', due: null }),
+      task({ content: 'Not ours', taskListId: elsewhere.id }),
+    ])
+
+    expect(headings(view)).toEqual(['Overdue', 'Tomorrow'])
+    const rows = view.findAll('[data-testid="task-item-row"]')
+    expect(
+      rows.map((row) => row.get('[data-testid="task-item-content"]').text())
+    ).toEqual(['Rent', 'Milk'])
+    expect(rows[1]!.get('[data-testid="task-item-list"]').text()).toBe('Shop')
+  })
+
+  it('says when nothing is planned', () => {
+    const view = render([task({ due: null })])
+
+    expect(view.text()).toContain(
+      'Nothing planned. Tasks with a due date show up here.'
+    )
+  })
+
+  it('shows only your tasks with the filter on, and says when there are none', () => {
+    const view = render(
+      [task({ content: 'Theirs', assigneeUserId: 'them' })],
+      true
+    )
+
+    expect(view.text()).toContain('Nothing planned for you.')
+    expect(view.text()).not.toContain('Theirs')
+  })
+
+  it('keeps a task ticked off in place for a moment, then lets it go', async () => {
+    const milk = task({ content: 'Milk' })
+    const update = vi
+      .spyOn(useTaskItemsStore(), 'updateItem')
+      .mockImplementation(async () => {
+        useObjectPoolStore().addPending('taskItem', milk.id, {
+          completedAt: new Date().toISOString(),
+        })
+      })
+    const view = render([milk])
+
+    await view.get('input[type="checkbox"]').setValue(true)
+    await flushPromises()
+    expect(update).toHaveBeenCalledWith(shop.id, milk.id, { completed: true })
+    expect(view.text()).toContain('Milk')
+
+    await vi.advanceTimersByTimeAsync(1000)
+
+    expect(view.text()).not.toContain('Milk')
+  })
+})

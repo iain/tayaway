@@ -30,6 +30,9 @@ import AppButton from '@/components/common/AppButton.vue'
 import AlertBox from '@/components/common/AlertBox.vue'
 import TaskListCard from '@/components/tasks/TaskListCard.vue'
 import TaskSheet from '@/components/tasks/TaskSheet.vue'
+import PlannedTasks from '@/components/tasks/PlannedTasks.vue'
+import { plannedGroups } from '@/components/tasks/plannedGroups'
+import { deviceTimezone } from '@/utils/timezone'
 import type { TaskSheetSection } from '@/components/tasks/TaskSheet.vue'
 import { groupTaskItems } from '@/components/tasks/groupTaskItems'
 import { sortTaskLists } from '@/components/tasks/sortTaskLists'
@@ -61,6 +64,25 @@ function toggleAssignedToMe(): void {
   // Going Back from the sheet now would take the filter back too
   openedHere.value = false
   void router.replace({ query })
+}
+
+// Lists or Planned: in the URL, so a reload keeps it; Tasks opens on Lists
+const planned = computed(() => route.query.view === 'planned')
+const VIEWS = [
+  { key: 'lists', label: 'Lists' },
+  { key: 'planned', label: 'Planned' },
+] as const
+
+async function showView(view: 'lists' | 'planned'): Promise<void> {
+  const query = { ...route.query }
+  if (view === 'planned') {
+    query.view = 'planned'
+  } else {
+    delete query.view
+  }
+  // Going Back from the sheet now would take the view back too
+  openedHere.value = false
+  await router.replace({ query })
 }
 
 // The open task is in the URL too, so a link or a reload opens it again
@@ -134,9 +156,14 @@ watch(currentWorkspaceId, (now, before) => {
   }
 })
 
-// Through its list, as Space on its row, so the list keeps count of it
-function toggleOpenTask(item: PoolTaskItem): void {
-  cardRefs.value[item.taskListId]?.toggleItem(item)
+// Through the view it's in, as Space on its row, so a list keeps count of
+// it and a ticked task stays in place for a beat
+function toggleTask(item: PoolTaskItem): void {
+  if (planned.value) {
+    plannedView.value?.toggleItem(item)
+  } else {
+    cardRefs.value[item.taskListId]?.toggleItem(item)
+  }
 }
 
 async function closeTask(): Promise<void> {
@@ -203,12 +230,14 @@ function deleteOpenTask(item: PoolTaskItem): void {
 async function showInList(): Promise<void> {
   const item = openItem.value
   if (!item) return
+  const query = { ...route.query }
+  delete query.view
   if (!isShown(item)) {
-    const query = { ...route.query }
     delete query.assigned
-    openedHere.value = false
-    await router.replace({ query })
   }
+  openedHere.value = false
+  await router.replace({ query })
+  await nextTick()
   cardRefs.value[item.taskListId]?.reveal(item)
   const wide = window.matchMedia('(min-width: 1024px)').matches
   if (wide) {
@@ -286,6 +315,7 @@ interface TaskListCardExposed {
   reveal(item: PoolTaskItem): void
 }
 const cardRefs = ref<Record<string, TaskListCardExposed>>({})
+const plannedView = ref<InstanceType<typeof PlannedTasks> | null>(null)
 
 function setCardRef(id: string, el: unknown): void {
   if (el) {
@@ -313,6 +343,26 @@ function isShown(item: PoolTaskItem): boolean {
 }
 
 const allItems = computed(() => {
+  if (planned.value) {
+    return plannedItems.value
+  } else {
+    return listItems.value
+  }
+})
+
+// Planned's order, as it shows it
+const plannedItems = computed(() => {
+  const listIds = new Set(taskListsLocal.value.map((list) => list.id))
+  const items = pool
+    .getAll('taskItem')
+    .filter((item) => listIds.has(item.taskListId) && isShown(item))
+  const timeZone = workspaceStore.currentWorkspace?.timezone ?? deviceTimezone()
+  return plannedGroups(items, timeZone, now.value).flatMap(
+    (group) => group.items
+  )
+})
+
+const listItems = computed(() => {
   const byList = new Map<string, PoolTaskItem[]>()
   for (const item of pool.getAll('taskItem')) {
     if (isShown(item)) {
@@ -436,7 +486,7 @@ async function handleListKey(e: KeyboardEvent): Promise<void> {
     e.preventDefault()
     const item = items.find((i) => i.id === highlightedItemId.value)
     if (!item) return
-    cardRefs.value[item.taskListId]?.toggleItem(item)
+    toggleTask(item)
   } else if (e.key === 'Backspace') {
     if (highlightedItemId.value === null) return
     e.preventDefault()
@@ -458,6 +508,11 @@ async function handleListKey(e: KeyboardEvent): Promise<void> {
     }
   } else if (e.key === 'i') {
     e.preventDefault()
+    // People add in their lists
+    if (planned.value) {
+      await showView('lists')
+      await nextTick()
+    }
     if (highlightedItemId.value !== null) {
       const item = items.find((i) => i.id === highlightedItemId.value)
       if (item) {
@@ -489,6 +544,10 @@ async function handleListDragEnd(event: SortableEvent) {
 }
 
 async function openNewListInput(): Promise<void> {
+  // A new list is a list: it shows among them
+  if (planned.value) {
+    await showView('lists')
+  }
   formError.value = null
   newListName.value = ''
   showNewListInput.value = true
@@ -553,7 +612,31 @@ const collectionReady = useCollectionReady('taskList')
       </AppButton>
     </PageHeader>
 
-    <div v-if="taskListsLocal.length > 0" class="mb-4">
+    <div
+      v-if="taskListsLocal.length > 0"
+      class="mb-4 flex flex-wrap items-center gap-3"
+    >
+      <div
+        role="group"
+        aria-label="View"
+        class="bg-surface-sunken outline-line flex rounded-full p-1 outline-1 -outline-offset-1"
+      >
+        <button
+          v-for="view in VIEWS"
+          :key="view.key"
+          type="button"
+          :aria-pressed="planned === (view.key === 'planned')"
+          class="focus-visible:outline-focus min-h-9 cursor-pointer rounded-full px-3 text-sm font-medium focus-visible:outline-2"
+          :class="
+            planned === (view.key === 'planned')
+              ? 'bg-surface text-ink outline-line shadow-sm outline-1 -outline-offset-1'
+              : 'text-ink-muted hover:text-ink'
+          "
+          @click="showView(view.key)"
+        >
+          {{ view.label }}
+        </button>
+      </div>
       <button
         type="button"
         :aria-pressed="assignedToMe"
@@ -631,6 +714,17 @@ const collectionReady = useCollectionReady('taskList')
          DOM order stays reading/tab order, and collapsing one card never
          reflows items across columns. items-start lets each card size to
          its own content instead of stretching to its row partner. -->
+    <PlannedTasks
+      v-else-if="taskListsLocal.length > 0 && planned"
+      ref="plannedView"
+      :assigned-to-me="assignedToMe"
+      :highlighted-item-id="highlightedItemId"
+      :open-item-id="openTaskId"
+      @highlight="highlightUnderPointer"
+      @unhighlight="pointerLeft"
+      @open="openTask"
+    />
+
     <VueDraggable
       v-else-if="taskListsLocal.length > 0"
       v-model="taskListsLocal"
@@ -661,7 +755,7 @@ const collectionReady = useCollectionReady('taskList')
       :item-id="openTaskId"
       :section="openTaskSection"
       @close="closeTask"
-      @toggle="toggleOpenTask"
+      @toggle="toggleTask"
       @show-in-list="showInList"
       @delete="deleteOpenTask"
     />

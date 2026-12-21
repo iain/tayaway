@@ -320,4 +320,36 @@ describe('TaskItemRow', () => {
       ).toBe(false)
     })
   })
+
+  describe('in Planned', () => {
+    function mountPlanned(
+      item: PoolTaskItem,
+      planned: { dueText: string | null; listName: string }
+    ) {
+      return mount(TaskItemRow, { props: { item, planned } })
+    }
+
+    it('names its list, says only what its group doesn’t, and can’t be dragged', () => {
+      const wrapper = mountPlanned(
+        mkItem({ due: '2027-01-13T09:30:00', showWithoutTime: false }),
+        { dueText: '09:30', listName: 'Shop' }
+      )
+
+      expect(wrapper.get('[data-testid="task-item-list"]').text()).toBe('Shop')
+      expect(wrapper.get('[data-testid="task-item-due"]').text()).toBe('09:30')
+      expect(
+        wrapper.find('[data-testid="task-item-drag-handle"]').exists()
+      ).toBe(false)
+    })
+
+    it('leaves the date out when its group says it all', () => {
+      const wrapper = mountPlanned(
+        mkItem({ due: '2027-01-13T00:00:00', showWithoutTime: true }),
+        { dueText: null, listName: 'Shop' }
+      )
+
+      expect(wrapper.find('[data-testid="task-item-due"]').exists()).toBe(false)
+      expect(wrapper.get('[data-testid="task-item-list"]').text()).toBe('Shop')
+    })
+  })
 })

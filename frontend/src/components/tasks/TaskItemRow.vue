@@ -5,6 +5,7 @@ import {
   BellIcon,
   CalendarIcon,
   DocumentTextIcon,
+  QueueListIcon,
   UserIcon,
 } from '@heroicons/vue/16/solid'
 import { repeatSummary } from './taskRepeat'
@@ -27,6 +28,9 @@ const props = defineProps<{
   inHistory?: boolean
   /** Its task sheet is open */
   open?: boolean
+  /** In Planned: the date is the order, the group says the day, and the
+   * row says its list */
+  planned?: { dueText: string | null; listName: string }
 }>()
 
 const emit = defineEmits<{
@@ -51,8 +55,14 @@ const due = computed(() => {
     const timeZone =
       workspaceStore.currentWorkspace?.timezone ?? deviceTimezone()
     const viewerZone = authStore.user?.timezone ?? deviceTimezone()
+    const label = dueLabel(task, timeZone, now.value, locale.value)
+    let text: string | null = label.text
+    if (props.planned) {
+      text = props.planned.dueText
+    }
     return {
-      ...dueLabel(task, timeZone, now.value, locale.value),
+      text,
+      overdue: label.overdue,
       tooltip: dueTooltip(task, timeZone, viewerZone, locale.value),
     }
   } else {
@@ -125,7 +135,7 @@ const alertOffset = computed(
     <!-- The handle and checkbox each sit in a box the height of a
          one-line row, so they line up with the text's first line, and the
          details of a task go below it without moving it -->
-    <span v-if="!inHistory" :class="besideFirstLine">
+    <span v-if="!inHistory && !planned" :class="besideFirstLine">
       <span
         class="item-drag-handle text-ink-muted hover:text-ink -m-1 shrink-0 cursor-grab touch-none p-1"
         data-testid="task-item-drag-handle"
@@ -180,9 +190,19 @@ const alertOffset = computed(
         >{{ item.content }}</span
       >
       <span
-        v-if="doneOn || due || assignee || hasNote"
+        v-if="doneOn || due || assignee || hasNote || planned"
         class="mt-0.5 flex max-w-full min-w-0 items-center gap-3 text-xs"
       >
+        <span
+          v-if="planned"
+          class="text-ink-muted flex min-w-[5ch] items-center gap-1"
+        >
+          <QueueListIcon class="size-3.5 shrink-0" aria-hidden="true" />
+          <span class="sr-only">, in</span>
+          <span data-testid="task-item-list" class="truncate">{{
+            planned.listName
+          }}</span>
+        </span>
         <span
           v-if="doneOn"
           data-testid="task-item-done"
@@ -197,15 +217,17 @@ const alertOffset = computed(
             due.overdue ? 'text-state-danger-ink font-medium' : 'text-ink-muted'
           "
         >
-          <CalendarIcon class="size-3.5" aria-hidden="true" />
-          <span class="sr-only">{{
-            due.overdue ? ', overdue, due' : ', due'
-          }}</span>
-          <span
-            data-testid="task-item-due"
-            :data-overdue="due.overdue ? 'true' : undefined"
-            >{{ due.text }}</span
-          >
+          <template v-if="due.text">
+            <CalendarIcon class="size-3.5" aria-hidden="true" />
+            <span class="sr-only">{{
+              due.overdue ? ', overdue, due' : ', due'
+            }}</span>
+            <span
+              data-testid="task-item-due"
+              :data-overdue="due.overdue ? 'true' : undefined"
+              >{{ due.text }}</span
+            >
+          </template>
           <span
             v-if="alertOffset"
             data-testid="task-item-alert"
