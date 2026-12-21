@@ -15,13 +15,28 @@ import { WORKSPACE_AREAS, type WorkspaceArea } from '@/utils/workspaceAreas'
 // same bar as managing members.
 const ADMIN_ROLES = ['admin', 'owner']
 
-// Exported so other modules (poolPersistence cold-start, websocket
-// reconnect URL) can read the same key without hardcoding the string.
+// Exported so tests can use the same key without hardcoding the string.
 export const WORKSPACE_ID_STORAGE_KEY = 'current_workspace_id'
 const STORAGE_KEY = WORKSPACE_ID_STORAGE_KEY
+const LINKED_KEY = 'linked_workspace_id'
 
 export const useWorkspaceStore = defineStore('workspace', () => {
   const currentWorkspaceId = ref<string | null>(null)
+
+  // From a link opened before start-up chose a workspace; start-up takes it
+  // if the user belongs to it. In sessionStorage, so it's this tab's alone and
+  // a reload before the server has answered doesn't lose it.
+  const linkedWorkspaceId = ref(sessionStorage.getItem(LINKED_KEY))
+
+  function rememberLink(id: string): void {
+    linkedWorkspaceId.value = id
+    sessionStorage.setItem(LINKED_KEY, id)
+  }
+
+  function forgetLink(): void {
+    linkedWorkspaceId.value = null
+    sessionStorage.removeItem(LINKED_KEY)
+  }
 
   const pool = useObjectPoolStore()
 
@@ -33,6 +48,30 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   const allWorkspaces = computed<PoolWorkspace[]>(() => {
     return pool.getAll('workspace')
   })
+
+  // Workspaces the server took away: a row can outlive that until the
+  // personal sync removes it
+  const lostWorkspaceIds = ref<ReadonlySet<string>>(new Set())
+
+  // Says whether it's news: a loss can be reported more than once
+  function markLost(id: string): boolean {
+    const isNews = !lostWorkspaceIds.value.has(id)
+    lostWorkspaceIds.value = new Set([...lostWorkspaceIds.value, id])
+    return isNews
+  }
+
+  function markRegained(id: string): void {
+    const rest = new Set(lostWorkspaceIds.value)
+    rest.delete(id)
+    lostWorkspaceIds.value = rest
+  }
+
+  function isYours(id: string): boolean {
+    return (
+      allWorkspaces.value.some((w) => w.id === id) &&
+      !lostWorkspaceIds.value.has(id)
+    )
+  }
 
   const otherWorkspaces = computed<PoolWorkspace[]>(() => {
     return allWorkspaces.value.filter((w) => w.id !== currentWorkspaceId.value)
@@ -57,26 +96,58 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     return allWorkspaces.value.filter((w) => adminIds.has(w.id))
   })
 
+  let serverHasAnswered = false
+
+  // The server's answer to which workspaces we belong to, on every connect.
+  // This tab's own selection goes before the stored one, which another tab
+  // may have changed.
   function initialize(workspaceIds: string[]): void {
-    const stored = localStorage.getItem(STORAGE_KEY)
-    if (stored && workspaceIds.includes(stored)) {
-      currentWorkspaceId.value = stored
-    } else if (workspaceIds.length > 0) {
-      currentWorkspaceId.value = workspaceIds[0]!
-      localStorage.setItem(STORAGE_KEY, workspaceIds[0]!)
-    } else {
-      currentWorkspaceId.value = null
+    const previous = currentWorkspaceId.value
+    const preferred = [
+      linkedWorkspaceId.value,
+      previous,
+      localStorage.getItem(STORAGE_KEY),
+    ]
+    const chosen =
+      preferred.find((id) => id !== null && workspaceIds.includes(id)) ??
+      workspaceIds[0] ??
+      null
+
+    forgetLink()
+    serverHasAnswered = true
+    workspaceIds.forEach(markRegained)
+    currentWorkspaceId.value = chosen
+    if (chosen === null) {
       localStorage.removeItem(STORAGE_KEY)
+    } else {
+      localStorage.setItem(STORAGE_KEY, chosen)
+    }
+
+    if (previous !== null && previous !== chosen) {
+      pool.clearScope(Scope.workspace(previous))
+      if (chosen !== null) void hydrateCachedWorkspace(chosen)
     }
   }
 
-  // Cold start, before the server has said which workspaces we belong to:
-  // only reselect what the user last chose. Anything else waits for the
-  // socket's `initialize` so a cache-based guess never overwrites the choice.
+  // The workspace to show from the cache: a link's, once the cache is seen
+  // to hold it, and otherwise the last one used
+  function workspaceToRestore(): string | null {
+    const linked = linkedWorkspaceId.value
+    if (linked !== null && pool.get('workspace', linked)) {
+      return linked
+    } else {
+      return localStorage.getItem(STORAGE_KEY)
+    }
+  }
+
+  // Cold start, before the server has said which workspaces we belong to.
+  // The stored choice stays as it is, and a link stays pending, so the
+  // server's list can still overrule a cache that's out of date.
   function restoreFromCache(): void {
-    const stored = localStorage.getItem(STORAGE_KEY)
-    if (stored && pool.get('workspace', stored)) {
-      currentWorkspaceId.value = stored
+    const id = workspaceToRestore()
+    const undecided = currentWorkspaceId.value === null
+    if (undecided && id !== null && pool.get('workspace', id)) {
+      currentWorkspaceId.value = id
     }
   }
 
@@ -89,6 +160,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   // steps themselves.
   async function switchWorkspace(id: string): Promise<void> {
     const previousId = currentWorkspaceId.value
+    forgetLink()
     currentWorkspaceId.value = id
     localStorage.setItem(STORAGE_KEY, id)
     if (previousId && previousId !== id) {
@@ -103,15 +175,12 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   // A link into one workspace, such as a task reminder's, opened while
   // another may be showing. Only a workspace the user belongs to; before
-  // startup has chosen one, the choice is left where startup looks, and
-  // startup keeps it only if they belong to it.
+  // startup has chosen one, it's left for startup, which takes it only if
+  // they belong to it and otherwise keeps their last choice.
   async function openFromLink(id: string): Promise<void> {
     if (currentWorkspaceId.value === null) {
-      localStorage.setItem(STORAGE_KEY, id)
-    } else if (
-      id !== currentWorkspaceId.value &&
-      allWorkspaces.value.some((workspace) => workspace.id === id)
-    ) {
+      rememberLink(id)
+    } else if (id !== currentWorkspaceId.value && isYours(id)) {
       await switchWorkspace(id)
     }
   }
@@ -168,13 +237,26 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         return
       }
       if (!all.some((w) => w.id === wsId)) {
-        switchWorkspace(all[0]!.id).catch((e) => {
+        const next = all.find((w) => isYours(w.id)) ?? all[0]!
+        switchWorkspace(next.id).catch((e) => {
           console.error('Auto-switch after workspace removal failed', e)
         })
       }
     },
     { flush: 'sync', immediate: true }
   )
+
+  // Someone in no workspace who gets one, by an invite or by creating it,
+  // goes there. One they're creating only counts once the server has it. Not
+  // flushed in sync: a message can take several away, one after the other.
+  watch(allWorkspaces, (all) => {
+    const first = all.find((w) => isYours(w.id) && !pool.isTemp(w.id))
+    if (serverHasAnswered && currentWorkspaceId.value === null && first) {
+      switchWorkspace(first.id).catch((e) => {
+        console.error('Opening the first workspace failed', e)
+      })
+    }
+  })
 
   const { loading, error, create, update } = useMutation()
 
@@ -240,6 +322,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   function $reset(): void {
     currentWorkspaceId.value = null
+    lostWorkspaceIds.value = new Set()
+    forgetLink()
+    serverHasAnswered = false
     localStorage.removeItem(STORAGE_KEY)
     loading.value = false
     error.value = null
@@ -247,6 +332,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   return {
     currentWorkspaceId,
+    linkedWorkspaceId,
     currentWorkspace,
     allWorkspaces,
     otherWorkspaces,
@@ -254,9 +340,13 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     loading,
     error,
     initialize,
+    workspaceToRestore,
     restoreFromCache,
     switchWorkspace,
     openFromLink,
+    isYours,
+    markLost,
+    markRegained,
     createWorkspace,
     updateWorkspace,
     $reset,

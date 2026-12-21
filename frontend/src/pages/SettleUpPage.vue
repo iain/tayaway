@@ -27,6 +27,8 @@ import { useLocale } from '@/composables/useLocale'
 import LedgerAmount from '@/components/common/LedgerAmount.vue'
 import TimeAnchor from '@/components/common/TimeAnchor.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
+import NoWorkspace from '@/components/workspace/NoWorkspace.vue'
+import { useNoWorkspace } from '@/composables/useNoWorkspace'
 import SectionHeading from '@/components/common/SectionHeading.vue'
 import BaseCard from '@/components/common/BaseCard.vue'
 import AlertBox from '@/components/common/AlertBox.vue'
@@ -39,6 +41,7 @@ import { CheckCircleIcon } from '@heroicons/vue/24/solid'
 const pool = useObjectPoolStore()
 const auth = useAuthStore()
 const workspace = useWorkspaceStore()
+const noWorkspace = useNoWorkspace()
 const ws = useWebSocketStore()
 const settlementsStore = useSettlementsStore()
 const { user } = storeToRefs(auth)
@@ -179,8 +182,10 @@ async function handleUnmark(net: RecentSettlement) {
       </router-link>
     </AlertBox>
 
+    <NoWorkspace v-if="noWorkspace" />
+
     <div
-      v-if="
+      v-else-if="
         !hasSynced &&
         netSettlements.length === 0 &&
         recentSettlements.length === 0

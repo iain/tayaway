@@ -86,12 +86,30 @@ vi.mock('./auth', () => ({
   useAuthStore: vi.fn(() => ({ isAuthenticated: true, $reset: vi.fn() })),
 }))
 
+// Remembers losses as the real store does, since a loss is told only once
+const losses = vi.hoisted(() => {
+  const ids = new Set<string>()
+  return {
+    ids,
+    markLost: vi.fn((id: string) => {
+      const isNews = !ids.has(id)
+      ids.add(id)
+      return isNews
+    }),
+    markRegained: vi.fn((id: string) => void ids.delete(id)),
+    isYours: (id: string) => !ids.has(id),
+  }
+})
+beforeEach(() => losses.ids.clear())
+
 vi.mock('./workspace', () => ({
   useWorkspaceStore: vi.fn(() => ({
     currentWorkspaceId: 'ws-1',
     initialize: vi.fn(),
+    markLost: losses.markLost,
+    markRegained: losses.markRegained,
+    isYours: losses.isYours,
   })),
-  WORKSPACE_ID_STORAGE_KEY: 'current_workspace_id',
 }))
 
 const queue = vi.hoisted(() => ({
@@ -1885,6 +1903,9 @@ describe('useWebSocketStore — pulling scopes', () => {
       vi.mocked(useWorkspaceStore).mockReturnValue({
         currentWorkspaceId: 'ws-2',
         initialize: vi.fn(),
+        markLost: losses.markLost,
+        markRegained: losses.markRegained,
+        isYours: losses.isYours,
         switchWorkspace,
       } as unknown as ReturnType<typeof useWorkspaceStore>)
       return switchWorkspace
@@ -1980,6 +2001,46 @@ describe('useWebSocketStore — pulling scopes', () => {
       expect(await toasts()).toEqual(['You no longer have access to Beta.'])
     })
 
+    it('tells the workspace store a refused workspace is no longer yours', async () => {
+      await inWorkspaceBeta()
+      await viewingBeta()
+
+      receive({ type: 'sync_error', scope: 'workspace:ws-2', message: 'nope' })
+
+      expect([...losses.ids]).toEqual(['ws-2'])
+    })
+
+    it('moves on to a workspace that was not refused too', async () => {
+      const pool = await inWorkspaceBeta()
+      pool.importObjects(
+        ['ws-1', 'ws-3'].map((id) => makeWorkspace({ id })),
+        { scope: Scope.personal() }
+      )
+      losses.ids.add('ws-1')
+      const switchWorkspace = await viewingBeta()
+
+      receive({ type: 'sync_error', scope: 'workspace:ws-2', message: 'nope' })
+
+      expect(switchWorkspace).toHaveBeenCalledExactlyOnceWith('ws-3')
+    })
+
+    it("counts a workspace as the user's again when their own data brings it back", async () => {
+      await inWorkspaceBeta()
+      receive({ type: 'sync_error', scope: 'workspace:ws-2', message: 'nope' })
+
+      receive(
+        syncMessage({
+          scope: 'user:u1',
+          from: 'u1-c1',
+          to: 'u1-c2',
+          reset: false,
+          objects: [makeWorkspace({ id: 'ws-2', name: 'Beta' })],
+        })
+      )
+
+      expect([...losses.ids]).toEqual([])
+    })
+
     it('[SYNC-G-701] names a workspace it knows nothing about as just that', async () => {
       await inWorkspaceBeta()
 
@@ -2069,7 +2130,7 @@ describe('useWebSocketStore — pulling scopes', () => {
         scope: Scope.personal(),
       })
 
-      receive({ type: 'sync_error', scope: 'workspace:ws-3', message: 'nope' })
+      receive({ type: 'sync_error', scope: 'workspace:ws-9', message: 'nope' })
       expect(switchWorkspace).not.toHaveBeenCalled()
       receive({ type: 'sync_error', scope: 'workspace:ws-2', message: 'nope' })
 
@@ -3633,6 +3694,8 @@ describe('useWebSocketStore — while connected', () => {
     vi.mocked(useWorkspaceStore).mockReturnValue({
       currentWorkspaceId,
       initialize,
+      markLost: losses.markLost,
+      markRegained: losses.markRegained,
     } as unknown as ReturnType<typeof useWorkspaceStore>)
   }
 
@@ -3675,6 +3738,35 @@ describe('useWebSocketStore — while connected', () => {
       ...overrides,
     }
   }
+
+  // Its data hasn't come in yet, so a page can't call it empty
+  it.each([['ws-1'], [null]])(
+    'is not synced when the server moves the user from %s to another workspace',
+    async (from) => {
+      await connected()
+      receive(pull({}))
+      expect(store.hasSynced).toBe(true)
+      const { useWorkspaceStore } = await import('./workspace')
+      const movesToBeta = vi.fn(() => {
+        useWorkspaceStore().currentWorkspaceId = 'ws-2'
+      })
+      await viewing(from, movesToBeta)
+
+      receive({ type: 'authenticated', userId: 'u1', workspaceIds: ['ws-2'] })
+
+      expect(store.hasSynced).toBe(false)
+    }
+  )
+
+  it("is synced once the user's own data leaves them no workspace", async () => {
+    await connected()
+    await viewing(null)
+    expect(store.hasSynced).toBe(false)
+
+    receive(pull({ scope: 'user:u1' }))
+
+    expect(store.hasSynced).toBe(true)
+  })
 
   it('[SYNC-G-1005] [SYNC-G-1007] counts a data set caught up once it has synced on this connection', async () => {
     await connected()
@@ -4346,13 +4438,5 @@ describe('useWebSocketStore — while connected', () => {
     expect(store.getFullSyncedAt('ws-1')).toBeUndefined()
     expect(store.syncProblems).toEqual([])
     expect(store.isComplete('workspace:ws-1')).toBe(false)
-    const { useNotificationsStore } = await import('./notifications')
-    const notifications = useNotificationsStore()
-    await connected()
-    receive({ type: 'sync_error', scope: 'workspace:ws-2' })
-    expect(notifications.notifications.map((n) => n.message)).toEqual([
-      'You no longer have access to Beta.',
-      'You no longer have access to Beta.',
-    ])
   })
 })

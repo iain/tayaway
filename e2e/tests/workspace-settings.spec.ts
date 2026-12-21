@@ -7,6 +7,7 @@ import {
   getWorkspaceId,
   addMemberToWorkspace,
   newApiContext,
+  switchToWorkspace,
 } from '../helpers'
 
 // The outside-in driver for workspace management (see CLAUDE.md: this test
@@ -41,17 +42,6 @@ function settingsGroup(page: import('@playwright/test').Page, id: string) {
   return page.locator(
     `[data-testid="settings-nav-group"][data-workspace-id="${id}"]`
   )
-}
-
-async function switchToWorkspace(
-  page: import('@playwright/test').Page,
-  id: string
-) {
-  await page.getByTestId('workspace-switcher-trigger').first().click()
-  await page
-    .locator(`[data-testid="workspace-switcher-option"][data-workspace-id="${id}"]`)
-    .first()
-    .click()
 }
 
 test.describe('Workspace settings', () => {

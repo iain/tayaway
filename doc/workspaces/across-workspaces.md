@@ -1,0 +1,81 @@
+# Across workspaces
+
+Today the app has a current workspace: you pick one in the switcher and
+everything you see belongs to it. We want to drop that. You see what you can
+see in every workspace you belong to, with labels to tell them apart and a
+way to hide the workspaces you don't want in view.
+
+The people Tasks is for mostly have two or three workspaces: a shared
+household, maybe a personal one, maybe a group trip. What's due, or what's
+coming up, is one question for them, and switching workspaces to answer it
+is the friction the personal overview was meant to remove.
+
+## What the current workspace does now
+
+It does three jobs at once:
+
+- **Sync:** the app follows only the current workspace's scope, and loads
+  only that one from the offline cache. Switching unfollows the previous one.
+- **Pages:** the workspace-level pages (Dashboard, Events, Tasks, Members,
+  Settle up) show the current workspace.
+- **New things:** a new event, list or task goes into the current workspace.
+
+Event pages already carry the event in their address, so they stay as they
+are. `/chores` only redirects to the current event's chores, so it isn't a
+workspace page.
+
+## What stays per workspace
+
+Some things only make sense inside one workspace and never merge:
+
+- **Settle up:** adding up money across unrelated groups is wrong.
+- **Members** and the workspace's settings.
+- **Creating:** anything new needs a workspace to belong to.
+
+These name their workspace in the address instead of relying on a hidden
+selection.
+
+## Steps
+
+Each step can be merged on its own; stopping after any of them leaves the app
+whole.
+
+1. **The workspace in the address for workspace pages.** Members and Settle
+   up move to `/workspaces/:id/members` and `/workspaces/:id/settle-up`; the
+   old paths redirect to the current workspace's. Opening one makes its
+   workspace current, and switching workspaces moves the address along, so
+   the address and the switcher never disagree. A workspace you're not in
+   gives you your own instead.
+2. **Events find their workspace from the event.** Catching up an event's
+   workspace reads the event's `workspaceId`, not the current workspace.
+3. **Sync every workspace you belong to.** Follow each workspace's scope and
+   load each from the offline cache. Nothing changes on screen. Measure
+   start-up and connection load with a user in ten workspaces before going
+   on: if it's too much, hiding a workspace (step 5) also stops syncing it.
+   From here pages can read their workspace from the address alone.
+4. **Tasks across workspaces.** Lists grouped under a workspace heading when
+   more than one workspace has lists; Planned rows name the workspace next to
+   the list; "Assigned to me" covers everything. A new list goes into the
+   workspace used last, with a choice only when there is one. This is the
+   personal overview.
+5. **Hide workspaces.** A personal setting, like reminders. Tasks says when
+   something is hidden, since a workspace that silently drops out of view is
+   the way this design lets people down.
+6. **Home and Events across workspaces,** with the same labels and filter.
+7. **Retire the switcher.** What's left of the current workspace is the
+   default for new things; workspace pages are reached from labels and the
+   menu.
+
+## Labels
+
+A workspace's name, perhaps with a small colour mark, next to the things that
+belong to it, and only when more than one workspace is in view: someone with
+one workspace sees nothing new. Grouping by workspace, as in Lists, reads
+better than a label on every row.
+
+## Open questions
+
+- Does anyone end up in many workspaces, for example one per event? That
+  decides whether syncing all of them is fine (step 3).
+- Should hiding a workspace also mute its reminders and notifications, or
+  only take it out of view?

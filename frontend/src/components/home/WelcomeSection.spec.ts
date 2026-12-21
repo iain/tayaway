@@ -1,9 +1,12 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { useWorkspaceStore } from '@/stores/workspace'
 import WelcomeSection from './WelcomeSection.vue'
 
+const push = vi.fn()
 vi.mock('vue-router', () => ({
-  useRouter: () => ({ push: vi.fn() }),
+  useRouter: () => ({ push }),
 }))
 
 function mountWelcome(tasksOn: boolean) {
@@ -20,6 +23,22 @@ function mountWelcome(tasksOn: boolean) {
 }
 
 describe('WelcomeSection', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    push.mockClear()
+  })
+
+  it("takes someone who can't invite to the workspace's members", async () => {
+    useWorkspaceStore().currentWorkspaceId = 'ws-1'
+
+    const members = mountWelcome(true)
+      .findAll('button')
+      .find((button) => button.text().includes('2 members'))
+    await members!.trigger('click')
+
+    expect(push).toHaveBeenCalledWith('/workspaces/ws-1/members')
+  })
+
   it('suggests a shared task list', () => {
     expect(mountWelcome(true).text()).toContain('Create a shared task list')
   })

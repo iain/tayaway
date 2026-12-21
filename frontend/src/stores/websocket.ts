@@ -588,7 +588,14 @@ export const useWebSocketStore = defineStore('websocket', () => {
 
     // Initialize workspace selection, then bring every followed scope up
     // to date from its cursor; the server then pokes as they change.
-    useWorkspaceStore().initialize(message.workspaceIds)
+    const workspaces = useWorkspaceStore()
+    const before = workspaces.currentWorkspaceId
+    workspaces.initialize(message.workspaceIds)
+    const after = workspaces.currentWorkspaceId
+    // Moved to another workspace, whose data is still to come
+    if (after !== null && before !== after) {
+      hasSynced.value = false
+    }
     userId = message.userId
     currentUserId.value = message.userId
     lastSyncMessageAt = Date.now()
@@ -655,9 +662,18 @@ export const useWebSocketStore = defineStore('websocket', () => {
     }
     // Stryker disable next-line ConditionalExpression: timestamps are only read by workspace id
     if (wsId) {
-      lostWorkspaceIds.delete(wsId)
+      useWorkspaceStore().markRegained(wsId)
       syncTimestamps.set(wsId, message.syncedAt)
       if (message.reset) fullSyncTimestamps.set(wsId, message.syncedAt)
+    }
+
+    // The user's own data lists only workspaces they're in
+    if (!wsId) {
+      for (const object of message.objects) {
+        if (object.objectType === 'workspace') {
+          useWorkspaceStore().markRegained(object.id)
+        }
+      }
     }
 
     // Names of workspaces this message takes away, read before it applies
@@ -711,6 +727,10 @@ export const useWebSocketStore = defineStore('websocket', () => {
     }
     for (const [lostId, name] of lostNames) {
       loseAccess(lostId, name, message.changedBy?.[lostId] === userId)
+    }
+    // Left in no workspace, so no workspace sync is coming to wait for
+    if (!wsId && useWorkspaceStore().currentWorkspaceId === null) {
+      hasSynced.value = true
     }
     reloadForRoles(message, roleChangedIn)
     if (message.checksum) {
@@ -778,9 +798,6 @@ export const useWebSocketStore = defineStore('websocket', () => {
     }
   }
 
-  // Workspaces the user was told they lost, until one arrives again
-  const lostWorkspaceIds = new Set<string>()
-
   // The user can no longer see a workspace (SYNC-G-701): its data leaves
   // memory and storage, and the user is told why, including when it was
   // their own change (SYNC-S-028)
@@ -790,8 +807,8 @@ export const useWebSocketStore = defineStore('websocket', () => {
     syncTimestamps.delete(workspaceId)
     fullSyncTimestamps.delete(workspaceId)
     // Leaving the workspace in view also gets its next pull refused
-    if (!lostWorkspaceIds.has(workspaceId)) {
-      lostWorkspaceIds.add(workspaceId)
+    const workspaces = useWorkspaceStore()
+    if (workspaces.markLost(workspaceId)) {
       if (byMe) {
         useNotificationsStore().showInfo(`You left ${name}.`)
       } else {
@@ -800,11 +817,10 @@ export const useWebSocketStore = defineStore('websocket', () => {
         )
       }
     }
-    const workspaces = useWorkspaceStore()
     if (workspaces.currentWorkspaceId === workspaceId) {
       const next = useObjectPoolStore()
         .getAll('workspace')
-        .find((w) => w.id !== workspaceId)
+        .find((w) => workspaces.isYours(w.id))
       if (next) void workspaces.switchWorkspace(next.id)
     }
   }
@@ -1066,7 +1082,6 @@ export const useWebSocketStore = defineStore('websocket', () => {
     incomplete.value = {}
     // Stryker disable next-line ArrayDeclaration: no scope has that name
     loadedScopes.value = []
-    lostWorkspaceIds.clear()
     userId = null
     currentUserId.value = null
     clientId = null

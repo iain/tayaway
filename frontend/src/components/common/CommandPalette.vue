@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useSignOut } from '@/composables/useSignOut'
+import { useWorkspacePageLink } from '@/composables/useWorkspacePageLink'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { MagnifyingGlassIcon } from '@heroicons/vue/20/solid'
@@ -82,6 +83,7 @@ const router = useRouter()
 const pool = useObjectPoolStore()
 const wsStore = useWebSocketStore()
 const workspaceStore = useWorkspaceStore()
+const workspacePageLink = useWorkspacePageLink()
 const { nextPreference, cycle: cycleTheme } = useDarkMode()
 
 // The command names the state it moves to, so the palette can't quietly pin
@@ -192,14 +194,14 @@ const allQuickActions = computed<NavAction[]>(() => [
     id: 'settle-up',
     name: 'Settle up',
     icon: ScaleIcon,
-    href: '/settle-up',
+    href: workspacePageLink('settle-up'),
   },
   {
     type: 'action',
     id: 'members',
     name: 'Members',
     icon: UserGroupIcon,
-    href: '/members',
+    href: workspacePageLink('members'),
   },
   {
     type: 'action',

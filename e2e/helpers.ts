@@ -314,6 +314,17 @@ export async function createResolvedEvent(
   return { eventId, winnerDateRangeId: dateRangeIds[0] }
 }
 
+export async function switchToWorkspace(
+  page: import('@playwright/test').Page,
+  id: string
+) {
+  await page.getByTestId('workspace-switcher-trigger').first().click()
+  await page
+    .locator(`[data-testid="workspace-switcher-option"][data-workspace-id="${id}"]`)
+    .first()
+    .click()
+}
+
 // "YYYY-MM-DD" in the workspace's zone, `days` calendar days from today
 // there. Counted on the date, not in milliseconds, so a clock change in
 // between can't move it to another day.

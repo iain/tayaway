@@ -22,6 +22,19 @@ RSpec.describe Settlements::OnPaid do
       expect(row[:data]["title"]).to include("€25.50")
     end
 
+    it "links to the balances of the workspace it happened in" do
+      described_class.call(
+        workspace_id: workspace[:id],
+        actor_user_id: actor[:id],
+        counterparty_user_id: counterparty[:id],
+        amount: 25.50,
+        actor_role: "debtor"
+      )
+
+      row = DB[:notifications].where(user_id: counterparty[:id], kind: "payment_status_changed").first
+      expect(row[:data]["href"]).to end_with("/settle-up?workspace=#{workspace[:id]}")
+    end
+
     it "doesn't notify the actor" do
       described_class.call(
         workspace_id: workspace[:id],

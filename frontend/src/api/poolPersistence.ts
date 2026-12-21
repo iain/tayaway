@@ -4,7 +4,7 @@ import {
   offPoolChange,
 } from '@/stores/objectPool'
 import { useWebSocketStore } from '@/stores/websocket'
-import { WORKSPACE_ID_STORAGE_KEY } from '@/stores/workspace'
+import { useWorkspaceStore } from '@/stores/workspace'
 import * as poolDb from '@/api/poolDb'
 import { CACHE_VERSION } from '@/api/poolDb'
 import { Scope } from '@/api/scope'
@@ -139,6 +139,17 @@ function storedCursorFor(scope: Scope): poolDb.StoredCursor | undefined {
   return undefined
 }
 
+// When loading outlasts the start-up time limit, the server may have chosen
+// another workspace than the one being loaded, whose data then doesn't belong
+function dropIfOvertaken(loadingWorkspaceId: string): boolean {
+  const current = useWorkspaceStore().currentWorkspaceId
+  const overtaken = current !== null && current !== loadingWorkspaceId
+  if (overtaken) {
+    useObjectPoolStore().clearScope(Scope.workspace(loadingWorkspaceId))
+  }
+  return overtaken
+}
+
 async function loadFromCache(): Promise<void> {
   try {
     // Phase 1: Read lightweight metadata only. This is fast on all devices
@@ -159,20 +170,24 @@ async function loadFromCache(): Promise<void> {
     // — regardless of how the object cache races the first sync.
     pool.restorePendingUpdates(await poolDb.loadPendingUpdatesFromDb())
 
-    // Read from localStorage directly — the workspace store selects only
-    // after this load (restoreFromCache) or on the socket's authenticated
-    // message
-    const expectedWorkspaceId = localStorage.getItem(WORKSPACE_ID_STORAGE_KEY)
-    if (!expectedWorkspaceId) return
-
-    const workspaceScopeKey = Scope.workspace(expectedWorkspaceId)
-    const workspaceSyncedAt = syncedAt.get(workspaceScopeKey) ?? null
-    const workspaceFullSyncedAt = fullSyncedAt.get(workspaceScopeKey) ?? null
+    // Whether a link's workspace is cached shows in the user's own list
+    const workspaces = useWorkspaceStore()
+    if (workspaces.linkedWorkspaceId !== null) {
+      const listed = await poolDb.loadObjectsByType(
+        Scope.personal(),
+        'workspace'
+      )
+      if (wsStore.hasSynced) return
+      pool.importObjects(listed, { scope: Scope.personal(), fromCache: true })
+    }
+    const workspaceId = workspaces.workspaceToRestore()
+    if (workspaceId === null) return
 
     // However old, the cache is shown: a cursor that can no longer catch
     // up gets a reset from the server (SYNC-G-309, SYNC-S-007)
 
-    const scopesToLoad = [Scope.personal(), workspaceScopeKey]
+    const workspaceScope = Scope.workspace(workspaceId)
+    const scopesToLoad = [Scope.personal(), workspaceScope]
 
     // Priority types first so the app shell can render at once, then the
     // rest, yielding between types so the browser can paint frames as data
@@ -180,10 +195,11 @@ async function loadFromCache(): Promise<void> {
     // leave the cursors the server set alone.
     let anyLoaded = false
     for (const type of [...PRIORITY_TYPES, ...DEFERRED_TYPES]) {
-      if (wsStore.hasSynced) return
+      if (dropIfOvertaken(workspaceId) || wsStore.hasSynced) return
       await new Promise<void>((resolve) => setTimeout(resolve, 0))
       for (const scope of scopesToLoad) {
         const objects = await poolDb.loadObjectsByType(scope, type)
+        if (wsStore.hasSynced) return
         if (objects.length > 0) {
           pool.importObjects(objects, { scope, fromCache: true })
           anyLoaded = true
@@ -191,21 +207,20 @@ async function loadFromCache(): Promise<void> {
       }
     }
 
-    if (!anyLoaded) return
+    if (dropIfOvertaken(workspaceId) || !anyLoaded) return
 
     wsStore.hasCachedData = true
 
     // Restore the cursors so the next sync can be partial. Only after a
     // successful hydration: a partial sync is only sound against the cached
     // baseline these cursors were saved with.
+    const workspaceSyncedAt = syncedAt.get(workspaceScope)
+    const workspaceFullSyncedAt = fullSyncedAt.get(workspaceScope)
     if (workspaceSyncedAt) {
-      wsStore.restoreSyncTimestamp(expectedWorkspaceId, workspaceSyncedAt)
+      wsStore.restoreSyncTimestamp(workspaceId, workspaceSyncedAt)
     }
     if (workspaceFullSyncedAt) {
-      wsStore.restoreFullSyncTimestamp(
-        expectedWorkspaceId,
-        workspaceFullSyncedAt
-      )
+      wsStore.restoreFullSyncTimestamp(workspaceId, workspaceFullSyncedAt)
     }
     for (const scope of scopesToLoad) {
       const stored = cursors.get(scope)

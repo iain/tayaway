@@ -13,6 +13,9 @@ import {
 import { useMembersStore } from '@/stores'
 import { useAuthStore } from '@/stores/auth'
 import { useWorkspaceStore } from '@/stores/workspace'
+import { useCollectionReady } from '@/composables/useCollectionReady'
+import { useNoWorkspace } from '@/composables/useNoWorkspace'
+import NoWorkspace from '@/components/workspace/NoWorkspace.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import BaseCard from '@/components/common/BaseCard.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
@@ -30,6 +33,8 @@ const { members } = storeToRefs(membersStore)
 const { locale } = useLocale()
 const authStore = useAuthStore()
 const workspaceStore = useWorkspaceStore()
+const noWorkspace = useNoWorkspace()
+const membersReady = useCollectionReady('member')
 
 // This page is the directory — who's here and how to reach them. Inviting,
 // chasing invitations and changing roles all sit behind the admin bar, so
@@ -74,8 +79,18 @@ function handleDownloadVCard(member: PoolMember): void {
       </RouterLink>
     </PageHeader>
 
+    <NoWorkspace v-if="noWorkspace" />
+
+    <p
+      v-else-if="members.length === 0 && !membersReady"
+      role="status"
+      class="text-ink-muted text-sm"
+    >
+      Loading members…
+    </p>
+
     <EmptyState
-      v-if="members.length === 0"
+      v-else-if="members.length === 0"
       :icon="UserIcon"
       heading="No members yet"
       description="People you add to this workspace will show up here."

@@ -1,5 +1,13 @@
 import { Scope } from '@/api/scope'
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import {
+  describe,
+  it,
+  expect,
+  vi,
+  beforeEach,
+  afterEach,
+  onTestFinished,
+} from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { reactive } from 'vue'
 import { poolPersistence } from './poolPersistence'
@@ -82,11 +90,17 @@ vi.mock('@/stores/websocket', () => ({
   })),
 }))
 
+const selection = vi.hoisted(() => ({
+  current: 'ws-1' as string | null,
+  linked: null as string | null,
+  toRestore: 'ws-1' as string | null,
+}))
 vi.mock('@/stores/workspace', () => ({
   useWorkspaceStore: vi.fn(() => ({
-    currentWorkspaceId: 'ws-1',
+    currentWorkspaceId: selection.current,
+    linkedWorkspaceId: selection.linked,
+    workspaceToRestore: () => selection.toRestore,
   })),
-  WORKSPACE_ID_STORAGE_KEY: 'current_workspace_id',
 }))
 
 vi.mock('@/stores/auth', () => ({
@@ -732,10 +746,12 @@ describe('poolPersistence — progressive cache loading', () => {
       .mockResolvedValue(new Map())
     vi.mocked(poolDb.clearAll).mockReset().mockResolvedValue(undefined)
 
+    clearPoolScope.mockClear()
     vi.mocked(useObjectPoolStore).mockReturnValue({
       pendingUpdates: new Map(),
       importObjects: vi.fn(),
       restorePendingUpdates: vi.fn(),
+      clearScope: clearPoolScope,
     } as unknown as ReturnType<typeof useObjectPoolStore>)
 
     vi.mocked(useWebSocketStore).mockReturnValue({
@@ -754,6 +770,56 @@ describe('poolPersistence — progressive cache loading', () => {
     localStorage.removeItem('current_workspace_id')
     poolPersistence.stopPersisting()
     vi.useRealTimers()
+  })
+
+  const clearPoolScope = vi.fn()
+
+  function selecting(chosen: Partial<typeof selection>): void {
+    const before = { ...selection }
+    onTestFinished(() => void Object.assign(selection, before))
+    Object.assign(selection, chosen)
+  }
+
+  it('loads only the workspace of a link opened before start-up', async () => {
+    selecting({ current: null, linked: 'ws-2', toRestore: 'ws-2' })
+
+    const loadPromise = poolPersistence.loadFromCache()
+    await vi.runAllTimersAsync()
+    await loadPromise
+
+    expect(poolDb.loadObjectsByType).toHaveBeenCalledWith(
+      Scope.workspace('ws-2'),
+      'event'
+    )
+    expect(poolDb.loadObjectsByType).not.toHaveBeenCalledWith(
+      Scope.workspace('ws-1'),
+      expect.anything()
+    )
+  })
+
+  it("leaves out a cached list that comes in after the server's", async () => {
+    selecting({ current: null, linked: 'ws-2', toRestore: null })
+    const socket = useWebSocketStore()
+    vi.mocked(poolDb.loadObjectsByType).mockImplementation(async () => {
+      socket.hasSynced = true
+      return [{ id: 'ws-1', objectType: 'workspace' }] as never
+    })
+
+    const loadPromise = poolPersistence.loadFromCache()
+    await vi.runAllTimersAsync()
+    await loadPromise
+
+    expect(useObjectPoolStore().importObjects).not.toHaveBeenCalled()
+  })
+
+  it('drops what it loaded when the server chose another workspace meanwhile', async () => {
+    selecting({ current: 'ws-2', toRestore: 'ws-1' })
+
+    const loadPromise = poolPersistence.loadFromCache()
+    await vi.runAllTimersAsync()
+    await loadPromise
+
+    expect(clearPoolScope).toHaveBeenCalledWith(Scope.workspace('ws-1'))
   })
 
   it('reads metadata first then loads objects by type', async () => {
@@ -865,7 +931,7 @@ describe('poolPersistence — progressive cache loading', () => {
     expect(pool.importObjects).not.toHaveBeenCalled()
   })
 
-  it('stops loading deferred types when server syncs mid-load', async () => {
+  it('stops loading as soon as the server syncs mid-load', async () => {
     const wsStore = useWebSocketStore()
 
     let memberCallCount = 0
@@ -888,19 +954,8 @@ describe('poolPersistence — progressive cache loading', () => {
     await vi.runAllTimersAsync()
     await loadPromise
 
-    // hasSynced is checked at the top of each *type* iteration, not between
-    // scopes within a type — so both scope loads for 'member' run (personal
-    // and workspace), then the next type ('workspace') sees hasSynced=true
-    // and returns. The 'event' bucket is never touched.
-    expect(memberCallCount).toBe(2)
-    expect(poolDb.loadObjectsByType).toHaveBeenCalledWith(
-      Scope.personal(),
-      'member'
-    )
-    expect(poolDb.loadObjectsByType).toHaveBeenCalledWith(
-      Scope.workspace('ws-1'),
-      'member'
-    )
+    // Nothing more is read, and what was being read isn't imported
+    expect(memberCallCount).toBe(1)
     expect(poolDb.loadObjectsByType).not.toHaveBeenCalledWith(
       expect.anything(),
       'event'
