@@ -7,6 +7,7 @@ import {
   getWorkspaceId,
   addMemberToWorkspace,
   createDatedEvent,
+  followLink,
   newApiContext,
   offsetDate,
   switchToWorkspace,
@@ -64,14 +65,6 @@ test.describe('Links to events in another workspace', () => {
     await otherContext?.dispose()
     await strangerContext?.dispose()
   })
-
-  // Follows a link inside the running app, as a notification does
-  async function followLink(page: Page, to: string) {
-    await page.evaluate((path) => {
-      window.history.pushState(null, '', path)
-      window.dispatchEvent(new PopStateEvent('popstate'))
-    }, to)
-  }
 
   async function openWorkspaceA(page: Page) {
     await setupAuthenticatedPage(page, sessionToken)

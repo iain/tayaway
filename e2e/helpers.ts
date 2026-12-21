@@ -314,6 +314,17 @@ export async function createResolvedEvent(
   return { eventId, winnerDateRangeId: dateRangeIds[0] }
 }
 
+// Follows a link inside the running app, as a notification does
+export async function followLink(
+  page: import('@playwright/test').Page,
+  to: string
+) {
+  await page.evaluate((path) => {
+    window.history.pushState(null, '', path)
+    window.dispatchEvent(new PopStateEvent('popstate'))
+  }, to)
+}
+
 export async function switchToWorkspace(
   page: import('@playwright/test').Page,
   id: string

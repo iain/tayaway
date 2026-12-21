@@ -11,13 +11,13 @@ import type { PoolEvent } from '@/types/pool'
 // says where it is, and that workspace is opened.
 // See doc/workspaces/across-workspaces.md.
 
-// asking:   the server has yet to say which workspace the event is in
-// arriving: known, but this device has yet to catch up with that workspace
-// settled:  the event is here, or isn't coming
+// asking:     the server has yet to say which workspace the event is in
+// arriving:   known, but this device has yet to catch up with that workspace
+// unanswered: the server couldn't be asked; it is again after a reconnect
 interface EventLink {
   eventId: string
   workspaceId: string | null
-  state: 'asking' | 'arriving' | 'settled'
+  state: 'asking' | 'arriving' | 'unanswered'
   answered: boolean
 }
 
@@ -28,6 +28,7 @@ export const useEventLinkStore = defineStore('eventLink', () => {
   const socket = useWebSocketStore()
   const workspaces = useWorkspaceStore()
 
+  // Null once there is nothing left to find
   const current = ref<EventLink | null>(null)
 
   function has(eventId: string): boolean {
@@ -38,18 +39,13 @@ export const useEventLinkStore = defineStore('eventLink', () => {
     return (
       current.value !== null &&
       current.value.eventId === eventId &&
-      current.value.state !== 'settled'
+      current.value.state !== 'unanswered'
     )
   }
 
   function open(eventId: string): void {
     if (has(eventId)) {
-      current.value = {
-        eventId,
-        workspaceId: null,
-        state: 'settled',
-        answered: true,
-      }
+      current.value = null
     } else if (!isFinding(eventId)) {
       void find(eventId)
     }
@@ -70,18 +66,17 @@ export const useEventLinkStore = defineStore('eventLink', () => {
     const link = current.value
 
     const answer = await askWorkspaceOf(eventId)
-    if (current.value !== link || link.state !== 'asking') return
+    if (current.value !== link) return
 
     if (answer === 'not there') {
-      link.answered = true
-      link.state = 'settled'
+      current.value = null
     } else if (answer === 'no answer') {
       // It may still be a new event in the workspace that's showing
       if (socket.state === 'authenticated') {
         link.workspaceId = workspaces.currentWorkspaceId
         link.state = 'arriving'
       } else {
-        link.state = 'settled'
+        link.state = 'unanswered'
       }
     } else {
       link.answered = true
@@ -139,7 +134,14 @@ export const useEventLinkStore = defineStore('eventLink', () => {
     if (!has(link.eventId)) {
       await socket.catchUp(`workspace:${link.workspaceId}`)
     }
-    link.state = 'settled'
+    // The user may have opened another link meanwhile
+    if (current.value === link) {
+      if (link.answered) {
+        current.value = null
+      } else {
+        link.state = 'unanswered'
+      }
+    }
   })
 
   // The user picking another workspace goes before the link. From none, it's
@@ -149,8 +151,7 @@ export const useEventLinkStore = defineStore('eventLink', () => {
     (now, before) => {
       const link = current.value
       if (link && before !== null && now !== link.workspaceId) {
-        link.answered = true
-        link.state = 'settled'
+        current.value = null
       }
     }
   )
@@ -159,8 +160,8 @@ export const useEventLinkStore = defineStore('eventLink', () => {
     () => socket.state,
     (state) => {
       const link = current.value
-      if (state === 'authenticated' && link?.state === 'settled') {
-        if (!link.answered && !has(link.eventId)) void find(link.eventId)
+      if (state === 'authenticated' && link?.state === 'unanswered') {
+        open(link.eventId)
       }
     }
   )
