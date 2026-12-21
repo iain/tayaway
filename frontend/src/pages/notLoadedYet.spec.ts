@@ -30,7 +30,7 @@ import router from '@/router'
 const params = { id: 'evt-1' }
 vi.mock('vue-router', async (importOriginal) => ({
   ...(await importOriginal<typeof import('vue-router')>()),
-  useRoute: () => ({ params, query: {}, path: '/', fullPath: '/' }),
+  useRoute: () => ({ params, query: {}, path: '/', fullPath: '/', hash: '' }),
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),
 }))
 vi.mock('@/api/client', async (importOriginal) => ({
@@ -102,12 +102,23 @@ function setUp(dates: Dates, arrived: boolean): void {
   vi.spyOn(socket, 'isEventComplete').mockReturnValue(arrived)
 }
 
+// What the router itself passes the page
+function propsOf(route: RouteRecordNormalized): Record<string, unknown> {
+  const props = route.props.default
+  if (typeof props === 'object') {
+    return props
+  } else {
+    return {}
+  }
+}
+
 async function headingsOn(route: RouteRecordNormalized): Promise<string[]> {
   params.id = route.path.includes('workspaces') ? 'ws-1' : 'evt-1'
   const load = route.components!.default as () => Promise<{
     default: Component
   }>
   const page = mount((await load()).default, {
+    props: propsOf(route),
     attachTo: document.body,
     global: {
       stubs: { StaticMap: true, RouterLink: true, RouterView: true },
@@ -146,6 +157,7 @@ async function busyOn(route: RouteRecordNormalized): Promise<number> {
     default: Component
   }>
   const page = mount((await load()).default, {
+    props: propsOf(route),
     attachTo: document.body,
     global: {
       stubs: { StaticMap: true, RouterLink: true, RouterView: true },

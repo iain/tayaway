@@ -34,13 +34,25 @@ describe('WorkspacePageHandOff', () => {
 
   it('says so when start-up chose no workspace', async () => {
     const page = mount(WorkspacePageHandOff, { props: { page: 'members' } })
-    expect(page.text()).toBe('')
+    expect(page.text()).not.toContain('No workspace')
 
     useWebSocketStore().hasSynced = true
     await nextTick()
 
     expect(page.text()).toContain('No workspace')
     expect(replace).not.toHaveBeenCalled()
+  })
+
+  it('names the page and says it is waiting while start-up has not chosen', () => {
+    useWebSocketStore().hasCachedData = true
+
+    const page = mount(WorkspacePageHandOff, { props: { page: 'settle-up' } })
+
+    expect(page.find('h1').text()).toBe('Settle up')
+    expect(page.find('[role="status"]').text()).toContain(
+      'Waiting for a connection'
+    )
+    expect(page.text()).not.toContain('No workspace')
   })
 
   it('waits for start-up to choose a workspace', async () => {

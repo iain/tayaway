@@ -209,7 +209,8 @@ watch(
 
 const userNavigation = [{ name: 'Settings', href: '/settings' }]
 
-const currentRouteName = computed(() => route.name)
+// The old address of a workspace page counts as that page
+const currentRouteName = computed(() => route.meta.workspacePage ?? route.name)
 
 const eventDetailRoutes = new Set([
   'event',
@@ -291,7 +292,7 @@ const routeTitleMap: Record<string, string> = {
 
 watchEffect(() => {
   const parts: string[] = []
-  const routeName = route.name as string
+  const routeName = currentRouteName.value as string
   const pageTitle = routeTitleMap[routeName]
   if (pageTitle !== undefined) {
     if (eventDetailRoutes.has(routeName)) {

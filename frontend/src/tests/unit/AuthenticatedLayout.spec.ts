@@ -10,6 +10,7 @@ vi.mock('vue-router', () => ({
   }),
   useRoute: () => ({
     name: 'home',
+    meta: {},
   }),
 }))
 

@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import { computed, watchEffect } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { storeToRefs } from 'pinia'
-import { RectangleStackIcon } from '@heroicons/vue/24/outline'
+import { ScaleIcon, UsersIcon } from '@heroicons/vue/24/outline'
+import { useNoWorkspace } from '@/composables/useNoWorkspace'
 import { useWorkspaceStore } from '@/stores/workspace'
-import { useWebSocketStore } from '@/stores/websocket'
-import AppButton from '@/components/common/AppButton.vue'
-import EmptyState from '@/components/common/EmptyState.vue'
+import PageHeader from '@/components/common/PageHeader.vue'
+import NoWorkspace from '@/components/workspace/NoWorkspace.vue'
 import {
   workspacePagePath,
   type WorkspacePage,
@@ -18,10 +17,16 @@ import {
 // new device isn't lost.
 const props = defineProps<{ page: WorkspacePage }>()
 
+const HEADERS = {
+  members: { title: 'Members', icon: UsersIcon },
+  'settle-up': { title: 'Settle up', icon: ScaleIcon },
+}
+const header = computed(() => HEADERS[props.page])
+
 const route = useRoute()
 const router = useRouter()
 const workspaces = useWorkspaceStore()
-const { hasSynced, hasCachedData } = storeToRefs(useWebSocketStore())
+const noWorkspace = useNoWorkspace()
 
 watchEffect(() => {
   const workspaceId = workspaces.currentWorkspaceId
@@ -33,23 +38,22 @@ watchEffect(() => {
     })
   }
 })
-
-// Start-up has had its say, from the server or this device's copy
-const noWorkspace = computed(
-  () =>
-    (hasSynced.value || hasCachedData.value) &&
-    workspaces.currentWorkspaceId === null
-)
 </script>
 
 <template>
-  <EmptyState
-    v-if="noWorkspace"
-    :icon="RectangleStackIcon"
-    :heading-level="2"
-    heading="No workspace"
-    description="Members and balances belong to a workspace, and you're not in one yet."
-  >
-    <AppButton to="/">Go to the dashboard</AppButton>
-  </EmptyState>
+  <div>
+    <PageHeader
+      :title="header.title"
+      :icon="header.icon"
+      data-testid="page-title"
+    />
+    <NoWorkspace v-if="noWorkspace" />
+    <p
+      v-else-if="workspaces.currentWorkspaceId === null"
+      role="status"
+      class="text-ink-muted text-sm"
+    >
+      Waiting for a connection to find your workspace…
+    </p>
+  </div>
 </template>
