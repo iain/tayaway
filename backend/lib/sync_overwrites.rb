@@ -19,7 +19,7 @@ module SyncOverwrites
   FOLLOWS = { "completedByUserId" => "completedAt", "repeatFrom" => "recurrenceRules" }.freeze
 
   # Fields people know by another name
-  LABELS = { "recurrenceRules" => "repeat", "repeatFrom" => "repeat" }.freeze
+  LABELS = { "recurrenceRules" => "repeat", "repeatFrom" => "repeat", "description" => "note" }.freeze
 
   # What a repeat counts from, in words
   COUNTS_FROM = { "due" => "counting from the due date", "completion" => "counting from when it’s done" }.freeze
@@ -229,7 +229,8 @@ module SyncOverwrites
         user_id: author,
         workspace_id: seen.workspace_id,
         data: {
-          object_label: seen.before[:name] || seen.entry.client_type,
+          # A task is known by its text
+          object_label: seen.before[:name] || seen.before[:content] || seen.entry.client_type,
           field_label: LABELS.fetch(field) { field.sub(USER_FIELD, "").gsub(/([A-Z])/, ' \1').downcase },
           # evilution:equivalent: a replaced field is one the object has
           your_value: shown_value(field, seen.before[field.to_sym]),

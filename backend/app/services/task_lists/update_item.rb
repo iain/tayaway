@@ -173,8 +173,10 @@ module TaskLists
       def validate_note(description)
         if description == :unset
           Success()
-        else
+        elsif description.nil? || description.is_a?(String)
           validate_length(description, max: ValidationLimits::LONG_TEXT, field: "Note")
+        else
+          Failure(ServiceError.validation("Note must be text"))
         end
       end
 

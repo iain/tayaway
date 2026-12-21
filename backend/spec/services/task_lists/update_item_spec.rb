@@ -460,6 +460,12 @@ RSpec.describe TaskLists::UpdateItem do
       expect(note(update(content: "Oat milk"))).to eq("Something")
     end
 
+    it "refuses a note that isn't text" do
+      result = update(description: 5)
+
+      expect(result.failure.message).to eq("Note must be text")
+    end
+
     it "refuses a note longer than the long-text limit" do
       result = update(description: "a" * (ValidationLimits::LONG_TEXT + 1))
 
@@ -557,6 +563,15 @@ RSpec.describe TaskLists::UpdateItem do
           content: "Water the plants", taskListId: list[:id], assigneeUserId: user[:id],
           due: "#{(today + 1).iso8601}T09:00:00", recurrenceRules: daily, repeatFrom: "due", completedAt: nil
         )
+      end
+
+      it "brings its note along" do
+        DB[:task_items].where(id: item[:id]).update(description: "Blue can, not the hose")
+        next_id = SecureRandom.uuid
+
+        result = update(completed: true, next_id: next_id)
+
+        expect(object(result, next_id)).to include(description: "Blue can, not the hose")
       end
 
       it "brings it back without an id from the app too" do

@@ -284,6 +284,16 @@ RSpec.describe SyncOverwrites do
         mutate(by, "taskItem", item[:id], seen) { DB[:task_items].where(id: item[:id]).update(changes) }
       end
 
+      it "names the task by its text, and its note as a note" do
+        DB[:task_items].where(id: item[:id]).update(content: "Milk")
+        set_item(workspace_author, { description: nil }, description: "The soy one")
+        set_item(me, { description: nil }, description: "The oat one")
+
+        expect(Notifications::Dispatch).to have_received(:call).once.with(
+          hash_including(data: hash_including(object_label: "Milk", field_label: "note", your_value: "The soy one"))
+        )
+      end
+
       it "names the assignee they chose, not their id" do
         set_item(workspace_author, { assigneeUserId: nil }, assignee_user_id: user_scope_author[:id])
         set_item(me, { assigneeUserId: nil }, assignee_user_id: me[:id])
