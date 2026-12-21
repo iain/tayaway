@@ -293,15 +293,17 @@ test.describe('Task notes and the task sheet', () => {
     const note = sheet.getByLabel('Note', { exact: true })
     await expect(note).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
 
-    await page.route(`**/api/task-lists/${listId}/items/${itemId}`, (route) =>
-      route.request().method() === 'PUT'
-        ? route.fulfill({
-            status: 422,
-            contentType: 'application/json',
-            body: JSON.stringify({ error: 'Note says no' }),
-          })
-        : route.fallback()
-    )
+    await page.route(`**/api/task-lists/${listId}/items/${itemId}`, (route) => {
+      if (route.request().method() === 'PUT') {
+        return route.fulfill({
+          status: 422,
+          contentType: 'application/json',
+          body: JSON.stringify({ error: 'Note says no' }),
+        })
+      } else {
+        return route.fallback()
+      }
+    })
     await note.fill('The oat one')
     await sheet.getByLabel('Title').focus()
 

@@ -40,6 +40,7 @@ function render() {
 
 describe('SyncStatusPanel', () => {
   beforeEach(() => {
+    superseded.mockReset().mockReturnValue(false)
     status.connection = 'connected'
     status.possiblyOutOfDate = false
     status.everythingSaved = true
@@ -158,7 +159,6 @@ describe('SyncStatusPanel', () => {
     expect(wrapper.find('[data-testid="dismiss-rejection"]').exists()).toBe(
       true
     )
-    superseded.mockReturnValue(false)
   })
 
   it('[SYNC-G-1002] offers to retry the connection when it is down', async () => {

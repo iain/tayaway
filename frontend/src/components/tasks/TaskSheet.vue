@@ -30,6 +30,7 @@ import {
   isSuperseded,
 } from '@/composables/useRetryRejection'
 import type { PoolTaskItem } from '@/types/pool'
+import type { Rejection } from '@/api/commandDb'
 
 // Where the sheet starts: on its title, or on the sheet itself, for paging
 // through tasks from the keyboard
@@ -173,7 +174,7 @@ const assigneeName = computed(() => {
 const changedHere = ref(false)
 const status = computed(() => {
   const state = syncStatus.objectState('taskItem', props.itemId)
-  if (state.failed) {
+  if (failure.value) {
     return 'Couldn’t save'
   } else if (!changedHere.value) {
     return ''
@@ -200,6 +201,18 @@ const PART_NAMES: Record<string, string> = {
   completed: 'tick',
 }
 const { retry } = useRetryRejection()
+
+// The banner goes with its buttons, so the keyboard stays in the sheet
+function retryFailure(rejection: Rejection): void {
+  changedHere.value = true
+  sheet.value?.focus()
+  void retry(rejection)
+}
+
+function dismissFailure(rejection: Rejection): void {
+  sheet.value?.focus()
+  void commandQueue.acknowledgeRejection(rejection.id)
+}
 const failure = computed(() => {
   const reminderPath = `/items/${props.itemId}/alert`
   const ours = commandQueue.rejections.filter((rejection) => {
@@ -603,7 +616,7 @@ onBeforeUnmount(() => {
           type="button"
           data-action="retry"
           class="focus-visible:outline-focus -my-3 min-h-11 shrink-0 cursor-pointer font-semibold underline underline-offset-2 focus-visible:outline-2"
-          @click="retry(failure.rejection)"
+          @click="retryFailure(failure.rejection)"
         >
           Retry
         </button>
@@ -611,7 +624,7 @@ onBeforeUnmount(() => {
           type="button"
           data-action="dismiss"
           class="focus-visible:outline-focus -my-3 min-h-11 shrink-0 cursor-pointer underline underline-offset-2 focus-visible:outline-2"
-          @click="commandQueue.acknowledgeRejection(failure.rejection.id)"
+          @click="dismissFailure(failure.rejection)"
         >
           Dismiss
         </button>

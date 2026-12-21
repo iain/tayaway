@@ -3452,6 +3452,73 @@ describe('commandQueue store — rejections', () => {
     })
   })
 
+  it('keeps no change of a rejected command that did more than one update: retried as it was', async () => {
+    vi.mocked(getPendingCommands).mockResolvedValueOnce([
+      {
+        id: 'cmd-u',
+        method: 'POST' as const,
+        path: '/api/date-polls/p-1/ranges',
+        body: {},
+        createdAt: 1,
+        protocolVersion: 3,
+        optimistic: [
+          {
+            kind: 'create' as const,
+            objectType: 'dateRange' as const,
+            objectId: 'r-1',
+          },
+          {
+            kind: 'update' as const,
+            objectType: 'datePoll' as const,
+            objectId: 'p-1',
+            pendingId: 'p-1',
+            base: { dateRangeIds: [] },
+            overlay: { changes: { dateRangeIds: ['r-1'] } },
+          },
+        ],
+      },
+    ])
+    mockedApi.post.mockRejectedValueOnce({ status: 422, message: 'No' })
+    const store = useCommandQueueStore()
+
+    await store.processQueue()
+
+    expect(store.rejections[0]!.changes).toBeUndefined()
+  })
+
+  it('keeps no change of a rejected command that was not certain, and keeps that it was not', async () => {
+    vi.mocked(getPendingCommands).mockResolvedValueOnce([
+      {
+        id: 'cmd-u',
+        method: 'PUT' as const,
+        path: '/api/attendances/a-1',
+        body: { status: 'going' },
+        createdAt: 1,
+        protocolVersion: 3,
+        workspaceId: 'ws-2',
+        contested: true,
+        optimistic: {
+          kind: 'update' as const,
+          objectType: 'attendance' as const,
+          objectId: 'a-1',
+          pendingId: 'p-1',
+          base: { status: null },
+          overlay: { changes: { status: 'going' } },
+        },
+      },
+    ])
+    mockedApi.put.mockRejectedValueOnce({ status: 422, message: 'No' })
+    const store = useCommandQueueStore()
+
+    await store.processQueue()
+
+    expect(store.rejections[0]).toMatchObject({
+      contested: true,
+      workspaceId: 'ws-2',
+    })
+    expect(store.rejections[0]!.changes).toBeUndefined()
+  })
+
   it('[SYNC-G-1003] names a rejected delete by what it removed', async () => {
     vi.mocked(getPendingCommands).mockResolvedValueOnce([
       {
@@ -3595,6 +3662,50 @@ describe('commandQueue store — rejections', () => {
       expect.anything()
     )
     expect(store.rejections).toEqual([])
+  })
+
+  it('retries a rejected change in the workspace it was made in', async () => {
+    vi.mocked(getRejections).mockResolvedValueOnce([
+      {
+        id: 'cmd-old',
+        label: 'event',
+        reason: 'Busy',
+        method: 'PUT',
+        path: '/api/events/1',
+        body: { name: 'Again' },
+        workspaceId: 'ws-other',
+        rejectedAt: 1,
+      },
+    ])
+    const store = useCommandQueueStore()
+    await store.initialize()
+
+    await store.retryRejection('cmd-old')
+
+    expect(addCommand).toHaveBeenLastCalledWith(
+      expect.objectContaining({ workspaceId: 'ws-other' })
+    )
+  })
+
+  it('keeps a rejection whose retry this device could not store', async () => {
+    vi.mocked(getRejections).mockResolvedValueOnce([
+      {
+        id: 'cmd-old',
+        label: 'event',
+        reason: 'Busy',
+        method: 'PUT',
+        path: '/api/events/1',
+        body: { name: 'Again' },
+        rejectedAt: 1,
+      },
+    ])
+    vi.mocked(addCommand).mockRejectedValueOnce(new Error('QuotaExceededError'))
+    const store = useCommandQueueStore()
+    await store.initialize()
+
+    await expect(store.retryRejection('cmd-old')).rejects.toThrow()
+
+    expect(store.rejections.map((r) => r.id)).toEqual(['cmd-old'])
   })
 })
 
@@ -4117,6 +4228,14 @@ describe('commandQueue store — several tabs', () => {
         outcome: 'rejected',
       })
     )
+    expect(posted).toContainEqual({ type: 'changed' })
+  })
+
+  it('[SYNC-G-901] tells the other tabs when a rejection is put away', async () => {
+    const store = useCommandQueueStore()
+
+    await store.acknowledgeRejection('cmd-x')
+
     expect(posted).toContainEqual({ type: 'changed' })
   })
 

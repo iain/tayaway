@@ -1078,16 +1078,6 @@ describe('TaskSheet', () => {
 
       expect(status(sheet)).toBe('Saved here, will sync when online')
     })
-
-    it('says a change could not be saved', async () => {
-      const state = syncState({ pending: false, failed: false })
-      const sheet = open()
-
-      state.value = { ...state.value, failed: true }
-      await flushPromises()
-
-      expect(status(sheet)).toBe('Couldn’t save')
-    })
   })
 
   describe('a change the server turned down', () => {
@@ -1113,6 +1103,71 @@ describe('TaskSheet', () => {
     function failure(sheet: VueWrapper) {
       return sheet.find('[data-testid="task-sheet-failure"]')
     }
+
+    function status(sheet: VueWrapper) {
+      return sheet.find('[data-testid="task-sheet-status"]').text()
+    }
+
+    it('says so in the header too, until that part is changed since', async () => {
+      const sheet = open()
+      useCommandQueueStore().rejections = [rejected()]
+      await flushPromises()
+      expect(status(sheet)).toBe('Couldn’t save')
+
+      useObjectPoolStore().addPending('taskItem', 'item-1', {
+        assigneeUserId: 'u-3',
+      })
+      await flushPromises()
+
+      expect(status(sheet)).not.toBe('Couldn’t save')
+    })
+
+    it('says the retry is saving', async () => {
+      const queue = useCommandQueueStore()
+      vi.spyOn(queue, 'acknowledgeRejection').mockImplementation(async (id) => {
+        queue.rejections = queue.rejections.filter((r) => r.id !== id)
+      })
+      vi.spyOn(queue, 'enqueue').mockImplementation(
+        async (_m, _p, _b, _o, options) => {
+          options?.onStored?.()
+          throw new CommandQueuedError()
+        }
+      )
+      vi.spyOn(useSyncStatusStore(), 'objectState').mockReturnValue({
+        pending: true,
+        failed: false,
+        contested: false,
+        changedByOthers: false,
+        changedBy: null,
+      })
+      useSyncStatusStore().connection = 'connected'
+      const sheet = open()
+      queue.rejections = [rejected()]
+      await flushPromises()
+
+      await failure(sheet).get('button[data-action="retry"]').trigger('click')
+      await flushPromises()
+
+      expect(status(sheet)).toBe('Saving…')
+    })
+
+    it('keeps the keyboard in the sheet once the banner goes', async () => {
+      const queue = useCommandQueueStore()
+      vi.spyOn(queue, 'acknowledgeRejection').mockImplementation(async (id) => {
+        queue.rejections = queue.rejections.filter((r) => r.id !== id)
+      })
+      const sheet = open()
+      queue.rejections = [rejected()]
+      await flushPromises()
+      const dismiss = failure(sheet).get('button[data-action="dismiss"]')
+      ;(dismiss.element as HTMLElement).focus()
+
+      await dismiss.trigger('click')
+      await flushPromises()
+
+      expect(failure(sheet).exists()).toBe(false)
+      expect(sheet.element.contains(document.activeElement)).toBe(true)
+    })
 
     it('says which part failed and why', async () => {
       const sheet = open()

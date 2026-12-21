@@ -144,15 +144,17 @@ test.describe('Offline command queue', () => {
     await setupAuthenticatedPage(page, token)
 
     await queueTaskListCreate(page, 'Second Chance List')
-    await page.route('**/api/task-lists', (route) =>
-      route.request().method() === 'GET'
-        ? route.fallback()
-        : route.fulfill({
-            status: 422,
-            contentType: 'application/json',
-            body: JSON.stringify({ error: 'Validation failed' }),
-          })
-    )
+    await page.route('**/api/task-lists', (route) => {
+      if (route.request().method() === 'GET') {
+        return route.fallback()
+      } else {
+        return route.fulfill({
+          status: 422,
+          contentType: 'application/json',
+          body: JSON.stringify({ error: 'Validation failed' }),
+        })
+      }
+    })
     await page.unroute('**/api/**')
     const pill = page.getByTestId('pending-changes-pill')
     await expect(pill).toHaveText(/1 change couldn't be saved/, { timeout: 20_000 })

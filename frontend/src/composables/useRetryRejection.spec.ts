@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { useRetryRejection, isSuperseded } from './useRetryRejection'
 import { useCommandQueueStore, CommandQueuedError } from '@/stores/commandQueue'
 import { useObjectPoolStore } from '@/stores/objectPool'
+import { useNotificationsStore } from '@/stores/notifications'
 import { makeTaskItem, seedPool } from '@/test/factories'
 import type { Rejection } from '@/api/commandDb'
 
@@ -32,16 +33,31 @@ describe('useRetryRejection', () => {
     )
   })
 
+  // Stores the command, then ends as the server or the network would
+  function storedThen(outcome: Error) {
+    return vi
+      .spyOn(useCommandQueueStore(), 'enqueue')
+      .mockImplementation(async (_m, _p, _b, _o, options) => {
+        options?.onStored?.()
+        throw outcome
+      })
+  }
+
+  function stored(rejection: Rejection): Rejection {
+    useCommandQueueStore().rejections = [rejection]
+    return rejection
+  }
+
   it('sends a rejected update again as the same change, shown at once and tied to its object', async () => {
     const queue = useCommandQueueStore()
-    vi.spyOn(queue, 'acknowledgeRejection').mockResolvedValue()
-    const enqueue = vi
-      .spyOn(queue, 'enqueue')
-      .mockRejectedValue(new CommandQueuedError())
+    const acknowledge = vi
+      .spyOn(queue, 'acknowledgeRejection')
+      .mockResolvedValue()
+    const enqueue = storedThen(new CommandQueuedError())
 
-    await useRetryRejection().retry(rejectedAssign())
+    await useRetryRejection().retry(stored(rejectedAssign()))
 
-    expect(queue.acknowledgeRejection).toHaveBeenCalledWith('rejection-1')
+    expect(acknowledge).toHaveBeenCalledWith('rejection-1')
     expect(enqueue).toHaveBeenCalledWith(
       'PUT',
       '/task-lists/list-1/items/item-1',
@@ -58,17 +74,77 @@ describe('useRetryRejection', () => {
     )
   })
 
+  it('sends it in the workspace it was made in', async () => {
+    vi.spyOn(useCommandQueueStore(), 'acknowledgeRejection').mockResolvedValue()
+    const enqueue = storedThen(new CommandQueuedError())
+
+    await useRetryRejection().retry(
+      stored(rejectedAssign({ workspaceId: 'ws-other' }))
+    )
+
+    expect(enqueue).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({ workspaceId: 'ws-other' })
+    )
+  })
+
+  it('stamps a time it changes with the time of the retry', async () => {
+    vi.useFakeTimers({ now: new Date('2027-01-05T10:00:00Z') })
+    vi.spyOn(useCommandQueueStore(), 'acknowledgeRejection').mockResolvedValue()
+    storedThen(new CommandQueuedError())
+
+    await useRetryRejection().retry(
+      stored(
+        rejectedAssign({
+          body: { completed: true },
+          changes: { completedAt: '2027-01-01T08:00:00.000Z' },
+          base: { completedAt: null },
+        })
+      )
+    )
+
+    expect(useObjectPoolStore().get('taskItem', 'item-1')?.completedAt).toBe(
+      '2027-01-05T10:00:00.000Z'
+    )
+    vi.useRealTimers()
+  })
+
   it('settles quietly when the server turns it down again: the new rejection says why', async () => {
-    const queue = useCommandQueueStore()
-    vi.spyOn(queue, 'acknowledgeRejection').mockResolvedValue()
-    vi.spyOn(queue, 'enqueue').mockRejectedValue(new Error('Still no'))
+    vi.spyOn(useCommandQueueStore(), 'acknowledgeRejection').mockResolvedValue()
+    storedThen(new Error('Still no'))
 
     await expect(
-      useRetryRejection().retry(rejectedAssign())
+      useRetryRejection().retry(stored(rejectedAssign()))
     ).resolves.toBeUndefined()
     expect(useObjectPoolStore().get('taskItem', 'item-1')?.assigneeUserId).toBe(
       null
     )
+  })
+
+  it('keeps the rejection, and says so, when this device can’t store the retry', async () => {
+    const queue = useCommandQueueStore()
+    const acknowledge = vi.spyOn(queue, 'acknowledgeRejection')
+    vi.spyOn(queue, 'enqueue').mockRejectedValue(new Error('QuotaExceeded'))
+    const showError = vi.spyOn(useNotificationsStore(), 'showError')
+
+    await useRetryRejection().retry(stored(rejectedAssign()))
+
+    expect(acknowledge).not.toHaveBeenCalled()
+    expect(showError).toHaveBeenCalledWith(
+      'Couldn’t try again: this device couldn’t save the change.'
+    )
+  })
+
+  it('does nothing with a rejection put away meanwhile, in another tab', async () => {
+    const enqueue = vi.spyOn(useCommandQueueStore(), 'enqueue')
+    useCommandQueueStore().rejections = []
+
+    await useRetryRejection().retry(rejectedAssign())
+
+    expect(enqueue).not.toHaveBeenCalled()
   })
 
   it('sends an older rejection, without its change, as it was', async () => {
@@ -76,7 +152,7 @@ describe('useRetryRejection', () => {
     const retryRejection = vi.spyOn(queue, 'retryRejection').mockResolvedValue()
 
     await useRetryRejection().retry(
-      rejectedAssign({ changes: undefined, base: undefined })
+      stored(rejectedAssign({ changes: undefined, base: undefined }))
     )
 
     expect(retryRejection).toHaveBeenCalledWith('rejection-1')
@@ -111,6 +187,17 @@ describe('useRetryRejection', () => {
             objectId: 'item-2',
             changes: { recurrenceRules: null },
             base: { recurrenceRules: [rule] },
+          })
+        )
+      ).toBe(false)
+    })
+
+    it('is not, for an object this device doesn’t have', () => {
+      expect(
+        isSuperseded(
+          rejectedAssign({
+            objectId: 'item-elsewhere',
+            base: { assigneeUserId: 'u-1' },
           })
         )
       ).toBe(false)
