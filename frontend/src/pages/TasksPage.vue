@@ -602,21 +602,18 @@ const collectionReady = useCollectionReady('taskList')
       v-if="taskListsLocal.length > 0"
       class="mb-4 flex flex-wrap items-center gap-3"
     >
-      <div
-        role="group"
-        aria-label="View"
-        class="bg-surface-sunken outline-line flex rounded-full p-1 outline-1 -outline-offset-1"
-      >
+      <div role="group" aria-label="View" class="flex gap-1">
+        <!-- Chosen as in the settings menu: a tint, no lines -->
         <button
           v-for="view in VIEWS"
           :key="view.key"
           type="button"
           :aria-pressed="planned === (view.key === 'planned')"
-          class="focus-visible:outline-focus min-h-9 cursor-pointer rounded-full px-3 text-sm font-medium focus-visible:outline-2"
+          class="focus-visible:outline-focus min-h-[44px] cursor-pointer rounded-full px-3 text-sm font-medium transition-colors focus-visible:outline-2"
           :class="
             planned === (view.key === 'planned')
-              ? 'bg-surface text-ink outline-ink-muted shadow-sm outline-1 -outline-offset-1'
-              : 'text-ink-muted hover:text-ink'
+              ? 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300'
+              : 'text-ink hover:bg-surface-sunken'
           "
           @click="showView(view.key)"
         >
