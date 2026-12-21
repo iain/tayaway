@@ -455,6 +455,17 @@ RSpec.describe SyncOverwrites do
       )
     end
 
+    it "calls a description a note only on a task" do
+      event = TestFactories.event(workspace: workspace, user: me)
+      overwrite("event", event[:id], :description, theirs: "Bring snacks", mine: "Bring drinks", seen: nil) do |value|
+        DB[:events].where(id: event[:id]).update(description: value)
+      end
+
+      expect(Notifications::Dispatch).to have_received(:call).with(
+        hash_including(data: hash_including(field_label: "description", your_value: "Bring snacks"))
+      )
+    end
+
     it "names an object without a name by its type" do
       range = TestFactories.date_range(date_poll: TestFactories.date_poll(event: TestFactories.event(workspace: workspace, user: me)))
       seen = range_start(range)

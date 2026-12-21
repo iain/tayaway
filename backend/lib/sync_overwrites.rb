@@ -19,7 +19,10 @@ module SyncOverwrites
   FOLLOWS = { "completedByUserId" => "completedAt", "repeatFrom" => "recurrenceRules" }.freeze
 
   # Fields people know by another name
-  LABELS = { "recurrenceRules" => "repeat", "repeatFrom" => "repeat", "description" => "note" }.freeze
+  LABELS = { "recurrenceRules" => "repeat", "repeatFrom" => "repeat" }.freeze
+
+  # Fields one type of object calls by another name
+  LABELS_BY_TYPE = { "taskItem" => { "description" => "note" } }.freeze
 
   # What a repeat counts from, in words
   COUNTS_FROM = { "due" => "counting from the due date", "completion" => "counting from when it’s done" }.freeze
@@ -223,6 +226,11 @@ module SyncOverwrites
       end
     end
 
+    def field_label(client_type, field)
+      labels = LABELS.merge(LABELS_BY_TYPE.fetch(client_type, {}))
+      labels.fetch(field) { field.sub(USER_FIELD, "").gsub(/([A-Z])/, ' \1').downcase }
+    end
+
     def notify(seen, author, user, field)
       Notifications::Dispatch.call(
         kind: :change_overwritten,
@@ -231,7 +239,7 @@ module SyncOverwrites
         data: {
           # A task is known by its text
           object_label: seen.before[:name] || seen.before[:content] || seen.entry.client_type,
-          field_label: LABELS.fetch(field) { field.sub(USER_FIELD, "").gsub(/([A-Z])/, ' \1').downcase },
+          field_label: field_label(seen.entry.client_type, field),
           # evilution:equivalent: a replaced field is one the object has
           your_value: shown_value(field, seen.before[field.to_sym]),
           by_name: user.name || "Someone",
