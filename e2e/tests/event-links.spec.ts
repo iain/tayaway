@@ -13,7 +13,8 @@ import {
   switchToWorkspace,
 } from '../helpers'
 
-const RUN_TAG = Date.now().toString(36)
+// Random, since workers that start together would share a time
+const RUN_TAG = crypto.randomUUID().slice(0, 8)
 const USER_EMAIL = `e2e-event-links-${RUN_TAG}@example.com`
 const OTHER_EMAIL = `e2e-event-links-other-${RUN_TAG}@example.com`
 const STRANGER_EMAIL = `e2e-event-links-stranger-${RUN_TAG}@example.com`
@@ -125,17 +126,28 @@ test.describe('Links to events in another workspace', () => {
 
   test('a link from a workspace without events still opens the event', async ({
     page,
+    playwright,
   }) => {
-    const change = await userContext.patch(
-      `${API_BASE}/api/workspaces/${workspaceA}`,
+    const email = `e2e-event-links-tasks-${RUN_TAG}@example.com`
+    const context = await newApiContext(playwright)
+    const { token } = await getTestSession(context, email, 'Tasks only')
+    const tasksOnly = await getWorkspaceId(context)
+    await addMemberToWorkspace(otherContext, workspaceB, email)
+    const change = await context.patch(
+      `${API_BASE}/api/workspaces/${tasksOnly}`,
       { data: { features: ['tasks'] } }
     )
     expect(change.ok()).toBe(true)
 
-    await openWorkspaceA(page)
+    await setupAuthenticatedPage(page, token)
+    await page.goto(`/workspaces/${tasksOnly}/members`)
+    await expect(page.getByTestId('page-title')).toContainText('Members', {
+      timeout: PAGE_LOAD_TIMEOUT,
+    })
     await followLink(page, `/events/${eventInB}`)
 
     await expectEventInB(page)
     await expect(page).toHaveURL(`/events/${eventInB}`)
+    await context.dispose()
   })
 })
