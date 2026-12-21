@@ -94,6 +94,14 @@ describe('formatDateTime', () => {
     const result = formatDateTime('2024-06-15T14:30:00Z')
     expect(result).toBeTruthy()
   })
+
+  it('writes the time on the clock the locale uses', () => {
+    expect(formatDateTime('2024-06-15T14:30:00Z', 'en-US')).toMatch(/[AP]M/)
+    expect(formatDateTime('2024-06-15T14:30:00Z', 'en-US')).not.toMatch(
+      /\b0\d:/
+    )
+    expect(formatDateTime('2024-06-15T14:30:00Z', 'en-GB')).not.toMatch(/[AP]M/)
+  })
 })
 
 describe('formatRelativeDate', () => {

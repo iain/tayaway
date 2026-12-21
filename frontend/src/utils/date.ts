@@ -143,8 +143,8 @@ export function formatBirthday(dateString: string, locale?: string): string {
 }
 
 /**
- * "Jan 1, 11:30" — date + time, used for the absolute tooltip on
- * `<TimeAnchor>` and any other place that wants to expose the exact moment
+ * "Jan 1, 11:30 AM" / "1 Jan, 11:30" — date + time on the locale's clock,
+ * used for the absolute tooltip on `<TimeAnchor>` and any other place that wants to expose the exact moment
  * behind a relative label. Pass `useLocale().value` from a Vue component so
  * a future user-chosen locale propagates here too.
  */
@@ -152,9 +152,8 @@ export function formatDateTime(isoString: string, locale?: string): string {
   return DateTime.fromISO(isoString, { locale }).toLocaleString({
     month: 'short',
     day: 'numeric',
-    hour: '2-digit',
+    hour: 'numeric',
     minute: '2-digit',
-    hourCycle: 'h23',
   })
 }
 

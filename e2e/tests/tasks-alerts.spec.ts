@@ -155,7 +155,7 @@ test.describe('Reminders on tasks', () => {
 
     const dialog = await openDueDialog(page, row)
     await dialog.getByLabel('Date').fill('2030-06-14')
-    await dialog.getByLabel('Remind me').selectOption('The day before, 09:00')
+    await dialog.getByLabel('Remind me').selectOption('The day before, 9:00 AM')
     await closeSheet(page)
     await expect(row.getByTestId('task-item-alert')).toBeVisible()
   })
