@@ -4,6 +4,7 @@ import { CalendarDaysIcon } from '@heroicons/vue/24/outline'
 import BaseCard from '@/components/common/BaseCard.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import TaskItemRow from './TaskItemRow.vue'
+import { sortTaskLists } from './sortTaskLists'
 import {
   plannedDueText,
   plannedGroups,
@@ -56,15 +57,18 @@ const timeZone = computed(
   () => workspaceStore.currentWorkspace?.timezone ?? deviceTimezone()
 )
 
-const listNames = computed(() => {
-  const names = new Map<string, string>()
-  for (const list of pool.getAll('taskList')) {
-    if (list.workspaceId === workspaceStore.currentWorkspaceId) {
-      names.set(list.id, list.name)
-    }
-  }
-  return names
-})
+// The workspace's lists, in the order Lists shows them
+const lists = computed(() =>
+  sortTaskLists(
+    pool
+      .getAll('taskList')
+      .filter((list) => list.workspaceId === workspaceStore.currentWorkspaceId)
+  )
+)
+
+const listNames = computed(
+  () => new Map(lists.value.map((list) => [list.id, list.name]))
+)
 
 function isShown(item: PoolTaskItem): boolean {
   if (!listNames.value.has(item.taskListId)) {
@@ -81,7 +85,10 @@ const groups = computed(() =>
     pool.getAll('taskItem').filter(isShown),
     timeZone.value,
     now.value,
-    heldIds.value
+    {
+      held: heldIds.value,
+      listOrder: lists.value.map((list) => list.id),
+    }
   ).map((group) => ({
     ...group,
     heading: HEADINGS[group.key],
@@ -107,6 +114,7 @@ const items = computed(() =>
 )
 
 function release(id: string): void {
+  clearTimeout(sinkTimers.get(id))
   sinkTimers.delete(id)
   const next = new Set(heldIds.value)
   next.delete(id)
@@ -115,8 +123,7 @@ function release(id: string): void {
 
 async function toggleItem(item: PoolTaskItem): Promise<void> {
   const completing = !item.completedAt
-  const timer = sinkTimers.get(item.id)
-  if (timer) clearTimeout(timer)
+  clearTimeout(sinkTimers.get(item.id))
   if (completing) {
     heldIds.value = new Set(heldIds.value).add(item.id)
     sinkTimers.set(

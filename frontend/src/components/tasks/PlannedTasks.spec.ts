@@ -91,6 +91,23 @@ describe('PlannedTasks', () => {
     expect(rows[1]!.get('[data-testid="task-item-list"]').text()).toBe('Shop')
   })
 
+  it('puts tasks due at once in the order of their lists', () => {
+    const home = makeTaskList({
+      id: 'home',
+      workspaceId: workspace.id,
+      name: 'Home',
+      position: 2,
+    })
+    seedPool(useObjectPoolStore(), home)
+    const view = render([
+      task({ content: 'Rent', taskListId: home.id, position: 1 }),
+      task({ content: 'Milk', position: 5 }),
+    ])
+
+    const rows = view.findAll('[data-testid="task-item-content"]')
+    expect(rows.map((row) => row.text())).toEqual(['Milk', 'Rent'])
+  })
+
   it('says when nothing is planned', () => {
     const view = render([task({ due: null })])
 
@@ -132,6 +149,32 @@ describe('PlannedTasks', () => {
     await vi.advanceTimersByTimeAsync(1000)
 
     expect(view.text()).not.toContain('Milk')
+  })
+
+  it('gives a task ticked off again after a failed save its whole pause', async () => {
+    const milk = task({ content: 'Milk' })
+    vi.spyOn(useTaskItemsStore(), 'updateItem')
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockImplementationOnce(async () => {
+        useObjectPoolStore().addPending('taskItem', milk.id, {
+          completedAt: new Date().toISOString(),
+        })
+      })
+    const view = render([milk])
+    const toggle = (view.vm as unknown as { toggleItem: typeof tick })
+      .toggleItem
+    async function tick(item: PoolTaskItem): Promise<void> {
+      await toggle(item)
+      await flushPromises()
+    }
+
+    await tick(milk)
+    await vi.advanceTimersByTimeAsync(600)
+    await tick(milk)
+    // Past the first tick's pause, well within the second's
+    await vi.advanceTimersByTimeAsync(500)
+
+    expect(view.text()).toContain('Milk')
   })
 
   it('gives the keys its order as shown, a task just ticked off included', async () => {

@@ -49,8 +49,16 @@ test.describe('Planned', () => {
 
     await setupAuthenticatedPage(page, token)
     await page.goto('/tasks')
-    await page.getByRole('button', { name: 'Planned' }).click({ timeout: PAGE_LOAD_TIMEOUT })
+    // A choice of one, not a pair of switches: the view shown is current
+    const views = page.getByRole('group', { name: 'View' }).getByRole('button')
+    await expect(views.filter({ hasText: 'Lists' })).toHaveAttribute('aria-current', 'true', {
+      timeout: PAGE_LOAD_TIMEOUT,
+    })
+    await expect(views.first()).not.toHaveAttribute('aria-pressed')
+    await page.getByRole('button', { name: 'Planned' }).click()
     await expect(page).toHaveURL(/[?&]view=planned/)
+    await expect(views.filter({ hasText: 'Planned' })).toHaveAttribute('aria-current', 'true')
+    await expect(views.filter({ hasText: 'Lists' })).not.toHaveAttribute('aria-current')
 
     const groups = page.getByTestId('planned-group')
     await expect(groups.getByRole('heading')).toHaveText(['Overdue', 'Today', 'Tomorrow', 'Later'])
@@ -127,6 +135,64 @@ test.describe('Planned', () => {
     await expect(row.getByTestId('task-item-open')).toBeFocused()
   })
 
+  test('deleting a task Planned doesn’t show leaves its tasks alone', async ({ page, playwright }) => {
+    const { api, token, workspaceId, timeZone } = await freshUser(playwright, 'delete-unseen')
+    const list = await createTaskList(api, workspaceId, 'Chores')
+    const bins = await addTaskItem(api, list, 'Take out bins')
+    await setDue(api, list, bins, `${civilDate(timeZone, 1)}T00:00:00`, true)
+    const someday = await addTaskItem(api, list, 'Someday')
+
+    await setupAuthenticatedPage(page, token)
+    await page.goto(`/tasks?view=planned&task=${someday}`)
+    const sheet = page.getByTestId('task-sheet')
+    await sheet.getByRole('button', { name: 'Delete task' }).click({ timeout: PAGE_LOAD_TIMEOUT })
+    await expect(sheet).toBeHidden()
+
+    const row = page.getByTestId('planned-group').getByTestId('task-item-row').filter({ hasText: 'Take out bins' })
+    await expect(row).toBeVisible()
+    await expect(row).not.toHaveAttribute('data-highlighted', 'true')
+    await expect(row.getByTestId('task-item-open')).not.toBeFocused()
+  })
+
+  test('i adds to the highlighted task’s list, even one collapsed', async ({ page, playwright }) => {
+    const { api, token, workspaceId, timeZone } = await freshUser(playwright, 'add-keys')
+    await createTaskList(api, workspaceId, 'Home')
+    const garden = await createTaskList(api, workspaceId, 'Garden')
+    const mow = await addTaskItem(api, garden, 'Mow lawn')
+    await setDue(api, garden, mow, `${civilDate(timeZone, 1)}T00:00:00`, true)
+
+    await setupAuthenticatedPage(page, token)
+    await page.goto('/tasks')
+    const card = page.getByTestId('task-list-card').filter({ hasText: 'Garden' })
+    await card.getByTestId('collapse-list-button').click({ timeout: PAGE_LOAD_TIMEOUT })
+    await page.getByRole('button', { name: 'Planned' }).click()
+    await expect(page.getByTestId('planned-group')).toHaveCount(1)
+
+    await page.keyboard.press('j')
+    await page.keyboard.press('i')
+
+    await expect(card.getByPlaceholder('Add a task…')).toBeFocused()
+  })
+
+  test('on a phone, Back still leaves Tasks after the list name took you to the task', async ({ page, playwright }) => {
+    const { api, token, workspaceId } = await freshUser(playwright, 'back')
+    const list = await createTaskList(api, workspaceId, 'Chores')
+    await addTaskItem(api, list, 'Take out bins')
+
+    await setupAuthenticatedPage(page, token)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/members')
+    await page.goto('/tasks')
+    await page.getByText('Take out bins').click({ timeout: PAGE_LOAD_TIMEOUT })
+    const sheet = page.getByTestId('task-sheet')
+    await sheet.getByRole('button', { name: 'Show in Chores' }).click()
+    await expect(sheet).toBeHidden()
+
+    await page.goBack()
+
+    await expect(page).toHaveURL(/\/members/)
+  })
+
   test('after ticking a task off with Space, j goes on to the next one', async ({ page, playwright }) => {
     const { api, token, workspaceId, timeZone } = await freshUser(playwright, 'tick-keys')
     const list = await createTaskList(api, workspaceId, 'Chores')
@@ -149,5 +215,31 @@ test.describe('Planned', () => {
     await page.keyboard.press('j')
 
     await expect(rows.filter({ hasText: 'Wash windows' }).getByTestId('task-item-open')).toBeFocused()
+  })
+
+  test('once a task ticked off with Space has gone, j and k go on from its place', async ({ page, playwright }) => {
+    const { api, token, workspaceId, timeZone } = await freshUser(playwright, 'gone-keys')
+    const list = await createTaskList(api, workspaceId, 'Chores')
+    const first = await addTaskItem(api, list, 'Take out bins')
+    await setDue(api, list, first, `${civilDate(timeZone, 1)}T00:00:00`, true)
+    const second = await addTaskItem(api, list, 'Clean gutters')
+    await setDue(api, list, second, `${civilDate(timeZone, 5)}T00:00:00`, true)
+    const third = await addTaskItem(api, list, 'Wash windows')
+    await setDue(api, list, third, `${civilDate(timeZone, 9)}T00:00:00`, true)
+
+    await setupAuthenticatedPage(page, token)
+    await page.goto('/tasks?view=planned')
+    const rows = page.getByTestId('planned-group').getByTestId('task-item-row')
+    await expect(rows).toHaveCount(3, { timeout: PAGE_LOAD_TIMEOUT })
+
+    await page.keyboard.press('j')
+    await page.keyboard.press('j')
+    await page.keyboard.press(' ')
+    await expect(rows).toHaveCount(2)
+    await page.keyboard.press('j')
+
+    await expect(rows.filter({ hasText: 'Wash windows' }).getByTestId('task-item-open')).toBeFocused()
+    await page.keyboard.press('k')
+    await expect(rows.filter({ hasText: 'Take out bins' }).getByTestId('task-item-open')).toBeFocused()
   })
 })

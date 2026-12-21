@@ -18,16 +18,20 @@ const ORDER: PlannedGroupKey[] = [
   'later',
 ]
 
-const NONE: ReadonlySet<string> = new Set()
+export interface PlannedOptions {
+  /** Tasks just ticked off, which stay where they were for a moment */
+  held?: ReadonlySet<string>
+  /** The lists' ids in the order they're shown */
+  listOrder?: readonly string[]
+}
 
 // What's due, and when: open tasks with a due date, by the day they're due
-// in the workspace's zone. Groups with nothing in them are left out. A
-// task just ticked off (held) stays where it was for a moment.
+// in the workspace's zone. Groups with nothing in them are left out.
 export function plannedGroups(
   items: PoolTaskItem[],
   timeZone: string,
   now: number,
-  held: ReadonlySet<string> = NONE
+  { held = new Set(), listOrder = [] }: PlannedOptions = {}
 ): PlannedGroup[] {
   const byGroup = new Map<PlannedGroupKey, PoolTaskItem[]>()
   for (const item of items) {
@@ -37,9 +41,10 @@ export function plannedGroups(
       byGroup.set(key, [...(byGroup.get(key) ?? []), item])
     }
   }
+  const listRank = new Map(listOrder.map((id, rank) => [id, rank]))
   return ORDER.filter((key) => byGroup.has(key)).map((key) => ({
     key,
-    items: byGroup.get(key)!.sort(byWhenDue),
+    items: byGroup.get(key)!.sort(byWhenDue(listRank)),
   }))
 }
 
@@ -106,17 +111,28 @@ function groupOf(
   }
 }
 
-// By day, a day's tasks without a time first, then by time
-function byWhenDue(a: PoolTaskItem, b: PoolTaskItem): number {
-  const dayA = a.due!.slice(0, 10)
-  const dayB = b.due!.slice(0, 10)
-  if (dayA !== dayB) {
-    return dayA.localeCompare(dayB)
-  } else if (a.showWithoutTime !== b.showWithoutTime) {
-    return (
-      Number(a.showWithoutTime === false) - Number(b.showWithoutTime === false)
-    )
-  } else {
-    return a.due!.localeCompare(b.due!) || a.position - b.position
+// By day, a day's tasks without a time first, then by time. Tasks due at
+// once go in the order of their lists, and within a list in its order: a
+// place in a list means nothing beside a place in another.
+function byWhenDue(listRank: Map<string, number>) {
+  const rankOf = (item: PoolTaskItem) =>
+    listRank.get(item.taskListId) ?? listRank.size
+  return (a: PoolTaskItem, b: PoolTaskItem): number => {
+    const dayA = a.due!.slice(0, 10)
+    const dayB = b.due!.slice(0, 10)
+    if (dayA !== dayB) {
+      return dayA.localeCompare(dayB)
+    } else if (a.showWithoutTime !== b.showWithoutTime) {
+      return (
+        Number(a.showWithoutTime === false) -
+        Number(b.showWithoutTime === false)
+      )
+    } else if (a.due !== b.due) {
+      return a.due!.localeCompare(b.due!)
+    } else if (rankOf(a) !== rankOf(b)) {
+      return rankOf(a) - rankOf(b)
+    } else {
+      return a.position - b.position
+    }
   }
 }

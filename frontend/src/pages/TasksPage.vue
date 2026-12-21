@@ -11,7 +11,7 @@ import {
   nextTick,
 } from 'vue'
 import { storeToRefs } from 'pinia'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute, useRouter, type LocationQuery } from 'vue-router'
 import {
   ClipboardDocumentListIcon,
   PlusIcon,
@@ -73,26 +73,30 @@ const VIEWS = [
 
 // The view and the filter are one row of chips, chosen as in the settings
 // menu: a tint, no lines. The views share a track, so the two read as one
-// choice, and their chips are shorter to keep the row 44px tall.
+// choice. Each view's button fills the track's height, its chip drawn
+// inside, so a tap anywhere on the track lands on one.
 const CHIP =
-  'focus-visible:outline-focus flex cursor-pointer items-center gap-1.5 rounded-full px-3 text-sm font-medium transition-colors focus-visible:outline-2'
+  'flex items-center gap-1.5 rounded-full px-3 text-sm font-medium transition-colors'
 const CHIP_ON =
   'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300'
-const CHIP_OFF = 'text-ink hover:bg-ink/5'
+const TAPPABLE =
+  'focus-visible:outline-focus min-h-[44px] cursor-pointer rounded-full focus-visible:outline-2'
 
-function chip(on: boolean, height: 'in-track' | 'alone'): string[] {
-  const classes = [CHIP]
+// The chip of a view, inside its button, lights up as the button is hovered
+function viewChip(on: boolean): string[] {
   if (on) {
-    classes.push(CHIP_ON)
+    return [CHIP, CHIP_ON]
   } else {
-    classes.push(CHIP_OFF)
+    return [CHIP, 'text-ink group-hover:bg-ink/5']
   }
-  if (height === 'in-track') {
-    classes.push('min-h-9')
+}
+
+function filterChip(on: boolean): string[] {
+  if (on) {
+    return [CHIP, TAPPABLE, CHIP_ON]
   } else {
-    classes.push('min-h-[44px]')
+    return [CHIP, TAPPABLE, 'text-ink hover:bg-ink/5']
   }
-  return classes
 }
 
 async function showView(view: 'lists' | 'planned'): Promise<void> {
@@ -102,9 +106,24 @@ async function showView(view: 'lists' | 'planned'): Promise<void> {
   } else {
     delete query.view
   }
-  // Going Back from the sheet now would take the view back too
-  openedHere.value = false
-  await router.replace({ query })
+  await replaceQuery(query)
+}
+
+// Going Back from the sheet after the address changed under it would take
+// the change back too, so it goes by the address instead. An address that
+// didn't change leaves Back to work as it did.
+async function replaceQuery(query: LocationQuery): Promise<void> {
+  const changed =
+    JSON.stringify(sortedEntries(query)) !==
+    JSON.stringify(sortedEntries(route.query))
+  if (changed) {
+    openedHere.value = false
+    await router.replace({ query })
+  }
+}
+
+function sortedEntries(query: LocationQuery) {
+  return Object.entries(query).sort(([a], [b]) => a.localeCompare(b))
 }
 
 // The open task is in the URL too, so a link or a reload opens it again
@@ -203,11 +222,14 @@ async function closeTask(): Promise<void> {
   if (itemId && pool.get('taskItem', itemId)) {
     highlightedItemId.value = itemId
     await focusRow(itemId)
-  } else {
+  } else if (lastOpenIndex !== null) {
     const items = allItems.value
     const inItsPlace = items[Math.min(lastOpenIndex, items.length - 1)]
     highlightedItemId.value = inItsPlace?.id ?? null
     await focusRow(highlightedItemId.value)
+  } else {
+    // It wasn't among the tasks shown, so no task is in its place
+    highlightedItemId.value = null
   }
 }
 
@@ -257,8 +279,7 @@ async function showInList(): Promise<void> {
   if (!isShown(item)) {
     delete query.assigned
   }
-  openedHere.value = false
-  await router.replace({ query })
+  await replaceQuery(query)
   await nextTick()
   cardRefs.value[item.taskListId]?.reveal(item)
   const wide = window.matchMedia('(min-width: 1024px)').matches
@@ -270,8 +291,9 @@ async function showInList(): Promise<void> {
   }
 }
 
-// Where the open task was among the tasks, for when it's deleted
-let lastOpenIndex = 0
+// Where the open task was among the tasks shown, for when it's deleted;
+// null when it isn't shown (undated in Planned, done, or filtered out)
+let lastOpenIndex: number | null = null
 
 // The keyboard follows the highlight, so Enter and Tab start where j and k
 // went
@@ -347,12 +369,14 @@ function setCardRef(id: string, el: unknown): void {
   }
 }
 
-// Keyboard nav walks visible rows only, in display order: items inside a
-// collapsed list and items aged into a (usually closed) History section are
-// skipped, and each list is ordered by the same `groupTaskItems` the cards
-// render from, so j/k tracks what's on screen. The cards' transient hold
-// state isn't shared here — during the sub-second sink hold, nav order and
-// display order may briefly differ, which is fine.
+// Keyboard nav walks visible rows only, in display order. In Planned that's
+// the order Planned shows, a task just ticked off included. In Lists, items
+// inside a collapsed list and items aged into a (usually closed) History
+// section are skipped, and each list is ordered by the same
+// `groupTaskItems` the cards render from, so j/k tracks what's on screen.
+// The cards' transient hold state isn't shared here — during the
+// sub-second sink hold, nav order and display order may briefly differ,
+// which is fine.
 const { isListCollapsed } = useTaskListPrefs()
 const { now } = useMinuteTicker()
 
@@ -395,19 +419,37 @@ const listItems = computed(() => {
   return result
 })
 
-watch(allItems, (items) => {
-  if (
-    highlightedItemId.value &&
-    !items.find((i) => i.id === highlightedItemId.value)
-  ) {
-    highlightedItemId.value = null
+// Where the highlighted task was when it went (ticked off in Planned, say),
+// so j and k go on from its place rather than from the top
+let goneFrom: number | null = null
+
+// A place in one view or filter means nothing in another
+watch(
+  [allItems, planned, assignedToMe],
+  ([items, inPlanned, mine], [before, wasPlanned, wasMine]) => {
+    const id = highlightedItemId.value
+    if (id && !items.find((i) => i.id === id)) {
+      highlightedItemId.value = null
+      if (inPlanned === wasPlanned && mine === wasMine) {
+        goneFrom = before.findIndex((i) => i.id === id)
+      } else {
+        goneFrom = null
+      }
+    }
   }
+)
+
+watch(highlightedItemId, (id) => {
+  if (id !== null) goneFrom = null
 })
 
+// A task deleted is gone from the pool too: its place is kept for closeTask
 watch([openTaskId, allItems], () => {
   const index = allItems.value.findIndex((item) => item.id === openTaskId.value)
   if (index !== -1) {
     lastOpenIndex = index
+  } else if (openItem.value) {
+    lastOpenIndex = null
   }
 })
 
@@ -474,7 +516,9 @@ async function handleListKey(e: KeyboardEvent): Promise<void> {
   if (e.key === 'j') {
     e.preventDefault()
     if (items.length === 0) return
-    if (highlightedItemId.value === null) {
+    if (highlightedItemId.value === null && goneFrom !== null) {
+      highlightedItemId.value = items[Math.min(goneFrom, items.length - 1)]!.id
+    } else if (highlightedItemId.value === null) {
       highlightedItemId.value = items[0]!.id
     } else {
       const idx = items.findIndex((item) => item.id === highlightedItemId.value)
@@ -484,7 +528,10 @@ async function handleListKey(e: KeyboardEvent): Promise<void> {
   } else if (e.key === 'k') {
     e.preventDefault()
     if (items.length === 0) return
-    if (highlightedItemId.value === null) {
+    if (highlightedItemId.value === null && goneFrom !== null) {
+      const before = Math.min(Math.max(goneFrom - 1, 0), items.length - 1)
+      highlightedItemId.value = items[before]!.id
+    } else if (highlightedItemId.value === null) {
       highlightedItemId.value = items[items.length - 1]!.id
     } else {
       const idx = items.findIndex((item) => item.id === highlightedItemId.value)
@@ -518,20 +565,16 @@ async function handleListKey(e: KeyboardEvent): Promise<void> {
     }
   } else if (e.key === 'i') {
     e.preventDefault()
+    // Into the highlighted task's list, read before Lists, which leaves out
+    // a collapsed list's tasks, clears the highlight
+    const item = items.find((i) => i.id === highlightedItemId.value)
+    const listId = item?.taskListId ?? taskListsLocal.value[0]?.id
     // People add in their lists
     if (planned.value) {
       await showView('lists')
       await nextTick()
     }
-    if (highlightedItemId.value !== null) {
-      const item = items.find((i) => i.id === highlightedItemId.value)
-      if (item) {
-        cardRefs.value[item.taskListId]?.focusInput()
-        return
-      }
-    }
-    const firstList = taskListsLocal.value[0]
-    if (firstList) cardRefs.value[firstList.id]?.focusInput()
+    if (listId) cardRefs.value[listId]?.focusInput()
   }
 }
 
@@ -626,27 +669,29 @@ const collectionReady = useCollectionReady('taskList')
       v-if="taskListsLocal.length > 0"
       class="mb-4 flex flex-wrap items-center gap-3"
     >
-      <div
-        role="group"
-        aria-label="View"
-        class="bg-ink/5 flex gap-1 rounded-full p-1"
-      >
+      <div role="group" aria-label="View" class="bg-ink/5 flex rounded-full">
+        <!-- One of the two is shown: current, not a switch to turn off -->
         <button
           v-for="view in VIEWS"
           :key="view.key"
           type="button"
-          :aria-pressed="planned === (view.key === 'planned')"
-          :class="chip(planned === (view.key === 'planned'), 'in-track')"
+          :aria-current="
+            planned === (view.key === 'planned') ? 'true' : undefined
+          "
+          class="group flex px-0.5 py-1 first:pl-1 last:pr-1"
+          :class="TAPPABLE"
           @click="showView(view.key)"
         >
-          {{ view.label }}
+          <span :class="viewChip(planned === (view.key === 'planned'))">
+            {{ view.label }}
+          </span>
         </button>
       </div>
       <button
         type="button"
         :aria-pressed="assignedToMe"
         data-testid="assigned-to-me-toggle"
-        :class="chip(assignedToMe, 'alone')"
+        :class="filterChip(assignedToMe)"
         @click="toggleAssignedToMe"
       >
         <UserIcon class="size-4" aria-hidden="true" />
@@ -710,10 +755,6 @@ const collectionReady = useCollectionReady('taskList')
       </AppButton>
     </EmptyState>
 
-    <!-- Two columns on desktop, one on mobile. CSS grid (not CSS columns):
-         DOM order stays reading/tab order, and collapsing one card never
-         reflows items across columns. items-start lets each card size to
-         its own content instead of stretching to its row partner. -->
     <PlannedTasks
       v-else-if="taskListsLocal.length > 0 && planned"
       ref="plannedView"
@@ -725,6 +766,10 @@ const collectionReady = useCollectionReady('taskList')
       @open="openTask"
     />
 
+    <!-- Two columns on desktop, one on mobile. CSS grid (not CSS columns):
+         DOM order stays reading/tab order, and collapsing one card never
+         reflows items across columns. items-start lets each card size to
+         its own content instead of stretching to its row partner. -->
     <VueDraggable
       v-else-if="taskListsLocal.length > 0"
       v-model="taskListsLocal"

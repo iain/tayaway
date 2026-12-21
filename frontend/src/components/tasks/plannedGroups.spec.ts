@@ -76,7 +76,9 @@ describe('plannedGroups', () => {
       completedAt: '2027-01-12T11:00:00.000Z',
     })
 
-    const groups = plannedGroups([ticked], ZONE, NOW, new Set([ticked.id]))
+    const groups = plannedGroups([ticked], ZONE, NOW, {
+      held: new Set([ticked.id]),
+    })
 
     expect(contents(groups)).toEqual([['overdue', ['Ticked']]])
   })
@@ -115,6 +117,41 @@ describe('plannedGroups', () => {
     expect(contents(groups)).toEqual([
       ['tomorrow', ['All day', 'At 8', 'At 20']],
     ])
+  })
+
+  it('puts tasks due at once in the order of their lists, then of their places', () => {
+    const tomorrow = {
+      due: '2027-01-13T00:00:00',
+      showWithoutTime: true,
+    }
+    const groups = plannedGroups(
+      [
+        // Rent is at the top of Home, Milk lower down Shop
+        makeTaskItem({
+          content: 'Rent',
+          taskListId: 'home',
+          position: 500,
+          ...tomorrow,
+        }),
+        makeTaskItem({
+          content: 'Milk',
+          taskListId: 'shop',
+          position: 1000,
+          ...tomorrow,
+        }),
+        makeTaskItem({
+          content: 'Eggs',
+          taskListId: 'shop',
+          position: 2000,
+          ...tomorrow,
+        }),
+      ],
+      ZONE,
+      NOW,
+      { listOrder: ['shop', 'home'] }
+    )
+
+    expect(contents(groups)).toEqual([['tomorrow', ['Milk', 'Eggs', 'Rent']]])
   })
 
   it('reads today in the workspace’s zone, not the device’s', () => {
