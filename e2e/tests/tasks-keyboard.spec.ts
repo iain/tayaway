@@ -379,5 +379,29 @@ test.describe('Task Keyboard Navigation', () => {
 
     await page.keyboard.press('Control+z')
     await expect(card.getByText('Alpha')).toBeVisible()
+    // Back where the delete was made
+    await expect(sheet.getByLabel('Title')).toHaveValue('Alpha')
+  })
+
+  test('Backspace deletes, and Ctrl+Z puts the keyboard back on the task', async ({ page }) => {
+    const listId = await createTaskList(apiContext, workspaceId, `KB Undo Row ${uid}`)
+    await addTaskItem(apiContext, listId, 'Alpha')
+    await addTaskItem(apiContext, listId, 'Beta')
+
+    await setupAuthenticatedPage(page, sessionToken)
+    await page.goto('/tasks')
+    const card = page.getByTestId('task-list-card').filter({ hasText: `KB Undo Row ${uid}` })
+    const rows = card.getByTestId('task-item-row')
+    await expect(card.getByText('Beta')).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
+
+    await rows.nth(0).hover()
+    await expect(rows.nth(0)).toHaveAttribute('data-highlighted', 'true')
+    await page.keyboard.press('Backspace')
+    await expect(card.getByText('Alpha')).toBeHidden()
+
+    await page.keyboard.press('Control+z')
+    const alpha = rows.filter({ hasText: 'Alpha' })
+    await expect(alpha.getByTestId('task-item-open')).toBeFocused()
+    await expect(alpha).toHaveAttribute('data-highlighted', 'true')
   })
 })

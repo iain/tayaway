@@ -5,6 +5,8 @@ import TaskListCard from './TaskListCard.vue'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useTaskItemsStore } from '@/stores'
 import { useAuthStore } from '@/stores/auth'
+import { useNotificationsStore } from '@/stores/notifications'
+import { useSyncStatusStore } from '@/stores/syncStatus'
 import { makeTaskItem, makeTaskList, seedPool } from '@/test/factories'
 
 type Added = Awaited<
@@ -20,6 +22,42 @@ describe('TaskListCard', () => {
 
   afterEach(() => {
     wrapper?.unmount()
+  })
+
+  describe('an add that waits in the queue', () => {
+    async function addQueued(): Promise<ReturnType<typeof vi.spyOn>> {
+      const taskList = makeTaskList()
+      seedPool(useObjectPoolStore(), taskList)
+      vi.spyOn(useTaskItemsStore(), 'addItem').mockResolvedValue({
+        itemId: crypto.randomUUID(),
+        queued: true,
+      })
+      const showInfo = vi.spyOn(useNotificationsStore(), 'showInfo')
+      wrapper = mount(TaskListCard, { props: { taskList } })
+      const addInput = wrapper.get('input[placeholder="Add a task…"]')
+      await addInput.setValue('Milk')
+      await addInput.trigger('keyup.enter')
+      await flushPromises()
+      return showInfo
+    }
+
+    it('says nothing while online: it goes out behind the others', async () => {
+      useSyncStatusStore().connection = 'connected'
+
+      const showInfo = await addQueued()
+
+      expect(showInfo).not.toHaveBeenCalled()
+    })
+
+    it('says it will go when back online, when offline', async () => {
+      useSyncStatusStore().connection = 'offline'
+
+      const showInfo = await addQueued()
+
+      expect(showInfo).toHaveBeenCalledWith(
+        'Task will be added when back online'
+      )
+    })
   })
 
   it('[SYNC-G-1013] puts the cursor back in the add field once an add settles, for the next item', async () => {

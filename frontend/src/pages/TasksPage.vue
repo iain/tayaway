@@ -22,6 +22,7 @@ import type { SortableEvent } from 'vue-draggable-plus'
 import { useTaskListsStore, useNotificationsStore } from '@/stores'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useWorkspaceStore } from '@/stores/workspace'
+import { useSyncStatusStore } from '@/stores/syncStatus'
 import { useAuthStore } from '@/stores/auth'
 import PageHeader from '@/components/common/PageHeader.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
@@ -160,6 +161,31 @@ async function closeTask(): Promise<void> {
   }
 }
 
+// Undo takes you back to where the delete was made: the row, or its sheet
+async function backOnRow(itemId: string): Promise<void> {
+  highlightedItemId.value = itemId
+  await focusRow(itemId)
+}
+
+function deleteOpenTask(item: PoolTaskItem): void {
+  cardRefs.value[item.taskListId]?.deleteItem(item, () => {
+    void openTask(item)
+  })
+}
+
+// The sheet's list name: beside the lists, the row is brought to you; on a
+// phone, the sheet gives way to it
+async function showInList(): Promise<void> {
+  const itemId = openTaskId.value
+  const wide = window.matchMedia('(min-width: 1024px)').matches
+  if (itemId && wide) {
+    highlightedItemId.value = itemId
+    await focusRow(itemId)
+  } else if (itemId) {
+    await closeTask()
+  }
+}
+
 // Where the open task was among the tasks, for when it's deleted
 let lastOpenIndex = 0
 
@@ -224,7 +250,7 @@ function pointerLeft(itemId: string) {
 interface TaskListCardExposed {
   focusInput(): void
   toggleItem(item: PoolTaskItem): void
-  deleteItem(item: PoolTaskItem): void
+  deleteItem(item: PoolTaskItem, onUndone?: () => void): void
 }
 const cardRefs = ref<Record<string, TaskListCardExposed>>({})
 
@@ -385,7 +411,7 @@ async function handleListKey(e: KeyboardEvent): Promise<void> {
     if (!item) return
     const idx = items.indexOf(item)
     highlightedItemId.value = items[idx + 1]?.id ?? items[idx - 1]?.id ?? null
-    cardRefs.value[item.taskListId]?.deleteItem(item)
+    cardRefs.value[item.taskListId]?.deleteItem(item, () => backOnRow(item.id))
   } else if (e.key === 'Enter') {
     // A focused button or link already does its own thing with Enter
     const onControl =
@@ -451,9 +477,11 @@ async function handleNewListSubmit(): Promise<void> {
     const { listId, queued } = await taskListsStore.createTaskList(name)
     newListName.value = ''
     showNewListInput.value = false
-    if (queued) {
-      const notifications = useNotificationsStore()
-      notifications.showInfo('Task list will be created when back online')
+    const offline = useSyncStatusStore().connection === 'offline'
+    if (queued && offline) {
+      useNotificationsStore().showInfo(
+        'Task list will be created when back online'
+      )
     }
     // Focus the new list's item input so the user can immediately add items
     await nextTick()
@@ -599,6 +627,8 @@ const collectionReady = useCollectionReady('taskList')
       :section="openTaskSection"
       @close="closeTask"
       @toggle="toggleOpenTask"
+      @show-in-list="showInList"
+      @delete="deleteOpenTask"
     />
   </div>
 </template>

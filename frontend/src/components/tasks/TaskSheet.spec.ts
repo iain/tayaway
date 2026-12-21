@@ -228,6 +228,52 @@ describe('TaskSheet', () => {
     expect(links).toEqual(['https://shop.example/oat'])
   })
 
+  it('asks for its task to be deleted, and claims no delete by anyone else', async () => {
+    const showInfo = vi.spyOn(useNotificationsStore(), 'showInfo')
+    const sheet = open()
+
+    const deleteButton = sheet
+      .findAll('button')
+      .find((button) => button.text() === 'Delete task')!
+    await deleteButton.trigger('click')
+    useObjectPoolStore().remove('taskItem', 'item-1')
+    await flushPromises()
+
+    expect(sheet.emitted('delete')).toEqual([
+      [expect.objectContaining({ id: 'item-1' })],
+    ])
+    expect(showInfo).not.toHaveBeenCalled()
+  })
+
+  it('takes you to the task in its list from the list name', async () => {
+    const sheet = open()
+
+    await sheet
+      .get(`button[aria-label="Show in ${taskList.name}"]`)
+      .trigger('click')
+
+    expect(sheet.emitted('showInList')).toHaveLength(1)
+  })
+
+  it('names a link by where it goes, not the whole address again', () => {
+    const sheet = open({
+      description:
+        'Number is on https://www.example.com/plumbers/noord?ref=fridge and https://maps.example.org/',
+    })
+
+    const links = sheet.findAll('a')
+    expect(links.map((a) => a.text())).toEqual([
+      'example.com/plumbers/noord',
+      'maps.example.org',
+    ])
+    expect(links[0]!.attributes('href')).toBe(
+      'https://www.example.com/plumbers/noord?ref=fridge'
+    )
+    expect(links[0]!.attributes('title')).toBe(
+      'https://www.example.com/plumbers/noord?ref=fridge'
+    )
+  })
+
   it('shows a long title whole, on as many lines as it takes', () => {
     const sheet = open({
       content: 'Book the ferry to Texel for the long weekend',
@@ -1013,6 +1059,34 @@ describe('TaskSheet', () => {
       await flushPromises()
 
       expect(status(sheet)).toBe('Couldn’t save')
+    })
+
+    it('says which change failed and why, and sends it again on Retry', async () => {
+      const queue = useCommandQueueStore()
+      const retry = vi.spyOn(queue, 'retryRejection').mockResolvedValue()
+      const sheet = open()
+
+      queue.rejections = [
+        {
+          id: 'rejection-1',
+          label: null,
+          reason: 'Note must be text',
+          method: 'PUT',
+          path: `/task-lists/${taskList.id}/items/item-1`,
+          body: { description: 42 },
+          objectType: 'taskItem',
+          objectId: 'item-1',
+          rejectedAt: Date.now(),
+        },
+      ]
+      await flushPromises()
+
+      const failure = sheet.get('[data-testid="task-sheet-failure"]')
+      expect(failure.text()).toContain(
+        'Your note wasn’t saved: Note must be text'
+      )
+      await failure.get('button').trigger('click')
+      expect(retry).toHaveBeenCalledWith('rejection-1')
     })
   })
 })

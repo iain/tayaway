@@ -24,6 +24,8 @@ export function useUndoDelete() {
     objectId: string
     message: string
     apiPath: string
+    // Once Undo has put it back: to take the user back to it
+    onUndone?: () => void
   }): Promise<void> {
     const pool = useObjectPoolStore()
     const notifications = useNotificationsStore()
@@ -64,6 +66,7 @@ export function useUndoDelete() {
       const cancelled = await commandQueue.cancelHeld(commandId)
       if (cancelled) {
         pool.restore(removedObjects)
+        options.onUndone?.()
       } else {
         notifications.showError("Couldn't undo: the delete was already sent.")
       }

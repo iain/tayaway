@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { XMarkIcon } from '@heroicons/vue/16/solid'
 import TextButton from '@/components/common/TextButton.vue'
 import FormInput from '@/components/form/FormInput.vue'
 import FormSelect from '@/components/form/FormSelect.vue'
@@ -444,20 +445,19 @@ function clearDate(): void {
         :aria-describedby="time ? undefined : `${idPrefix}-time-hint`"
       />
     </div>
-    <!-- Right by the date it clears, with a 44px tap area that doesn't push
-         the fields apart -->
+    <!-- Right by the date it clears, with a 44px tap area -->
     <TextButton
       v-if="date"
       variant="secondary"
-      class="-my-3 inline-flex min-h-11 items-center"
+      class="-mt-3 inline-flex min-h-11 items-center gap-1"
       @click="clearDate"
-      >Clear date</TextButton
+      ><XMarkIcon class="size-4" aria-hidden="true" />Clear date</TextButton
     >
     <template v-if="date">
       <p
         v-if="!time"
         :id="`${idPrefix}-time-hint`"
-        class="text-ink-muted -mt-2 text-sm"
+        class="text-ink-muted -mt-2 text-sm text-pretty"
       >
         The time is optional: without one, it’s any time that day.
       </p>
@@ -471,7 +471,10 @@ function clearDate(): void {
           :aria-describedby="`${idPrefix}-remind-who ${idPrefix}-remind-hint`"
         />
         <!-- The one part of a shared task that isn't shared -->
-        <p :id="`${idPrefix}-remind-who`" class="text-ink-muted mt-1 text-sm">
+        <p
+          :id="`${idPrefix}-remind-who`"
+          class="text-ink-muted mt-1 text-sm text-pretty"
+        >
           Only you get this reminder.
         </p>
         <!-- Always there: a live region announces changes only once it exists -->
@@ -479,7 +482,7 @@ function clearDate(): void {
           :id="`${idPrefix}-remind-hint`"
           data-testid="remind-hint"
           aria-live="polite"
-          class="text-ink-muted text-sm"
+          class="text-ink-muted text-sm text-pretty"
           :class="{ 'mt-1': remindHint }"
         >
           {{ remindHint }}
@@ -492,7 +495,7 @@ function clearDate(): void {
         :options="repeatOptions"
         :disabled="repeatDisabled"
       />
-      <p v-if="done" class="text-ink-muted -mt-2 text-sm">
+      <p v-if="done" class="text-ink-muted -mt-2 text-sm text-pretty">
         A done task doesn’t remind or repeat: only the next one does.
       </p>
       <fieldset

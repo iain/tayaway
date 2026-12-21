@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
+  ArrowTopRightOnSquareIcon,
   ChevronDownIcon,
   ChevronLeftIcon,
+  TrashIcon,
   UserIcon,
   XMarkIcon,
 } from '@heroicons/vue/20/solid'
@@ -18,7 +20,6 @@ import { useNotificationsStore } from '@/stores/notifications'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useSyncStatusStore } from '@/stores/syncStatus'
 import { useCommandQueueStore } from '@/stores/commandQueue'
-import { useUndoDelete } from '@/composables/useUndoDelete'
 import { useLocale } from '@/composables/useLocale'
 import { getMemberName } from '@/utils/member'
 import { TEXT_LIMITS } from '@/constants/limits'
@@ -42,6 +43,9 @@ const emit = defineEmits<{
   close: []
   // Ticked as on its row, so the list keeps track of what it ticked
   toggle: [item: PoolTaskItem]
+  showInList: []
+  // Deleted through its list, as with Backspace, so Undo can bring you back
+  delete: [item: PoolTaskItem]
 }>()
 
 const NOTE_SAVE_DELAY_MS = 800
@@ -52,7 +56,7 @@ const taskAlertsStore = useTaskAlertsStore()
 const authStore = useAuthStore()
 const notifications = useNotificationsStore()
 const syncStatus = useSyncStatusStore()
-const { undoableDelete } = useUndoDelete()
+const commandQueue = useCommandQueueStore()
 const { locale } = useLocale()
 
 const item = computed(() => pool.get('taskItem', props.itemId))
@@ -140,7 +144,7 @@ function deletedOnThisDevice(): boolean {
     `/task-lists/${listIdOnOpen}/items/${props.itemId}`,
     `/task-lists/${listIdOnOpen}`,
   ]
-  return useCommandQueueStore().pendingList.some(
+  return commandQueue.pendingList.some(
     (command) => command.method === 'DELETE' && paths.includes(command.path)
   )
 }
@@ -178,11 +182,54 @@ const status = computed(() => {
   }
 })
 
-// Links in a note open from here: a text box can't make them clickable
+// A change the server turned down: which part it was and why, so it can
+// be fixed or sent again
+const PART_NAMES: Record<string, string> = {
+  content: 'title',
+  description: 'note',
+  due: 'date',
+  showWithoutTime: 'date',
+  recurrenceRules: 'repeat',
+  repeatFrom: 'repeat',
+  assigneeUserId: 'assignee',
+  completed: 'tick',
+}
+const failure = computed(() => {
+  const rejected = commandQueue.rejections.filter(
+    (r) => r.objectType === 'taskItem' && r.objectId === props.itemId
+  )
+  const latest = rejected[rejected.length - 1]
+  if (latest) {
+    const fields = Object.keys((latest.body ?? {}) as object)
+    const part = fields.map((field) => PART_NAMES[field]).find(Boolean)
+    return {
+      id: latest.id,
+      text: `Your ${part ?? 'change'} wasn’t saved: ${latest.reason}`,
+    }
+  } else {
+    return null
+  }
+})
+
+// Links in a note open from here: a text box can't make them clickable.
+// The note shows the whole address, so a link is named by where it goes.
 const noteLinks = computed(() => {
   const found = note.value.match(/https?:\/\/[^\s<>"]+/g) ?? []
-  return [...new Set(found.map(withoutTrailingPunctuation))]
+  const links = [...new Set(found.map(withoutTrailingPunctuation))]
+  return links.map((href) => ({ href, label: linkLabel(href) }))
 })
+
+// Its site and page, without the www, the query or a lone slash
+function linkLabel(href: string): string {
+  try {
+    const url = new URL(href)
+    const host = url.hostname.replace(/^www\./, '')
+    const path = url.pathname.replace(/\/$/, '')
+    return host + path
+  } catch {
+    return href
+  }
+}
 
 // A sentence's full stop or closing bracket isn't part of the link it ends,
 // but a bracket the link opened is
@@ -423,12 +470,7 @@ function keepTabInside(event: KeyboardEvent): void {
 
 function remove(): void {
   deletingHere = true
-  void undoableDelete({
-    objectType: 'taskItem',
-    objectId: props.itemId,
-    message: 'Task deleted',
-    apiPath: `/task-lists/${listId()}/items/${props.itemId}`,
-  })
+  emit('delete', item.value!)
 }
 
 // Typing on a wide screen; on a phone, reading first, without the keyboard
@@ -489,7 +531,14 @@ onBeforeUnmount(() => {
           <span class="text-ink font-medium">{{ item.content }}</span>
           <span aria-hidden="true"> · </span>
         </template>
-        {{ taskList?.name }}
+        <button
+          type="button"
+          :aria-label="`Show in ${taskList?.name}`"
+          class="hover:text-ink focus-visible:outline-focus cursor-pointer rounded-sm underline-offset-2 hover:underline focus-visible:outline-2"
+          @click="emit('showInList')"
+        >
+          {{ taskList?.name }}
+        </button>
       </span>
       <span
         data-testid="task-sheet-status"
@@ -508,6 +557,21 @@ onBeforeUnmount(() => {
     </header>
 
     <div class="flex-1 space-y-6 px-4 py-5">
+      <div
+        v-if="failure"
+        role="alert"
+        data-testid="task-sheet-failure"
+        class="bg-state-danger-fill text-state-danger-ink flex items-start gap-3 rounded-md px-3 py-2 text-sm"
+      >
+        <p class="min-w-0 flex-1 text-pretty">{{ failure.text }}</p>
+        <button
+          type="button"
+          class="focus-visible:outline-focus -my-3 min-h-11 shrink-0 cursor-pointer font-semibold underline underline-offset-2 focus-visible:outline-2"
+          @click="commandQueue.retryRejection(failure.id)"
+        >
+          Retry
+        </button>
+      </div>
       <!-- The checkbox sits by the title's first line, its tap area a full
            44px around it -->
       <div ref="titleRow" class="flex items-start gap-3">
@@ -518,7 +582,7 @@ onBeforeUnmount(() => {
               data-testid="task-sheet-done"
               :checked="!!item.completedAt"
               :aria-label="`Mark ${item.content} complete`"
-              class="size-6 cursor-pointer accent-rose-500"
+              class="focus-visible:outline-focus size-6 cursor-pointer accent-rose-500 focus-visible:outline-2 focus-visible:outline-offset-2"
               @change="toggleDone"
             />
           </label>
@@ -535,7 +599,10 @@ onBeforeUnmount(() => {
             data-testid="task-sheet-title"
             :maxlength="TEXT_LIMITS.shortText"
             class="text-ink hover:outline-line focus:outline-focus pointer-coarse:outline-line-faint -mx-1 block [field-sizing:content] w-full resize-none rounded px-1 py-0.5 text-lg font-semibold hover:outline-1 focus:outline-2 pointer-coarse:outline-1"
-            :class="{ 'text-ink-muted line-through': item.completedAt }"
+            :class="{
+              'text-ink-muted line-through focus:no-underline':
+                item.completedAt,
+            }"
             @input="titleEdited = true"
             @keydown.enter.prevent="saveTitle"
             @blur="saveTitle"
@@ -589,14 +656,18 @@ onBeforeUnmount(() => {
           @blur="saveNote"
         />
         <ul v-if="noteLinks.length > 0" class="mt-2 space-y-1">
-          <li v-for="link in noteLinks" :key="link">
+          <li v-for="link in noteLinks" :key="link.href" class="flex">
             <a
-              :href="link"
+              :href="link.href"
+              :title="link.href"
               target="_blank"
               rel="noopener noreferrer"
-              class="block truncate text-sm text-cyan-700 underline underline-offset-2 hover:text-cyan-800 dark:text-cyan-400 dark:hover:text-cyan-300"
-              >{{ link }}</a
-            >
+              class="focus-visible:outline-focus inline-flex min-w-0 items-center gap-1 rounded-sm text-sm text-cyan-700 underline underline-offset-2 hover:text-cyan-800 focus-visible:outline-2 focus-visible:outline-offset-2 dark:text-cyan-400 dark:hover:text-cyan-300"
+              ><span class="truncate">{{ link.label }}</span
+              ><ArrowTopRightOnSquareIcon
+                class="size-3.5 shrink-0"
+                aria-hidden="true"
+            /></a>
           </li>
         </ul>
       </div>
@@ -616,13 +687,16 @@ onBeforeUnmount(() => {
       <ul class="text-ink-muted space-y-0.5 text-sm">
         <li v-for="line in meta" :key="line">{{ line }}</li>
       </ul>
-      <!-- A 44px tap area that doesn't push the footer apart -->
-      <TextButton
-        variant="danger"
-        class="-my-3 inline-flex min-h-11 items-center"
-        @click="remove"
-        >Delete task</TextButton
-      >
+      <!-- Apart from what's said about the task, with a 44px tap area -->
+      <div class="pt-2">
+        <TextButton
+          variant="danger"
+          class="-my-3 inline-flex min-h-11 items-center gap-1.5"
+          @click="remove"
+          ><TrashIcon class="size-4" aria-hidden="true" />Delete
+          task</TextButton
+        >
+      </div>
       <p class="text-ink-muted text-sm max-lg:hidden">
         <kbd class="font-sans">j</kbd> / <kbd class="font-sans">k</kbd> next or
         previous task · <kbd class="font-sans">Esc</kbd> close

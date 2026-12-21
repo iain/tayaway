@@ -13,6 +13,7 @@ import {
 } from '@/stores'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useAuthStore } from '@/stores/auth'
+import { useSyncStatusStore } from '@/stores/syncStatus'
 import { useUndoDelete } from '@/composables/useUndoDelete'
 import { useMediaQuery } from '@/composables/useMediaQuery'
 import { useMinuteTicker } from '@/composables/useMinuteTicker'
@@ -320,8 +321,11 @@ async function handleAddItem(): Promise<void> {
   isAddingItem.value = true
   try {
     const { queued } = await addItem(content)
-    if (queued) {
-      useNotificationsStore().showInfo('Item will be added when back online')
+    // Online, a queued add goes out behind the others, so there's nothing
+    // to say
+    const offline = useSyncStatusStore().connection === 'offline'
+    if (queued && offline) {
+      useNotificationsStore().showInfo('Task will be added when back online')
     }
   } catch {
     // error shown via store
@@ -370,12 +374,13 @@ async function handleToggle(item: PoolTaskItem): Promise<void> {
   }
 }
 
-function handleDeleteItem(item: PoolTaskItem): void {
+function handleDeleteItem(item: PoolTaskItem, onUndone?: () => void): void {
   void undoableDelete({
     objectType: 'taskItem',
     objectId: item.id,
     message: 'Task deleted',
     apiPath: `/task-lists/${props.taskList.id}/items/${item.id}`,
+    onUndone,
   })
 }
 
@@ -457,8 +462,8 @@ defineExpose({
   toggleItem(item: PoolTaskItem): void {
     void handleToggle(item)
   },
-  deleteItem(item: PoolTaskItem): void {
-    handleDeleteItem(item)
+  deleteItem(item: PoolTaskItem, onUndone?: () => void): void {
+    handleDeleteItem(item, onUndone)
   },
 })
 </script>
