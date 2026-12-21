@@ -175,7 +175,7 @@ describe('TaskItemRow', () => {
         .get('[data-testid="task-item-due"]')
         .element.parentElement!.getAttribute('title')
       expect(tooltip).toMatch(
-        /^20:00 .+ \(Europe\/Amsterdam\) · 14:00 your time$/
+        /^8:00 PM .+ \(Europe\/Amsterdam\) · 2:00 PM your time$/
       )
     })
   })

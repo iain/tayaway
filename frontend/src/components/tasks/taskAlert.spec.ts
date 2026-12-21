@@ -128,6 +128,12 @@ describe('alertHint', () => {
     })
   }
 
+  it('says when on the clock the locale uses', () => {
+    expect(hint('2027-01-21T09:30:00', '-PT15M', { locale: 'en-US' })).toBe(
+      'Goes off tomorrow, 9:15 AM'
+    )
+  })
+
   it('says when the reminder goes off', () => {
     expect(hint('2027-01-21T09:30:00', '-PT15M')).toBe(
       'Goes off tomorrow, 09:15'

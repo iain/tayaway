@@ -94,7 +94,7 @@ test.describe('Reminders on tasks', () => {
     )
     await dialog.getByLabel('Date').fill('2030-06-14')
     await expect(dialog.getByTestId('remind-hint')).toContainText(
-      /^Goes off .*09:15/
+      /^Goes off .*9:15 AM/
     )
     await closeSheet(page)
     await expect(row.getByTestId('task-item-alert')).toBeVisible()
