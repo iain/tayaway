@@ -106,7 +106,7 @@ class RawApiClient {
 
   async get<T>(
     path: string,
-    options?: { signal?: AbortSignal }
+    options?: Pick<MutationOptions, 'signal' | 'silent'>
   ): Promise<ApiResponse<T>> {
     return this.request<T>('GET', path, undefined, options)
   }

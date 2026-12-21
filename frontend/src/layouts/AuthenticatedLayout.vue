@@ -34,6 +34,7 @@ import {
   useCommandQueueStore,
 } from '@/stores'
 import { useObjectPoolStore } from '@/stores/objectPool'
+import { useEventLinkStore } from '@/stores/eventLink'
 import { useInboxStore } from '@/stores/inbox'
 import { useSyncStatusStore } from '@/stores/syncStatus'
 import { useMinuteTicker } from '@/composables/useMinuteTicker'
@@ -193,11 +194,16 @@ function navHref(item: { href: string; routeName: string }): string {
 // A workspace without events opens on its lists, and an old link into the
 // events area lands there too; the same the other way round. It waits for the
 // sync, because the copy on this device may be from before an area came back
-// on, and a link sent about it would be lost.
+// on, and a link sent about it would be lost. An event still being found may
+// be in another workspace, which has events.
+const eventLinkStore = useEventLinkStore()
+const findingEvent = computed(() =>
+  eventLinkStore.isFinding(String(route.params?.id))
+)
 watch(
-  [eventsOn, tasksOn, () => route.name, hasSynced],
-  ([events, tasks, routeName, synced]) => {
-    if (typeof routeName !== 'string' || !synced) return
+  [eventsOn, tasksOn, () => route.name, hasSynced, findingEvent],
+  ([events, tasks, routeName, synced, finding]) => {
+    if (typeof routeName !== 'string' || !synced || finding) return
     if (!events && isEventsRoute(routeName)) {
       void router.replace('/tasks')
     } else if (!tasks && routeName === 'tasks') {
