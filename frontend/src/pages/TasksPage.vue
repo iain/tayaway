@@ -11,7 +11,7 @@ import {
   nextTick,
 } from 'vue'
 import { storeToRefs } from 'pinia'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute, useRouter, type LocationQuery } from 'vue-router'
 import {
   ClipboardDocumentListIcon,
   PlusIcon,
@@ -30,6 +30,7 @@ import AppButton from '@/components/common/AppButton.vue'
 import AlertBox from '@/components/common/AlertBox.vue'
 import TaskListCard from '@/components/tasks/TaskListCard.vue'
 import TaskSheet from '@/components/tasks/TaskSheet.vue'
+import PlannedTasks from '@/components/tasks/PlannedTasks.vue'
 import type { TaskSheetSection } from '@/components/tasks/TaskSheet.vue'
 import { groupTaskItems } from '@/components/tasks/groupTaskItems'
 import { sortTaskLists } from '@/components/tasks/sortTaskLists'
@@ -61,6 +62,68 @@ function toggleAssignedToMe(): void {
   // Going Back from the sheet now would take the filter back too
   openedHere.value = false
   void router.replace({ query })
+}
+
+// Lists or Planned: in the URL, so a reload keeps it; Tasks opens on Lists
+const planned = computed(() => route.query.view === 'planned')
+const VIEWS = [
+  { key: 'lists', label: 'Lists' },
+  { key: 'planned', label: 'Planned' },
+] as const
+
+// The view and the filter are one row of chips, chosen as in the settings
+// menu: a tint, no lines. The views share a track, so the two read as one
+// choice. Each view's button fills the track's height, its chip drawn
+// inside, so a tap anywhere on the track lands on one.
+const CHIP =
+  'flex items-center gap-1.5 rounded-full px-3 text-sm font-medium transition-colors'
+const CHIP_ON =
+  'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300'
+const TAPPABLE =
+  'focus-visible:outline-focus min-h-[44px] cursor-pointer rounded-full focus-visible:outline-2'
+
+// The chip of a view, inside its button, lights up as the button is hovered
+function viewChip(on: boolean): string[] {
+  if (on) {
+    return [CHIP, CHIP_ON]
+  } else {
+    return [CHIP, 'text-ink group-hover:bg-ink/5']
+  }
+}
+
+function filterChip(on: boolean): string[] {
+  if (on) {
+    return [CHIP, TAPPABLE, CHIP_ON]
+  } else {
+    return [CHIP, TAPPABLE, 'text-ink hover:bg-ink/5']
+  }
+}
+
+async function showView(view: 'lists' | 'planned'): Promise<void> {
+  const query = { ...route.query }
+  if (view === 'planned') {
+    query.view = 'planned'
+  } else {
+    delete query.view
+  }
+  await replaceQuery(query)
+}
+
+// Going Back from the sheet after the address changed under it would take
+// the change back too, so it goes by the address instead. An address that
+// didn't change leaves Back to work as it did.
+async function replaceQuery(query: LocationQuery): Promise<void> {
+  const changed =
+    JSON.stringify(sortedEntries(query)) !==
+    JSON.stringify(sortedEntries(route.query))
+  if (changed) {
+    openedHere.value = false
+    await router.replace({ query })
+  }
+}
+
+function sortedEntries(query: LocationQuery) {
+  return Object.entries(query).sort(([a], [b]) => a.localeCompare(b))
 }
 
 // The open task is in the URL too, so a link or a reload opens it again
@@ -134,9 +197,14 @@ watch(currentWorkspaceId, (now, before) => {
   }
 })
 
-// Through its list, as Space on its row, so the list keeps count of it
-function toggleOpenTask(item: PoolTaskItem): void {
-  cardRefs.value[item.taskListId]?.toggleItem(item)
+// Through the view it's in, as Space on its row, so a list keeps count of
+// it and a ticked task stays in place for a beat
+function toggleTask(item: PoolTaskItem): void {
+  if (planned.value) {
+    plannedView.value?.toggleItem(item)
+  } else {
+    cardRefs.value[item.taskListId]?.toggleItem(item)
+  }
 }
 
 async function closeTask(): Promise<void> {
@@ -154,11 +222,14 @@ async function closeTask(): Promise<void> {
   if (itemId && pool.get('taskItem', itemId)) {
     highlightedItemId.value = itemId
     await focusRow(itemId)
-  } else {
+  } else if (lastOpenIndex !== null) {
     const items = allItems.value
     const inItsPlace = items[Math.min(lastOpenIndex, items.length - 1)]
     highlightedItemId.value = inItsPlace?.id ?? null
     await focusRow(highlightedItemId.value)
+  } else {
+    // It wasn't among the tasks shown, so no task is in its place
+    highlightedItemId.value = null
   }
 }
 
@@ -203,12 +274,13 @@ function deleteOpenTask(item: PoolTaskItem): void {
 async function showInList(): Promise<void> {
   const item = openItem.value
   if (!item) return
+  const query = { ...route.query }
+  delete query.view
   if (!isShown(item)) {
-    const query = { ...route.query }
     delete query.assigned
-    openedHere.value = false
-    await router.replace({ query })
   }
+  await replaceQuery(query)
+  await nextTick()
   cardRefs.value[item.taskListId]?.reveal(item)
   const wide = window.matchMedia('(min-width: 1024px)').matches
   if (wide) {
@@ -219,8 +291,9 @@ async function showInList(): Promise<void> {
   }
 }
 
-// Where the open task was among the tasks, for when it's deleted
-let lastOpenIndex = 0
+// Where the open task was among the tasks shown, for when it's deleted;
+// null when it isn't shown (undated in Planned, done, or filtered out)
+let lastOpenIndex: number | null = null
 
 // The keyboard follows the highlight, so Enter and Tab start where j and k
 // went
@@ -286,6 +359,7 @@ interface TaskListCardExposed {
   reveal(item: PoolTaskItem): void
 }
 const cardRefs = ref<Record<string, TaskListCardExposed>>({})
+const plannedView = ref<InstanceType<typeof PlannedTasks> | null>(null)
 
 function setCardRef(id: string, el: unknown): void {
   if (el) {
@@ -295,12 +369,14 @@ function setCardRef(id: string, el: unknown): void {
   }
 }
 
-// Keyboard nav walks visible rows only, in display order: items inside a
-// collapsed list and items aged into a (usually closed) History section are
-// skipped, and each list is ordered by the same `groupTaskItems` the cards
-// render from, so j/k tracks what's on screen. The cards' transient hold
-// state isn't shared here — during the sub-second sink hold, nav order and
-// display order may briefly differ, which is fine.
+// Keyboard nav walks visible rows only, in display order. In Planned that's
+// the order Planned shows, a task just ticked off included. In Lists, items
+// inside a collapsed list and items aged into a (usually closed) History
+// section are skipped, and each list is ordered by the same
+// `groupTaskItems` the cards render from, so j/k tracks what's on screen.
+// The cards' transient hold state isn't shared here — during the
+// sub-second sink hold, nav order and display order may briefly differ,
+// which is fine.
 const { isListCollapsed } = useTaskListPrefs()
 const { now } = useMinuteTicker()
 
@@ -313,6 +389,14 @@ function isShown(item: PoolTaskItem): boolean {
 }
 
 const allItems = computed(() => {
+  if (planned.value) {
+    return plannedView.value?.items ?? []
+  } else {
+    return listItems.value
+  }
+})
+
+const listItems = computed(() => {
   const byList = new Map<string, PoolTaskItem[]>()
   for (const item of pool.getAll('taskItem')) {
     if (isShown(item)) {
@@ -335,19 +419,37 @@ const allItems = computed(() => {
   return result
 })
 
-watch(allItems, (items) => {
-  if (
-    highlightedItemId.value &&
-    !items.find((i) => i.id === highlightedItemId.value)
-  ) {
-    highlightedItemId.value = null
+// Where the highlighted task was when it went (ticked off in Planned, say),
+// so j and k go on from its place rather than from the top
+let goneFrom: number | null = null
+
+// A place in one view or filter means nothing in another
+watch(
+  [allItems, planned, assignedToMe],
+  ([items, inPlanned, mine], [before, wasPlanned, wasMine]) => {
+    const id = highlightedItemId.value
+    if (id && !items.find((i) => i.id === id)) {
+      highlightedItemId.value = null
+      if (inPlanned === wasPlanned && mine === wasMine) {
+        goneFrom = before.findIndex((i) => i.id === id)
+      } else {
+        goneFrom = null
+      }
+    }
   }
+)
+
+watch(highlightedItemId, (id) => {
+  if (id !== null) goneFrom = null
 })
 
+// A task deleted is gone from the pool too: its place is kept for closeTask
 watch([openTaskId, allItems], () => {
   const index = allItems.value.findIndex((item) => item.id === openTaskId.value)
   if (index !== -1) {
     lastOpenIndex = index
+  } else if (openItem.value) {
+    lastOpenIndex = null
   }
 })
 
@@ -414,7 +516,9 @@ async function handleListKey(e: KeyboardEvent): Promise<void> {
   if (e.key === 'j') {
     e.preventDefault()
     if (items.length === 0) return
-    if (highlightedItemId.value === null) {
+    if (highlightedItemId.value === null && goneFrom !== null) {
+      highlightedItemId.value = items[Math.min(goneFrom, items.length - 1)]!.id
+    } else if (highlightedItemId.value === null) {
       highlightedItemId.value = items[0]!.id
     } else {
       const idx = items.findIndex((item) => item.id === highlightedItemId.value)
@@ -424,7 +528,10 @@ async function handleListKey(e: KeyboardEvent): Promise<void> {
   } else if (e.key === 'k') {
     e.preventDefault()
     if (items.length === 0) return
-    if (highlightedItemId.value === null) {
+    if (highlightedItemId.value === null && goneFrom !== null) {
+      const before = Math.min(Math.max(goneFrom - 1, 0), items.length - 1)
+      highlightedItemId.value = items[before]!.id
+    } else if (highlightedItemId.value === null) {
       highlightedItemId.value = items[items.length - 1]!.id
     } else {
       const idx = items.findIndex((item) => item.id === highlightedItemId.value)
@@ -436,7 +543,7 @@ async function handleListKey(e: KeyboardEvent): Promise<void> {
     e.preventDefault()
     const item = items.find((i) => i.id === highlightedItemId.value)
     if (!item) return
-    cardRefs.value[item.taskListId]?.toggleItem(item)
+    toggleTask(item)
   } else if (e.key === 'Backspace') {
     if (highlightedItemId.value === null) return
     e.preventDefault()
@@ -458,15 +565,16 @@ async function handleListKey(e: KeyboardEvent): Promise<void> {
     }
   } else if (e.key === 'i') {
     e.preventDefault()
-    if (highlightedItemId.value !== null) {
-      const item = items.find((i) => i.id === highlightedItemId.value)
-      if (item) {
-        cardRefs.value[item.taskListId]?.focusInput()
-        return
-      }
+    // Into the highlighted task's list, read before Lists, which leaves out
+    // a collapsed list's tasks, clears the highlight
+    const item = items.find((i) => i.id === highlightedItemId.value)
+    const listId = item?.taskListId ?? taskListsLocal.value[0]?.id
+    // People add in their lists
+    if (planned.value) {
+      await showView('lists')
+      await nextTick()
     }
-    const firstList = taskListsLocal.value[0]
-    if (firstList) cardRefs.value[firstList.id]?.focusInput()
+    if (listId) cardRefs.value[listId]?.focusInput()
   }
 }
 
@@ -489,6 +597,10 @@ async function handleListDragEnd(event: SortableEvent) {
 }
 
 async function openNewListInput(): Promise<void> {
+  // A new list is a list: it shows among them
+  if (planned.value) {
+    await showView('lists')
+  }
   formError.value = null
   newListName.value = ''
   showNewListInput.value = true
@@ -553,17 +665,33 @@ const collectionReady = useCollectionReady('taskList')
       </AppButton>
     </PageHeader>
 
-    <div v-if="taskListsLocal.length > 0" class="mb-4">
+    <div
+      v-if="taskListsLocal.length > 0"
+      class="mb-4 flex flex-wrap items-center gap-3"
+    >
+      <div role="group" aria-label="View" class="bg-ink/5 flex rounded-full">
+        <!-- One of the two is shown: current, not a switch to turn off -->
+        <button
+          v-for="view in VIEWS"
+          :key="view.key"
+          type="button"
+          :aria-current="
+            planned === (view.key === 'planned') ? 'true' : undefined
+          "
+          class="group flex px-0.5 py-1 first:pl-1 last:pr-1"
+          :class="TAPPABLE"
+          @click="showView(view.key)"
+        >
+          <span :class="viewChip(planned === (view.key === 'planned'))">
+            {{ view.label }}
+          </span>
+        </button>
+      </div>
       <button
         type="button"
         :aria-pressed="assignedToMe"
         data-testid="assigned-to-me-toggle"
-        class="flex min-h-[44px] items-center gap-1.5 rounded-full px-3 text-sm font-medium outline-1 -outline-offset-1"
-        :class="
-          assignedToMe
-            ? 'bg-primary text-primary-ink outline-transparent'
-            : 'text-ink outline-line hover:bg-surface-sunken'
-        "
+        :class="filterChip(assignedToMe)"
         @click="toggleAssignedToMe"
       >
         <UserIcon class="size-4" aria-hidden="true" />
@@ -627,6 +755,17 @@ const collectionReady = useCollectionReady('taskList')
       </AppButton>
     </EmptyState>
 
+    <PlannedTasks
+      v-else-if="taskListsLocal.length > 0 && planned"
+      ref="plannedView"
+      :assigned-to-me="assignedToMe"
+      :highlighted-item-id="highlightedItemId"
+      :open-item-id="openTaskId"
+      @highlight="highlightUnderPointer"
+      @unhighlight="pointerLeft"
+      @open="openTask"
+    />
+
     <!-- Two columns on desktop, one on mobile. CSS grid (not CSS columns):
          DOM order stays reading/tab order, and collapsing one card never
          reflows items across columns. items-start lets each card size to
@@ -661,7 +800,7 @@ const collectionReady = useCollectionReady('taskList')
       :item-id="openTaskId"
       :section="openTaskSection"
       @close="closeTask"
-      @toggle="toggleOpenTask"
+      @toggle="toggleTask"
       @show-in-list="showInList"
       @delete="deleteOpenTask"
     />
