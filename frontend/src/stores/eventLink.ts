@@ -24,6 +24,8 @@ interface EventLink {
   answered: boolean
 }
 
+const START_UP_LIMIT_MS = 5_000
+
 // 410: an event deleted not long ago
 const NOT_THERE = [403, 404, 410]
 
@@ -113,6 +115,24 @@ export const useEventLinkStore = defineStore('eventLink', () => {
     }
   }
 
+  const waitedLongEnough = ref(false)
+  let waitTimer: ReturnType<typeof setTimeout> | undefined
+
+  // The workspace being left may never finish loading
+  watch(
+    () =>
+      current.value?.state === 'waiting' && socket.state === 'authenticated',
+    (waiting) => {
+      clearTimeout(waitTimer)
+      waitedLongEnough.value = false
+      if (waiting) {
+        waitTimer = setTimeout(() => {
+          waitedLongEnough.value = true
+        }, START_UP_LIMIT_MS)
+      }
+    }
+  )
+
   // Start-up may still move to another workspace, or be loading one whose
   // late data would end up in the workspace opened here
   function startUpHasSettled(): boolean {
@@ -120,7 +140,8 @@ export const useEventLinkStore = defineStore('eventLink', () => {
     return (
       socket.state === 'authenticated' &&
       showing !== null &&
-      socket.caughtUpScopes.includes(Scope.workspace(showing))
+      (waitedLongEnough.value ||
+        socket.caughtUpScopes.includes(Scope.workspace(showing)))
     )
   }
 
@@ -181,7 +202,7 @@ export const useEventLinkStore = defineStore('eventLink', () => {
   function isStillTheirs(workspaceId: string): boolean {
     return (
       workspaces.isYours(workspaceId) &&
-      socket.workspaceIds.includes(workspaceId)
+      workspaces.leftAtStartUp !== workspaceId
     )
   }
 

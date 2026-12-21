@@ -73,6 +73,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     )
   }
 
+  // The one start-up moved out of, because the server's list lacks it
+  const leftAtStartUp = ref<string | null>(null)
+
   const otherWorkspaces = computed<PoolWorkspace[]>(() => {
     return allWorkspaces.value.filter((w) => w.id !== currentWorkspaceId.value)
   })
@@ -124,6 +127,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     }
 
     if (previous !== null && previous !== chosen) {
+      if (!workspaceIds.includes(previous)) {
+        leftAtStartUp.value = previous
+      }
       pool.clearScope(Scope.workspace(previous))
       if (chosen !== null) void hydrateCachedWorkspace(chosen)
     }
@@ -161,6 +167,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   async function switchWorkspace(id: string): Promise<void> {
     const previousId = currentWorkspaceId.value
     forgetLink()
+    leftAtStartUp.value = null
     currentWorkspaceId.value = id
     localStorage.setItem(STORAGE_KEY, id)
     if (previousId && previousId !== id) {
@@ -323,6 +330,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   function $reset(): void {
     currentWorkspaceId.value = null
     lostWorkspaceIds.value = new Set()
+    leftAtStartUp.value = null
     forgetLink()
     serverHasAnswered = false
     localStorage.removeItem(STORAGE_KEY)
@@ -333,6 +341,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   return {
     currentWorkspaceId,
     linkedWorkspaceId,
+    leftAtStartUp,
     currentWorkspace,
     allWorkspaces,
     otherWorkspaces,

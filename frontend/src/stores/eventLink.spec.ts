@@ -43,7 +43,6 @@ describe('eventLink store', () => {
     const workspaces = useWorkspaceStore()
     const socket = useWebSocketStore()
     workspaces.currentWorkspaceId = 'ws-1'
-    useWebSocketStore().workspaceIds = ['ws-1', 'ws-2', 'ws-3']
     useObjectPoolStore().importObjects(
       ['ws-1', 'ws-2', 'ws-3'].map((id) => makeWorkspace({ id })),
       { scope: Scope.personal() }
@@ -161,13 +160,42 @@ describe('eventLink store', () => {
     const link = useEventLinkStore()
 
     link.open('evt-1')
-    const socket = useWebSocketStore()
-    socket.workspaceIds = ['ws-2', 'ws-3']
+    useWorkspaceStore().initialize(['ws-2', 'ws-3'])
     useWorkspaceStore().currentWorkspaceId = 'ws-3'
     connect()
     await flushPromises()
 
     expect(switchWorkspace).toHaveBeenCalledWith('ws-2')
+  })
+
+  it('a switch made offline wins over a link waiting for the connection', async () => {
+    serverHasEventIn('ws-2')
+    get.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    useEventLinkStore().open('evt-1')
+    await flushPromises()
+
+    useWorkspaceStore().currentWorkspaceId = 'ws-3'
+    await flushPromises()
+    connect()
+    await flushPromises()
+
+    expect(switchWorkspace).not.toHaveBeenCalled()
+  })
+
+  it('does not wait forever for a workspace that never finishes loading', async () => {
+    vi.useFakeTimers()
+    try {
+      serverHasEventIn('ws-2')
+      useEventLinkStore().open('evt-1')
+      useWebSocketStore().state = 'authenticated'
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(switchWorkspace).not.toHaveBeenCalled()
+
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(switchWorkspace).toHaveBeenCalledWith('ws-2')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('stops saying it is finding the event when the connection drops', async () => {
