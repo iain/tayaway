@@ -31,8 +31,6 @@ import AlertBox from '@/components/common/AlertBox.vue'
 import TaskListCard from '@/components/tasks/TaskListCard.vue'
 import TaskSheet from '@/components/tasks/TaskSheet.vue'
 import PlannedTasks from '@/components/tasks/PlannedTasks.vue'
-import { plannedGroups } from '@/components/tasks/plannedGroups'
-import { deviceTimezone } from '@/utils/timezone'
 import type { TaskSheetSection } from '@/components/tasks/TaskSheet.vue'
 import { groupTaskItems } from '@/components/tasks/groupTaskItems'
 import { sortTaskLists } from '@/components/tasks/sortTaskLists'
@@ -344,22 +342,10 @@ function isShown(item: PoolTaskItem): boolean {
 
 const allItems = computed(() => {
   if (planned.value) {
-    return plannedItems.value
+    return plannedView.value?.items ?? []
   } else {
     return listItems.value
   }
-})
-
-// Planned's order, as it shows it
-const plannedItems = computed(() => {
-  const listIds = new Set(taskListsLocal.value.map((list) => list.id))
-  const items = pool
-    .getAll('taskItem')
-    .filter((item) => listIds.has(item.taskListId) && isShown(item))
-  const timeZone = workspaceStore.currentWorkspace?.timezone ?? deviceTimezone()
-  return plannedGroups(items, timeZone, now.value).flatMap(
-    (group) => group.items
-  )
 })
 
 const listItems = computed(() => {
@@ -629,7 +615,7 @@ const collectionReady = useCollectionReady('taskList')
           class="focus-visible:outline-focus min-h-9 cursor-pointer rounded-full px-3 text-sm font-medium focus-visible:outline-2"
           :class="
             planned === (view.key === 'planned')
-              ? 'bg-surface text-ink outline-line shadow-sm outline-1 -outline-offset-1'
+              ? 'bg-surface text-ink outline-ink-muted shadow-sm outline-1 -outline-offset-1'
               : 'text-ink-muted hover:text-ink'
           "
           @click="showView(view.key)"

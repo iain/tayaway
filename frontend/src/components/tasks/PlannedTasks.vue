@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref } from 'vue'
+import { CalendarDaysIcon } from '@heroicons/vue/24/outline'
 import BaseCard from '@/components/common/BaseCard.vue'
+import EmptyState from '@/components/common/EmptyState.vue'
 import TaskItemRow from './TaskItemRow.vue'
 import {
   plannedDueText,
@@ -99,6 +101,11 @@ const groups = computed(() =>
   }))
 )
 
+// The order j and k walk, which is the order on screen
+const items = computed(() =>
+  groups.value.flatMap((group) => group.rows.map((row) => row.item))
+)
+
 function release(id: string): void {
   sinkTimers.delete(id)
   const next = new Set(heldIds.value)
@@ -134,7 +141,7 @@ onUnmounted(() => {
   sinkTimers.clear()
 })
 
-defineExpose({ toggleItem })
+defineExpose({ items, toggleItem })
 </script>
 
 <template>
@@ -170,15 +177,17 @@ defineExpose({ toggleItem })
         </div>
       </BaseCard>
     </section>
-    <p
+    <EmptyState
       v-if="groups.length === 0"
       data-testid="planned-empty"
-      class="text-ink-muted py-8 text-center text-sm"
-    >
-      <template v-if="assignedToMe">Nothing planned for you.</template>
-      <template v-else
-        >Nothing planned. Tasks with a due date show up here.</template
-      >
-    </p>
+      :icon="CalendarDaysIcon"
+      :heading-level="2"
+      :heading="assignedToMe ? 'Nothing planned for you' : 'Nothing planned'"
+      :description="
+        assignedToMe
+          ? 'Your tasks with a due date show up here.'
+          : 'Tasks with a due date show up here.'
+      "
+    />
   </div>
 </template>

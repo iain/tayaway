@@ -81,7 +81,7 @@ test.describe('Planned', () => {
 
     await setupAuthenticatedPage(page, token)
     await page.goto('/tasks?view=planned')
-    await expect(page.getByText('Nothing planned. Tasks with a due date show up here.')).toBeVisible({
+    await expect(page.getByRole('heading', { name: 'Nothing planned', exact: true })).toBeVisible({
       timeout: PAGE_LOAD_TIMEOUT,
     })
 
@@ -91,7 +91,7 @@ test.describe('Planned', () => {
     await expect(row).toBeVisible()
 
     await page.getByTestId('assigned-to-me-toggle').click()
-    await expect(page.getByText('Nothing planned for you.')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Nothing planned for you' })).toBeVisible()
 
     const assign = await api.put(`${API_BASE}/api/task-lists/${list}/items/${itemId}`, {
       data: { assignee_user_id: userId },
@@ -125,5 +125,29 @@ test.describe('Planned', () => {
     await expect(page).not.toHaveURL(/[?&]view=planned/)
     const row = page.getByTestId('task-list-card').getByTestId('task-item-row').filter({ hasText: 'Take out bins' })
     await expect(row.getByTestId('task-item-open')).toBeFocused()
+  })
+
+  test('after ticking a task off with Space, j goes on to the next one', async ({ page, playwright }) => {
+    const { api, token, workspaceId, timeZone } = await freshUser(playwright, 'tick-keys')
+    const list = await createTaskList(api, workspaceId, 'Chores')
+    const first = await addTaskItem(api, list, 'Take out bins')
+    await setDue(api, list, first, `${civilDate(timeZone, 1)}T00:00:00`, true)
+    const second = await addTaskItem(api, list, 'Clean gutters')
+    await setDue(api, list, second, `${civilDate(timeZone, 5)}T00:00:00`, true)
+    const third = await addTaskItem(api, list, 'Wash windows')
+    await setDue(api, list, third, `${civilDate(timeZone, 9)}T00:00:00`, true)
+
+    await setupAuthenticatedPage(page, token)
+    await page.goto('/tasks?view=planned')
+    const rows = page.getByTestId('planned-group').getByTestId('task-item-row')
+    await expect(rows).toHaveCount(3, { timeout: PAGE_LOAD_TIMEOUT })
+
+    await page.keyboard.press('j')
+    await page.keyboard.press('j')
+    await expect(rows.filter({ hasText: 'Clean gutters' }).getByTestId('task-item-open')).toBeFocused()
+    await page.keyboard.press(' ')
+    await page.keyboard.press('j')
+
+    await expect(rows.filter({ hasText: 'Wash windows' }).getByTestId('task-item-open')).toBeFocused()
   })
 })

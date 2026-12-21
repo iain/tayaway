@@ -210,7 +210,7 @@ const alertOffset = computed(
           >Done {{ doneOn }}</span
         >
         <span
-          v-else-if="due"
+          v-else-if="due && (due.text || alertOffset || repeats)"
           :title="due.tooltip"
           class="flex shrink-0 items-center gap-1"
           :class="

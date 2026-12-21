@@ -31,6 +31,42 @@ function mkItem(overrides: Partial<PoolTaskItem> = {}): PoolTaskItem {
   }
 }
 
+// The signed-in user has a reminder on item-1
+function seedReminder(): void {
+  useAuthStore().user = {
+    id: 'user-1',
+    email: 'user-1@example.com',
+    name: null,
+    phoneNumber: null,
+    birthday: null,
+    locationName: null,
+    latitude: null,
+    longitude: null,
+    iban: null,
+    ibanHolderName: null,
+    timezone: null,
+  }
+  useObjectPoolStore().importObjects(
+    [
+      {
+        id: 'alert-1',
+        objectType: 'taskAlert',
+        userId: 'user-1',
+        workspaceId: 'ws-1',
+        taskItemId: 'item-1',
+        trigger: {
+          '@type': 'OffsetTrigger',
+          offset: '-PT15M',
+          relativeTo: 'end',
+        },
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      },
+    ],
+    { scope: Scope.personal() }
+  )
+}
+
 function mountRow(item: PoolTaskItem = mkItem()) {
   return mount(TaskItemRow, { props: { item } })
 }
@@ -196,38 +232,7 @@ describe('TaskItemRow', () => {
   })
 
   it('shows a bell when the user has a reminder on the task', () => {
-    useAuthStore().user = {
-      id: 'user-1',
-      email: 'user-1@example.com',
-      name: null,
-      phoneNumber: null,
-      birthday: null,
-      locationName: null,
-      latitude: null,
-      longitude: null,
-      iban: null,
-      ibanHolderName: null,
-      timezone: null,
-    }
-    useObjectPoolStore().importObjects(
-      [
-        {
-          id: 'alert-1',
-          objectType: 'taskAlert',
-          userId: 'user-1',
-          workspaceId: 'ws-1',
-          taskItemId: 'item-1',
-          trigger: {
-            '@type': 'OffsetTrigger',
-            offset: '-PT15M',
-            relativeTo: 'end',
-          },
-          createdAt: '2026-01-01T00:00:00.000Z',
-          updatedAt: '2026-01-01T00:00:00.000Z',
-        },
-      ],
-      { scope: Scope.personal() }
-    )
+    seedReminder()
 
     const wrapper = mountRow(mkItem({ due: '2027-01-21T20:00:00' }))
 
@@ -350,6 +355,21 @@ describe('TaskItemRow', () => {
 
       expect(wrapper.find('[data-testid="task-item-due"]').exists()).toBe(false)
       expect(wrapper.get('[data-testid="task-item-list"]').text()).toBe('Shop')
+      // Nor an empty place for it, which would double the gap after the list
+      expect(wrapper.findAll('[title]')).toHaveLength(0)
+    })
+
+    it('still shows its reminder when the date is left out', () => {
+      seedReminder()
+
+      const wrapper = mountPlanned(
+        mkItem({ due: '2027-01-13T00:00:00', showWithoutTime: true }),
+        { dueText: null, listName: 'Shop' }
+      )
+
+      expect(wrapper.find('[data-testid="task-item-alert"]').exists()).toBe(
+        true
+      )
     })
   })
 })

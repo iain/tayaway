@@ -94,9 +94,9 @@ describe('PlannedTasks', () => {
   it('says when nothing is planned', () => {
     const view = render([task({ due: null })])
 
-    expect(view.text()).toContain(
-      'Nothing planned. Tasks with a due date show up here.'
-    )
+    const empty = view.get('[data-testid="planned-empty"]')
+    expect(empty.get('h2').text()).toBe('Nothing planned')
+    expect(empty.get('p').text()).toBe('Tasks with a due date show up here.')
   })
 
   it('shows only your tasks with the filter on, and says when there are none', () => {
@@ -105,7 +105,11 @@ describe('PlannedTasks', () => {
       true
     )
 
-    expect(view.text()).toContain('Nothing planned for you.')
+    const empty = view.get('[data-testid="planned-empty"]')
+    expect(empty.get('h2').text()).toBe('Nothing planned for you')
+    expect(empty.get('p').text()).toBe(
+      'Your tasks with a due date show up here.'
+    )
     expect(view.text()).not.toContain('Theirs')
   })
 
@@ -128,5 +132,29 @@ describe('PlannedTasks', () => {
     await vi.advanceTimersByTimeAsync(1000)
 
     expect(view.text()).not.toContain('Milk')
+  })
+
+  it('gives the keys its order as shown, a task just ticked off included', async () => {
+    const milk = task({ content: 'Milk' })
+    const bread = task({ content: 'Bread', due: '2027-01-14T00:00:00' })
+    vi.spyOn(useTaskItemsStore(), 'updateItem').mockImplementation(async () => {
+      useObjectPoolStore().addPending('taskItem', milk.id, {
+        completedAt: new Date().toISOString(),
+      })
+    })
+    const view = render([bread, milk])
+    const order = () =>
+      (view.vm as unknown as { items: PoolTaskItem[] }).items.map(
+        (item) => item.content
+      )
+
+    expect(order()).toEqual(['Milk', 'Bread'])
+    await view.get('input[type="checkbox"]').setValue(true)
+    await flushPromises()
+    expect(order()).toEqual(['Milk', 'Bread'])
+
+    await vi.advanceTimersByTimeAsync(1000)
+
+    expect(order()).toEqual(['Bread'])
   })
 })
