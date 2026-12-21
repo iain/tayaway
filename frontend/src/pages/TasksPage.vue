@@ -72,19 +72,27 @@ const VIEWS = [
 ] as const
 
 // The view and the filter are one row of chips, chosen as in the settings
-// menu: a tint, no lines
+// menu: a tint, no lines. The views share a track, so the two read as one
+// choice, and their chips are shorter to keep the row 44px tall.
 const CHIP =
-  'focus-visible:outline-focus flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-full px-3 text-sm font-medium transition-colors focus-visible:outline-2'
+  'focus-visible:outline-focus flex cursor-pointer items-center gap-1.5 rounded-full px-3 text-sm font-medium transition-colors focus-visible:outline-2'
 const CHIP_ON =
   'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300'
-const CHIP_OFF = 'text-ink hover:bg-surface-sunken'
+const CHIP_OFF = 'text-ink hover:bg-ink/5'
 
-function chip(on: boolean): string[] {
+function chip(on: boolean, height: 'in-track' | 'alone'): string[] {
+  const classes = [CHIP]
   if (on) {
-    return [CHIP, CHIP_ON]
+    classes.push(CHIP_ON)
   } else {
-    return [CHIP, CHIP_OFF]
+    classes.push(CHIP_OFF)
   }
+  if (height === 'in-track') {
+    classes.push('min-h-9')
+  } else {
+    classes.push('min-h-[44px]')
+  }
+  return classes
 }
 
 async function showView(view: 'lists' | 'planned'): Promise<void> {
@@ -618,13 +626,17 @@ const collectionReady = useCollectionReady('taskList')
       v-if="taskListsLocal.length > 0"
       class="mb-4 flex flex-wrap items-center gap-3"
     >
-      <div role="group" aria-label="View" class="flex gap-1">
+      <div
+        role="group"
+        aria-label="View"
+        class="bg-ink/5 flex gap-1 rounded-full p-1"
+      >
         <button
           v-for="view in VIEWS"
           :key="view.key"
           type="button"
           :aria-pressed="planned === (view.key === 'planned')"
-          :class="chip(planned === (view.key === 'planned'))"
+          :class="chip(planned === (view.key === 'planned'), 'in-track')"
           @click="showView(view.key)"
         >
           {{ view.label }}
@@ -634,7 +646,7 @@ const collectionReady = useCollectionReady('taskList')
         type="button"
         :aria-pressed="assignedToMe"
         data-testid="assigned-to-me-toggle"
-        :class="chip(assignedToMe)"
+        :class="chip(assignedToMe, 'alone')"
         @click="toggleAssignedToMe"
       >
         <UserIcon class="size-4" aria-hidden="true" />
