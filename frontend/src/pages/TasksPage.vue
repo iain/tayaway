@@ -71,6 +71,22 @@ const VIEWS = [
   { key: 'planned', label: 'Planned' },
 ] as const
 
+// The view and the filter are one row of chips, chosen as in the settings
+// menu: a tint, no lines
+const CHIP =
+  'focus-visible:outline-focus flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-full px-3 text-sm font-medium transition-colors focus-visible:outline-2'
+const CHIP_ON =
+  'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300'
+const CHIP_OFF = 'text-ink hover:bg-surface-sunken'
+
+function chip(on: boolean): string[] {
+  if (on) {
+    return [CHIP, CHIP_ON]
+  } else {
+    return [CHIP, CHIP_OFF]
+  }
+}
+
 async function showView(view: 'lists' | 'planned'): Promise<void> {
   const query = { ...route.query }
   if (view === 'planned') {
@@ -603,18 +619,12 @@ const collectionReady = useCollectionReady('taskList')
       class="mb-4 flex flex-wrap items-center gap-3"
     >
       <div role="group" aria-label="View" class="flex gap-1">
-        <!-- Chosen as in the settings menu: a tint, no lines -->
         <button
           v-for="view in VIEWS"
           :key="view.key"
           type="button"
           :aria-pressed="planned === (view.key === 'planned')"
-          class="focus-visible:outline-focus min-h-[44px] cursor-pointer rounded-full px-3 text-sm font-medium transition-colors focus-visible:outline-2"
-          :class="
-            planned === (view.key === 'planned')
-              ? 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300'
-              : 'text-ink hover:bg-surface-sunken'
-          "
+          :class="chip(planned === (view.key === 'planned'))"
           @click="showView(view.key)"
         >
           {{ view.label }}
@@ -624,12 +634,7 @@ const collectionReady = useCollectionReady('taskList')
         type="button"
         :aria-pressed="assignedToMe"
         data-testid="assigned-to-me-toggle"
-        class="flex min-h-[44px] items-center gap-1.5 rounded-full px-3 text-sm font-medium outline-1 -outline-offset-1"
-        :class="
-          assignedToMe
-            ? 'bg-primary text-primary-ink outline-transparent'
-            : 'text-ink outline-line hover:bg-surface-sunken'
-        "
+        :class="chip(assignedToMe)"
         @click="toggleAssignedToMe"
       >
         <UserIcon class="size-4" aria-hidden="true" />
