@@ -258,4 +258,27 @@ test.describe('Task notes and the task sheet', () => {
     await expect(sheet).toBeHidden()
     await expect(row.getByTestId('task-item-open')).toBeFocused()
   })
+
+  test('the list name shows the task when its list is collapsed or filtered', async ({ page }) => {
+    const listName = `Hidden ${crypto.randomUUID()}`
+    const listId = await createTaskList(apiContext, workspaceId, listName)
+    const itemId = await addTaskItem(apiContext, listId, 'Nobody’s')
+
+    await setupAuthenticatedPage(page, sessionToken)
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.goto(`/tasks?workspace=${workspaceId}`)
+    const card = page.getByTestId('task-list-card').filter({ hasText: listName })
+    const row = card.getByTestId('task-item-row').filter({ hasText: 'Nobody’s' })
+    await expect(row).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
+    await card.getByTestId('collapse-list-button').click()
+    await expect(row).toBeHidden()
+
+    // Unassigned, so "Assigned to me" hides it too
+    await page.goto(`/tasks?workspace=${workspaceId}&assigned=me&task=${itemId}`)
+    const sheet = page.getByTestId('task-sheet')
+    await sheet.getByRole('button', { name: `Show in ${listName}` }).click({ timeout: PAGE_LOAD_TIMEOUT })
+
+    await expect(row.getByTestId('task-item-open')).toBeFocused()
+    await expect(page.getByTestId('assigned-to-me-toggle')).toHaveAttribute('aria-pressed', 'false')
+  })
 })

@@ -7,6 +7,9 @@ import { useTaskItemsStore } from '@/stores'
 import { useAuthStore } from '@/stores/auth'
 import { useNotificationsStore } from '@/stores/notifications'
 import { useSyncStatusStore } from '@/stores/syncStatus'
+import { useWebSocketStore } from '@/stores/websocket'
+import { useCommandQueueStore } from '@/stores/commandQueue'
+import { useTaskListPrefs } from '@/composables/useTaskListPrefs'
 import { makeTaskItem, makeTaskList, seedPool } from '@/test/factories'
 
 type Added = Awaited<
@@ -42,7 +45,16 @@ describe('TaskListCard', () => {
     }
 
     it('says nothing while online: it goes out behind the others', async () => {
-      useSyncStatusStore().connection = 'connected'
+      useWebSocketStore().state = 'authenticated'
+
+      const showInfo = await addQueued()
+
+      expect(showInfo).not.toHaveBeenCalled()
+    })
+
+    it('says nothing right after reconnecting, while offline is still shown', async () => {
+      useWebSocketStore().state = 'authenticated'
+      useSyncStatusStore().connection = 'offline'
 
       const showInfo = await addQueued()
 
@@ -50,7 +62,8 @@ describe('TaskListCard', () => {
     })
 
     it('says it will go when back online, when sending it failed', async () => {
-      useSyncStatusStore().connection = 'degraded'
+      useWebSocketStore().state = 'authenticated'
+      useCommandQueueStore().retryScheduled = true
 
       const showInfo = await addQueued()
 
@@ -60,13 +73,43 @@ describe('TaskListCard', () => {
     })
 
     it('says it will go when back online, when offline', async () => {
-      useSyncStatusStore().connection = 'offline'
+      useWebSocketStore().state = 'disconnected'
 
       const showInfo = await addQueued()
 
       expect(showInfo).toHaveBeenCalledWith(
         'Task will be added when back online'
       )
+    })
+  })
+
+  describe('revealing a task', () => {
+    it('opens a collapsed list, and History for a task done long ago', async () => {
+      const taskList = makeTaskList()
+      const doneLongAgo = makeTaskItem({
+        taskListId: taskList.id,
+        content: 'Old milk',
+        completedAt: new Date(Date.now() - 2 * 3_600_000).toISOString(),
+      })
+      seedPool(useObjectPoolStore(), taskList, doneLongAgo)
+      useTaskListPrefs().setListCollapsed(taskList.id, true)
+      wrapper = mount(TaskListCard, {
+        props: { taskList },
+        attachTo: document.body,
+      })
+      expect(
+        wrapper.get('[data-testid="history-items-list"]').isVisible()
+      ).toBe(false)
+
+      ;(wrapper.vm as unknown as { reveal(item: unknown): void }).reveal(
+        doneLongAgo
+      )
+      await flushPromises()
+
+      expect(useTaskListPrefs().isListCollapsed(taskList.id)).toBe(false)
+      expect(
+        wrapper.get('[data-testid="history-items-list"]').isVisible()
+      ).toBe(true)
     })
   })
 

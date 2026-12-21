@@ -83,6 +83,13 @@ export const useSyncStatusStore = defineStore('syncStatus', () => {
     return 'connected'
   })
 
+  // Whether a change has to wait for the network now: no socket, or sends
+  // failing. Without the hold that keeps a worse connection shown, since
+  // a change made right after reconnecting goes out at once.
+  const waitingForNetwork = computed(
+    () => socket.state !== 'authenticated' || queue.retryScheduled
+  )
+
   const connection = ref<ConnectionQuality>(measured.value)
   let holdMs = HOLD_MS
   let lastDegradedAt = -Infinity
@@ -303,6 +310,7 @@ export const useSyncStatusStore = defineStore('syncStatus', () => {
 
   return {
     connection,
+    waitingForNetwork,
     storageAtRisk,
     checkStorage,
     repair,

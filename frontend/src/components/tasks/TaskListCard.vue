@@ -323,7 +323,7 @@ async function handleAddItem(): Promise<void> {
     const { queued } = await addItem(content)
     // Connected, a queued add goes out behind the others, so there's
     // nothing to say; offline, or with sends failing, it waits
-    const waiting = useSyncStatusStore().connection !== 'connected'
+    const waiting = useSyncStatusStore().waitingForNetwork
     if (queued && waiting) {
       useNotificationsStore().showInfo('Task will be added when back online')
     }
@@ -372,16 +372,6 @@ async function handleToggle(item: PoolTaskItem): Promise<void> {
       localCompletedIds.value.add(item.id)
     }
   }
-}
-
-function handleDeleteItem(item: PoolTaskItem, onUndone?: () => void): void {
-  void undoableDelete({
-    objectType: 'taskItem',
-    objectId: item.id,
-    message: 'Task deleted',
-    apiPath: `/task-lists/${props.taskList.id}/items/${item.id}`,
-    onUndone,
-  })
 }
 
 function isShown(item: PoolTaskItem | undefined): boolean {
@@ -462,8 +452,13 @@ defineExpose({
   toggleItem(item: PoolTaskItem): void {
     void handleToggle(item)
   },
-  deleteItem(item: PoolTaskItem, onUndone?: () => void): void {
-    handleDeleteItem(item, onUndone)
+  // Opens what hides a task's row: the list, and History for one done
+  // long ago
+  reveal(item: PoolTaskItem): void {
+    setListCollapsed(props.taskList.id, false)
+    if (historyItems.value.some((i) => i.id === item.id)) {
+      historyOpen.value = true
+    }
   },
 })
 </script>

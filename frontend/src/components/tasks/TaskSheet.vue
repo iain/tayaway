@@ -182,52 +182,36 @@ const status = computed(() => {
   }
 })
 
-// A change the server turned down: which part it was and why, so it can
-// be fixed or sent again
-const PART_NAMES: Record<string, string> = {
-  content: 'title',
-  description: 'note',
-  due: 'date',
-  showWithoutTime: 'date',
-  recurrenceRules: 'repeat',
-  repeatFrom: 'repeat',
-  assigneeUserId: 'assignee',
-  completed: 'tick',
-}
-const failure = computed(() => {
-  const rejected = commandQueue.rejections.filter(
-    (r) => r.objectType === 'taskItem' && r.objectId === props.itemId
-  )
-  const latest = rejected[rejected.length - 1]
-  if (latest) {
-    const fields = Object.keys((latest.body ?? {}) as object)
-    const part = fields.map((field) => PART_NAMES[field]).find(Boolean)
-    return {
-      id: latest.id,
-      text: `Your ${part ?? 'change'} wasn’t saved: ${latest.reason}`,
-    }
-  } else {
-    return null
-  }
-})
-
 // Links in a note open from here: a text box can't make them clickable.
-// The note shows the whole address, so a link is named by where it goes.
+// The note shows the whole address, so a link is named by its site and
+// page, and by its query too where that's what tells two links apart.
 const noteLinks = computed(() => {
   const found = note.value.match(/https?:\/\/[^\s<>"]+/g) ?? []
   const links = [...new Set(found.map(withoutTrailingPunctuation))]
-  return links.map((href) => ({ href, label: linkLabel(href) }))
+  const shortLabels = links.map((href) => linkLabel(href, false))
+  return links.map((href, index) => {
+    const short = shortLabels[index]!
+    const shared = shortLabels.filter((label) => label === short).length > 1
+    return { href, label: linkLabel(href, shared) }
+  })
 })
 
-// Its site and page, without the www, the query or a lone slash
-function linkLabel(href: string): string {
+// As typed, without the scheme or the www, and with %-escapes read back
+function linkLabel(href: string, withQuery: boolean): string {
+  const address = href.replace(/^https?:\/\//, '').replace(/^www\./, '')
+  if (withQuery) {
+    return readable(address)
+  } else {
+    const page = address.split(/[?#]/)[0]!.replace(/\/$/, '')
+    return readable(page)
+  }
+}
+
+function readable(text: string): string {
   try {
-    const url = new URL(href)
-    const host = url.hostname.replace(/^www\./, '')
-    const path = url.pathname.replace(/\/$/, '')
-    return host + path
+    return decodeURI(text)
   } catch {
-    return href
+    return text
   }
 }
 
@@ -526,18 +510,22 @@ onBeforeUnmount(() => {
       <IconButton label="Close" class="lg:hidden" @click="emit('close')">
         <ChevronLeftIcon class="size-6" aria-hidden="true" />
       </IconButton>
-      <span class="text-ink-muted min-w-0 flex-1 truncate text-sm">
+      <!-- Each part shortens with an ellipsis, so both stay in view -->
+      <span class="text-ink-muted flex min-w-0 flex-1 items-center text-sm">
         <template v-if="titleOutOfView">
-          <span class="text-ink font-medium">{{ item.content }}</span>
-          <span aria-hidden="true"> · </span>
+          <span class="text-ink min-w-0 truncate font-medium">{{
+            item.content
+          }}</span>
+          <span aria-hidden="true" class="shrink-0 px-1">·</span>
         </template>
         <button
+          v-if="taskList"
           type="button"
-          :aria-label="`Show in ${taskList?.name}`"
-          class="hover:text-ink focus-visible:outline-focus cursor-pointer rounded-sm underline-offset-2 hover:underline focus-visible:outline-2"
+          :aria-label="`Show in ${taskList.name}`"
+          class="hover:text-ink focus-visible:outline-focus min-w-0 cursor-pointer truncate rounded-sm underline-offset-2 hover:underline focus-visible:outline-2"
           @click="emit('showInList')"
         >
-          {{ taskList?.name }}
+          {{ taskList.name }}
         </button>
       </span>
       <span
@@ -557,21 +545,6 @@ onBeforeUnmount(() => {
     </header>
 
     <div class="flex-1 space-y-6 px-4 py-5">
-      <div
-        v-if="failure"
-        role="alert"
-        data-testid="task-sheet-failure"
-        class="bg-state-danger-fill text-state-danger-ink flex items-start gap-3 rounded-md px-3 py-2 text-sm"
-      >
-        <p class="min-w-0 flex-1 text-pretty">{{ failure.text }}</p>
-        <button
-          type="button"
-          class="focus-visible:outline-focus -my-3 min-h-11 shrink-0 cursor-pointer font-semibold underline underline-offset-2 focus-visible:outline-2"
-          @click="commandQueue.retryRejection(failure.id)"
-        >
-          Retry
-        </button>
-      </div>
       <!-- The checkbox sits by the title's first line, its tap area a full
            44px around it -->
       <div ref="titleRow" class="flex items-start gap-3">

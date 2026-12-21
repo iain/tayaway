@@ -255,6 +255,33 @@ describe('TaskSheet', () => {
     expect(sheet.emitted('showInList')).toHaveLength(1)
   })
 
+  it('keeps what tells two links apart, and writes addresses as people do', () => {
+    const sheet = open({
+      description: [
+        'https://www.youtube.com/watch?v=abc',
+        'https://www.youtube.com/watch?v=xyz',
+        'https://de.wikipedia.org/wiki/Stra%C3%9Fe',
+        'https://bücher.de/x',
+      ].join(' '),
+    })
+
+    expect(sheet.findAll('a').map((a) => a.text())).toEqual([
+      'youtube.com/watch?v=abc',
+      'youtube.com/watch?v=xyz',
+      'de.wikipedia.org/wiki/Straße',
+      'bücher.de/x',
+    ])
+  })
+
+  it('offers no way to its list before the list has arrived', async () => {
+    const sheet = open()
+
+    useObjectPoolStore().remove('taskList', taskList.id)
+    await flushPromises()
+
+    expect(sheet.find('button[aria-label^="Show in"]').exists()).toBe(false)
+  })
+
   it('names a link by where it goes, not the whole address again', () => {
     const sheet = open({
       description:
@@ -1059,34 +1086,6 @@ describe('TaskSheet', () => {
       await flushPromises()
 
       expect(status(sheet)).toBe('Couldn’t save')
-    })
-
-    it('says which change failed and why, and sends it again on Retry', async () => {
-      const queue = useCommandQueueStore()
-      const retry = vi.spyOn(queue, 'retryRejection').mockResolvedValue()
-      const sheet = open()
-
-      queue.rejections = [
-        {
-          id: 'rejection-1',
-          label: null,
-          reason: 'Note must be text',
-          method: 'PUT',
-          path: `/task-lists/${taskList.id}/items/item-1`,
-          body: { description: 42 },
-          objectType: 'taskItem',
-          objectId: 'item-1',
-          rejectedAt: Date.now(),
-        },
-      ]
-      await flushPromises()
-
-      const failure = sheet.get('[data-testid="task-sheet-failure"]')
-      expect(failure.text()).toContain(
-        'Your note wasn’t saved: Note must be text'
-      )
-      await failure.get('button').trigger('click')
-      expect(retry).toHaveBeenCalledWith('rejection-1')
     })
   })
 })

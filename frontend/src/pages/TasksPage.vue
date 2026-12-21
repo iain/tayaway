@@ -36,6 +36,7 @@ import { sortTaskLists } from '@/components/tasks/sortTaskLists'
 import { useTaskActions } from '@/composables/useTaskActions'
 import { useMinuteTicker } from '@/composables/useMinuteTicker'
 import { useTaskListPrefs } from '@/composables/useTaskListPrefs'
+import { useUndoDelete } from '@/composables/useUndoDelete'
 import { TEXT_LIMITS } from '@/constants/limits'
 import type { PoolTaskList, PoolTaskItem } from '@/types/pool'
 
@@ -161,27 +162,59 @@ async function closeTask(): Promise<void> {
   }
 }
 
-// Undo takes you back to where the delete was made: the row, or its sheet
+const { undoableDelete } = useUndoDelete()
+
+// Undo takes you back to where the delete was made, the row or its sheet,
+// as long as you're still there: not once you've gone to another page or
+// workspace
+let leftPage = false
+onUnmounted(() => {
+  leftPage = true
+})
+
+function deleteTask(item: PoolTaskItem, backToIt: () => void): void {
+  const workspaceId = currentWorkspaceId.value
+  void undoableDelete({
+    objectType: 'taskItem',
+    objectId: item.id,
+    message: 'Task deleted',
+    apiPath: `/task-lists/${item.taskListId}/items/${item.id}`,
+    onUndone: () => {
+      if (!leftPage && currentWorkspaceId.value === workspaceId) {
+        backToIt()
+      }
+    },
+  })
+}
+
 async function backOnRow(itemId: string): Promise<void> {
   highlightedItemId.value = itemId
   await focusRow(itemId)
 }
 
 function deleteOpenTask(item: PoolTaskItem): void {
-  cardRefs.value[item.taskListId]?.deleteItem(item, () => {
+  deleteTask(item, () => {
     void openTask(item)
   })
 }
 
 // The sheet's list name: beside the lists, the row is brought to you; on a
-// phone, the sheet gives way to it
+// phone, the sheet gives way to it. Whatever hides the row opens first.
 async function showInList(): Promise<void> {
-  const itemId = openTaskId.value
+  const item = openItem.value
+  if (!item) return
+  if (!isShown(item)) {
+    const query = { ...route.query }
+    delete query.assigned
+    openedHere.value = false
+    await router.replace({ query })
+  }
+  cardRefs.value[item.taskListId]?.reveal(item)
   const wide = window.matchMedia('(min-width: 1024px)').matches
-  if (itemId && wide) {
-    highlightedItemId.value = itemId
-    await focusRow(itemId)
-  } else if (itemId) {
+  if (wide) {
+    highlightedItemId.value = item.id
+    await focusRow(item.id)
+  } else {
     await closeTask()
   }
 }
@@ -250,7 +283,7 @@ function pointerLeft(itemId: string) {
 interface TaskListCardExposed {
   focusInput(): void
   toggleItem(item: PoolTaskItem): void
-  deleteItem(item: PoolTaskItem, onUndone?: () => void): void
+  reveal(item: PoolTaskItem): void
 }
 const cardRefs = ref<Record<string, TaskListCardExposed>>({})
 
@@ -411,7 +444,9 @@ async function handleListKey(e: KeyboardEvent): Promise<void> {
     if (!item) return
     const idx = items.indexOf(item)
     highlightedItemId.value = items[idx + 1]?.id ?? items[idx - 1]?.id ?? null
-    cardRefs.value[item.taskListId]?.deleteItem(item, () => backOnRow(item.id))
+    deleteTask(item, () => {
+      void backOnRow(item.id)
+    })
   } else if (e.key === 'Enter') {
     // A focused button or link already does its own thing with Enter
     const onControl =
@@ -477,7 +512,7 @@ async function handleNewListSubmit(): Promise<void> {
     const { listId, queued } = await taskListsStore.createTaskList(name)
     newListName.value = ''
     showNewListInput.value = false
-    const waiting = useSyncStatusStore().connection !== 'connected'
+    const waiting = useSyncStatusStore().waitingForNetwork
     if (queued && waiting) {
       useNotificationsStore().showInfo(
         'Task list will be created when back online'

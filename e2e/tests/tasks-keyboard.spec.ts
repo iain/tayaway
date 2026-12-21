@@ -383,6 +383,29 @@ test.describe('Task Keyboard Navigation', () => {
     await expect(sheet.getByLabel('Title')).toHaveValue('Alpha')
   })
 
+  test('Undo after leaving the tasks stays on the page you went to', async ({ page }) => {
+    const listId = await createTaskList(apiContext, workspaceId, `KB Undo Away ${uid}`)
+    await addTaskItem(apiContext, listId, 'Alpha')
+
+    await setupAuthenticatedPage(page, sessionToken)
+    await page.goto('/tasks')
+    const card = page.getByTestId('task-list-card').filter({ hasText: `KB Undo Away ${uid}` })
+    await expect(card.getByText('Alpha')).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
+
+    await card.getByTestId('task-item-open').click()
+    const sheet = page.getByTestId('task-sheet')
+    await sheet.getByRole('button', { name: 'Delete task' }).click()
+    await expect(sheet).toBeHidden()
+
+    await page.getByRole('link', { name: 'Events' }).first().click()
+    await expect(page).toHaveURL(/\/events/)
+    await page.getByRole('button', { name: 'Undo' }).click()
+
+    await expect(page.getByRole('button', { name: 'Undo' })).toBeHidden()
+    await expect(page).toHaveURL(/\/events/)
+    expect(page.url()).not.toContain('task=')
+  })
+
   test('Backspace deletes, and Ctrl+Z puts the keyboard back on the task', async ({ page }) => {
     const listId = await createTaskList(apiContext, workspaceId, `KB Undo Row ${uid}`)
     await addTaskItem(apiContext, listId, 'Alpha')

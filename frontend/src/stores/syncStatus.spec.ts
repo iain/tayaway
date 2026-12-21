@@ -124,6 +124,30 @@ describe('syncStatus store', () => {
       expect(status.connection).toBe('degraded')
     })
 
+    it('says a change waits for the network only while it does, without the hold', async () => {
+      const status = useSyncStatusStore()
+      const socket = useWebSocketStore()
+      const queue = useCommandQueueStore()
+
+      socket.state = 'disconnected'
+      await nextTick()
+      expect(status.waitingForNetwork).toBe(true)
+
+      socket.state = 'authenticated'
+      await nextTick()
+      expect(status.waitingForNetwork).toBe(false)
+      expect(status.connection).toBe('offline')
+
+      queue.retryScheduled = true
+      await nextTick()
+      expect(status.waitingForNetwork).toBe(true)
+
+      queue.retryScheduled = false
+      socket.roundTripMs = 5_000
+      await nextTick()
+      expect(status.waitingForNetwork).toBe(false)
+    })
+
     it('[SYNC-G-1010] returns to connected only after a hold period', async () => {
       const status = useSyncStatusStore()
       useWebSocketStore().roundTripMs = 5_000
