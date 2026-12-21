@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useCaughtUp } from '@/composables/useCaughtUp'
 import { useCollectionReady } from '@/composables/useCollectionReady'
 import {
   ref,
@@ -100,12 +101,15 @@ async function openTask(
   timesOpened.value += 1
 }
 
-// A link to a task deleted since, once the tasks have arrived to tell
+// A link to a task deleted since, once the server has said what's there:
+// the device's cache alone may not have heard of a task made since
 const tasksReady = useCollectionReady('taskItem')
+const caughtUp = useCaughtUp()
 watch(
-  [openTaskId, tasksReady],
+  [openTaskId, tasksReady, caughtUp],
   () => {
-    if (openTaskId.value && tasksReady.value && !openItem.value) {
+    const known = tasksReady.value && caughtUp.value
+    if (openTaskId.value && known && !openItem.value) {
       useNotificationsStore().showInfo('That task isn’t here any more.')
       const query = { ...route.query }
       delete query.task
@@ -115,6 +119,18 @@ watch(
   },
   { immediate: true }
 )
+
+// A task stays in the workspace it's in: switching away closes it. A link
+// names the workspace its task is in, and opening it switches there.
+watch(currentWorkspaceId, (now, before) => {
+  const switchedAway = before !== null && route.query.workspace !== now
+  if (openTaskId.value && switchedAway) {
+    const query = { ...route.query }
+    delete query.task
+    openedHere.value = false
+    void router.replace({ query })
+  }
+})
 
 // Through its list, as Space on its row, so the list keeps count of it
 function toggleOpenTask(item: PoolTaskItem): void {
@@ -303,7 +319,9 @@ function isInTaskSheet(e: KeyboardEvent): boolean {
 }
 
 async function handleKeydown(e: KeyboardEvent): Promise<void> {
-  if (isInputActive()) return
+  // Ctrl+K and the like belong to the app and the browser
+  const shortcut = e.ctrlKey || e.metaKey || e.altKey
+  if (isInputActive() || shortcut) return
   if (isInTaskSheet(e)) {
     stepTaskSheet(e)
   } else if (!isInDialog(e)) {

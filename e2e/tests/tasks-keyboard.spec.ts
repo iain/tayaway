@@ -322,6 +322,12 @@ test.describe('Task Keyboard Navigation', () => {
     await expect(title).toHaveValue('Beta')
     await expect(rows.nth(1)).toHaveAttribute('data-highlighted', 'true')
 
+    // A shortcut with j in it is not j
+    await page.keyboard.press('Control+j')
+    await page.keyboard.press('Meta+j')
+    await page.keyboard.press('Alt+j')
+    await expect(title).toHaveValue('Beta')
+
     // Back in the title, the keys are letters again
     await title.focus()
     await page.keyboard.press('End')

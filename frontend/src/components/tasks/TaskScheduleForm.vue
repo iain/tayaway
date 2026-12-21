@@ -18,6 +18,7 @@ import {
 } from './taskRepeat'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useAuthStore } from '@/stores/auth'
+import { useNotificationsStore } from '@/stores/notifications'
 import { useLocale } from '@/composables/useLocale'
 import { useMinuteTicker } from '@/composables/useMinuteTicker'
 import { deviceTimezone } from '@/utils/timezone'
@@ -53,6 +54,8 @@ const emit = defineEmits<{
   save: [changes: DueChanges]
 }>()
 
+const notifications = useNotificationsStore()
+
 const NO_REMINDER = ''
 // Long enough to finish typing a time or a number before it saves
 const SAVE_DELAY_MS = 600
@@ -64,12 +67,13 @@ const repeat = ref<RepeatChoice>('never')
 const custom = ref<CustomRepeat>(customFrom(null, null, todayDate()))
 
 const fields = ref<HTMLElement | null>(null)
-const dateInput = computed(() =>
-  fields.value?.querySelector<HTMLInputElement>('input[type="date"]')
-)
-const timeInput = computed(() =>
-  fields.value?.querySelector<HTMLInputElement>('input[type="time"]')
-)
+// Looked up each time: the time field goes and comes back with the date
+function fieldOfType(type: 'date' | 'time'): HTMLInputElement | null {
+  return (
+    fields.value?.querySelector<HTMLInputElement>(`input[type="${type}"]`) ??
+    null
+  )
+}
 let saveTimer: ReturnType<typeof setTimeout> | undefined
 // Edited here and not saved yet
 const edited = new Set<Part>()
@@ -124,14 +128,22 @@ watch(
   { deep: true }
 )
 
+// Leaving saves what's whole, and says what it couldn't
 onBeforeUnmount(() => {
-  if (saveTimer !== undefined) {
+  if (edited.size > 0) {
     save()
+  }
+  if (edited.has('due')) {
+    notifications.showError('Your date wasn’t saved: it wasn’t finished.')
+  } else if (edited.has('repeat')) {
+    notifications.showError(
+      'Your repeat wasn’t saved: “Every” takes a number from 1 to 99.'
+    )
   }
 })
 
 function focus(): void {
-  dateInput.value?.focus()
+  fieldOfType('date')?.focus()
 }
 
 // A reminder is an offset from the due date: from its time, or, without
@@ -336,7 +348,9 @@ function typing(input: HTMLInputElement | undefined | null): boolean {
 function dueUnfinished(): boolean {
   if (edited.has('due')) {
     const partDate = date.value !== '' && !wholeDate(date.value)
-    return typing(dateInput.value) || typing(timeInput.value) || partDate
+    return (
+      typing(fieldOfType('date')) || typing(fieldOfType('time')) || partDate
+    )
   } else {
     return false
   }
@@ -349,17 +363,23 @@ function repeatUnfinished(): boolean {
   return repeat.value === 'custom' && !whole
 }
 
-// The edited parts, once they're whole: until then, the next edit tries again
+// The edited parts that are whole; the rest waits for the next edit
 function save(): void {
   clearTimeout(saveTimer)
   saveTimer = undefined
-  if (dueUnfinished() || repeatUnfinished()) {
+  if (dueUnfinished()) {
     // Not yet
   } else if (edited.has('due') && date.value === '') {
     clearDate()
   } else {
-    emit('save', editedChanges())
+    const changes = editedChanges()
+    if (Object.keys(changes).length > 0) {
+      emit('save', changes)
+    }
     edited.clear()
+    if (repeatUnfinished()) {
+      edited.add('repeat')
+    }
   }
 }
 
@@ -370,7 +390,8 @@ function editedChanges(): DueChanges {
     changes.showWithoutTime = !time.value
   }
   // A preset repeat reads against the date, so a moved date takes it along
-  if (edited.has('due') || edited.has('repeat')) {
+  const repeatEdited = edited.has('due') || edited.has('repeat')
+  if (repeatEdited && !repeatUnfinished()) {
     Object.assign(changes, chosenRepeat(date.value))
   }
   if (edited.has('remind')) {

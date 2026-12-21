@@ -10,6 +10,7 @@ import { useTaskAlertsStore } from '@/stores/taskAlerts'
 import { useAuthStore } from '@/stores/auth'
 import { useSyncStatusStore } from '@/stores/syncStatus'
 import { useNotificationsStore } from '@/stores/notifications'
+import { useWorkspaceStore } from '@/stores/workspace'
 import { useWebSocketStore } from '@/stores/websocket'
 import { useCommandQueueStore } from '@/stores/commandQueue'
 import { ref } from 'vue'
@@ -298,6 +299,20 @@ describe('TaskSheet', () => {
     await flushPromises()
 
     expect(sheet.emitted('close')).toHaveLength(1)
+  })
+
+  it('claims no delete when the task went with a switch of workspace', async () => {
+    const workspaces = useWorkspaceStore()
+    workspaces.currentWorkspaceId = taskList.workspaceId
+    const showInfo = vi.spyOn(useNotificationsStore(), 'showInfo')
+    const sheet = open()
+
+    workspaces.currentWorkspaceId = 'ws-other'
+    useObjectPoolStore().remove('taskItem', 'item-1')
+    await flushPromises()
+
+    expect(showInfo).not.toHaveBeenCalled()
+    expect(sheet.emitted('close')).toBeUndefined()
   })
 
   it('names who deleted it, when that was someone else', async () => {
@@ -653,6 +668,54 @@ describe('TaskSheet', () => {
       }
     })
 
+    it('says so when the sheet closes on a half-typed time', async () => {
+      const updateItem = spyUpdate()
+      const showError = vi.spyOn(useNotificationsStore(), 'showError')
+      const sheet = open({ due: '2099-05-04T09:30:00', showWithoutTime: false })
+
+      const timeInput = sheet.get<HTMLInputElement>('input[type="time"]')
+      Object.defineProperty(timeInput.element, 'validity', {
+        value: { badInput: true },
+      })
+      await timeInput.setValue('')
+      sheet.unmount()
+
+      expect(updateItem).not.toHaveBeenCalled()
+      expect(showError).toHaveBeenCalledWith(
+        expect.stringContaining('date wasn’t saved')
+      )
+    })
+
+    it('waits for a whole time in a time field that came back with a new date', async () => {
+      vi.useFakeTimers()
+      try {
+        const updateItem = spyUpdate()
+        const sheet = open({
+          due: '2099-05-04T09:30:00',
+          showWithoutTime: false,
+        })
+        // Looked at once, so the field it finds is the first one
+        await sheet.get('input[type="time"]').setValue('09:45')
+        await afterAPause()
+        await dateField(sheet).setValue('')
+        await afterAPause()
+        await dateField(sheet).setValue('2099-06-01')
+        await sheet.vm.$nextTick()
+        updateItem.mockClear()
+
+        const timeInput = sheet.get<HTMLInputElement>('input[type="time"]')
+        Object.defineProperty(timeInput.element, 'validity', {
+          value: { badInput: true },
+        })
+        await timeInput.setValue('')
+        await afterAPause()
+
+        expect(updateItem).not.toHaveBeenCalled()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
     it('waits for a custom repeat to be whole before saving it', async () => {
       vi.useFakeTimers()
       try {
@@ -681,6 +744,37 @@ describe('TaskSheet', () => {
           ],
           repeatFrom: 'due',
         })
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('saves the rest while a custom repeat is unfinished, and says so on closing', async () => {
+      vi.useFakeTimers()
+      try {
+        const updateItem = spyUpdate()
+        const showError = vi.spyOn(useNotificationsStore(), 'showError')
+        const sheet = open({
+          due: '2099-05-04T09:30:00',
+          showWithoutTime: false,
+          recurrenceRules: [
+            { '@type': 'RecurrenceRule', frequency: 'daily', interval: 2 },
+          ],
+          repeatFrom: 'due',
+        })
+
+        await sheet.get('#task-due-item-1-interval').setValue('')
+        await dateField(sheet).setValue('2099-06-01')
+        await afterAPause()
+        expect(updateItem).toHaveBeenCalledWith(taskList.id, 'item-1', {
+          due: '2099-06-01T09:30:00',
+          showWithoutTime: false,
+        })
+
+        sheet.unmount()
+        expect(showError).toHaveBeenCalledWith(
+          expect.stringContaining('repeat wasn’t saved')
+        )
       } finally {
         vi.useRealTimers()
       }

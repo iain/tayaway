@@ -7,6 +7,8 @@ import {
   setupAuthenticatedPage,
   createTaskList,
   addTaskItem,
+  addMemberToWorkspace,
+  getWorkspaceId,
   newApiContext,
 } from '../helpers'
 
@@ -139,5 +141,95 @@ test.describe('Task notes and the task sheet', () => {
     await expect(page.getByText('That task isn’t here any more.')).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
     await expect(page).not.toHaveURL(/[?&]task=/)
     await expect(page.getByTestId('task-sheet')).toHaveCount(0)
+  })
+
+  test('a link to a task the cache has not heard of yet opens it once the server catches up', async ({ page }) => {
+    const listName = `Late ${crypto.randomUUID()}`
+    const listId = await createTaskList(apiContext, workspaceId, listName)
+    await addTaskItem(apiContext, listId, 'Known')
+
+    await setupAuthenticatedPage(page, sessionToken)
+    await page.goto(`/tasks?workspace=${workspaceId}`)
+    await expect(page.getByText('Known')).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
+
+    // Cached with its cursor, so the next start counts as loaded at once
+    await expect
+      .poll(() =>
+        page.evaluate(async (scope) => {
+          const name = (await indexedDB.databases())
+            .map((db) => db.name)
+            .find((dbName) => dbName?.endsWith('-pool-cache'))
+          if (!name) return false
+          const db = await new Promise<IDBDatabase>((resolve, reject) => {
+            const request = indexedDB.open(name)
+            request.onsuccess = () => resolve(request.result)
+            request.onerror = () => reject(request.error)
+          })
+          const entry = await new Promise((resolve) => {
+            const request = db.transaction('meta').objectStore('meta').get(`cursor:${scope}`)
+            request.onsuccess = () => resolve(request.result)
+          })
+          db.close()
+          return entry !== undefined
+        }, `workspace:${workspaceId}`)
+      )
+      .toBe(true)
+
+    // A partner adds a task and sends its link; the server answers late
+    const lateId = await addTaskItem(apiContext, listId, 'Made since')
+    await page.routeWebSocket(/\/ws/, (client) => {
+      const early: (string | Buffer)[] = []
+      let server: ReturnType<typeof client.connectToServer> | null = null
+      client.onMessage((message) => {
+        if (server) {
+          server.send(message)
+        } else {
+          early.push(message)
+        }
+      })
+      setTimeout(() => {
+        server = client.connectToServer()
+        server.onMessage((message) => client.send(message))
+        server.onClose((code, reason) => client.close({ code, reason }))
+        client.onClose((code, reason) => server?.close({ code, reason }))
+        for (const message of early) server.send(message)
+      }, 2000)
+    })
+    await page.goto(`/tasks?workspace=${workspaceId}&task=${lateId}`)
+
+    const sheet = page.getByTestId('task-sheet')
+    await expect(sheet.getByLabel('Title')).toHaveValue('Made since', { timeout: PAGE_LOAD_TIMEOUT })
+    expect(await page.getByText('That task isn’t here any more.').count()).toBe(0)
+  })
+
+  test('switching workspace with a task open closes it without calling it deleted', async ({ page, playwright }) => {
+    const ownerContext = await newApiContext(playwright)
+    await getTestSession(ownerContext, `e2e-notes-owner-${crypto.randomUUID()}@example.com`, 'Other Owner')
+    const otherWorkspace = await getWorkspaceId(ownerContext)
+    await addMemberToWorkspace(ownerContext, otherWorkspace, TEST_EMAIL)
+    await ownerContext.dispose()
+
+    const listName = `Switch ${crypto.randomUUID()}`
+    const listId = await createTaskList(apiContext, workspaceId, listName)
+    const itemId = await addTaskItem(apiContext, listId, 'Left behind')
+
+    await setupAuthenticatedPage(page, sessionToken)
+    await page.goto(`/tasks?workspace=${workspaceId}&task=${itemId}`)
+    const sheet = page.getByTestId('task-sheet')
+    await expect(sheet.getByLabel('Title')).toHaveValue('Left behind', { timeout: PAGE_LOAD_TIMEOUT })
+
+    await page.getByTestId('workspace-switcher-trigger').first().click()
+    await page
+      .locator(`[data-testid="workspace-switcher-option"][data-workspace-id="${otherWorkspace}"]`)
+      .first()
+      .click()
+
+    // The other workspace has no lists: once it shows, any notice is up
+    await expect(page.getByText('No task lists yet')).toBeVisible()
+    await expect(sheet).toHaveCount(0)
+    await expect(page).not.toHaveURL(/[?&]task=/)
+    // Counted now: a retried count would wait for a notice to fade
+    expect(await page.getByText('This task was deleted.').count()).toBe(0)
+    expect(await page.getByText('That task isn’t here any more.').count()).toBe(0)
   })
 })

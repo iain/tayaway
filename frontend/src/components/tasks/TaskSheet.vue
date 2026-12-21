@@ -15,6 +15,7 @@ import { useTaskItemsStore } from '@/stores'
 import { useTaskAlertsStore } from '@/stores/taskAlerts'
 import { useAuthStore } from '@/stores/auth'
 import { useNotificationsStore } from '@/stores/notifications'
+import { useWorkspaceStore } from '@/stores/workspace'
 import { useSyncStatusStore } from '@/stores/syncStatus'
 import { useCommandQueueStore } from '@/stores/commandQueue'
 import { useUndoDelete } from '@/composables/useUndoDelete'
@@ -110,11 +111,15 @@ watch(
   }
 )
 
-// Gone from under the sheet: deleted here, by a partner, or with its list.
-// A delete made on this device says so in its own toast.
+// Gone from under the sheet: deleted here, by a partner, or with its list,
+// or left behind in the workspace switched away from. A delete made on
+// this device says so in its own toast; the page drops a switched-away task.
 const listIdOnOpen = item.value?.taskListId
+const workspaceStore = useWorkspaceStore()
+const workspaceOnOpen = workspaceStore.currentWorkspaceId
 watch(item, (current) => {
-  if (!current) {
+  const switchedAway = workspaceStore.currentWorkspaceId !== workspaceOnOpen
+  if (!current && !switchedAway) {
     const deleter = syncStatus.objectState('taskItem', props.itemId).changedBy
     if (deletingHere || deletedOnThisDevice()) {
       // Its own toast says so
