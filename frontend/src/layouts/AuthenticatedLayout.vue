@@ -273,6 +273,7 @@ const routeTitleMap: Record<string, string> = {
   'settings-login': 'Login · Settings',
   'settings-payment': 'Payment · Settings',
   events: 'Events',
+  'settle-up': 'Settle up',
   'events-new': 'New Event',
   event: '',
   'event-planning': 'Planning',

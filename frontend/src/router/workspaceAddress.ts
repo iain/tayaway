@@ -16,7 +16,7 @@ export function isWorkspacePage(name: unknown): name is WorkspacePage {
 
 export interface WorkspacesForAddress {
   currentWorkspaceId: string | null
-  allWorkspaces: { id: string }[]
+  isYours: (id: string) => boolean
   openFromLink: (id: string) => Promise<void>
 }
 
@@ -40,16 +40,37 @@ export function installWorkspaceAddress(
   router: Router,
   workspaces: WorkspacesForAddress
 ): void {
-  // Opening a workspace makes it current, so while a navigation is under
-  // way the current workspace runs ahead of the address
-  let navigating = false
+  // Opening a workspace page makes its workspace current before the address
+  // changes; until that navigation ends, the address isn't behind
+  let opening: string | null = null
 
   router.beforeEach(async (to) => {
-    navigating = true
     const workspaceId = workspaceInAddress(to)
-    if (workspaceId === null) return undefined
+    if (workspaceId === null) {
+      return undefined
+    } else {
+      opening = workspaceId
+      await workspaces.openFromLink(workspaceId)
+      return yoursInstead(to, workspaceId)
+    }
+  })
 
-    await workspaces.openFromLink(workspaceId)
+  // A navigation that failed, such as one another navigation cancelled,
+  // leaves the address to the navigation that took its place
+  router.afterEach((_to, _from, failure) => {
+    opening = null
+    if (!failure) followCurrentWorkspace()
+  })
+
+  // A navigation that throws ends without afterEach, perhaps after its
+  // workspace became current
+  router.onError(() => {
+    opening = null
+    followCurrentWorkspace()
+  })
+
+  // A workspace you're not in gives your own
+  function yoursInstead(to: RouteLocationNormalized, workspaceId: string) {
     const current = workspaces.currentWorkspaceId
     if (current !== null && current !== workspaceId) {
       return {
@@ -57,33 +78,34 @@ export function installWorkspaceAddress(
         params: { ...to.params, workspaceId: current },
         query: to.query,
         hash: to.hash,
-        replace: true,
       }
     } else {
       return undefined
     }
-  })
+  }
 
-  router.afterEach(() => {
-    navigating = false
-    followCurrentWorkspace()
-  })
-
-  // A navigation that throws ends without afterEach
-  router.onError(() => {
-    navigating = false
-  })
-
-  // A switch to a workspace of yours is a step Back can undo; a workspace
-  // that's no longer yours, or one start-up didn't keep, is just corrected
   function followCurrentWorkspace(): void {
     const route = router.currentRoute.value
     const inAddress = workspaceInAddress(route)
     const current = workspaces.currentWorkspaceId
-    if (navigating || inAddress === null || current === null) return
-    if (inAddress === current) return
+    if (
+      inAddress !== null &&
+      current !== null &&
+      inAddress !== current &&
+      current !== opening
+    ) {
+      moveAddressTo(route, inAddress, current)
+    }
+  }
 
-    const stillYours = workspaces.allWorkspaces.some((w) => w.id === inAddress)
+  // A switch from a workspace of yours is a step Back can undo; from one
+  // that's no longer yours, or one start-up didn't keep, it's a correction
+  function moveAddressTo(
+    route: RouteLocationNormalized,
+    inAddress: string,
+    current: string
+  ): void {
+    const stillYours = workspaces.isYours(inAddress)
     void router.push({
       name: route.name,
       params: { ...route.params, workspaceId: current },

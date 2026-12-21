@@ -1,5 +1,9 @@
 <script setup lang="ts">
 import { useSignOut } from '@/composables/useSignOut'
+import {
+  workspacePagePath,
+  type WorkspacePage,
+} from '@/router/workspaceAddress'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { MagnifyingGlassIcon } from '@heroicons/vue/20/solid'
@@ -156,6 +160,16 @@ const quickActions = computed<NavAction[]>(() =>
   })
 )
 
+// Straight to the current workspace's page, rather than by its old address
+function workspaceHref(page: WorkspacePage): string {
+  const workspaceId = workspaceStore.currentWorkspaceId
+  if (workspaceId) {
+    return workspacePagePath(workspaceId, page)
+  } else {
+    return `/${page}`
+  }
+}
+
 const allQuickActions = computed<NavAction[]>(() => [
   ...workspaceSwitchActions.value,
   { type: 'action', id: 'home', name: 'Dashboard', icon: HomeIcon, href: '/' },
@@ -192,14 +206,14 @@ const allQuickActions = computed<NavAction[]>(() => [
     id: 'settle-up',
     name: 'Settle up',
     icon: ScaleIcon,
-    href: '/settle-up',
+    href: workspaceHref('settle-up'),
   },
   {
     type: 'action',
     id: 'members',
     name: 'Members',
     icon: UserGroupIcon,
-    href: '/members',
+    href: workspaceHref('members'),
   },
   {
     type: 'action',

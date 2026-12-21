@@ -20,6 +20,11 @@ const ADMIN_ROLES = ['admin', 'owner']
 export const WORKSPACE_ID_STORAGE_KEY = 'current_workspace_id'
 const STORAGE_KEY = WORKSPACE_ID_STORAGE_KEY
 
+// A link opened before start-up chose a workspace, which start-up takes if
+// the user belongs to it
+export const LINKED_WORKSPACE_ID_STORAGE_KEY = 'linked_workspace_id'
+const LINKED_KEY = LINKED_WORKSPACE_ID_STORAGE_KEY
+
 export const useWorkspaceStore = defineStore('workspace', () => {
   const currentWorkspaceId = ref<string | null>(null)
 
@@ -33,6 +38,27 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   const allWorkspaces = computed<PoolWorkspace[]>(() => {
     return pool.getAll('workspace')
   })
+
+  // Workspaces the server just refused: their row can outlive the refusal
+  // until the personal sync takes it away
+  const lostWorkspaceIds = ref<ReadonlySet<string>>(new Set())
+
+  function markLost(id: string): void {
+    lostWorkspaceIds.value = new Set([...lostWorkspaceIds.value, id])
+  }
+
+  function markRegained(id: string): void {
+    const rest = new Set(lostWorkspaceIds.value)
+    rest.delete(id)
+    lostWorkspaceIds.value = rest
+  }
+
+  function isYours(id: string): boolean {
+    return (
+      allWorkspaces.value.some((w) => w.id === id) &&
+      !lostWorkspaceIds.value.has(id)
+    )
+  }
 
   const otherWorkspaces = computed<PoolWorkspace[]>(() => {
     return allWorkspaces.value.filter((w) => w.id !== currentWorkspaceId.value)
@@ -58,8 +84,13 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   })
 
   function initialize(workspaceIds: string[]): void {
+    const linked = localStorage.getItem(LINKED_KEY)
+    localStorage.removeItem(LINKED_KEY)
     const stored = localStorage.getItem(STORAGE_KEY)
-    if (stored && workspaceIds.includes(stored)) {
+    if (linked && workspaceIds.includes(linked)) {
+      currentWorkspaceId.value = linked
+      localStorage.setItem(STORAGE_KEY, linked)
+    } else if (stored && workspaceIds.includes(stored)) {
       currentWorkspaceId.value = stored
     } else if (workspaceIds.length > 0) {
       currentWorkspaceId.value = workspaceIds[0]!
@@ -73,10 +104,19 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   // Cold start, before the server has said which workspaces we belong to:
   // only reselect what the user last chose. Anything else waits for the
   // socket's `initialize` so a cache-based guess never overwrites the choice.
+  // A link opened before start-up goes first; the cache load read both, so
+  // the one not chosen leaves memory again.
   function restoreFromCache(): void {
+    const linked = localStorage.getItem(LINKED_KEY)
     const stored = localStorage.getItem(STORAGE_KEY)
-    if (stored && pool.get('workspace', stored)) {
+    if (linked && pool.get('workspace', linked)) {
+      currentWorkspaceId.value = linked
+      localStorage.setItem(STORAGE_KEY, linked)
+      localStorage.removeItem(LINKED_KEY)
+      if (stored && stored !== linked) pool.clearScope(Scope.workspace(stored))
+    } else if (stored && pool.get('workspace', stored)) {
       currentWorkspaceId.value = stored
+      if (linked) pool.clearScope(Scope.workspace(linked))
     }
   }
 
@@ -103,15 +143,12 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   // A link into one workspace, such as a task reminder's, opened while
   // another may be showing. Only a workspace the user belongs to; before
-  // startup has chosen one, the choice is left where startup looks, and
-  // startup keeps it only if they belong to it.
+  // startup has chosen one, it's left for startup, which takes it only if
+  // they belong to it and otherwise keeps their last choice.
   async function openFromLink(id: string): Promise<void> {
     if (currentWorkspaceId.value === null) {
-      localStorage.setItem(STORAGE_KEY, id)
-    } else if (
-      id !== currentWorkspaceId.value &&
-      allWorkspaces.value.some((workspace) => workspace.id === id)
-    ) {
+      localStorage.setItem(LINKED_KEY, id)
+    } else if (id !== currentWorkspaceId.value && isYours(id)) {
       await switchWorkspace(id)
     }
   }
@@ -240,6 +277,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   function $reset(): void {
     currentWorkspaceId.value = null
+    lostWorkspaceIds.value = new Set()
+    localStorage.removeItem(LINKED_KEY)
     localStorage.removeItem(STORAGE_KEY)
     loading.value = false
     error.value = null
@@ -257,6 +296,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     restoreFromCache,
     switchWorkspace,
     openFromLink,
+    isYours,
+    markLost,
+    markRegained,
     createWorkspace,
     updateWorkspace,
     $reset,

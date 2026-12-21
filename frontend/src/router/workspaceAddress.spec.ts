@@ -9,12 +9,15 @@ import {
 
 const Blank = { template: '<div />' }
 
-function fakeWorkspaces(current: string | null): WorkspacesForAddress {
-  const workspaces: WorkspacesForAddress = reactive({
+type FakeWorkspaces = WorkspacesForAddress & { yours: string[] }
+
+function fakeWorkspaces(current: string | null): FakeWorkspaces {
+  const workspaces: FakeWorkspaces = reactive({
     currentWorkspaceId: current,
-    allWorkspaces: [{ id: 'ws-a' }, { id: 'ws-b' }],
+    yours: ['ws-a', 'ws-b'],
+    isYours: (id: string) => workspaces.yours.includes(id),
     openFromLink: vi.fn(async (id: string) => {
-      if (workspaces.allWorkspaces.some((w) => w.id === id)) {
+      if (workspaces.isYours(id)) {
         workspaces.currentWorkspaceId = id
       }
     }),
@@ -68,6 +71,18 @@ describe('workspace pages in the address', () => {
     )
   })
 
+  it("keeps the page you came from when you open one you're not in", async () => {
+    const workspaces = fakeWorkspaces('ws-a')
+    const router = makeRouter(workspaces)
+    await router.push('/tasks')
+    await router.push('/workspaces/ws-stranger/members')
+
+    router.back()
+    await settle()
+
+    expect(router.currentRoute.value.fullPath).toBe('/tasks')
+  })
+
   it('moves the address along when you switch, and Back goes back', async () => {
     const workspaces = fakeWorkspaces('ws-a')
     const router = makeRouter(workspaces)
@@ -90,7 +105,7 @@ describe('workspace pages in the address', () => {
     await router.push('/tasks')
     await router.push('/workspaces/ws-a/members')
 
-    workspaces.allWorkspaces = [{ id: 'ws-b' }]
+    workspaces.yours = ['ws-b']
     workspaces.currentWorkspaceId = 'ws-b'
     await settle()
     expect(router.currentRoute.value.fullPath).toBe('/workspaces/ws-b/members')
@@ -123,6 +138,41 @@ describe('workspace pages in the address', () => {
     await settle()
 
     expect(router.currentRoute.value.fullPath).toBe('/workspaces/ws-b/members')
+  })
+
+  it('catches the address up when a navigation throws after switching', async () => {
+    const workspaces = fakeWorkspaces('ws-a')
+    const router = makeRouter(workspaces)
+    await router.push('/workspaces/ws-a/members')
+    vi.mocked(workspaces.openFromLink).mockImplementationOnce(async (id) => {
+      workspaces.currentWorkspaceId = id
+      throw new Error('page failed to load')
+    })
+
+    await router.push('/workspaces/ws-b/members').catch(() => {})
+    await settle()
+
+    expect(router.currentRoute.value.fullPath).toBe('/workspaces/ws-b/members')
+  })
+
+  it('gives way to another navigation started as you switch', async () => {
+    const workspaces = fakeWorkspaces('ws-a')
+    const router = makeRouter(workspaces)
+    await router.push('/workspaces/ws-a/members')
+    // Caps the pushes, so a loop fails the test instead of hanging it
+    const push = router.push.bind(router)
+    let pushes = 0
+    router.push = (to) => {
+      pushes += 1
+      if (pushes > 20) return Promise.resolve()
+      return push(to)
+    }
+
+    workspaces.currentWorkspaceId = 'ws-b'
+    void router.replace('/tasks')
+    await settle()
+
+    expect(pushes).toBeLessThan(5)
   })
 
   it('leaves pages without a workspace alone', async () => {

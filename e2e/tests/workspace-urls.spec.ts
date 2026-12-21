@@ -80,6 +80,7 @@ test.describe('Workspace pages in the address', () => {
       timeout: PAGE_LOAD_TIMEOUT,
     })
     await expect(page.getByTestId('page-title')).toContainText('Settle up')
+    await expect(page).toHaveTitle(`Settle up - Alpha-${RUN_TAG}`)
   })
 
   test('the nav links to the current workspace', async ({ page }) => {

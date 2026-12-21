@@ -656,6 +656,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     // Stryker disable next-line ConditionalExpression: timestamps are only read by workspace id
     if (wsId) {
       lostWorkspaceIds.delete(wsId)
+      useWorkspaceStore().markRegained(wsId)
       syncTimestamps.set(wsId, message.syncedAt)
       if (message.reset) fullSyncTimestamps.set(wsId, message.syncedAt)
     }
@@ -790,6 +791,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     syncTimestamps.delete(workspaceId)
     fullSyncTimestamps.delete(workspaceId)
     // Leaving the workspace in view also gets its next pull refused
+    useWorkspaceStore().markLost(workspaceId)
     if (!lostWorkspaceIds.has(workspaceId)) {
       lostWorkspaceIds.add(workspaceId)
       if (byMe) {

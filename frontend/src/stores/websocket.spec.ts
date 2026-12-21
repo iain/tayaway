@@ -90,6 +90,8 @@ vi.mock('./workspace', () => ({
   useWorkspaceStore: vi.fn(() => ({
     currentWorkspaceId: 'ws-1',
     initialize: vi.fn(),
+    markLost: vi.fn(),
+    markRegained: vi.fn(),
   })),
   WORKSPACE_ID_STORAGE_KEY: 'current_workspace_id',
 }))
@@ -1885,6 +1887,8 @@ describe('useWebSocketStore — pulling scopes', () => {
       vi.mocked(useWorkspaceStore).mockReturnValue({
         currentWorkspaceId: 'ws-2',
         initialize: vi.fn(),
+        markLost: vi.fn(),
+        markRegained: vi.fn(),
         switchWorkspace,
       } as unknown as ReturnType<typeof useWorkspaceStore>)
       return switchWorkspace
@@ -1978,6 +1982,16 @@ describe('useWebSocketStore — pulling scopes', () => {
 
       expect(pool.get('event', 'evt-beta')).toBeUndefined()
       expect(await toasts()).toEqual(['You no longer have access to Beta.'])
+    })
+
+    it('tells the workspace store a refused workspace is no longer yours', async () => {
+      await inWorkspaceBeta()
+      await viewingBeta()
+      const { useWorkspaceStore } = await import('./workspace')
+
+      receive({ type: 'sync_error', scope: 'workspace:ws-2', message: 'nope' })
+
+      expect(useWorkspaceStore().markLost).toHaveBeenCalledWith('ws-2')
     })
 
     it('[SYNC-G-701] names a workspace it knows nothing about as just that', async () => {
@@ -3633,6 +3647,8 @@ describe('useWebSocketStore — while connected', () => {
     vi.mocked(useWorkspaceStore).mockReturnValue({
       currentWorkspaceId,
       initialize,
+      markLost: vi.fn(),
+      markRegained: vi.fn(),
     } as unknown as ReturnType<typeof useWorkspaceStore>)
   }
 

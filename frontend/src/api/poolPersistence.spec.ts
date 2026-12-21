@@ -1,5 +1,13 @@
 import { Scope } from '@/api/scope'
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import {
+  describe,
+  it,
+  expect,
+  vi,
+  beforeEach,
+  afterEach,
+  onTestFinished,
+} from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { reactive } from 'vue'
 import { poolPersistence } from './poolPersistence'
@@ -87,6 +95,7 @@ vi.mock('@/stores/workspace', () => ({
     currentWorkspaceId: 'ws-1',
   })),
   WORKSPACE_ID_STORAGE_KEY: 'current_workspace_id',
+  LINKED_WORKSPACE_ID_STORAGE_KEY: 'linked_workspace_id',
 }))
 
 vi.mock('@/stores/auth', () => ({
@@ -754,6 +763,24 @@ describe('poolPersistence — progressive cache loading', () => {
     localStorage.removeItem('current_workspace_id')
     poolPersistence.stopPersisting()
     vi.useRealTimers()
+  })
+
+  it('also loads the workspace of a link opened before start-up', async () => {
+    localStorage.setItem('linked_workspace_id', 'ws-2')
+    onTestFinished(() => localStorage.removeItem('linked_workspace_id'))
+
+    const loadPromise = poolPersistence.loadFromCache()
+    await vi.runAllTimersAsync()
+    await loadPromise
+
+    expect(poolDb.loadObjectsByType).toHaveBeenCalledWith(
+      Scope.workspace('ws-1'),
+      'event'
+    )
+    expect(poolDb.loadObjectsByType).toHaveBeenCalledWith(
+      Scope.workspace('ws-2'),
+      'event'
+    )
   })
 
   it('reads metadata first then loads objects by type', async () => {

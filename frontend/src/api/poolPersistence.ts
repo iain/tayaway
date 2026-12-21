@@ -4,7 +4,10 @@ import {
   offPoolChange,
 } from '@/stores/objectPool'
 import { useWebSocketStore } from '@/stores/websocket'
-import { WORKSPACE_ID_STORAGE_KEY } from '@/stores/workspace'
+import {
+  LINKED_WORKSPACE_ID_STORAGE_KEY,
+  WORKSPACE_ID_STORAGE_KEY,
+} from '@/stores/workspace'
 import * as poolDb from '@/api/poolDb'
 import { CACHE_VERSION } from '@/api/poolDb'
 import { Scope } from '@/api/scope'
@@ -161,18 +164,25 @@ async function loadFromCache(): Promise<void> {
 
     // Read from localStorage directly — the workspace store selects only
     // after this load (restoreFromCache) or on the socket's authenticated
-    // message
-    const expectedWorkspaceId = localStorage.getItem(WORKSPACE_ID_STORAGE_KEY)
-    if (!expectedWorkspaceId) return
-
-    const workspaceScopeKey = Scope.workspace(expectedWorkspaceId)
-    const workspaceSyncedAt = syncedAt.get(workspaceScopeKey) ?? null
-    const workspaceFullSyncedAt = fullSyncedAt.get(workspaceScopeKey) ?? null
+    // message. A link opened before start-up may pick another workspace than
+    // the last one, so both are read; restoreFromCache drops the other.
+    const workspaceIds = [
+      ...new Set(
+        [
+          localStorage.getItem(WORKSPACE_ID_STORAGE_KEY),
+          localStorage.getItem(LINKED_WORKSPACE_ID_STORAGE_KEY),
+        ].filter((id): id is string => id !== null)
+      ),
+    ]
+    if (workspaceIds.length === 0) return
 
     // However old, the cache is shown: a cursor that can no longer catch
     // up gets a reset from the server (SYNC-G-309, SYNC-S-007)
 
-    const scopesToLoad = [Scope.personal(), workspaceScopeKey]
+    const scopesToLoad = [
+      Scope.personal(),
+      ...workspaceIds.map((id) => Scope.workspace(id)),
+    ]
 
     // Priority types first so the app shell can render at once, then the
     // rest, yielding between types so the browser can paint frames as data
@@ -198,14 +208,17 @@ async function loadFromCache(): Promise<void> {
     // Restore the cursors so the next sync can be partial. Only after a
     // successful hydration: a partial sync is only sound against the cached
     // baseline these cursors were saved with.
-    if (workspaceSyncedAt) {
-      wsStore.restoreSyncTimestamp(expectedWorkspaceId, workspaceSyncedAt)
-    }
-    if (workspaceFullSyncedAt) {
-      wsStore.restoreFullSyncTimestamp(
-        expectedWorkspaceId,
-        workspaceFullSyncedAt
+    for (const workspaceId of workspaceIds) {
+      const workspaceSyncedAt = syncedAt.get(Scope.workspace(workspaceId))
+      const workspaceFullSyncedAt = fullSyncedAt.get(
+        Scope.workspace(workspaceId)
       )
+      if (workspaceSyncedAt) {
+        wsStore.restoreSyncTimestamp(workspaceId, workspaceSyncedAt)
+      }
+      if (workspaceFullSyncedAt) {
+        wsStore.restoreFullSyncTimestamp(workspaceId, workspaceFullSyncedAt)
+      }
     }
     for (const scope of scopesToLoad) {
       const stored = cursors.get(scope)
