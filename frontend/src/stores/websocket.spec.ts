@@ -3739,6 +3739,32 @@ describe('useWebSocketStore — while connected', () => {
     }
   }
 
+  // Its data hasn't come in yet, so a page can't call it empty
+  it('is not synced when the server moves the user to another workspace', async () => {
+    await connected()
+    receive(pull({}))
+    expect(store.hasSynced).toBe(true)
+    const { useWorkspaceStore } = await import('./workspace')
+    const movesToBeta = vi.fn(() => {
+      useWorkspaceStore().currentWorkspaceId = 'ws-2'
+    })
+    await viewing('ws-1', movesToBeta)
+
+    receive({ type: 'authenticated', userId: 'u1', workspaceIds: ['ws-2'] })
+
+    expect(store.hasSynced).toBe(false)
+  })
+
+  it("is synced once the user's own data leaves them no workspace", async () => {
+    await connected()
+    await viewing(null)
+    expect(store.hasSynced).toBe(false)
+
+    receive(pull({ scope: 'user:u1' }))
+
+    expect(store.hasSynced).toBe(true)
+  })
+
   it('[SYNC-G-1005] [SYNC-G-1007] counts a data set caught up once it has synced on this connection', async () => {
     await connected()
     expect(store.caughtUpScopes).toEqual([])

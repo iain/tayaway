@@ -31,6 +31,7 @@ describe('workspace store — switchWorkspace', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     localStorage.clear()
+    sessionStorage.clear()
     vi.mocked(poolDb.loadObjectsByType).mockReset().mockResolvedValue([])
     sendSwitchWorkspaceMock.mockReset()
   })
@@ -83,6 +84,7 @@ describe('workspace store — removed from current workspace', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     localStorage.clear()
+    sessionStorage.clear()
     vi.mocked(poolDb.loadObjectsByType).mockReset().mockResolvedValue([])
   })
 
@@ -145,6 +147,7 @@ describe('workspace store — administeredWorkspaces', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     localStorage.clear()
+    sessionStorage.clear()
     vi.mocked(poolDb.loadObjectsByType).mockReset().mockResolvedValue([])
   })
 
@@ -217,6 +220,7 @@ describe('workspace store — restoreFromCache', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     localStorage.clear()
+    sessionStorage.clear()
   })
 
   it('selects the stored workspace when the cache holds it', () => {
@@ -328,6 +332,7 @@ describe('workspace store — openFromLink', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     localStorage.clear()
+    sessionStorage.clear()
     sendSwitchWorkspaceMock.mockReset()
   })
 
@@ -465,5 +470,37 @@ describe('workspace store — openFromLink', () => {
     useObjectPoolStore().remove('workspace', 'ws-3')
 
     expect(store.currentWorkspaceId).toBe('ws-2')
+  })
+
+  it('keeps a link over a reload until the server has answered', async () => {
+    localStorage.setItem(WORKSPACE_ID_STORAGE_KEY, 'ws-1')
+    await useWorkspaceStore().openFromLink('ws-2')
+
+    setActivePinia(createPinia())
+    seedWorkspaces('ws-1', 'ws-2')
+    const reloaded = useWorkspaceStore()
+    reloaded.restoreFromCache()
+    expect(reloaded.currentWorkspaceId).toBe('ws-2')
+    reloaded.initialize(['ws-1'])
+
+    setActivePinia(createPinia())
+    expect(useWorkspaceStore().linkedWorkspaceId).toBeNull()
+  })
+
+  it('opens the first workspace of someone who had none, once the server has it', () => {
+    const store = useWorkspaceStore()
+    store.initialize([])
+    const pool = useObjectPoolStore()
+
+    pool.set(makeWorkspace({ id: 'ws-new' }), {
+      scope: Scope.personal(),
+      isTemp: true,
+    })
+    expect(store.currentWorkspaceId).toBeNull()
+
+    pool.importObjects([makeWorkspace({ id: 'ws-new' })], {
+      scope: Scope.personal(),
+    })
+    expect(store.currentWorkspaceId).toBe('ws-new')
   })
 })

@@ -588,7 +588,14 @@ export const useWebSocketStore = defineStore('websocket', () => {
 
     // Initialize workspace selection, then bring every followed scope up
     // to date from its cursor; the server then pokes as they change.
-    useWorkspaceStore().initialize(message.workspaceIds)
+    const workspaces = useWorkspaceStore()
+    const before = workspaces.currentWorkspaceId
+    workspaces.initialize(message.workspaceIds)
+    const after = workspaces.currentWorkspaceId
+    // Moved to another workspace, whose data is still to come
+    if (before !== null && after !== null && before !== after) {
+      hasSynced.value = false
+    }
     userId = message.userId
     currentUserId.value = message.userId
     lastSyncMessageAt = Date.now()
@@ -720,6 +727,10 @@ export const useWebSocketStore = defineStore('websocket', () => {
     }
     for (const [lostId, name] of lostNames) {
       loseAccess(lostId, name, message.changedBy?.[lostId] === userId)
+    }
+    // Left in no workspace, so no workspace sync is coming to wait for
+    if (!wsId && useWorkspaceStore().currentWorkspaceId === null) {
+      hasSynced.value = true
     }
     reloadForRoles(message, roleChangedIn)
     if (message.checksum) {

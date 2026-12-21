@@ -18,13 +18,25 @@ const ADMIN_ROLES = ['admin', 'owner']
 // Exported so tests can use the same key without hardcoding the string.
 export const WORKSPACE_ID_STORAGE_KEY = 'current_workspace_id'
 const STORAGE_KEY = WORKSPACE_ID_STORAGE_KEY
+const LINKED_KEY = 'linked_workspace_id'
 
 export const useWorkspaceStore = defineStore('workspace', () => {
   const currentWorkspaceId = ref<string | null>(null)
 
   // From a link opened before start-up chose a workspace; start-up takes it
-  // if the user belongs to it. In memory, so it's this tab's and this visit's.
-  const linkedWorkspaceId = ref<string | null>(null)
+  // if the user belongs to it. In sessionStorage, so it's this tab's alone and
+  // a reload before the server has answered doesn't lose it.
+  const linkedWorkspaceId = ref(sessionStorage.getItem(LINKED_KEY))
+
+  function rememberLink(id: string): void {
+    linkedWorkspaceId.value = id
+    sessionStorage.setItem(LINKED_KEY, id)
+  }
+
+  function forgetLink(): void {
+    linkedWorkspaceId.value = null
+    sessionStorage.removeItem(LINKED_KEY)
+  }
 
   const pool = useObjectPoolStore()
 
@@ -84,6 +96,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     return allWorkspaces.value.filter((w) => adminIds.has(w.id))
   })
 
+  let serverHasAnswered = false
+
   // The server's answer to which workspaces we belong to, on every connect.
   // This tab's own selection goes before the stored one, which another tab
   // may have changed.
@@ -99,7 +113,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       workspaceIds[0] ??
       null
 
-    linkedWorkspaceId.value = null
+    forgetLink()
+    serverHasAnswered = true
     workspaceIds.forEach(markRegained)
     currentWorkspaceId.value = chosen
     if (chosen === null) {
@@ -145,7 +160,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   // steps themselves.
   async function switchWorkspace(id: string): Promise<void> {
     const previousId = currentWorkspaceId.value
-    linkedWorkspaceId.value = null
+    forgetLink()
     currentWorkspaceId.value = id
     localStorage.setItem(STORAGE_KEY, id)
     if (previousId && previousId !== id) {
@@ -164,7 +179,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   // they belong to it and otherwise keeps their last choice.
   async function openFromLink(id: string): Promise<void> {
     if (currentWorkspaceId.value === null) {
-      linkedWorkspaceId.value = id
+      rememberLink(id)
     } else if (id !== currentWorkspaceId.value && isYours(id)) {
       await switchWorkspace(id)
     }
@@ -229,6 +244,21 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       }
     },
     { flush: 'sync', immediate: true }
+  )
+
+  // Someone in no workspace who gets one, by an invite or by creating it,
+  // goes there. One they're creating only counts once the server has it.
+  watch(
+    allWorkspaces,
+    (all) => {
+      const first = all.find((w) => isYours(w.id) && !pool.isTemp(w.id))
+      if (serverHasAnswered && currentWorkspaceId.value === null && first) {
+        switchWorkspace(first.id).catch((e) => {
+          console.error('Opening the first workspace failed', e)
+        })
+      }
+    },
+    { flush: 'sync' }
   )
 
   const { loading, error, create, update } = useMutation()
@@ -296,7 +326,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   function $reset(): void {
     currentWorkspaceId.value = null
     lostWorkspaceIds.value = new Set()
-    linkedWorkspaceId.value = null
+    forgetLink()
+    serverHasAnswered = false
     localStorage.removeItem(STORAGE_KEY)
     loading.value = false
     error.value = null
