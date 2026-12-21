@@ -60,24 +60,7 @@ describe('TaskItemRow', () => {
       await wrapper.get('[data-testid="task-item-content"]').trigger('click')
 
       expect(wrapper.emitted('open')).toEqual([
-        [expect.objectContaining({ id: 'item-1' }), null],
-      ])
-    })
-
-    it('opens it at the schedule or the assignee from the menu', async () => {
-      const wrapper = mount(TaskItemRow, {
-        props: { item: mkItem() },
-        global: { stubs: { teleport: true } },
-      })
-
-      await wrapper.get('[data-testid="item-menu-button"]').trigger('click')
-      await wrapper.get('[data-testid="due-date-button"]').trigger('click')
-      await wrapper.get('[data-testid="item-menu-button"]').trigger('click')
-      await wrapper.get('[data-testid="assign-button"]').trigger('click')
-
-      expect(wrapper.emitted('open')!.map(([, section]) => section)).toEqual([
-        'schedule',
-        'assignee',
+        [expect.objectContaining({ id: 'item-1' })],
       ])
     })
 
@@ -157,71 +140,12 @@ describe('TaskItemRow', () => {
     })
   })
 
-  describe('item menu', () => {
-    it('emits delete when Delete task is picked from the menu', async () => {
-      const wrapper = mountRow()
-      await wrapper.get('[data-testid="item-menu-button"]').trigger('click')
-      const deleteButton = wrapper.get('[data-testid="delete-item-button"]')
-      expect(deleteButton.text()).toContain('Delete task')
-      await deleteButton.trigger('click')
+  it('has no menu: the task sheet holds what one would', () => {
+    const wrapper = mountRow(mkItem())
 
-      expect(wrapper.emitted('delete')).toBeTruthy()
-      expect(wrapper.emitted('delete')![0]).toEqual([
-        expect.objectContaining({ id: 'item-1' }),
-      ])
-    })
-
-    it('shows who added the item and when', async () => {
-      seedPool(
-        useObjectPoolStore(),
-        makeMember({ userId: 'user-1', name: 'Alice' })
-      )
-      const wrapper = mountRow(
-        mkItem({ createdAt: '2026-07-10T09:30:00.000Z' })
-      )
-      await wrapper.get('[data-testid="item-menu-button"]').trigger('click')
-
-      const meta = wrapper.get('[data-testid="action-menu-meta"]').text()
-      expect(meta).toMatch(/Added by Alice, .*Jul/)
-      expect(meta).not.toContain('Completed')
-    })
-
-    it('[SYNC-G-406] marks the time as provisional while the item is not saved yet', async () => {
-      const pool = useObjectPoolStore()
-      const item = mkItem({ createdAt: '2026-07-10T09:30:00.000Z' })
-      pool.set(item, { isTemp: true, scope: Scope.workspace('test') })
-      const wrapper = mountRow(item)
-      await wrapper.get('[data-testid="item-menu-button"]').trigger('click')
-
-      const meta = wrapper.get('[data-testid="action-menu-meta"]').text()
-      expect(meta).toContain('Added by Unknown just now, not saved yet')
-      expect(meta).not.toMatch(/Jul/)
-    })
-
-    it('[SYNC-G-406] marks the completion time as provisional while it is not saved yet', async () => {
-      const pool = useObjectPoolStore()
-      const item = mkItem({ createdAt: '2026-07-10T09:30:00.000Z' })
-      pool.set(item, { scope: Scope.workspace('test') })
-      pool.addPending('taskItem', item.id, {
-        completedAt: '2026-07-11T14:05:00.000Z',
-      })
-      const wrapper = mountRow(pool.get('taskItem', item.id)!)
-      await wrapper.get('[data-testid="item-menu-button"]').trigger('click')
-
-      const meta = wrapper.get('[data-testid="action-menu-meta"]').text()
-      expect(meta).toContain('Completed just now, not saved yet')
-    })
-
-    it('adds the completion moment for completed items', async () => {
-      const wrapper = mountRow(
-        mkItem({ completedAt: '2026-07-11T14:05:00.000Z' })
-      )
-      await wrapper.get('[data-testid="item-menu-button"]').trigger('click')
-
-      const meta = wrapper.get('[data-testid="action-menu-meta"]').text()
-      expect(meta).toContain('Added by Unknown')
-      expect(meta).toMatch(/Completed .*Jul/)
-    })
+    expect(wrapper.find('[data-testid="item-menu-button"]').exists()).toBe(
+      false
+    )
   })
 
   describe('due date', () => {

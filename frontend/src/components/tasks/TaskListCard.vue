@@ -18,7 +18,6 @@ import { useMediaQuery } from '@/composables/useMediaQuery'
 import { useMinuteTicker } from '@/composables/useMinuteTicker'
 import { useTaskListPrefs } from '@/composables/useTaskListPrefs'
 import TaskItemRow from './TaskItemRow.vue'
-import type { TaskSheetSection } from './TaskSheet.vue'
 import BaseCard from '@/components/common/BaseCard.vue'
 import { groupTaskItems } from './groupTaskItems'
 import { TEXT_LIMITS } from '@/constants/limits'
@@ -35,7 +34,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   highlight: [itemId: string]
-  open: [item: PoolTaskItem, section: TaskSheetSection | null]
+  open: [item: PoolTaskItem]
 }>()
 
 const taskListsStore = useTaskListsStore()
@@ -577,8 +576,7 @@ defineExpose({
               :highlighted="item.id === highlightedItemId"
               :open="item.id === openItemId"
               @toggle="handleToggle"
-              @delete="handleDeleteItem"
-              @open="(task, section) => emit('open', task, section)"
+              @open="emit('open', $event)"
               @highlight="emit('highlight', $event.id)"
             />
           </VueDraggable>
@@ -619,8 +617,7 @@ defineExpose({
               :highlighted="item.id === highlightedItemId"
               :open="item.id === openItemId"
               @toggle="handleToggle"
-              @delete="handleDeleteItem"
-              @open="(task, section) => emit('open', task, section)"
+              @open="emit('open', $event)"
               @highlight="emit('highlight', $event.id)"
             />
           </ul>

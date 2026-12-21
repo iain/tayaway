@@ -48,7 +48,7 @@ describe('TaskSheet', () => {
 
   function open(
     item: Partial<PoolTaskItem> = {},
-    section: 'schedule' | 'assignee' | null = null
+    section: 'sheet' | null = null
   ) {
     seedPool(
       useObjectPoolStore(),
@@ -324,13 +324,6 @@ describe('TaskSheet', () => {
       expect(sheet.find('select').exists()).toBe(false)
     })
 
-    it('puts the cursor in the date when opened at the schedule', async () => {
-      const sheet = open({}, 'schedule')
-      await flushPromises()
-
-      expect(document.activeElement).toBe(dateField(sheet).element)
-    })
-
     it('saves a changed date after a pause', async () => {
       vi.useFakeTimers()
       try {
@@ -499,10 +492,10 @@ describe('TaskSheet', () => {
         const setAlert = vi
           .spyOn(useTaskAlertsStore(), 'setAlert')
           .mockResolvedValue(undefined)
-        const sheet = open(
-          { due: '2099-05-04T09:30:00', showWithoutTime: false },
-          'schedule'
-        )
+        const sheet = open({
+          due: '2099-05-04T09:30:00',
+          showWithoutTime: false,
+        })
         await flushPromises()
 
         const pool = useObjectPoolStore()
@@ -656,10 +649,7 @@ describe('TaskSheet', () => {
       const setAlert = vi
         .spyOn(useTaskAlertsStore(), 'setAlert')
         .mockResolvedValue(undefined)
-      const sheet = open(
-        { due: '2099-05-04T09:30:00', showWithoutTime: false },
-        'schedule'
-      )
+      const sheet = open({ due: '2099-05-04T09:30:00', showWithoutTime: false })
 
       sheet.findComponent(TaskScheduleForm).vm.$emit('save', {
         due: '2099-05-04T09:30:00',
@@ -682,10 +672,7 @@ describe('TaskSheet', () => {
     it('sends a repeat chosen with the due date, and only what changed', async () => {
       const updateItem = spyUpdate()
       vi.spyOn(useTaskAlertsStore(), 'setAlert').mockResolvedValue(undefined)
-      const sheet = open(
-        { due: '2099-05-04T09:30:00', showWithoutTime: false },
-        'schedule'
-      )
+      const sheet = open({ due: '2099-05-04T09:30:00', showWithoutTime: false })
 
       const daily = [{ '@type': 'RecurrenceRule', frequency: 'daily' }] as const
       sheet.findComponent(TaskScheduleForm).vm.$emit('save', {
@@ -709,14 +696,11 @@ describe('TaskSheet', () => {
       const stored = JSON.parse(
         '[{"@type": "RecurrenceRule", "byDay": [{"day": "tu", "@type": "NDay"}], "frequency": "weekly"}]'
       )
-      const sheet = open(
-        {
-          due: '2099-05-05T09:30:00',
-          recurrenceRules: stored,
-          repeatFrom: 'due',
-        },
-        'schedule'
-      )
+      const sheet = open({
+        due: '2099-05-05T09:30:00',
+        recurrenceRules: stored,
+        repeatFrom: 'due',
+      })
 
       sheet.findComponent(TaskScheduleForm).vm.$emit('save', {
         due: '2099-05-05T09:30:00',
@@ -738,9 +722,16 @@ describe('TaskSheet', () => {
   })
 
   describe('assignee', () => {
+    async function openAssignees(item: Partial<PoolTaskItem> = {}) {
+      const sheet = open(item)
+      await sheet.get('[data-testid="task-sheet-assignee"]').trigger('click')
+      await flushPromises()
+      return sheet
+    }
+
     it('assigns the person picked', async () => {
       const updateItem = spyUpdate()
-      const sheet = open({}, 'assignee')
+      const sheet = await openAssignees()
 
       sheet.findComponent(TaskAssigneeChooser).vm.$emit('pick', 'user-2')
       await flushPromises()
@@ -753,7 +744,7 @@ describe('TaskSheet', () => {
 
     it('sends nothing when the task already has that person', async () => {
       const updateItem = spyUpdate()
-      const sheet = open({ assigneeUserId: 'user-2' }, 'assignee')
+      const sheet = await openAssignees({ assigneeUserId: 'user-2' })
 
       sheet.findComponent(TaskAssigneeChooser).vm.$emit('pick', 'user-2')
       await flushPromises()
@@ -786,8 +777,7 @@ describe('TaskSheet', () => {
     })
 
     it('folds the list on Escape before closing the sheet', async () => {
-      const sheet = open({}, 'assignee')
-      await flushPromises()
+      const sheet = await openAssignees()
 
       document.activeElement!.dispatchEvent(
         new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })

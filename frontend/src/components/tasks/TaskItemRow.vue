@@ -8,8 +8,6 @@ import {
   UserIcon,
 } from '@heroicons/vue/16/solid'
 import { repeatSummary } from './taskRepeat'
-import ActionMenu from '@/components/common/ActionMenu.vue'
-import type { ActionMenuAction } from '@/components/common/ActionMenu.vue'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useAuthStore } from '@/stores/auth'
@@ -17,10 +15,8 @@ import { useTaskAlertsStore } from '@/stores/taskAlerts'
 import { useLocale } from '@/composables/useLocale'
 import { useMinuteTicker } from '@/composables/useMinuteTicker'
 import { deviceTimezone } from '@/utils/timezone'
-import { taskItemMeta } from './taskItemMeta'
 import { dueLabel, dueTooltip } from './taskDue'
 import { getMemberName } from '@/utils/member'
-import type { TaskSheetSection } from './TaskSheet.vue'
 import type { PoolTaskItem } from '@/types/pool'
 import { DateTime } from 'luxon'
 
@@ -35,9 +31,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   toggle: [item: PoolTaskItem]
-  delete: [item: PoolTaskItem]
-  // The section is where the sheet opens: null for its top
-  open: [item: PoolTaskItem, section: TaskSheetSection | null]
+  open: [item: PoolTaskItem]
   highlight: [item: PoolTaskItem]
 }>()
 
@@ -112,33 +106,6 @@ const assignee = computed(() => {
 const alertOffset = computed(
   () => taskAlertsStore.alertFor(props.item.id)?.trigger.offset ?? null
 )
-
-const menuActions = computed<ActionMenuAction[]>(() => [
-  {
-    label: 'Schedule…',
-    testid: 'due-date-button',
-    onPick: () => emit('open', props.item, 'schedule'),
-  },
-  {
-    label: 'Assign to…',
-    testid: 'assign-button',
-    onPick: () => emit('open', props.item, 'assignee'),
-  },
-  {
-    label: 'Delete task',
-    danger: true,
-    testid: 'delete-item-button',
-    shortcut: '⌫',
-    onPick: () => emit('delete', props.item),
-  },
-])
-
-// Surfaced in the overflow menu so the row itself stays a clean tap target.
-// A getter (not a computed bound into the row) so the member lookup and
-// date formatting only run once the menu is opened, not on every row render.
-function menuMeta(): string[] {
-  return taskItemMeta(props.item, pool, locale.value)
-}
 </script>
 
 <template>
@@ -153,7 +120,7 @@ function menuMeta(): string[] {
     data-testid="task-item-row"
     @mouseenter="emit('highlight', item)"
   >
-    <!-- The handle, checkbox and menu each sit in a box the height of a
+    <!-- The handle and checkbox each sit in a box the height of a
          one-line row, so they line up with the text's first line, and the
          details of a task go below it without moving it -->
     <span v-if="!inHistory" :class="besideFirstLine">
@@ -181,7 +148,8 @@ function menuMeta(): string[] {
          aria-label carries the item content so each checkbox is identifiable to
          a screen reader (the content is a separate button, not in the label). -->
     <span :class="besideFirstLine">
-      <label class="-m-1 cursor-pointer p-1">
+      <!-- A flex box, so the checkbox isn't lifted onto a text baseline -->
+      <label class="-m-1 flex cursor-pointer p-1">
         <input
           type="checkbox"
           :checked="!!item.completedAt"
@@ -200,7 +168,7 @@ function menuMeta(): string[] {
       data-testid="task-item-open"
       :aria-current="open ? 'true' : undefined"
       class="focus-visible:outline-focus -my-1.5 flex min-h-[44px] min-w-0 flex-1 flex-col items-start rounded py-2.5 text-left focus-visible:outline-2 focus-visible:outline-offset-2"
-      @click="emit('open', item, null)"
+      @click="emit('open', item)"
     >
       <span
         data-testid="task-item-content"
@@ -272,15 +240,5 @@ function menuMeta(): string[] {
         </span>
       </span>
     </button>
-
-    <span :class="besideFirstLine">
-      <ActionMenu
-        :label="`Options for ${item.content}`"
-        :title="item.content"
-        :actions="menuActions"
-        :meta="menuMeta"
-        trigger-testid="item-menu-button"
-      />
-    </span>
   </li>
 </template>

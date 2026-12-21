@@ -521,12 +521,12 @@ test.describe('Tasks Feature', () => {
         .filter({ hasText: 'Menu target' })
       await expect(row).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
 
-      // The three-dots menu carries the delete action plus who/when meta
-      await row.getByTestId('item-menu-button').click()
-      const meta = row.getByTestId('action-menu-meta')
-      await expect(meta).toContainText(/Added by .+, /)
+      // The task sheet carries the delete action plus who/when meta
+      await row.getByTestId('task-item-open').click()
+      const sheet = page.getByTestId('task-sheet')
+      await expect(sheet).toContainText(/Added by .+, /)
 
-      await row.getByTestId('delete-item-button').click()
+      await sheet.getByRole('button', { name: 'Delete task' }).click()
       await expect(card.getByText('Menu target')).not.toBeVisible()
     })
   })

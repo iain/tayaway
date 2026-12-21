@@ -134,8 +134,6 @@ function focus(): void {
   dateInput.value?.focus()
 }
 
-defineExpose({ focus })
-
 // A reminder is an offset from the due date: from its time, or, without
 // one, a time of day. One set before stays on offer, described as it is.
 const remindOptions = computed(() => {

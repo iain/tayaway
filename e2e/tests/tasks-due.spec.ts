@@ -21,9 +21,7 @@ const TEST_EMAIL = 'e2e-tasks-due@example.com'
 const TEST_NAME = 'E2E Due Dates User'
 
 async function openDueDialog(page: Page, row: Locator) {
-  await row.getByTestId('item-menu-button').click()
-  await page.getByRole('menuitem', { name: 'Schedule…' }).click()
-  // The menu opens the task sheet with its schedule unfolded
+  await row.getByTestId('task-item-open').click()
   const dialog = page.getByTestId('task-sheet').getByTestId('task-schedule-form')
   await expect(dialog).toBeVisible()
   return dialog

@@ -158,9 +158,9 @@ test.describe('[SYNC-G-102] lost responses', () => {
       await card
         .getByTestId('task-item-row')
         .filter({ hasText: 'Bread' })
-        .getByTestId('item-menu-button')
+        .getByTestId('task-item-open')
         .click()
-      await page.getByTestId('delete-item-button').click()
+      await page.getByTestId('task-sheet').getByRole('button', { name: 'Delete task' }).click()
       await expect(card.getByText('Bread')).toBeHidden()
       // The delete is queued at once and sent when its undo window closes.
       // The pill then counts both changes.

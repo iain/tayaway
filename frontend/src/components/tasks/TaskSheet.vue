@@ -25,16 +25,15 @@ import { sameRule } from './taskRepeat'
 import { taskItemMeta } from './taskItemMeta'
 import type { PoolTaskItem } from '@/types/pool'
 
-// Where the sheet starts: a part of it, or the sheet itself, for paging
+// Where the sheet starts: on its title, or on the sheet itself, for paging
 // through tasks from the keyboard
-export type TaskSheetSection = 'sheet' | 'schedule' | 'assignee'
+export type TaskSheetSection = 'sheet'
 
 // One place for everything about a task (doc/tasks/task-sheet-and-planned.md):
 // its title, note, schedule and assignee. A panel beside the lists on a wide
 // screen, the whole screen on a phone. Not modal: the lists stay usable.
 const props = defineProps<{
   itemId: string
-  // Opened from the row's menu at that part
   section?: TaskSheetSection | null
 }>()
 
@@ -76,8 +75,7 @@ const note = ref(item.value?.description ?? '')
 // Like savedTitle and titleEdited, for the note
 let savedNote = note.value
 let noteEdited = false
-const scheduleFields = ref<InstanceType<typeof TaskScheduleForm> | null>(null)
-const assigneeOpen = ref(props.section === 'assignee')
+const assigneeOpen = ref(false)
 const assigneeToggle = ref<HTMLButtonElement | null>(null)
 const assigneeList = ref<HTMLElement | null>(null)
 const titleRow = ref<HTMLElement | null>(null)
@@ -419,11 +417,7 @@ onMounted(async () => {
     titleObserver.observe(titleRow.value)
   }
   const wide = window.matchMedia?.('(min-width: 1024px)').matches
-  if (props.section === 'assignee') {
-    focusChosenAssignee()
-  } else if (props.section === 'schedule') {
-    scheduleFields.value?.focus()
-  } else if (props.section !== 'sheet' && wide) {
+  if (props.section !== 'sheet' && wide) {
     titleInput.value?.focus()
   } else {
     sheet.value?.focus()
@@ -486,7 +480,7 @@ onBeforeUnmount(() => {
 
     <div class="flex-1 space-y-6 px-4 py-5">
       <div ref="titleRow" class="flex items-center gap-3">
-        <label class="-m-1 shrink-0 cursor-pointer p-1">
+        <label class="-m-1 flex shrink-0 cursor-pointer p-1">
           <input
             type="checkbox"
             data-testid="task-sheet-done"
@@ -545,7 +539,6 @@ onBeforeUnmount(() => {
       <div>
         <h3 class="text-eyebrow text-ink-faint">Schedule</h3>
         <TaskScheduleForm
-          ref="scheduleFields"
           class="mt-3"
           :item="item"
           :alert-offset="alertOffset"

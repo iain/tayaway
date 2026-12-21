@@ -87,7 +87,7 @@ const openItem = computed(() => {
 // before isn't started again on the way
 async function openTask(
   item: PoolTaskItem,
-  section: TaskSheetSection | null
+  section: TaskSheetSection | null = null
 ): Promise<void> {
   openTaskSection.value = section
   const query = { ...route.query, task: item.id }
