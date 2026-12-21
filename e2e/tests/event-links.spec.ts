@@ -84,6 +84,24 @@ test.describe('Links to events in another workspace', () => {
     ).toContainText(`Beta-${RUN_TAG}`)
   }
 
+  // Someone whose own workspace has no events, and who is in B too
+  async function tasksOnlyUser(
+    playwright: Parameters<typeof newApiContext>[0],
+    name: string
+  ) {
+    const email = `e2e-event-links-${name}-${RUN_TAG}@example.com`
+    const context = await newApiContext(playwright)
+    const { token } = await getTestSession(context, email, 'Tasks only')
+    const tasksOnly = await getWorkspaceId(context)
+    await addMemberToWorkspace(otherContext, workspaceB, email)
+    const change = await context.patch(
+      `${API_BASE}/api/workspaces/${tasksOnly}`,
+      { data: { features: ['tasks'] } }
+    )
+    expect(change.ok()).toBe(true)
+    return { token, context, tasksOnly }
+  }
+
   test('a link followed in the app opens the event in its workspace', async ({
     page,
   }) => {
@@ -117,28 +135,64 @@ test.describe('Links to events in another workspace', () => {
   test("an event in a workspace you're not in is not found", async ({
     page,
   }) => {
+    const created = await userContext.post(`${API_BASE}/api/events`, {
+      data: {
+        workspace_id: workspaceA,
+        name: 'Alpha weekend',
+        start_date: offsetDate(5),
+        end_date: offsetDate(6),
+      },
+    })
+    expect(created.ok()).toBe(true)
     await openWorkspaceA(page)
-    await followLink(page, `/events/${strangersEvent}`)
+    await expect(page.getByTestId('event-name')).toHaveText('Alpha weekend')
+    for (const tab of ['', '/expenses', '/days', '/chores']) {
+      await followLink(page, `/events/${strangersEvent}${tab}`)
 
+      await expect(page.getByText('Event not found')).toBeVisible()
+      // Nor the bar of another event above it
+      await expect(page.getByTestId('event-name')).toHaveCount(0)
+      await page.waitForLoadState('networkidle')
+      await expect(page.getByText('Access denied')).toHaveCount(0)
+      await followLink(page, `/workspaces/${workspaceA}/members`)
+      await expect(page.getByTestId('page-title')).toContainText('Members')
+    }
+  })
+
+  test('a link followed offline opens the event once back online', async ({
+    page,
+    playwright,
+  }) => {
+    const { token, context, tasksOnly } = await tasksOnlyUser(
+      playwright,
+      'offline'
+    )
+    await setupAuthenticatedPage(page, token)
+    await page.goto(`/workspaces/${tasksOnly}/members`)
+    await expect(page.getByTestId('page-title')).toContainText('Members', {
+      timeout: PAGE_LOAD_TIMEOUT,
+    })
+    // Its page's code is here already
+    await followLink(page, `/events/${crypto.randomUUID()}`)
+    await expect(page).toHaveURL('/tasks')
+
+    await page.context().setOffline(true)
+    await followLink(page, `/events/${eventInB}`)
     await expect(page.getByText('Event not found')).toBeVisible()
-    await expect(page.getByText('Access denied')).toHaveCount(0)
+
+    await page.context().setOffline(false)
+    await expectEventInB(page)
+    await context.dispose()
   })
 
   test('a link from a workspace without events still opens the event', async ({
     page,
     playwright,
   }) => {
-    const email = `e2e-event-links-tasks-${RUN_TAG}@example.com`
-    const context = await newApiContext(playwright)
-    const { token } = await getTestSession(context, email, 'Tasks only')
-    const tasksOnly = await getWorkspaceId(context)
-    await addMemberToWorkspace(otherContext, workspaceB, email)
-    const change = await context.patch(
-      `${API_BASE}/api/workspaces/${tasksOnly}`,
-      { data: { features: ['tasks'] } }
+    const { token, context, tasksOnly } = await tasksOnlyUser(
+      playwright,
+      'online'
     )
-    expect(change.ok()).toBe(true)
-
     await setupAuthenticatedPage(page, token)
     await page.goto(`/workspaces/${tasksOnly}/members`)
     await expect(page.getByTestId('page-title')).toContainText('Members', {

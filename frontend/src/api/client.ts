@@ -95,6 +95,7 @@ function getErrorMessage(status: number): string {
  *  - session management
  *  - WebSocket ticket fetch
  *  - invite info/accept
+ *  - finding which workspace an event is in, before opening it
  *  - internal use by the command queue itself when replaying mutations
  */
 class RawApiClient {
