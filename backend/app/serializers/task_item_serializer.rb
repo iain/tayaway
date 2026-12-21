@@ -18,6 +18,7 @@ class TaskItemSerializer
           completedByUserId: item.completed_by_user_id&.to_s,
           recurrenceRules: item.recurrence_rules,
           repeatFrom: item.repeat_from,
+          description: item.description,
           createdAt: item.created_at.iso8601(3),
           updatedAt: item.updated_at.iso8601(6)
         }

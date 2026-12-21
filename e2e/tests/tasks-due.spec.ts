@@ -21,11 +21,16 @@ const TEST_EMAIL = 'e2e-tasks-due@example.com'
 const TEST_NAME = 'E2E Due Dates User'
 
 async function openDueDialog(page: Page, row: Locator) {
-  await row.getByTestId('item-menu-button').click()
-  await page.getByRole('menuitem', { name: 'Schedule…' }).click()
-  const dialog = page.getByRole('dialog', { name: 'Schedule' })
+  await row.getByTestId('task-item-open').click()
+  const dialog = page.getByTestId('task-sheet').getByTestId('task-schedule-form')
   await expect(dialog).toBeVisible()
   return dialog
+}
+
+// Closing the sheet saves what's still waiting to
+async function closeSheet(page: Page) {
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('task-sheet')).toBeHidden()
 }
 
 test.describe('Due dates on tasks', () => {
@@ -69,7 +74,7 @@ test.describe('Due dates on tasks', () => {
 
     let dialog = await openDueDialog(page, row)
     await dialog.getByLabel('Date').fill(civilDate(timeZone, 1))
-    await dialog.getByRole('button', { name: 'Save' }).click()
+    await closeSheet(page)
     await expect(row.getByTestId('task-item-due')).toHaveText('Tomorrow')
 
     // It's saved, not just shown
@@ -80,13 +85,14 @@ test.describe('Due dates on tasks', () => {
 
     dialog = await openDueDialog(page, row)
     await dialog.getByLabel('Time').fill('09:30')
-    await dialog.getByRole('button', { name: 'Save' }).click()
+    await closeSheet(page)
     await expect(row.getByTestId('task-item-due')).toHaveText(
       /^Tomorrow, 0?9:30/
     )
 
     dialog = await openDueDialog(page, row)
-    await dialog.getByRole('button', { name: 'Remove due date' }).click()
+    await dialog.getByRole('button', { name: 'Clear date' }).click()
+    await closeSheet(page)
     await expect(row.getByTestId('task-item-due')).toHaveCount(0)
   })
 
@@ -122,7 +128,7 @@ test.describe('Due dates on tasks', () => {
     await row.getByRole('checkbox').check()
     await expect(due).not.toHaveAttribute('data-overdue', 'true')
   })
-  test("the dialog's keys stay in the dialog", async ({ page }) => {
+  test("the sheet's keys stay in the sheet", async ({ page }) => {
     const listName = `Due keys ${uid}`
     const listId = await createTaskList(apiContext, workspaceId, listName)
     await addTaskItem(apiContext, listId, 'Water plants')
@@ -139,7 +145,10 @@ test.describe('Due dates on tasks', () => {
     await expect(row).toHaveAttribute('data-highlighted', 'true')
 
     let dialog = await openDueDialog(page, row)
-    await dialog.getByRole('button', { name: 'Cancel' }).focus()
+    await page
+      .getByTestId('task-sheet')
+      .getByRole('button', { name: 'Close' })
+      .focus()
     await page.keyboard.press('Backspace')
     await expect(row).toBeVisible()
 
@@ -153,7 +162,7 @@ test.describe('Due dates on tasks', () => {
     dialog = await openDueDialog(page, row)
     await expect(dialog).toBeVisible()
   })
-  test('the dialog stays modal when its task moves', async ({ page }) => {
+  test('the sheet stays open when its task moves', async ({ page }) => {
     const listName = `Due moves ${uid}`
     const listId = await createTaskList(apiContext, workspaceId, listName)
     const itemIds: Record<string, string> = {}
@@ -183,6 +192,7 @@ test.describe('Due dates on tasks', () => {
     )
     await expect(rows.last()).toContainText(firstContent)
 
-    expect(await dialog.evaluate((el) => el.matches(':modal'))).toBe(true)
+    await expect(dialog).toBeVisible()
+    await expect(page.getByTestId('task-sheet').getByLabel('Title')).toHaveValue(firstContent)
   })
 })

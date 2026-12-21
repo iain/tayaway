@@ -1,0 +1,632 @@
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import {
+  ChevronDownIcon,
+  ChevronLeftIcon,
+  UserIcon,
+  XMarkIcon,
+} from '@heroicons/vue/20/solid'
+import IconButton from '@/components/common/IconButton.vue'
+import TextButton from '@/components/common/TextButton.vue'
+import TaskScheduleForm, { type DueChanges } from './TaskScheduleForm.vue'
+import TaskAssigneeChooser from './TaskAssigneeChooser.vue'
+import { useObjectPoolStore } from '@/stores/objectPool'
+import { useTaskItemsStore } from '@/stores'
+import { useTaskAlertsStore } from '@/stores/taskAlerts'
+import { useAuthStore } from '@/stores/auth'
+import { useNotificationsStore } from '@/stores/notifications'
+import { useWorkspaceStore } from '@/stores/workspace'
+import { useSyncStatusStore } from '@/stores/syncStatus'
+import { useCommandQueueStore } from '@/stores/commandQueue'
+import { useUndoDelete } from '@/composables/useUndoDelete'
+import { useLocale } from '@/composables/useLocale'
+import { getMemberName } from '@/utils/member'
+import { TEXT_LIMITS } from '@/constants/limits'
+import { sameRule } from './taskRepeat'
+import { taskItemMeta } from './taskItemMeta'
+import type { PoolTaskItem } from '@/types/pool'
+
+// Where the sheet starts: on its title, or on the sheet itself, for paging
+// through tasks from the keyboard
+export type TaskSheetSection = 'sheet'
+
+// One place for everything about a task (doc/tasks/task-sheet-and-planned.md):
+// its title, note, schedule and assignee. A panel beside the lists on a wide
+// screen, the whole screen on a phone. Not modal: the lists stay usable.
+const props = defineProps<{
+  itemId: string
+  section?: TaskSheetSection | null
+}>()
+
+const emit = defineEmits<{
+  close: []
+  // Ticked as on its row, so the list keeps track of what it ticked
+  toggle: [item: PoolTaskItem]
+}>()
+
+const NOTE_SAVE_DELAY_MS = 800
+
+const pool = useObjectPoolStore()
+const taskItemsStore = useTaskItemsStore()
+const taskAlertsStore = useTaskAlertsStore()
+const authStore = useAuthStore()
+const notifications = useNotificationsStore()
+const syncStatus = useSyncStatusStore()
+const { undoableDelete } = useUndoDelete()
+const { locale } = useLocale()
+
+const item = computed(() => pool.get('taskItem', props.itemId))
+const taskList = computed(() => {
+  if (item.value) {
+    return pool.get('taskList', item.value.taskListId)
+  } else {
+    return undefined
+  }
+})
+
+const sheet = ref<HTMLElement | null>(null)
+const titleInput = ref<HTMLTextAreaElement | null>(null)
+const title = ref(item.value?.content ?? '')
+// What the title was last saved as here, or last synced as: the store may
+// not show a save yet when the field loses focus right after it
+let savedTitle = title.value
+// Typed in since the last save; until then the field follows the task
+let titleEdited = false
+const note = ref(item.value?.description ?? '')
+// Like savedTitle and titleEdited, for the note
+let savedNote = note.value
+let noteEdited = false
+const assigneeOpen = ref(false)
+const assigneeToggle = ref<HTMLButtonElement | null>(null)
+const assigneeList = ref<HTMLElement | null>(null)
+const titleRow = ref<HTMLElement | null>(null)
+// The title shows in the header once it has scrolled out of view
+const titleOutOfView = ref(false)
+let titleObserver: IntersectionObserver | undefined
+let deletingHere = false
+let noteTimer: ReturnType<typeof setTimeout> | undefined
+
+const titleId = computed(() => `task-sheet-title-${props.itemId}`)
+const noteId = computed(() => `task-sheet-note-${props.itemId}`)
+
+// A partner's change shows, unless you're in the middle of your own
+watch(
+  () => item.value?.content,
+  (content) => {
+    if (content !== undefined) {
+      savedTitle = content
+      if (!titleEdited) {
+        title.value = content
+      }
+    }
+  }
+)
+watch(
+  () => item.value?.description,
+  (description) => {
+    savedNote = description ?? ''
+    if (!noteEdited) {
+      note.value = description ?? ''
+    }
+  }
+)
+
+// Gone from under the sheet: deleted here, by a partner, or with its list,
+// or left behind in the workspace switched away from. A delete made on
+// this device says so in its own toast; the page drops a switched-away task.
+const listIdOnOpen = item.value?.taskListId
+const workspaceStore = useWorkspaceStore()
+const workspaceOnOpen = workspaceStore.currentWorkspaceId
+watch(item, (current) => {
+  const switchedAway = workspaceStore.currentWorkspaceId !== workspaceOnOpen
+  if (!current && !switchedAway) {
+    const deleter = syncStatus.objectState('taskItem', props.itemId).changedBy
+    if (deletingHere || deletedOnThisDevice()) {
+      // Its own toast says so
+    } else if (deleter && deleter !== authStore.currentUserId) {
+      notifications.showInfo(
+        `${getMemberName(deleter, pool)} deleted this task.`
+      )
+    } else {
+      notifications.showInfo('This task was deleted.')
+    }
+    emit('close')
+  }
+})
+
+// The delete of the task, or of its list, waits in the queue
+function deletedOnThisDevice(): boolean {
+  const paths = [
+    `/task-lists/${listIdOnOpen}/items/${props.itemId}`,
+    `/task-lists/${listIdOnOpen}`,
+  ]
+  return useCommandQueueStore().pendingList.some(
+    (command) => command.method === 'DELETE' && paths.includes(command.path)
+  )
+}
+
+const alertOffset = computed(
+  () => taskAlertsStore.alertFor(props.itemId)?.trigger.offset ?? null
+)
+
+const assigneeName = computed(() => {
+  const userId = item.value?.assigneeUserId
+  if (!userId) {
+    return 'Nobody'
+  } else if (userId === authStore.currentUserId) {
+    return 'You'
+  } else {
+    return getMemberName(userId, pool)
+  }
+})
+
+// Saving happens as you go, so the sheet says where it stands: only once
+// something has changed here, not for a task merely opened
+const changedHere = ref(false)
+const status = computed(() => {
+  const state = syncStatus.objectState('taskItem', props.itemId)
+  if (state.failed) {
+    return 'Couldn’t save'
+  } else if (!changedHere.value) {
+    return ''
+  } else if (state.pending && syncStatus.connection === 'offline') {
+    return 'Saved here, will sync when online'
+  } else if (state.pending) {
+    return 'Saving…'
+  } else {
+    return 'Saved'
+  }
+})
+
+// Links in a note open from here: a text box can't make them clickable
+const noteLinks = computed(() => {
+  const found = note.value.match(/https?:\/\/[^\s<>"]+/g) ?? []
+  return [...new Set(found.map(withoutTrailingPunctuation))]
+})
+
+// A sentence's full stop or closing bracket isn't part of the link it ends,
+// but a bracket the link opened is
+function withoutTrailingPunctuation(link: string): string {
+  const trimmed = link.replace(/[.,;:!?]+$/, '')
+  if (trimmed.endsWith(')') && !trimmed.includes('(')) {
+    return withoutTrailingPunctuation(trimmed.slice(0, -1))
+  } else {
+    return trimmed
+  }
+}
+
+const meta = computed(() => {
+  if (item.value) {
+    return taskItemMeta(item.value, pool, locale.value)
+  } else {
+    return []
+  }
+})
+
+function listId(): string {
+  return item.value!.taskListId
+}
+
+async function update(
+  changes: Parameters<typeof taskItemsStore.updateItem>[2]
+): Promise<void> {
+  changedHere.value = true
+  try {
+    await taskItemsStore.updateItem(listId(), props.itemId, changes)
+  } catch {
+    // error shown via store
+  }
+}
+
+function saveTitle(): void {
+  const content = title.value.trim()
+  if (!item.value) {
+    return
+  }
+  if (titleEdited && content && content !== savedTitle.trim()) {
+    savedTitle = content
+    void update({ content })
+  } else {
+    title.value = savedTitle
+  }
+  titleEdited = false
+}
+
+function noteChanged(): void {
+  noteEdited = true
+  clearTimeout(noteTimer)
+  noteTimer = setTimeout(saveNote, NOTE_SAVE_DELAY_MS)
+}
+
+function saveNote(): void {
+  clearTimeout(noteTimer)
+  noteTimer = undefined
+  if (item.value && noteEdited && note.value.trim() !== savedNote.trim()) {
+    savedNote = note.value
+    void update({ description: note.value })
+  }
+  noteEdited = false
+}
+
+function toggleDone(): void {
+  changedHere.value = true
+  emit('toggle', item.value!)
+}
+
+async function saveSchedule(changes: DueChanges): Promise<void> {
+  const current = item.value
+  if (!current) {
+    return
+  }
+  // Only what changed, so a partner's change to the rest stays
+  const itemChanges: Parameters<typeof taskItemsStore.updateItem>[2] = {}
+  const dueChanged =
+    changes.due !== current.due ||
+    changes.showWithoutTime !== current.showWithoutTime
+  if (changes.due !== undefined && dueChanged) {
+    itemChanges.due = changes.due
+    itemChanges.showWithoutTime = changes.showWithoutTime
+  }
+  // Without a due date the repeat goes with it
+  if (
+    changes.due !== null &&
+    changes.recurrenceRules !== undefined &&
+    repeatChanged(current, changes)
+  ) {
+    itemChanges.recurrenceRules = changes.recurrenceRules
+    itemChanges.repeatFrom = changes.repeatFrom
+  }
+  if (changes.due === null && current.due !== null) {
+    offerUndoClear(current, alertOffset.value)
+  }
+  changedHere.value = true
+  try {
+    if (Object.keys(itemChanges).length > 0) {
+      await taskItemsStore.updateItem(listId(), props.itemId, itemChanges)
+    }
+    if (
+      changes.alertOffset !== undefined &&
+      changes.alertOffset !== alertOffset.value
+    ) {
+      await taskAlertsStore.setAlert(
+        taskList.value!.workspaceId,
+        listId(),
+        props.itemId,
+        changes.alertOffset
+      )
+    }
+  } catch {
+    // error shown via store
+  }
+}
+
+// Clearing takes the time, reminder and repeat with it, and a custom repeat
+// is work to set up again. The toast outlives the sheet, so the undo works
+// from what it captured rather than from the sheet.
+function offerUndoClear(before: PoolTaskItem, offset: string | null): void {
+  const workspaceId = taskList.value!.workspaceId
+  const taskListId = before.taskListId
+  const itemId = before.id
+  notifications.showInfo('Date cleared', {
+    actionLabel: 'Undo',
+    duration: 10_000,
+    action: () => {
+      void taskItemsStore
+        .updateItem(taskListId, itemId, {
+          due: before.due,
+          showWithoutTime: before.showWithoutTime,
+          recurrenceRules: before.recurrenceRules,
+          repeatFrom: before.repeatFrom ?? undefined,
+        })
+        .then(() => {
+          if (offset) {
+            return taskAlertsStore.setAlert(
+              workspaceId,
+              taskListId,
+              itemId,
+              offset
+            )
+          }
+        })
+        .catch(() => {
+          // error shown via store
+        })
+    },
+  })
+}
+
+function repeatChanged(current: PoolTaskItem, changes: DueChanges): boolean {
+  const rulesChanged = !sameRule(
+    changes.recurrenceRules?.[0],
+    current.recurrenceRules?.[0]
+  )
+  if (changes.recurrenceRules === null) {
+    return rulesChanged
+  } else {
+    return rulesChanged || changes.repeatFrom !== current.repeatFrom
+  }
+}
+
+function pickAssignee(userId: string | null): void {
+  foldAssignees()
+  if (userId !== item.value?.assigneeUserId) {
+    void update({ assigneeUserId: userId })
+  }
+}
+
+async function toggleAssignees(): Promise<void> {
+  if (assigneeOpen.value) {
+    assigneeOpen.value = false
+  } else {
+    assigneeOpen.value = true
+    await nextTick()
+    focusChosenAssignee()
+  }
+}
+
+// The list opens on whoever has it, so Tab and Enter start from there
+function focusChosenAssignee(): void {
+  assigneeList.value
+    ?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')
+    ?.focus()
+}
+
+function foldAssignees(): void {
+  const hadFocus = assigneeList.value?.contains(document.activeElement)
+  assigneeOpen.value = false
+  if (hadFocus) {
+    assigneeToggle.value?.focus()
+  }
+}
+
+// Escape folds an open list first, then closes the sheet. On the window,
+// so it still works when the cursor isn't in the sheet (after a click on
+// empty space), but not when it's in another field on the page, which may
+// use Escape for itself.
+function onEscape(event: KeyboardEvent): void {
+  if (event.key !== 'Escape' || event.defaultPrevented) {
+    return
+  }
+  const target = event.target
+  const inSheet = target instanceof Node && sheet.value?.contains(target)
+  const nowhere = target === document.body || target === document
+  if (assigneeOpen.value && inSheet) {
+    event.preventDefault()
+    foldAssignees()
+  } else if (inSheet || nowhere) {
+    event.preventDefault()
+    emit('close')
+  }
+}
+
+// Filling a phone's screen, the sheet keeps Tab to itself: past its last
+// field is what's hidden behind it
+function keepTabInside(event: KeyboardEvent): void {
+  const wide = window.matchMedia?.('(min-width: 1024px)').matches
+  const focusable = [
+    ...(sheet.value?.querySelectorAll<HTMLElement>(
+      'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+    ) ?? []),
+  ].filter((element) => !element.hasAttribute('disabled'))
+  const first = focusable[0]
+  const last = focusable[focusable.length - 1]
+  if (wide || !first || !last) {
+    // The page goes on past it
+  } else if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault()
+    last.focus()
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault()
+    first.focus()
+  }
+}
+
+function remove(): void {
+  deletingHere = true
+  void undoableDelete({
+    objectType: 'taskItem',
+    objectId: props.itemId,
+    message: 'Task deleted',
+    apiPath: `/task-lists/${listId()}/items/${props.itemId}`,
+  })
+}
+
+// Typing on a wide screen; on a phone, reading first, without the keyboard
+onMounted(async () => {
+  window.addEventListener('keydown', onEscape)
+  await nextTick()
+  if (titleRow.value && typeof IntersectionObserver !== 'undefined') {
+    titleObserver = new IntersectionObserver(
+      ([entry]) => {
+        titleOutOfView.value = !entry!.isIntersecting
+      },
+      { root: sheet.value, rootMargin: '-56px 0px 0px 0px' }
+    )
+    titleObserver.observe(titleRow.value)
+  }
+  const wide = window.matchMedia?.('(min-width: 1024px)').matches
+  if (props.section !== 'sheet' && wide) {
+    titleInput.value?.focus()
+  } else {
+    sheet.value?.focus()
+  }
+})
+
+// Closing with a title or note half-typed still keeps it: a field taken
+// away with the cursor in it isn't left, in every browser
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onEscape)
+  titleObserver?.disconnect()
+  if (titleEdited) {
+    saveTitle()
+  }
+  if (noteEdited) {
+    saveNote()
+  }
+})
+</script>
+
+<template>
+  <section
+    v-if="item"
+    ref="sheet"
+    role="dialog"
+    aria-modal="false"
+    :aria-labelledby="titleId"
+    tabindex="-1"
+    data-testid="task-sheet"
+    class="bg-surface lg:border-line-faint fixed inset-0 z-50 flex flex-col overflow-y-auto focus:outline-none lg:inset-y-auto lg:top-16 lg:right-0 lg:bottom-0 lg:left-auto lg:z-30 lg:w-[26rem] lg:border-l lg:shadow-xl"
+    @keydown.tab="keepTabInside"
+  >
+    <header
+      class="border-line-faint bg-surface sticky top-0 flex min-h-14 items-center gap-2 border-b px-2 lg:px-4"
+    >
+      <IconButton label="Close" class="lg:hidden" @click="emit('close')">
+        <ChevronLeftIcon class="size-6" aria-hidden="true" />
+      </IconButton>
+      <span class="text-ink-muted min-w-0 flex-1 truncate text-sm">
+        <template v-if="titleOutOfView">
+          <span class="text-ink font-medium">{{ item.content }}</span>
+          <span aria-hidden="true"> · </span>
+        </template>
+        {{ taskList?.name }}
+      </span>
+      <span
+        data-testid="task-sheet-status"
+        role="status"
+        class="shrink-0 text-sm"
+        :class="
+          status === 'Couldn’t save'
+            ? 'text-state-danger-ink'
+            : 'text-ink-muted'
+        "
+        >{{ status }}</span
+      >
+      <IconButton label="Close" class="max-lg:hidden" @click="emit('close')">
+        <XMarkIcon class="size-5" aria-hidden="true" />
+      </IconButton>
+    </header>
+
+    <div class="flex-1 space-y-6 px-4 py-5">
+      <!-- The checkbox sits by the title's first line, its tap area a full
+           44px around it -->
+      <div ref="titleRow" class="flex items-start gap-3">
+        <span class="flex h-8 shrink-0 items-center">
+          <label class="-m-2.5 flex cursor-pointer p-2.5">
+            <input
+              type="checkbox"
+              data-testid="task-sheet-done"
+              :checked="!!item.completedAt"
+              :aria-label="`Mark ${item.content} complete`"
+              class="size-6 cursor-pointer accent-rose-500"
+              @change="toggleDone"
+            />
+          </label>
+        </span>
+        <div class="min-w-0 flex-1">
+          <label :for="titleId" class="sr-only">Title</label>
+          <!-- A text box that grows, so a long title shows whole; Enter
+               saves rather than starting a line -->
+          <textarea
+            :id="titleId"
+            ref="titleInput"
+            v-model="title"
+            rows="1"
+            data-testid="task-sheet-title"
+            :maxlength="TEXT_LIMITS.shortText"
+            class="text-ink hover:outline-line focus:outline-focus pointer-coarse:outline-line-faint -mx-1 block [field-sizing:content] w-full resize-none rounded px-1 py-0.5 text-lg font-semibold hover:outline-1 focus:outline-2 pointer-coarse:outline-1"
+            :class="{ 'text-ink-muted line-through': item.completedAt }"
+            @input="titleEdited = true"
+            @keydown.enter.prevent="saveTitle"
+            @blur="saveTitle"
+          />
+        </div>
+      </div>
+
+      <div>
+        <h3 class="text-eyebrow text-ink-faint">Assigned to</h3>
+        <button
+          ref="assigneeToggle"
+          type="button"
+          data-testid="task-sheet-assignee"
+          :aria-label="`Assigned to ${assigneeName}`"
+          :aria-expanded="assigneeOpen ? 'true' : 'false'"
+          class="hover:bg-surface-sunken text-ink focus-visible:outline-focus -mx-2 mt-1 flex min-h-[44px] w-[calc(100%+1rem)] items-center gap-2 rounded-md px-2 text-left text-base focus-visible:outline-2"
+          @click="toggleAssignees"
+        >
+          <UserIcon class="text-ink-muted size-5 shrink-0" aria-hidden="true" />
+          <span
+            class="min-w-0 flex-1 truncate"
+            :class="{ 'text-ink-muted': !item.assigneeUserId }"
+            >{{ assigneeName }}</span
+          >
+          <ChevronDownIcon
+            class="text-ink-muted size-5 shrink-0 transition-transform"
+            :class="{ 'rotate-180': assigneeOpen }"
+            aria-hidden="true"
+          />
+        </button>
+        <div v-if="assigneeOpen" ref="assigneeList" class="mt-1">
+          <TaskAssigneeChooser
+            :assignee-user-id="item.assigneeUserId"
+            @pick="pickAssignee"
+          />
+        </div>
+      </div>
+      <div>
+        <label :for="noteId" class="text-eyebrow text-ink-faint block"
+          >Note</label
+        >
+        <textarea
+          :id="noteId"
+          v-model="note"
+          data-testid="task-sheet-note"
+          rows="2"
+          :maxlength="TEXT_LIMITS.longText"
+          placeholder="Add a note"
+          class="bg-surface-sunken text-ink outline-line placeholder:text-ink-placeholder focus:outline-focus mt-2 block [field-sizing:content] min-h-16 w-full resize-none rounded-md px-3 py-2 text-base outline-1 -outline-offset-1 focus:outline-2 focus:outline-offset-2"
+          @input="noteChanged"
+          @blur="saveNote"
+        />
+        <ul v-if="noteLinks.length > 0" class="mt-2 space-y-1">
+          <li v-for="link in noteLinks" :key="link">
+            <a
+              :href="link"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="block truncate text-sm text-cyan-700 underline underline-offset-2 hover:text-cyan-800 dark:text-cyan-400 dark:hover:text-cyan-300"
+              >{{ link }}</a
+            >
+          </li>
+        </ul>
+      </div>
+
+      <div>
+        <h3 class="text-eyebrow text-ink-faint">Schedule</h3>
+        <TaskScheduleForm
+          class="mt-3"
+          :item="item"
+          :alert-offset="alertOffset"
+          @save="saveSchedule"
+        />
+      </div>
+    </div>
+
+    <footer class="border-line-faint space-y-3 border-t px-4 py-4">
+      <ul class="text-ink-muted space-y-0.5 text-sm">
+        <li v-for="line in meta" :key="line">{{ line }}</li>
+      </ul>
+      <!-- A 44px tap area that doesn't push the footer apart -->
+      <TextButton
+        variant="danger"
+        class="-my-3 inline-flex min-h-11 items-center"
+        @click="remove"
+        >Delete task</TextButton
+      >
+      <p class="text-ink-muted text-sm max-lg:hidden">
+        <kbd class="font-sans">j</kbd> / <kbd class="font-sans">k</kbd> next or
+        previous task · <kbd class="font-sans">Esc</kbd> close
+      </p>
+    </footer>
+  </section>
+</template>

@@ -316,12 +316,12 @@ test.describe('Tasks Feature', () => {
       await expect(card).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
 
       // Add two items so clearing can distinguish completed from not
-      await card.getByPlaceholder('Add an item...').fill('Keep this')
-      await card.getByPlaceholder('Add an item...').press('Enter')
+      await card.getByPlaceholder('Add a task…').fill('Keep this')
+      await card.getByPlaceholder('Add a task…').press('Enter')
       await expect(card.getByText('Keep this')).toBeVisible()
 
-      await card.getByPlaceholder('Add an item...').fill('Mark done')
-      await card.getByPlaceholder('Add an item...').press('Enter')
+      await card.getByPlaceholder('Add a task…').fill('Mark done')
+      await card.getByPlaceholder('Add a task…').press('Enter')
       await expect(card.getByText('Mark done')).toBeVisible()
 
       // Check one item and verify the DOM reflects the completed state
@@ -371,11 +371,9 @@ test.describe('Tasks Feature', () => {
         timeout: PAGE_LOAD_TIMEOUT,
       })
 
-      // Tapping the text turns it into an inline editor. Scope the input lookup
-      // to the card, not a `hasText: 'Buy milk'` row filter — once editing
-      // starts the text lives in an input value, which `hasText` won't match.
+      // Tapping the text opens the task sheet, where its title is edited
       await card.getByTestId('task-item-content').click()
-      const editInput = card.getByTestId('task-item-edit-input')
+      const editInput = page.getByTestId('task-sheet').getByLabel('Title')
       await expect(editInput).toBeVisible()
       await editInput.fill('Buy oat milk')
       await editInput.press('Enter')
@@ -488,7 +486,7 @@ test.describe('Tasks Feature', () => {
       await toggle.click()
       await expect(toggle).toHaveAttribute('aria-expanded', 'false')
       await expect(card.getByText('Hidden when collapsed')).not.toBeVisible()
-      await expect(card.getByPlaceholder('Add an item...')).not.toBeVisible()
+      await expect(card.getByPlaceholder('Add a task…')).not.toBeVisible()
 
       // The choice is a persisted per-user preference
       await page.reload()
@@ -523,13 +521,12 @@ test.describe('Tasks Feature', () => {
         .filter({ hasText: 'Menu target' })
       await expect(row).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
 
-      // The three-dots menu carries the delete action plus who/when meta
-      await row.getByTestId('item-menu-button').click()
-      const meta = row.getByTestId('action-menu-meta')
-      await expect(meta).toContainText('Added by')
-      await expect(meta).toContainText('Added ')
+      // The task sheet carries the delete action plus who/when meta
+      await row.getByTestId('task-item-open').click()
+      const sheet = page.getByTestId('task-sheet')
+      await expect(sheet).toContainText(/Added by .+, /)
 
-      await row.getByTestId('delete-item-button').click()
+      await sheet.getByRole('button', { name: 'Delete task' }).click()
       await expect(card.getByText('Menu target')).not.toBeVisible()
     })
   })

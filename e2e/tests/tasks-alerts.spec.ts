@@ -23,11 +23,16 @@ const PARTNER_EMAIL = 'e2e-tasks-alerts-partner@example.com'
 const PARTNER_NAME = 'E2E Reminders Partner'
 
 async function openDueDialog(page: Page, row: Locator) {
-  await row.getByTestId('item-menu-button').click()
-  await page.getByRole('menuitem', { name: 'Schedule…' }).click()
-  const dialog = page.getByRole('dialog', { name: 'Schedule' })
+  await row.getByTestId('task-item-open').click()
+  const dialog = page.getByTestId('task-sheet').getByTestId('task-schedule-form')
   await expect(dialog).toBeVisible()
   return dialog
+}
+
+// Closing the sheet saves what's still waiting to
+async function closeSheet(page: Page) {
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('task-sheet')).toBeHidden()
 }
 
 test.describe('Reminders on tasks', () => {
@@ -80,7 +85,7 @@ test.describe('Reminders on tasks', () => {
 
     // A reminder needs a due date to be relative to
     let dialog = await openDueDialog(page, row)
-    await expect(dialog.getByLabel('Remind me')).toBeDisabled()
+    await expect(dialog.getByLabel('Remind me')).toHaveCount(0)
     await dialog.getByLabel('Date').fill('2020-06-14')
     await dialog.getByLabel('Time').fill('09:30')
     await dialog.getByLabel('Remind me').selectOption('15 minutes before')
@@ -89,9 +94,9 @@ test.describe('Reminders on tasks', () => {
     )
     await dialog.getByLabel('Date').fill('2030-06-14')
     await expect(dialog.getByTestId('remind-hint')).toContainText(
-      /^Goes off .*09:15/
+      /^Goes off .*9:15 AM/
     )
-    await dialog.getByRole('button', { name: 'Save' }).click()
+    await closeSheet(page)
     await expect(row.getByTestId('task-item-alert')).toBeVisible()
 
     await page.reload()
@@ -120,7 +125,7 @@ test.describe('Reminders on tasks', () => {
     dialog = await openDueDialog(page, row)
     await expect(dialog.getByLabel('Remind me')).toHaveValue('-PT15M')
     await dialog.getByLabel('Remind me').selectOption('No reminder')
-    await dialog.getByRole('button', { name: 'Save' }).click()
+    await closeSheet(page)
     await expect(row.getByTestId('task-item-alert')).toHaveCount(0)
 
     await page.reload()
@@ -148,8 +153,8 @@ test.describe('Reminders on tasks', () => {
 
     const dialog = await openDueDialog(page, row)
     await dialog.getByLabel('Date').fill('2030-06-14')
-    await dialog.getByLabel('Remind me').selectOption('The day before, 09:00')
-    await dialog.getByRole('button', { name: 'Save' }).click()
+    await dialog.getByLabel('Remind me').selectOption('The day before, 9:00 AM')
+    await closeSheet(page)
     await expect(row.getByTestId('task-item-alert')).toBeVisible()
   })
 })

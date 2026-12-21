@@ -100,11 +100,12 @@
   --color-ink-muted: light-dark(var(--color-gray-600), var(--color-stone-400));
   --color-ink-faint: light-dark(var(--color-gray-600), var(--color-stone-400));
 
-  /* Placeholder ink for form controls. One step lighter than `ink-muted` so
-     entered text still reads as primary against ghost text, but tuned to
-     clear WCAG AA 4.5:1 on `bg-surface-sunken` in both modes. */
+  /* Placeholder ink for form controls: muted, so entered text in ink still
+     reads as primary against ghost text. Gray-500 measured 4.3:1 on the
+     cream `bg-surface-sunken`, under WCAG AA's 4.5:1, so light mode uses
+     the same gray as `ink-muted`. */
   --color-ink-placeholder: light-dark(
-    var(--color-gray-500),
+    var(--color-gray-600),
     var(--color-stone-400)
   );
 
@@ -328,7 +329,7 @@
   --color-ink-muted: light-dark(var(--color-gray-600), var(--color-stone-400));
   --color-ink-faint: light-dark(var(--color-gray-600), var(--color-stone-400));
   --color-ink-placeholder: light-dark(
-    var(--color-gray-500),
+    var(--color-gray-600),
     var(--color-stone-400)
   );
   --color-line: light-dark(var(--color-gray-300), rgb(255 255 255 / 0.1));

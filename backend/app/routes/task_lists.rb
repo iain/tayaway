@@ -122,7 +122,7 @@ class App
             end
           end
 
-          # PUT /api/task-lists/:id/items/:item_id - Update an item (content, completion, position, list, due date, assignee and/or repeat)
+          # PUT /api/task-lists/:id/items/:item_id - Update an item (content, completion, position, list, due date, assignee, repeat and/or note)
           r.put do
             completed_param = r.params["completed"]
             completed = completed_param == true || completed_param == "true" ? true : (completed_param == false || completed_param == "false" ? false : nil)
@@ -154,6 +154,14 @@ class App
                 :unset
               end
 
+            # Tri-state: left out leaves the note, null or blank removes it
+            description =
+              if r.params.key?("description")
+                r.params["description"]
+              else
+                :unset
+              end
+
             result = TaskLists::UpdateItem.call(
               task_list_id: task_list.id,
               task_item_id: item_id,
@@ -167,7 +175,8 @@ class App
               assignee_user_id: assignee_user_id,
               recurrence_rules: recurrence_rules,
               repeat_from: r.params["repeat_from"] || "due",
-              next_id: r.params["next_id"]
+              next_id: r.params["next_id"],
+              description: description
             )
             handle_result(result)
           end

@@ -12,15 +12,12 @@ import {
   useNotificationsStore,
 } from '@/stores'
 import { useObjectPoolStore } from '@/stores/objectPool'
-import { useTaskAlertsStore } from '@/stores/taskAlerts'
 import { useAuthStore } from '@/stores/auth'
 import { useUndoDelete } from '@/composables/useUndoDelete'
 import { useMediaQuery } from '@/composables/useMediaQuery'
 import { useMinuteTicker } from '@/composables/useMinuteTicker'
 import { useTaskListPrefs } from '@/composables/useTaskListPrefs'
-import { sameRule } from './taskRepeat'
 import TaskItemRow from './TaskItemRow.vue'
-import type { DueChanges } from './TaskDueDialog.vue'
 import BaseCard from '@/components/common/BaseCard.vue'
 import { groupTaskItems } from './groupTaskItems'
 import { TEXT_LIMITS } from '@/constants/limits'
@@ -29,17 +26,20 @@ import type { PoolTaskList, PoolTaskItem } from '@/types/pool'
 const props = defineProps<{
   taskList: PoolTaskList
   highlightedItemId?: string | null
+  /** The task whose sheet is open */
+  openItemId?: string | null
   /** Show only your tasks; what you add is yours too. */
   assignedToMe?: boolean
 }>()
 
 const emit = defineEmits<{
   highlight: [itemId: string]
+  unhighlight: [itemId: string]
+  open: [item: PoolTaskItem]
 }>()
 
 const taskListsStore = useTaskListsStore()
 const taskItemsStore = useTaskItemsStore()
-const taskAlertsStore = useTaskAlertsStore()
 const authStore = useAuthStore()
 const pool = useObjectPoolStore()
 const { undoableDelete } = useUndoDelete()
@@ -374,80 +374,9 @@ function handleDeleteItem(item: PoolTaskItem): void {
   void undoableDelete({
     objectType: 'taskItem',
     objectId: item.id,
-    message: 'Item deleted',
+    message: 'Task deleted',
     apiPath: `/task-lists/${props.taskList.id}/items/${item.id}`,
   })
-}
-
-async function handleEditItem(
-  item: PoolTaskItem,
-  content: string
-): Promise<void> {
-  try {
-    await taskItemsStore.updateItem(props.taskList.id, item.id, { content })
-  } catch {
-    // error shown via store
-  }
-}
-
-async function handleAssign(
-  item: PoolTaskItem,
-  userId: string | null
-): Promise<void> {
-  if (userId !== item.assigneeUserId) {
-    try {
-      await taskItemsStore.updateItem(props.taskList.id, item.id, {
-        assigneeUserId: userId,
-      })
-    } catch {
-      // error shown via store
-    }
-  }
-}
-
-async function handleSetDue(
-  item: PoolTaskItem,
-  changes: DueChanges
-): Promise<void> {
-  // Only what changed, so a partner's change to the rest stays
-  const itemChanges: Parameters<typeof taskItemsStore.updateItem>[2] = {}
-  if (
-    changes.due !== item.due ||
-    changes.showWithoutTime !== item.showWithoutTime
-  ) {
-    itemChanges.due = changes.due
-    itemChanges.showWithoutTime = changes.showWithoutTime
-  }
-  // Without a due date the repeat goes with it
-  if (changes.due !== null && repeatChanged(item, changes)) {
-    itemChanges.recurrenceRules = changes.recurrenceRules
-    itemChanges.repeatFrom = changes.repeatFrom
-  }
-  try {
-    if (Object.keys(itemChanges).length > 0) {
-      await taskItemsStore.updateItem(props.taskList.id, item.id, itemChanges)
-    }
-    await taskAlertsStore.setAlert(
-      props.taskList.workspaceId,
-      props.taskList.id,
-      item.id,
-      changes.alertOffset
-    )
-  } catch {
-    // error shown via store
-  }
-}
-
-function repeatChanged(item: PoolTaskItem, changes: DueChanges): boolean {
-  const rulesChanged = !sameRule(
-    changes.recurrenceRules?.[0],
-    item.recurrenceRules?.[0]
-  )
-  if (changes.recurrenceRules === null) {
-    return rulesChanged
-  } else {
-    return rulesChanged || changes.repeatFrom !== item.repeatFrom
-  }
 }
 
 function isShown(item: PoolTaskItem | undefined): boolean {
@@ -646,12 +575,11 @@ defineExpose({
               :key="item.id"
               :item="item"
               :highlighted="item.id === highlightedItemId"
+              :open="item.id === openItemId"
               @toggle="handleToggle"
-              @delete="handleDeleteItem"
-              @edit="handleEditItem"
-              @set-due="handleSetDue"
-              @assign="handleAssign"
+              @open="emit('open', $event)"
               @highlight="emit('highlight', $event.id)"
+              @unhighlight="emit('unhighlight', $event.id)"
             />
           </VueDraggable>
         </div>
@@ -689,12 +617,11 @@ defineExpose({
               :item="item"
               in-history
               :highlighted="item.id === highlightedItemId"
+              :open="item.id === openItemId"
               @toggle="handleToggle"
-              @delete="handleDeleteItem"
-              @edit="handleEditItem"
-              @set-due="handleSetDue"
-              @assign="handleAssign"
+              @open="emit('open', $event)"
               @highlight="emit('highlight', $event.id)"
+              @unhighlight="emit('unhighlight', $event.id)"
             />
           </ul>
         </div>
@@ -711,7 +638,7 @@ defineExpose({
               ref="newItemInput"
               v-model="newItemContent"
               type="text"
-              placeholder="Add an item..."
+              placeholder="Add a task…"
               :maxlength="TEXT_LIMITS.shortText"
               class="bg-surface-sunken text-ink outline-line placeholder:text-ink-placeholder focus:outline-focus min-w-0 flex-1 rounded-md px-3 py-2 text-base outline-1 -outline-offset-1 focus:outline-2 focus:outline-offset-2"
               :disabled="isAddingItem"

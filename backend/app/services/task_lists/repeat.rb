@@ -2,7 +2,7 @@
 
 module TaskLists
   # A repeating task, once done, stays done as history, without its rule,
-  # and comes back as a new task: the same text, list, assignee and rule,
+  # and comes back as a new task: the same text, note, list, assignee and rule,
   # due on the rule's next date (TaskRecurrence), under the id the app
   # chose so it shows offline too. Reminders count from the due date, so
   # they move on to it. Runs inside UpdateItem's transaction.
@@ -20,6 +20,7 @@ module TaskLists
           task_list_id: done.task_list_id.to_s,
           user_id: done.user_id&.to_s,
           content: done.content,
+          description: done.description,
           position: position_after(done),
           due: TaskRecurrence.next_due(due: done.due, rule: done.recurrence_rules.first, repeat_from: done.repeat_from,
                                        completed_on: today, today: today

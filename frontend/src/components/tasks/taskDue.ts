@@ -21,7 +21,7 @@ export function dueLabel(
 
   let text = dayName(due, days, today.year)
   if (!task.showWithoutTime) {
-    text = `${text}, ${due.toLocaleString({ hour: '2-digit', minute: '2-digit' })}`
+    text = `${text}, ${due.toLocaleString(DateTime.TIME_SIMPLE)}`
   }
 
   let overdue: boolean
@@ -49,7 +49,7 @@ export function dueTooltip(
   }
 
   const due = DateTime.fromISO(task.due, { zone: timeZone, locale })
-  const inWorkspace = `${due.toFormat('HH:mm')} ${due.toFormat('ZZZZ')} (${timeZone})`
+  const inWorkspace = `${due.toLocaleString(DateTime.TIME_SIMPLE)} ${due.toFormat('ZZZZ')} (${timeZone})`
   if (viewerZone === timeZone) {
     return inWorkspace
   }
@@ -60,7 +60,7 @@ export function dueTooltip(
 // A moment where the viewer is, with their day when it isn't the same one
 export function yourTime(moment: DateTime, viewerZone: string): string {
   const there = moment.setZone(viewerZone)
-  const time = there.toFormat('HH:mm')
+  const time = there.toLocaleString(DateTime.TIME_SIMPLE)
   if (there.toISODate() === moment.toISODate()) {
     return time
   } else {

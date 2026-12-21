@@ -41,8 +41,8 @@ test(
     await alice.goOffline()
 
     await renameListItem(phone, 'Groceries', 'Bread', 'Rye bread')
-    await listItem(phone, 'Groceries', 'Rye bread').getByTestId('item-menu-button').click()
-    await phone.getByTestId('delete-item-button').click()
+    await listItem(phone, 'Groceries', 'Rye bread').getByTestId('task-item-open').click()
+    await phone.getByTestId('task-sheet').getByRole('button', { name: 'Delete task' }).click()
     await expect(listItem(phone, 'Groceries', 'Rye bread')).toBeHidden()
     await alice.goOnline()
 

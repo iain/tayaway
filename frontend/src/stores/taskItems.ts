@@ -39,6 +39,7 @@ export const useTaskItemsStore = defineStore('taskItems', () => {
       completedByUserId: null,
       recurrenceRules: null,
       repeatFrom: null,
+      description: null,
       createdAt: now,
       updatedAt: now,
     }
@@ -75,6 +76,8 @@ export const useTaskItemsStore = defineStore('taskItems', () => {
       // A null rule stops the repeat; repeatFrom travels with it
       recurrenceRules?: RecurrenceRule[] | null
       repeatFrom?: RepeatFrom
+      // The note; blank removes it
+      description?: string | null
     }
   ) {
     const pool = useObjectPoolStore()
@@ -105,6 +108,14 @@ export const useTaskItemsStore = defineStore('taskItems', () => {
       poolChanges.completedAt = null
       poolChanges.completedByUserId = null
       body.completed = false
+    }
+    if (changes.description !== undefined) {
+      let note: string | null = null
+      if (changes.description?.trim()) {
+        note = changes.description
+      }
+      poolChanges.description = note
+      body.description = note
     }
     if (changes.assigneeUserId !== undefined) {
       poolChanges.assigneeUserId = changes.assigneeUserId

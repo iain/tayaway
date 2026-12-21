@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DateTime } from 'luxon'
+import { DateTime, Settings } from 'luxon'
 import { alertChoices, alertHint, alertLabel, alertMoment } from './taskAlert'
 import { dueLabel } from './taskDue'
 
@@ -15,11 +15,29 @@ describe('alertLabel', () => {
   })
 
   it('names an offset from a due day as a day and a time of day', () => {
-    expect(alertLabel('PT9H', true)).toBe('On the day, 09:00')
-    expect(alertLabel('-PT15H', true)).toBe('The day before, 09:00')
-    expect(alertLabel('-P1DT15H', true)).toBe('2 days before, 09:00')
-    expect(alertLabel('PT0S', true)).toBe('On the day, 00:00')
-    expect(alertLabel('P1DT8H30M', true)).toBe('The day after, 08:30')
+    expect(alertLabel('PT9H', true, 'en-GB')).toBe('On the day, 09:00')
+    expect(alertLabel('-PT15H', true, 'en-GB')).toBe('The day before, 09:00')
+    expect(alertLabel('-P1DT15H', true, 'en-GB')).toBe('2 days before, 09:00')
+    expect(alertLabel('PT0S', true, 'en-GB')).toBe('On the day, 00:00')
+    expect(alertLabel('P1DT8H30M', true, 'en-GB')).toBe('The day after, 08:30')
+  })
+
+  it('names a time of day that the clocks skip today as it is', () => {
+    const zone = Settings.defaultZone
+    const now = Settings.now
+    Settings.defaultZone = 'Europe/Amsterdam'
+    // The clocks go from 02:00 to 03:00 that day
+    Settings.now = () => Date.parse('2027-03-28T12:00:00Z')
+    try {
+      expect(alertLabel('PT2H30M', true, 'en-GB')).toBe('On the day, 02:30')
+    } finally {
+      Settings.defaultZone = zone
+      Settings.now = now
+    }
+  })
+
+  it('writes the time of day on the clock the locale uses', () => {
+    expect(alertLabel('-PT15H', true, 'en-US')).toBe('The day before, 9:00 AM')
   })
 })
 
@@ -34,7 +52,7 @@ describe('alertChoices', () => {
   })
 
   it('offers times of day when the due date has no time', () => {
-    expect(alertChoices(true)).toEqual([
+    expect(alertChoices(true, 'en-GB')).toEqual([
       { offset: 'PT9H', label: 'On the day, 09:00' },
       { offset: '-PT15H', label: 'The day before, 09:00' },
     ])
@@ -109,6 +127,12 @@ describe('alertHint', () => {
       locale,
     })
   }
+
+  it('says when on the clock the locale uses', () => {
+    expect(hint('2027-01-21T09:30:00', '-PT15M', { locale: 'en-US' })).toBe(
+      'Goes off tomorrow, 9:15 AM'
+    )
+  })
 
   it('says when the reminder goes off', () => {
     expect(hint('2027-01-21T09:30:00', '-PT15M')).toBe(

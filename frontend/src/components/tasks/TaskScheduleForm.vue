@@ -1,9 +1,7 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import BaseModal from '@/components/common/BaseModal.vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import TextButton from '@/components/common/TextButton.vue'
 import FormInput from '@/components/form/FormInput.vue'
-import FormActions from '@/components/form/FormActions.vue'
 import FormSelect from '@/components/form/FormSelect.vue'
 import { alertChoices, alertHint, alertLabel } from './taskAlert'
 import {
@@ -20,6 +18,7 @@ import {
 } from './taskRepeat'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useAuthStore } from '@/stores/auth'
+import { useNotificationsStore } from '@/stores/notifications'
 import { useLocale } from '@/composables/useLocale'
 import { useMinuteTicker } from '@/composables/useMinuteTicker'
 import { deviceTimezone } from '@/utils/timezone'
@@ -31,29 +30,35 @@ import type {
   Weekday,
 } from '@/types/pool'
 
+// Only the parts edited here, so a change made elsewhere to the rest stays
 export interface DueChanges {
   // JSCalendar's Task fields; a null due removes it
-  due: string | null
-  showWithoutTime: boolean
+  due?: string | null
+  showWithoutTime?: boolean
   // The user's own reminder, an offset from the due date; null for none
-  alertOffset: string | null
-  // JSCalendar recurrenceRules; null when it doesn't repeat
-  recurrenceRules: RecurrenceRule[] | null
-  repeatFrom: RepeatFrom
+  alertOffset?: string | null
+  // JSCalendar recurrenceRules; null when it doesn't repeat. With repeatFrom.
+  recurrenceRules?: RecurrenceRule[] | null
+  repeatFrom?: RepeatFrom
 }
 
+// The parts of the schedule that save on their own
+type Part = 'due' | 'remind' | 'repeat'
+
 const props = defineProps<{
-  open: boolean
   item: PoolTaskItem
   alertOffset: string | null
 }>()
 
 const emit = defineEmits<{
-  close: []
   save: [changes: DueChanges]
 }>()
 
+const notifications = useNotificationsStore()
+
 const NO_REMINDER = ''
+// Long enough to finish typing a time or a number before it saves
+const SAVE_DELAY_MS = 600
 
 const date = ref('')
 const time = ref('')
@@ -61,32 +66,91 @@ const remind = ref(NO_REMINDER)
 const repeat = ref<RepeatChoice>('never')
 const custom = ref<CustomRepeat>(customFrom(null, null, todayDate()))
 
-// Start from the task's own due date each time the dialog opens
-watch(
-  () => props.open,
-  (open) => {
-    if (open) {
-      date.value = props.item.due?.slice(0, 10) ?? ''
-      if (props.item.due && !props.item.showWithoutTime) {
-        time.value = props.item.due.slice(11, 16)
-      } else {
-        time.value = ''
-      }
-      remind.value = props.alertOffset ?? NO_REMINDER
-      const dueDate = date.value || todayDate()
-      const { recurrenceRules, repeatFrom } = props.item
-      repeat.value = choiceFor(recurrenceRules, repeatFrom, dueDate)
-      custom.value = customFrom(recurrenceRules, repeatFrom, dueDate)
+const fields = ref<HTMLElement | null>(null)
+// Looked up each time: the time field goes and comes back with the date
+function fieldOfType(type: 'date' | 'time'): HTMLInputElement | null {
+  return (
+    fields.value?.querySelector<HTMLInputElement>(`input[type="${type}"]`) ??
+    null
+  )
+}
+let saveTimer: ReturnType<typeof setTimeout> | undefined
+// Edited here and not saved yet
+const edited = new Set<Part>()
+
+// The parts not being edited show the task as it is. A repeat reads
+// against the date, so a date being edited keeps the repeat too.
+function fromTask(): void {
+  if (!edited.has('due')) {
+    date.value = props.item.due?.slice(0, 10) ?? ''
+    if (props.item.due && !props.item.showWithoutTime) {
+      time.value = props.item.due.slice(11, 16)
+    } else {
+      time.value = ''
     }
-  },
-  { immediate: true }
+  }
+  if (!edited.has('remind')) {
+    remind.value = props.alertOffset ?? NO_REMINDER
+  }
+  if (!edited.has('due') && !edited.has('repeat')) {
+    repeat.value = choiceFor(
+      props.item.recurrenceRules,
+      props.item.repeatFrom,
+      date.value || todayDate()
+    )
+    custom.value = customFrom(
+      props.item.recurrenceRules,
+      props.item.repeatFrom,
+      date.value || todayDate()
+    )
+  }
+}
+
+fromTask()
+
+// Each change saves once you pause, like the note
+function edit(part: Part): void {
+  edited.add(part)
+  clearTimeout(saveTimer)
+  saveTimer = setTimeout(save, SAVE_DELAY_MS)
+}
+
+// A change made elsewhere shows at once
+watch(
+  () => [
+    props.item.due,
+    props.item.showWithoutTime,
+    props.item.recurrenceRules,
+    props.item.repeatFrom,
+    props.alertOffset,
+  ],
+  fromTask,
+  { deep: true }
 )
+
+// Leaving saves what's whole, and says what it couldn't
+onBeforeUnmount(() => {
+  if (edited.size > 0) {
+    save()
+  }
+  if (edited.has('due')) {
+    notifications.showError('Your date wasn’t saved: it wasn’t finished.')
+  } else if (edited.has('repeat')) {
+    notifications.showError(
+      'Your repeat wasn’t saved: “Every” takes a number from 1 to 99.'
+    )
+  }
+})
+
+function focus(): void {
+  fieldOfType('date')?.focus()
+}
 
 // A reminder is an offset from the due date: from its time, or, without
 // one, a time of day. One set before stays on offer, described as it is.
 const remindOptions = computed(() => {
   const withoutTime = !time.value
-  const options = alertChoices(withoutTime).map((choice) => ({
+  const options = alertChoices(withoutTime, locale.value).map((choice) => ({
     value: choice.offset,
     label: choice.label,
   }))
@@ -94,7 +158,7 @@ const remindOptions = computed(() => {
   if (remind.value !== NO_REMINDER && !offered) {
     options.push({
       value: remind.value,
-      label: alertLabel(remind.value, withoutTime),
+      label: alertLabel(remind.value, withoutTime, locale.value),
     })
   }
   return [{ value: NO_REMINDER, label: 'No reminder' }, ...options]
@@ -163,11 +227,29 @@ const dateField = computed({
       custom.value = followDate(custom.value, date.value, value)
     }
     date.value = value
+    edit('due')
   },
 })
 
-// A done task is history; only the next one repeats
-const repeatDisabled = computed(() => !date.value || !!props.item.completedAt)
+const timeField = computed({
+  get: () => time.value,
+  set: (value: string) => {
+    time.value = value
+    edit('due')
+  },
+})
+
+const remindField = computed({
+  get: () => remind.value,
+  set: (value: string) => {
+    remind.value = value
+    edit('remind')
+  },
+})
+
+// A done task is history; only the next one reminds and repeats
+const done = computed(() => !!props.item.completedAt)
+const repeatDisabled = computed(() => !date.value || done.value)
 
 const UNIT_OPTIONS = [
   { value: 'daily', label: 'days' },
@@ -202,12 +284,14 @@ function toggleWeekday(day: Weekday): void {
   } else {
     custom.value.weekdays = [...days, day]
   }
+  edit('repeat')
 }
 
 const interval = computed({
   get: () => String(custom.value.interval),
   set: (value: string) => {
     custom.value.interval = Number(value)
+    edit('repeat')
   },
 })
 
@@ -215,6 +299,7 @@ const frequency = computed({
   get: () => custom.value.frequency,
   set: (value: string) => {
     custom.value.frequency = value as CustomRepeat['frequency']
+    edit('repeat')
   },
 })
 
@@ -222,6 +307,7 @@ const countFrom = computed({
   get: () => custom.value.repeatFrom,
   set: (value: string) => {
     custom.value.repeatFrom = value as RepeatFrom
+    edit('repeat')
   },
 })
 
@@ -229,6 +315,7 @@ const repeatChoice = computed({
   get: () => repeat.value,
   set: (value: string) => {
     repeat.value = value as RepeatChoice
+    edit('repeat')
   },
 })
 
@@ -247,28 +334,82 @@ function chosenRepeat(dueDate: string): {
   }
 }
 
-function save(): void {
-  const repeatChanges = chosenRepeat(date.value)
-  if (time.value) {
-    emit('save', {
-      due: `${date.value}T${time.value}:00`,
-      showWithoutTime: false,
-      alertOffset: chosenOffset.value,
-      ...repeatChanges,
-    })
+// A date input reports a year as it's typed: 0002 before 2026
+function wholeDate(value: string): boolean {
+  const year = Number(value.slice(0, 4))
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) && year >= 1900 && year <= 2999
+}
+
+// Halfway through typing, a date or time input reports no value at all
+function typing(input: HTMLInputElement | undefined | null): boolean {
+  return input?.validity.badInput ?? false
+}
+
+function dueUnfinished(): boolean {
+  if (edited.has('due')) {
+    const partDate = date.value !== '' && !wholeDate(date.value)
+    return (
+      typing(fieldOfType('date')) || typing(fieldOfType('time')) || partDate
+    )
   } else {
-    emit('save', {
-      due: `${date.value}T00:00:00`,
-      showWithoutTime: true,
-      alertOffset: chosenOffset.value,
-      ...repeatChanges,
-    })
+    return false
   }
+}
+
+// The server takes an interval from 1 to 99
+function repeatUnfinished(): boolean {
+  const { interval } = custom.value
+  const whole = Number.isInteger(interval) && interval >= 1 && interval <= 99
+  return repeat.value === 'custom' && !whole
+}
+
+// The edited parts that are whole; the rest waits for the next edit
+function save(): void {
+  clearTimeout(saveTimer)
+  saveTimer = undefined
+  if (dueUnfinished()) {
+    // Not yet
+  } else if (edited.has('due') && date.value === '') {
+    clearDate()
+  } else {
+    const changes = editedChanges()
+    if (Object.keys(changes).length > 0) {
+      emit('save', changes)
+    }
+    edited.clear()
+    if (repeatUnfinished()) {
+      edited.add('repeat')
+    }
+  }
+}
+
+function editedChanges(): DueChanges {
+  const changes: DueChanges = {}
+  if (edited.has('due')) {
+    changes.due = `${date.value}T${time.value || '00:00'}:00`
+    changes.showWithoutTime = !time.value
+  }
+  // A preset repeat reads against the date, so a moved date takes it along
+  const repeatEdited = edited.has('due') || edited.has('repeat')
+  if (repeatEdited && !repeatUnfinished()) {
+    Object.assign(changes, chosenRepeat(date.value))
+  }
+  if (edited.has('remind')) {
+    changes.alertOffset = chosenOffset.value
+  }
+  return changes
 }
 
 // Without a due date there's nothing for a reminder or a repeat to be
 // relative to
-function remove(): void {
+function clearDate(): void {
+  date.value = ''
+  time.value = ''
+  remind.value = NO_REMINDER
+  repeat.value = 'never'
+  clearTimeout(saveTimer)
+  saveTimer = undefined
+  edited.clear()
   emit('save', {
     due: null,
     showWithoutTime: false,
@@ -276,12 +417,16 @@ function remove(): void {
     recurrenceRules: null,
     repeatFrom: 'due',
   })
+  // The button goes with the date, so the cursor goes back to the date
+  void nextTick(focus)
 }
 </script>
 
 <template>
-  <BaseModal :open="open" title="Schedule" size="sm" @close="emit('close')">
-    <form class="space-y-4" @submit.prevent="save">
+  <div ref="fields" data-testid="task-schedule-form" class="space-y-4">
+    <!-- The fields put their classes on the control, so the wrappers size
+         them in the row -->
+    <div class="grid grid-cols-2 gap-3">
       <FormInput
         :id="`${idPrefix}-date`"
         v-model="dateField"
@@ -289,29 +434,46 @@ function remove(): void {
         type="date"
         min="1900-01-01"
         max="2999-12-31"
-        required
       />
-      <div>
-        <FormInput
-          :id="`${idPrefix}-time`"
-          v-model="time"
-          label="Time"
-          type="time"
-          :aria-describedby="`${idPrefix}-time-hint`"
-        />
-        <p :id="`${idPrefix}-time-hint`" class="text-ink-muted mt-1 text-sm">
-          Optional. Leave it empty for any time that day.
-        </p>
-      </div>
+      <FormInput
+        v-if="date"
+        :id="`${idPrefix}-time`"
+        v-model="timeField"
+        label="Time"
+        type="time"
+        :aria-describedby="time ? undefined : `${idPrefix}-time-hint`"
+      />
+    </div>
+    <!-- Right by the date it clears, with a 44px tap area that doesn't push
+         the fields apart -->
+    <TextButton
+      v-if="date"
+      variant="secondary"
+      class="-my-3 inline-flex min-h-11 items-center"
+      @click="clearDate"
+      >Clear date</TextButton
+    >
+    <template v-if="date">
+      <p
+        v-if="!time"
+        :id="`${idPrefix}-time-hint`"
+        class="text-ink-muted -mt-2 text-sm"
+      >
+        The time is optional: without one, it’s any time that day.
+      </p>
       <div>
         <FormSelect
           :id="`${idPrefix}-remind`"
-          v-model="remind"
+          v-model="remindField"
           label="Remind me"
           :options="remindOptions"
-          :disabled="!date"
-          :aria-describedby="`${idPrefix}-remind-hint`"
+          :disabled="done"
+          :aria-describedby="`${idPrefix}-remind-who ${idPrefix}-remind-hint`"
         />
+        <!-- The one part of a shared task that isn't shared -->
+        <p :id="`${idPrefix}-remind-who`" class="text-ink-muted mt-1 text-sm">
+          Only you get this reminder.
+        </p>
         <!-- Always there: a live region announces changes only once it exists -->
         <p
           :id="`${idPrefix}-remind-hint`"
@@ -330,6 +492,9 @@ function remove(): void {
         :options="repeatOptions"
         :disabled="repeatDisabled"
       />
+      <p v-if="done" class="text-ink-muted -mt-2 text-sm">
+        A done task doesn’t remind or repeat: only the next one does.
+      </p>
       <fieldset
         v-if="repeat === 'custom'"
         class="border-line-faint space-y-4 rounded-lg border p-3"
@@ -391,21 +556,6 @@ function remove(): void {
           </div>
         </div>
       </fieldset>
-      <FormActions
-        :disabled="!date"
-        submit-testid="save-due-button"
-        @cancel="emit('close')"
-      >
-        <template v-if="item.due" #start>
-          <TextButton
-            variant="danger"
-            aria-label="Remove due date"
-            @click="remove"
-          >
-            Remove
-          </TextButton>
-        </template>
-      </FormActions>
-    </form>
-  </BaseModal>
+    </template>
+  </div>
 </template>

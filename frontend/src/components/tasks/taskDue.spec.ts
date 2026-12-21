@@ -78,6 +78,29 @@ describe('dueTooltip', () => {
     return dueTooltip({ due, showWithoutTime }, ZONE, viewerZone, 'en-GB')
   }
 
+  it('writes the times on the clock the locale uses', () => {
+    expect(
+      dueTooltip(
+        { due: '2027-01-21T20:00:00', showWithoutTime: false },
+        ZONE,
+        'America/New_York',
+        'en-US'
+      )
+    ).toMatch(/^8:00 PM .+ \(Europe\/Amsterdam\) · 2:00 PM your time$/)
+    expect(
+      dueLabel(
+        {
+          due: '2027-01-21T09:30:00',
+          showWithoutTime: false,
+          completedAt: null,
+        },
+        ZONE,
+        NOW,
+        'en-US'
+      ).text
+    ).toBe('Tomorrow, 9:30 AM')
+  })
+
   it('names the workspace zone', () => {
     expect(tooltip('2027-01-21T20:00:00', false, ZONE)).toBe(
       '20:00 CET (Europe/Amsterdam)'

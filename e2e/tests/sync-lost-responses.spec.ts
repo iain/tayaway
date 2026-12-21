@@ -123,8 +123,8 @@ test.describe('[SYNC-G-102] lost responses', () => {
       })
 
       await card.getByTestId('task-item-content').click()
-      await card.getByTestId('task-item-edit-input').fill('Oat milk')
-      await card.getByTestId('task-item-edit-input').press('Enter')
+      await page.getByTestId('task-sheet').getByLabel('Title').fill('Oat milk')
+      await page.getByTestId('task-sheet').getByLabel('Title').press('Enter')
       network.release()
       await waitForQueueToDrain(page)
 
@@ -149,8 +149,8 @@ test.describe('[SYNC-G-102] lost responses', () => {
       await expect(card).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
 
       const network = await loseFirstResponse(page)
-      await card.getByPlaceholder('Add an item...').fill('Bread')
-      await card.getByPlaceholder('Add an item...').press('Enter')
+      await card.getByPlaceholder('Add a task…').fill('Bread')
+      await card.getByPlaceholder('Add a task…').press('Enter')
       await expect(page.getByTestId('pending-changes-pill')).toBeVisible({
         timeout: 10_000,
       })
@@ -158,9 +158,9 @@ test.describe('[SYNC-G-102] lost responses', () => {
       await card
         .getByTestId('task-item-row')
         .filter({ hasText: 'Bread' })
-        .getByTestId('item-menu-button')
+        .getByTestId('task-item-open')
         .click()
-      await page.getByTestId('delete-item-button').click()
+      await page.getByTestId('task-sheet').getByRole('button', { name: 'Delete task' }).click()
       await expect(card.getByText('Bread')).toBeHidden()
       // The delete is queued at once and sent when its undo window closes.
       // The pill then counts both changes.
@@ -197,15 +197,15 @@ test.describe('[SYNC-G-102] lost responses', () => {
       await expect(card).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
 
       const network = await loseFirstResponse(page)
-      await card.getByPlaceholder('Add an item...').fill('Eggs')
-      await card.getByPlaceholder('Add an item...').press('Enter')
+      await card.getByPlaceholder('Add a task…').fill('Eggs')
+      await card.getByPlaceholder('Add a task…').press('Enter')
       await expect(page.getByTestId('pending-changes-pill')).toBeVisible({
         timeout: 10_000,
       })
 
       await card.getByTestId('task-item-content').click()
-      await card.getByTestId('task-item-edit-input').fill('Twelve eggs')
-      await card.getByTestId('task-item-edit-input').press('Enter')
+      await page.getByTestId('task-sheet').getByLabel('Title').fill('Twelve eggs')
+      await page.getByTestId('task-sheet').getByLabel('Title').press('Enter')
       network.release()
       await waitForQueueToDrain(page)
 

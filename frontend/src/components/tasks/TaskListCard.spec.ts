@@ -4,9 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import TaskListCard from './TaskListCard.vue'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useTaskItemsStore } from '@/stores'
-import { useTaskAlertsStore } from '@/stores/taskAlerts'
 import { useAuthStore } from '@/stores/auth'
-import TaskItemRow from './TaskItemRow.vue'
 import { makeTaskItem, makeTaskList, seedPool } from '@/test/factories'
 
 type Added = Awaited<
@@ -38,7 +36,7 @@ describe('TaskListCard', () => {
       attachTo: document.body,
     })
 
-    const addInput = wrapper.get('input[placeholder="Add an item..."]')
+    const addInput = wrapper.get('input[placeholder="Add a task…"]')
     await addInput.setValue('Milk')
     await addInput.trigger('keyup.enter')
     ;(addInput.element as HTMLInputElement).blur()
@@ -49,13 +47,9 @@ describe('TaskListCard', () => {
     expect(document.activeElement).toBe(addInput.element)
   })
 
-  it('[SYNC-G-1013] leaves an item being edited open when an earlier add settles late', async () => {
+  it('[SYNC-G-1013] leaves the cursor in an open task when an earlier add settles late', async () => {
     const taskList = makeTaskList()
-    seedPool(
-      useObjectPoolStore(),
-      taskList,
-      makeTaskItem({ id: 'item-1', content: 'Rye' })
-    )
+    seedPool(useObjectPoolStore(), taskList)
     let settleAdd: (value: Added) => void = () => {}
     vi.spyOn(useTaskItemsStore(), 'addItem').mockReturnValue(
       new Promise((resolve) => {
@@ -66,136 +60,22 @@ describe('TaskListCard', () => {
       props: { taskList },
       attachTo: document.body,
     })
+    // The task sheet lives outside the card
+    const sheetNote = document.createElement('textarea')
+    document.body.append(sheetNote)
+    try {
+      const addInput = wrapper.get('input[placeholder="Add a task…"]')
+      await addInput.setValue('Milk')
+      await addInput.trigger('keyup.enter')
+      sheetNote.focus()
 
-    const addInput = wrapper.get('input[placeholder="Add an item..."]')
-    await addInput.setValue('Milk')
-    await addInput.trigger('keyup.enter')
-    await wrapper.get('[data-testid="task-item-content"]').trigger('click')
-    const editInput = wrapper.get('[data-testid="task-item-edit-input"]')
-    ;(editInput.element as HTMLInputElement).focus()
+      settleAdd({ itemId: crypto.randomUUID(), queued: true })
+      await flushPromises()
 
-    settleAdd({ itemId: crypto.randomUUID(), queued: true })
-    await flushPromises()
-
-    expect(wrapper.find('[data-testid="task-item-edit-input"]').exists()).toBe(
-      true
-    )
-    expect(document.activeElement).toBe(editInput.element)
-  })
-
-  it('leaves the due date alone when only the reminder changed', async () => {
-    const taskList = makeTaskList()
-    seedPool(
-      useObjectPoolStore(),
-      taskList,
-      makeTaskItem({
-        id: 'item-1',
-        taskListId: taskList.id,
-        due: '2099-05-04T09:30:00',
-        showWithoutTime: false,
-      })
-    )
-    const updateItem = vi
-      .spyOn(useTaskItemsStore(), 'updateItem')
-      .mockResolvedValue(undefined)
-    const setAlert = vi
-      .spyOn(useTaskAlertsStore(), 'setAlert')
-      .mockResolvedValue(undefined)
-    wrapper = mount(TaskListCard, { props: { taskList } })
-
-    const row = wrapper.findComponent(TaskItemRow)
-    row.vm.$emit('setDue', row.props('item'), {
-      due: '2099-05-04T09:30:00',
-      showWithoutTime: false,
-      alertOffset: '-PT15M',
-      recurrenceRules: null,
-      repeatFrom: 'due',
-    })
-    await flushPromises()
-
-    expect(updateItem).not.toHaveBeenCalled()
-    expect(setAlert).toHaveBeenCalledWith(
-      taskList.workspaceId,
-      taskList.id,
-      'item-1',
-      '-PT15M'
-    )
-  })
-
-  it('sends a repeat chosen with the due date, and only what changed', async () => {
-    const taskList = makeTaskList()
-    seedPool(
-      useObjectPoolStore(),
-      taskList,
-      makeTaskItem({
-        id: 'item-1',
-        taskListId: taskList.id,
-        due: '2099-05-04T09:30:00',
-        showWithoutTime: false,
-      })
-    )
-    const updateItem = vi
-      .spyOn(useTaskItemsStore(), 'updateItem')
-      .mockResolvedValue(undefined)
-    vi.spyOn(useTaskAlertsStore(), 'setAlert').mockResolvedValue(undefined)
-    wrapper = mount(TaskListCard, { props: { taskList } })
-
-    const daily = [{ '@type': 'RecurrenceRule', frequency: 'daily' }] as const
-    const row = wrapper.findComponent(TaskItemRow)
-    row.vm.$emit('setDue', row.props('item'), {
-      due: '2099-05-04T09:30:00',
-      showWithoutTime: false,
-      alertOffset: null,
-      recurrenceRules: daily,
-      repeatFrom: 'completion',
-    })
-    await flushPromises()
-
-    expect(updateItem).toHaveBeenCalledWith(taskList.id, 'item-1', {
-      recurrenceRules: daily,
-      repeatFrom: 'completion',
-    })
-  })
-
-  it('leaves a saved repeat alone when only the reminder changed', async () => {
-    const taskList = makeTaskList()
-    const stored = JSON.parse(
-      '[{"@type": "RecurrenceRule", "byDay": [{"day": "tu", "@type": "NDay"}], "frequency": "weekly"}]'
-    )
-    seedPool(
-      useObjectPoolStore(),
-      taskList,
-      makeTaskItem({
-        id: 'item-1',
-        taskListId: taskList.id,
-        due: '2099-05-05T09:30:00',
-        recurrenceRules: stored,
-        repeatFrom: 'due',
-      })
-    )
-    const updateItem = vi
-      .spyOn(useTaskItemsStore(), 'updateItem')
-      .mockResolvedValue(undefined)
-    vi.spyOn(useTaskAlertsStore(), 'setAlert').mockResolvedValue(undefined)
-    wrapper = mount(TaskListCard, { props: { taskList } })
-
-    const row = wrapper.findComponent(TaskItemRow)
-    row.vm.$emit('setDue', row.props('item'), {
-      due: '2099-05-05T09:30:00',
-      showWithoutTime: false,
-      alertOffset: '-PT15M',
-      recurrenceRules: [
-        {
-          '@type': 'RecurrenceRule',
-          frequency: 'weekly',
-          byDay: [{ '@type': 'NDay', day: 'tu' }],
-        },
-      ],
-      repeatFrom: 'due',
-    })
-    await flushPromises()
-
-    expect(updateItem).not.toHaveBeenCalled()
+      expect(document.activeElement).toBe(sheetNote)
+    } finally {
+      sheetNote.remove()
+    }
   })
 
   describe('assignee', () => {
@@ -213,38 +93,6 @@ describe('TaskListCard', () => {
         ibanHolderName: null,
         timezone: null,
       }
-    })
-
-    it('assigns a task picked on its row', async () => {
-      const taskList = makeTaskList()
-      const item = makeTaskItem({ id: 'item-1' })
-      seedPool(useObjectPoolStore(), taskList, item)
-      const updateItem = vi
-        .spyOn(useTaskItemsStore(), 'updateItem')
-        .mockResolvedValue()
-      wrapper = mount(TaskListCard, { props: { taskList } })
-
-      wrapper.findComponent(TaskItemRow).vm.$emit('assign', item, 'user-2')
-      await flushPromises()
-
-      expect(updateItem).toHaveBeenCalledWith(taskList.id, 'item-1', {
-        assigneeUserId: 'user-2',
-      })
-    })
-
-    it('sends nothing when the task already has that person', async () => {
-      const taskList = makeTaskList()
-      const item = makeTaskItem({ id: 'item-1', assigneeUserId: 'user-2' })
-      seedPool(useObjectPoolStore(), taskList, item)
-      const updateItem = vi
-        .spyOn(useTaskItemsStore(), 'updateItem')
-        .mockResolvedValue()
-      wrapper = mount(TaskListCard, { props: { taskList } })
-
-      wrapper.findComponent(TaskItemRow).vm.$emit('assign', item, 'user-2')
-      await flushPromises()
-
-      expect(updateItem).not.toHaveBeenCalled()
     })
 
     it("shows only one person's tasks when asked to", () => {
@@ -334,7 +182,7 @@ describe('TaskListCard', () => {
         props: { taskList, assignedToMe: true },
       })
 
-      const addInput = wrapper.get('input[placeholder="Add an item..."]')
+      const addInput = wrapper.get('input[placeholder="Add a task…"]')
       await addInput.setValue('Milk')
       await addInput.trigger('keyup.enter')
 

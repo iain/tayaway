@@ -65,7 +65,7 @@ test('[SYNC-G-901] changes made in two tabs at once all reach the server', async
       const input = page
         .getByTestId('task-list-card')
         .filter({ hasText: 'Two tabs' })
-        .getByPlaceholder('Add an item...')
+        .getByPlaceholder('Add a task…')
       await input.fill(content)
       await input.press('Enter')
     }

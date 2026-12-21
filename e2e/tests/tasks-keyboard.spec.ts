@@ -128,6 +128,7 @@ test.describe('Task Keyboard Navigation', () => {
 
     await expect(rows.nth(0)).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
     await rows.nth(0).hover()
+    await expect(rows.nth(0)).toHaveAttribute('data-highlighted', 'true')
     await page.keyboard.press('Backspace')
 
     await expect(card.getByText('Delete me')).not.toBeVisible()
@@ -160,6 +161,7 @@ test.describe('Task Keyboard Navigation', () => {
     })
 
     await rows.nth(1).hover()
+    await expect(rows.nth(1)).toHaveAttribute('data-highlighted', 'true')
     await page.keyboard.press('Backspace')
 
     await expect(card.getByText('Delete me')).not.toBeVisible()
@@ -181,7 +183,7 @@ test.describe('Task Keyboard Navigation', () => {
     const card = page
       .getByTestId('task-list-card')
       .filter({ hasText: `KB Input ${uid}` })
-    const addInput = card.getByPlaceholder('Add an item...')
+    const addInput = card.getByPlaceholder('Add a task…')
     const row = card.getByTestId('task-item-row').first()
 
     await expect(row).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
@@ -216,6 +218,37 @@ test.describe('Task Keyboard Navigation', () => {
     await rows.nth(1).hover()
     await expect(rows.nth(1)).toHaveAttribute('data-highlighted', 'true')
     await expect(rows.nth(0)).not.toHaveAttribute('data-highlighted', 'true')
+
+    await page.mouse.move(0, 0)
+    await expect(rows.nth(1)).not.toHaveAttribute('data-highlighted', 'true')
+  })
+
+  test('a highlight j moved to stays when the mouse leaves', async ({
+    page,
+  }) => {
+    const listId = await createTaskList(
+      apiContext,
+      workspaceId,
+      `KB Leave ${uid}`
+    )
+    await addTaskItem(apiContext, listId, 'First')
+    await addTaskItem(apiContext, listId, 'Second')
+
+    await setupAuthenticatedPage(page, sessionToken)
+    await page.goto('/tasks')
+
+    const card = page
+      .getByTestId('task-list-card')
+      .filter({ hasText: `KB Leave ${uid}` })
+    const rows = card.getByTestId('task-item-row')
+
+    await expect(rows.nth(1)).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
+    await rows.nth(0).hover()
+    await page.keyboard.press('j')
+    await expect(rows.nth(1)).toHaveAttribute('data-highlighted', 'true')
+
+    await page.mouse.move(0, 0)
+    await expect(rows.nth(1)).toHaveAttribute('data-highlighted', 'true')
   })
 
   test('escape in add-input blurs it and re-enables keyboard navigation', async ({
@@ -235,7 +268,7 @@ test.describe('Task Keyboard Navigation', () => {
     const card = page
       .getByTestId('task-list-card')
       .filter({ hasText: `KB Escape ${uid}` })
-    const addInput = card.getByPlaceholder('Add an item...')
+    const addInput = card.getByPlaceholder('Add a task…')
     const rows = card.getByTestId('task-item-row')
 
     await expect(card.getByText('Second item')).toBeVisible({
@@ -261,5 +294,90 @@ test.describe('Task Keyboard Navigation', () => {
     await page.keyboard.press('j')
     await expect(rows.nth(1)).toHaveAttribute('data-highlighted', 'true')
     await expect(rows.nth(0)).not.toHaveAttribute('data-highlighted', 'true')
+  })
+
+  test('j and k step the open task sheet through the list', async ({ page }) => {
+    const listId = await createTaskList(apiContext, workspaceId, `KB Sheet ${uid}`)
+    await addTaskItem(apiContext, listId, 'Alpha')
+    await addTaskItem(apiContext, listId, 'Beta')
+    await addTaskItem(apiContext, listId, 'Gamma')
+
+    await setupAuthenticatedPage(page, sessionToken)
+    await page.goto('/tasks')
+
+    const card = page.getByTestId('task-list-card').filter({ hasText: `KB Sheet ${uid}` })
+    const rows = card.getByTestId('task-item-row')
+    await expect(card.getByText('Gamma')).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
+
+    await rows.nth(0).hover()
+    await page.keyboard.press('Enter')
+    const title = page.getByTestId('task-sheet').getByLabel('Title')
+    await expect(title).toHaveValue('Alpha')
+
+    await page.keyboard.press('j')
+    await expect(title).toHaveValue('Beta')
+    await page.keyboard.press('j')
+    await expect(title).toHaveValue('Gamma')
+    await page.keyboard.press('k')
+    await expect(title).toHaveValue('Beta')
+    await expect(rows.nth(1)).toHaveAttribute('data-highlighted', 'true')
+
+    // A shortcut with j in it is not j
+    await page.keyboard.press('Control+j')
+    await page.keyboard.press('Meta+j')
+    await page.keyboard.press('Alt+j')
+    await expect(title).toHaveValue('Beta')
+
+    // Back in the title, the keys are letters again
+    await title.focus()
+    await page.keyboard.press('End')
+    await page.keyboard.press('j')
+    await expect(title).toHaveValue('Betaj')
+  })
+
+  test('Enter opens the task j moved to, after a sheet closed', async ({ page }) => {
+    const listId = await createTaskList(apiContext, workspaceId, `KB Focus ${uid}`)
+    await addTaskItem(apiContext, listId, 'Alpha')
+    await addTaskItem(apiContext, listId, 'Beta')
+
+    await setupAuthenticatedPage(page, sessionToken)
+    await page.goto('/tasks')
+    const card = page.getByTestId('task-list-card').filter({ hasText: `KB Focus ${uid}` })
+    const rows = card.getByTestId('task-item-row')
+    await expect(card.getByText('Beta')).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
+
+    await rows.nth(0).hover()
+    await page.keyboard.press('Enter')
+    const sheet = page.getByTestId('task-sheet')
+    await expect(sheet.getByLabel('Title')).toHaveValue('Alpha')
+    await page.keyboard.press('Escape')
+    await expect(sheet).toBeHidden()
+
+    await page.keyboard.press('j')
+    await expect(rows.nth(1).getByTestId('task-item-open')).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(sheet.getByLabel('Title')).toHaveValue('Beta')
+  })
+
+  test('deleting from the sheet leaves the keyboard on the next task, and Ctrl+Z brings it back', async ({ page }) => {
+    const listId = await createTaskList(apiContext, workspaceId, `KB Sheet Delete ${uid}`)
+    await addTaskItem(apiContext, listId, 'Alpha')
+    await addTaskItem(apiContext, listId, 'Beta')
+
+    await setupAuthenticatedPage(page, sessionToken)
+    await page.goto('/tasks')
+    const card = page.getByTestId('task-list-card').filter({ hasText: `KB Sheet Delete ${uid}` })
+    const rows = card.getByTestId('task-item-row')
+    await expect(card.getByText('Beta')).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
+
+    await rows.nth(0).getByTestId('task-item-open').click()
+    const sheet = page.getByTestId('task-sheet')
+    await sheet.getByRole('button', { name: 'Delete task' }).click()
+    await expect(sheet).toBeHidden()
+    await expect(card.getByText('Alpha')).toBeHidden()
+    await expect(rows.filter({ hasText: 'Beta' }).getByTestId('task-item-open')).toBeFocused()
+
+    await page.keyboard.press('Control+z')
+    await expect(card.getByText('Alpha')).toBeVisible()
   })
 })

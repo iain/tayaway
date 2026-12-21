@@ -21,11 +21,16 @@ const TEST_EMAIL = 'e2e-tasks-repeat@example.com'
 const TEST_NAME = 'E2E Repeat User'
 
 async function openDueDialog(page: Page, row: Locator) {
-  await row.getByTestId('item-menu-button').click()
-  await page.getByRole('menuitem', { name: 'Schedule…' }).click()
-  const dialog = page.getByRole('dialog', { name: 'Schedule' })
+  await row.getByTestId('task-item-open').click()
+  const dialog = page.getByTestId('task-sheet').getByTestId('task-schedule-form')
   await expect(dialog).toBeVisible()
   return dialog
+}
+
+// Closing the sheet saves what's still waiting to
+async function closeSheet(page: Page) {
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('task-sheet')).toBeHidden()
 }
 
 test.describe('Repeating tasks', () => {
@@ -69,7 +74,7 @@ test.describe('Repeating tasks', () => {
     const dialog = await openDueDialog(page, rows.first())
     await dialog.getByLabel('Date', { exact: true }).fill(civilDate(timeZone, 0))
     await dialog.getByLabel('Repeat').selectOption({ label: 'Daily' })
-    await dialog.getByRole('button', { name: 'Save' }).click()
+    await closeSheet(page)
     await expect(rows.first().getByTestId('task-item-repeat')).toBeVisible()
 
     await rows.first().getByRole('checkbox').check()
@@ -110,7 +115,7 @@ test.describe('Repeating tasks', () => {
     await dialog.getByLabel('Every').fill('2')
     await dialog.getByLabel('Unit').selectOption({ label: 'weeks' })
     await dialog.getByLabel('Count from').selectOption({ label: 'When it’s done' })
-    await dialog.getByRole('button', { name: 'Save' }).click()
+    await closeSheet(page)
     await expect(dialog).toBeHidden()
 
     await rows.first().getByRole('checkbox').check()
@@ -139,7 +144,7 @@ test.describe('Repeating tasks', () => {
     let dialog = await openDueDialog(page, rows.first())
     await dialog.getByLabel('Date', { exact: true }).fill(civilDate(timeZone, 1))
     await dialog.getByLabel('Repeat').selectOption('weekly')
-    await dialog.getByRole('button', { name: 'Save' }).click()
+    await closeSheet(page)
     await expect(dialog).toBeHidden()
 
     // A day later this week: weekly now means that weekday
@@ -147,7 +152,7 @@ test.describe('Repeating tasks', () => {
     await expect(dialog.getByLabel('Repeat')).toHaveValue('weekly')
     await dialog.getByLabel('Date', { exact: true }).fill(civilDate(timeZone, 2))
     await expect(dialog.getByLabel('Repeat')).toHaveValue('weekly')
-    await dialog.getByRole('button', { name: 'Save' }).click()
+    await closeSheet(page)
     await expect(dialog).toBeHidden()
 
     await rows.first().getByRole('checkbox').check()

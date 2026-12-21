@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useCaughtUp } from '@/composables/useCaughtUp'
 import { useCollectionReady } from '@/composables/useCollectionReady'
 import {
   ref,
@@ -27,6 +28,8 @@ import EmptyState from '@/components/common/EmptyState.vue'
 import AppButton from '@/components/common/AppButton.vue'
 import AlertBox from '@/components/common/AlertBox.vue'
 import TaskListCard from '@/components/tasks/TaskListCard.vue'
+import TaskSheet from '@/components/tasks/TaskSheet.vue'
+import type { TaskSheetSection } from '@/components/tasks/TaskSheet.vue'
 import { groupTaskItems } from '@/components/tasks/groupTaskItems'
 import { sortTaskLists } from '@/components/tasks/sortTaskLists'
 import { useTaskActions } from '@/composables/useTaskActions'
@@ -53,7 +56,126 @@ function toggleAssignedToMe(): void {
   } else {
     query.assigned = 'me'
   }
+  // Going Back from the sheet now would take the filter back too
+  openedHere.value = false
   void router.replace({ query })
+}
+
+// The open task is in the URL too, so a link or a reload opens it again
+const openTaskId = computed(() => {
+  const id = route.query.task
+  if (typeof id === 'string') {
+    return id
+  } else {
+    return null
+  }
+})
+const openTaskSection = ref<TaskSheetSection | null>(null)
+// Opening the task already open starts its sheet afresh at the part asked for
+const timesOpened = ref(0)
+// Opened from a row here, rather than arriving by link: closing goes Back
+const openedHere = ref(false)
+
+const openItem = computed(() => {
+  if (openTaskId.value) {
+    return pool.get('taskItem', openTaskId.value)
+  } else {
+    return undefined
+  }
+})
+
+// The sheet starts afresh once the URL names the task, so the one open
+// before isn't started again on the way
+async function openTask(
+  item: PoolTaskItem,
+  section: TaskSheetSection | null = null
+): Promise<void> {
+  openTaskSection.value = section
+  const query = { ...route.query, task: item.id }
+  if (openTaskId.value) {
+    await router.replace({ query })
+  } else {
+    openedHere.value = true
+    await router.push({ query })
+  }
+  timesOpened.value += 1
+}
+
+// A link to a task deleted since, once the server has said what's there:
+// the device's cache alone may not have heard of a task made since
+const tasksReady = useCollectionReady('taskItem')
+const caughtUp = useCaughtUp()
+watch(
+  [openTaskId, tasksReady, caughtUp],
+  () => {
+    const known = tasksReady.value && caughtUp.value
+    if (openTaskId.value && known && !openItem.value) {
+      useNotificationsStore().showInfo('That task isn’t here any more.')
+      const query = { ...route.query }
+      delete query.task
+      openedHere.value = false
+      void router.replace({ query })
+    }
+  },
+  { immediate: true }
+)
+
+// A task stays in the workspace it's in: switching away closes it. A link
+// names the workspace its task is in, and opening it switches there.
+watch(currentWorkspaceId, (now, before) => {
+  const switchedAway = before !== null && route.query.workspace !== now
+  if (openTaskId.value && switchedAway) {
+    const query = { ...route.query }
+    delete query.task
+    openedHere.value = false
+    void router.replace({ query })
+  }
+})
+
+// Through its list, as Space on its row, so the list keeps count of it
+function toggleOpenTask(item: PoolTaskItem): void {
+  cardRefs.value[item.taskListId]?.toggleItem(item)
+}
+
+async function closeTask(): Promise<void> {
+  const itemId = openTaskId.value
+  if (openedHere.value) {
+    openedHere.value = false
+    router.back()
+  } else {
+    const query = { ...route.query }
+    delete query.task
+    await router.replace({ query })
+  }
+  // Back to the row it was opened from, so the keyboard carries on there,
+  // or, deleted, to the task now in its place
+  if (itemId && pool.get('taskItem', itemId)) {
+    highlightedItemId.value = itemId
+    await focusRow(itemId)
+  } else {
+    const items = allItems.value
+    const inItsPlace = items[Math.min(lastOpenIndex, items.length - 1)]
+    highlightedItemId.value = inItsPlace?.id ?? null
+    await focusRow(highlightedItemId.value)
+  }
+}
+
+// Where the open task was among the tasks, for when it's deleted
+let lastOpenIndex = 0
+
+// The keyboard follows the highlight, so Enter and Tab start where j and k
+// went
+async function focusRow(itemId: string | null): Promise<void> {
+  await nextTick()
+  if (itemId) {
+    const row = document.querySelector<HTMLElement>(
+      `[data-item-id="${CSS.escape(itemId)}"]`
+    )
+    row
+      ?.querySelector<HTMLElement>('[data-testid="task-item-open"]')
+      ?.focus({ preventScroll: true })
+    row?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+  }
 }
 
 const { pendingNewList, resetNewList } = useTaskActions()
@@ -85,6 +207,19 @@ watchEffect(() => {
 
 // Keyboard navigation
 const highlightedItemId = ref<string | null>(null)
+
+// The pointer's highlight goes with the pointer; one j or k moved stays
+let highlightedByPointer: string | null = null
+function highlightUnderPointer(itemId: string) {
+  highlightedItemId.value = itemId
+  highlightedByPointer = itemId
+}
+function pointerLeft(itemId: string) {
+  if (highlightedItemId.value === itemId && highlightedByPointer === itemId) {
+    highlightedItemId.value = null
+  }
+  highlightedByPointer = null
+}
 
 interface TaskListCardExposed {
   focusInput(): void
@@ -150,23 +285,71 @@ watch(allItems, (items) => {
   }
 })
 
+watch([openTaskId, allItems], () => {
+  const index = allItems.value.findIndex((item) => item.id === openTaskId.value)
+  if (index !== -1) {
+    lastOpenIndex = index
+  }
+})
+
 function isInputActive(): boolean {
   const el = document.activeElement
   return (
     el instanceof HTMLInputElement ||
     el instanceof HTMLTextAreaElement ||
+    el instanceof HTMLSelectElement ||
     (el instanceof HTMLElement && el.isContentEditable)
   )
 }
 
-// A dialog's keys are its own: Space on its Save button must save, not
-// complete the task highlighted behind it.
+// A dialog's keys are its own: Space on its button must press it, not
+// complete the task highlighted behind it. The task sheet's are routed apart.
 function isInDialog(e: KeyboardEvent): boolean {
-  return e.target instanceof Element && e.target.closest('dialog') !== null
+  return (
+    e.target instanceof Element &&
+    e.target.closest('dialog, [role="dialog"]') !== null
+  )
+}
+
+function isInTaskSheet(e: KeyboardEvent): boolean {
+  return (
+    e.target instanceof Element &&
+    e.target.closest('[data-testid="task-sheet"]') !== null
+  )
 }
 
 async function handleKeydown(e: KeyboardEvent): Promise<void> {
-  if (isInputActive() || isInDialog(e)) return
+  // Ctrl+K and the like belong to the app and the browser
+  const shortcut = e.ctrlKey || e.metaKey || e.altKey
+  if (isInputActive() || shortcut) return
+  if (isInTaskSheet(e)) {
+    stepTaskSheet(e)
+  } else if (!isInDialog(e)) {
+    await handleListKey(e)
+  }
+}
+
+// j and k page the open sheet through the tasks, as they move the highlight
+function stepTaskSheet(e: KeyboardEvent): void {
+  const items = allItems.value
+  const idx = items.findIndex((item) => item.id === openTaskId.value)
+  let next: PoolTaskItem | undefined
+  // A task not in the lists (done, or filtered out) has no next one
+  if (idx === -1) {
+    next = undefined
+  } else if (e.key === 'j') {
+    next = items[idx + 1]
+  } else if (e.key === 'k' && idx > 0) {
+    next = items[idx - 1]
+  }
+  if (next) {
+    e.preventDefault()
+    highlightedItemId.value = next.id
+    void openTask(next, 'sheet')
+  }
+}
+
+async function handleListKey(e: KeyboardEvent): Promise<void> {
   const items = allItems.value
 
   if (e.key === 'j') {
@@ -178,10 +361,7 @@ async function handleKeydown(e: KeyboardEvent): Promise<void> {
       const idx = items.findIndex((item) => item.id === highlightedItemId.value)
       if (idx < items.length - 1) highlightedItemId.value = items[idx + 1]!.id
     }
-    await nextTick()
-    document
-      .querySelector(`[data-item-id="${highlightedItemId.value}"]`)
-      ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    await focusRow(highlightedItemId.value)
   } else if (e.key === 'k') {
     e.preventDefault()
     if (items.length === 0) return
@@ -191,10 +371,7 @@ async function handleKeydown(e: KeyboardEvent): Promise<void> {
       const idx = items.findIndex((item) => item.id === highlightedItemId.value)
       if (idx > 0) highlightedItemId.value = items[idx - 1]!.id
     }
-    await nextTick()
-    document
-      .querySelector(`[data-item-id="${highlightedItemId.value}"]`)
-      ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    await focusRow(highlightedItemId.value)
   } else if (e.key === ' ') {
     if (highlightedItemId.value === null) return
     e.preventDefault()
@@ -209,6 +386,15 @@ async function handleKeydown(e: KeyboardEvent): Promise<void> {
     const idx = items.indexOf(item)
     highlightedItemId.value = items[idx + 1]?.id ?? items[idx - 1]?.id ?? null
     cardRefs.value[item.taskListId]?.deleteItem(item)
+  } else if (e.key === 'Enter') {
+    // A focused button or link already does its own thing with Enter
+    const onControl =
+      e.target instanceof Element && e.target.closest('button, a') !== null
+    const item = items.find((i) => i.id === highlightedItemId.value)
+    if (item && !onControl) {
+      e.preventDefault()
+      void openTask(item, 'sheet')
+    }
   } else if (e.key === 'i') {
     e.preventDefault()
     if (highlightedItemId.value !== null) {
@@ -290,7 +476,9 @@ const collectionReady = useCollectionReady('taskList')
 </script>
 
 <template>
-  <div>
+  <!-- On a wide screen the task sheet is a panel on the right: the lists
+       make room for it rather than hide under it -->
+  <div :class="openItem ? 'lg:pr-[26rem]' : ''">
     <PageHeader
       title="Tasks"
       data-testid="page-title"
@@ -383,7 +571,8 @@ const collectionReady = useCollectionReady('taskList')
     <VueDraggable
       v-else-if="taskListsLocal.length > 0"
       v-model="taskListsLocal"
-      class="grid grid-cols-1 items-start gap-6 lg:grid-cols-2"
+      class="grid grid-cols-1 items-start gap-6"
+      :class="openItem ? 'xl:grid-cols-2' : 'lg:grid-cols-2'"
       handle=".list-drag-handle"
       :animation="150"
       ghost-class="opacity-50"
@@ -395,9 +584,21 @@ const collectionReady = useCollectionReady('taskList')
         :ref="(el) => setCardRef(taskList.id, el)"
         :task-list="taskList"
         :highlighted-item-id="highlightedItemId"
+        :open-item-id="openTaskId"
         :assigned-to-me="assignedToMe"
-        @highlight="highlightedItemId = $event"
+        @highlight="highlightUnderPointer"
+        @unhighlight="pointerLeft"
+        @open="openTask"
       />
     </VueDraggable>
+
+    <TaskSheet
+      v-if="openTaskId"
+      :key="`${openTaskId}:${timesOpened}`"
+      :item-id="openTaskId"
+      :section="openTaskSection"
+      @close="closeTask"
+      @toggle="toggleOpenTask"
+    />
   </div>
 </template>

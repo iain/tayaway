@@ -11,7 +11,7 @@ function item(page: Page, content: string) {
 }
 
 async function addItem(page: Page, content: string): Promise<void> {
-  const input = shoppingList(page).getByPlaceholder('Add an item...')
+  const input = shoppingList(page).getByPlaceholder('Add a task…')
   await input.fill(content)
   await input.press('Enter')
   await expect(item(page, content)).toBeVisible()

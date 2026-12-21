@@ -2,7 +2,7 @@
 
 module TaskLists
   # Service to update a task item (content, completion, position, list, due
-  # date, assignee and/or repeat). A repeating task, done, comes back as a
+  # date, assignee, repeat and/or note). A repeating task, done, comes back as a
   # new one (TaskLists::Repeat), with `next_id` if the app gave one.
   module UpdateItem
     class << self
@@ -18,7 +18,9 @@ module TaskLists
         completed: nil, position: nil, new_task_list_id: nil,
         # :unset leaves the due date, assignee and repeat alone; nil removes them
         due: :unset, show_without_time: false, assignee_user_id: :unset,
-        recurrence_rules: :unset, repeat_from: "due", next_id: nil
+        recurrence_rules: :unset, repeat_from: "due", next_id: nil,
+        # JSCalendar's description, the task's note
+        description: :unset
       )
         Auditable.around(
           service: "TaskLists::UpdateItem",
@@ -36,6 +38,7 @@ module TaskLists
             .bind { |(task_list, item)| resolve_target_list(task_list, new_task_list_id).fmap { |target| [item, target] } }
             .bind { |(item, target)| validate_move(item, target, position).fmap { [item, target] } }
             .bind { |(item, target)| validate_length(content, max: ValidationLimits::MEDIUM_TEXT, field: "Content").fmap { [item, target] } }
+            .bind { |(item, target)| validate_note(description).fmap { [item, target] } }
             .bind { |(item, target)| validate_due(due, show_without_time).fmap { [item, target] } }
             .bind { |(item, target)| validate_assignee(assignee_user_id, target.workspace_id).fmap { [item, target] } }
             .bind { |(item, target)| validate_repeat(item, recurrence_rules, repeat_from, due, completed).fmap { [item, target] } }
@@ -44,7 +47,8 @@ module TaskLists
               changes = {
                 content: content, completed: completed, position: position,
                 due: due, show_without_time: show_without_time, assignee_user_id: assignee_user_id,
-                recurrence_rules: recurrence_rules, repeat_from: repeat_from, next_id: next_id
+                recurrence_rules: recurrence_rules, repeat_from: repeat_from, next_id: next_id,
+                description: description
               }
               DB.transaction { update_item(item, target, membership, changes) }
             end
@@ -119,6 +123,7 @@ module TaskLists
         end
 
         updates[:assignee_user_id] = assignee_user_id unless assignee_user_id == :unset
+        updates[:description] = note_value(changes[:description]) unless changes[:description] == :unset
 
         unless due == :unset
           updates[:due] = due
@@ -163,6 +168,25 @@ module TaskLists
         pool.add(:task_item, next_item) if next_item
         pool.add(:task_item, TaskItem.find(item.id))
         { objects: pool.to_a }
+      end
+
+      def validate_note(description)
+        if description == :unset
+          Success()
+        elsif description.nil? || description.is_a?(String)
+          validate_length(description, max: ValidationLimits::LONG_TEXT, field: "Note")
+        else
+          Failure(ServiceError.validation("Note must be text"))
+        end
+      end
+
+      # A note with nothing but whitespace is no note
+      def note_value(description)
+        if description.nil? || description.strip.empty?
+          nil
+        else
+          description
+        end
       end
 
       # A repeat goes with the due date it counts from

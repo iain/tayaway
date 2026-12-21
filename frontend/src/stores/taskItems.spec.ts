@@ -26,6 +26,7 @@ function makeTaskItem(
     completedByUserId: null,
     recurrenceRules: null,
     repeatFrom: null,
+    description: null,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
     ...overrides,
@@ -277,6 +278,43 @@ describe('taskItems store', () => {
 
       await store.updateItem('list-1', 'item-1', { completed: false })
       expect(duringCall).toBeNull()
+    })
+
+    it('writes a note, shown at once and sent as JSCalendar’s description', async () => {
+      const pool = useObjectPoolStore()
+      pool.importObjects([makeTaskItem()], { scope: Scope.workspace('test') })
+      const store = useTaskItemsStore()
+
+      let duringCall: unknown
+      enqueueImpl = async () => {
+        duringCall = pool.get('taskItem', 'item-1')?.description
+        return okResponse({ objects: [] })
+      }
+
+      await store.updateItem('list-1', 'item-1', {
+        description: 'Oat, not soy',
+      })
+
+      expect(duringCall).toBe('Oat, not soy')
+      expect(enqueueMock.mock.lastCall![2]).toEqual({
+        description: 'Oat, not soy',
+      })
+    })
+
+    it('removes a blank note', async () => {
+      const pool = useObjectPoolStore()
+      pool.importObjects([makeTaskItem({ description: 'Old' })], {
+        scope: Scope.workspace('test'),
+      })
+      const store = useTaskItemsStore()
+      enqueueImpl = async () => {
+        throw new CommandQueuedError()
+      }
+
+      await store.updateItem('list-1', 'item-1', { description: '  ' })
+
+      expect(pool.get('taskItem', 'item-1')?.description).toBeNull()
+      expect(enqueueMock.mock.lastCall![2]).toEqual({ description: null })
     })
 
     it('rolls back update on server error', async () => {

@@ -19,7 +19,10 @@ export interface AlertChoice {
 const FROM_DUE_TIME = ['PT0S', '-PT15M', '-PT1H', '-P1D']
 const FROM_DUE_DAY = ['PT9H', '-PT15H']
 
-export function alertChoices(showWithoutTime: boolean): AlertChoice[] {
+export function alertChoices(
+  showWithoutTime: boolean,
+  locale?: string
+): AlertChoice[] {
   let offsets: string[]
   if (showWithoutTime) {
     offsets = FROM_DUE_DAY
@@ -28,14 +31,18 @@ export function alertChoices(showWithoutTime: boolean): AlertChoice[] {
   }
   return offsets.map((offset) => ({
     offset,
-    label: alertLabel(offset, showWithoutTime),
+    label: alertLabel(offset, showWithoutTime, locale),
   }))
 }
 
-export function alertLabel(offset: string, showWithoutTime: boolean): string {
+export function alertLabel(
+  offset: string,
+  showWithoutTime: boolean,
+  locale?: string
+): string {
   const minutes = offsetInMinutes(offset)
   if (showWithoutTime) {
-    return fromDueDay(minutes)
+    return fromDueDay(minutes, locale)
   } else {
     return fromDueTime(minutes)
   }
@@ -174,12 +181,15 @@ function length(minutes: number): string {
     .join(' ')
 }
 
-function fromDueDay(minutes: number): string {
+function fromDueDay(minutes: number, locale?: string): string {
   const dayShift = Math.floor(minutes / MINUTES_PER_DAY)
   const minuteOfDay = minutes - dayShift * MINUTES_PER_DAY
-  const hour = String(Math.floor(minuteOfDay / 60)).padStart(2, '0')
-  const minute = String(minuteOfDay % 60).padStart(2, '0')
-  return `${dayName(dayShift)}, ${hour}:${minute}`
+  const time = DateTime.fromObject(
+    { hour: Math.floor(minuteOfDay / 60), minute: minuteOfDay % 60 },
+    // A day without a clock change, so every time of day is there
+    { locale, zone: 'utc' }
+  ).toLocaleString(DateTime.TIME_SIMPLE)
+  return `${dayName(dayShift)}, ${time}`
 }
 
 function dayName(shift: number): string {

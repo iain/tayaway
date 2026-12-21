@@ -199,6 +199,7 @@ class World {
       completedByUserId: null,
       recurrenceRules: null,
       repeatFrom: null,
+      description: null,
       createdAt: now,
       updatedAt: now,
     }
@@ -371,15 +372,15 @@ class World {
     for (const item of pool.getAll('taskItem')) {
       const lines = taskItemMeta(item, pool, 'en')
       const assigned = this.assigned.get(item.id) ?? new Set<string>()
-      const added = lines[1]!
-      if (added !== 'Added just now, not saved yet') {
+      const added = lines[0]!
+      if (!added.endsWith('just now, not saved yet')) {
         if (!assigned.has(item.createdAt)) {
           this.violations.push(
             `${item.id}: "${added}" shown as final from ${item.createdAt}`
           )
         }
       }
-      const completed = lines[2]
+      const completed = lines[1]
       if (completed && completed !== 'Completed just now, not saved yet') {
         if (!assigned.has(item.completedAt!)) {
           this.violations.push(

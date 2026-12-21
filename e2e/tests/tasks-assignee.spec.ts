@@ -24,9 +24,9 @@ function taskRow(page: Page, listName: string, content: string): Locator {
 }
 
 async function openAssignDialog(page: Page, row: Locator) {
-  await row.getByTestId('item-menu-button').click()
-  await page.getByRole('menuitem', { name: 'Assign to…' }).click()
-  const dialog = page.getByRole('dialog', { name: 'Assign to' })
+  await row.getByTestId('task-item-open').click()
+  await page.getByTestId('task-sheet-assignee').click()
+  const dialog = page.getByTestId('task-sheet').getByTestId('task-assignee-chooser')
   await expect(dialog).toBeVisible()
   return dialog
 }
@@ -98,13 +98,13 @@ test.describe('Assigning tasks', () => {
 
     // The owner sees who did it
     await expect(row.getByRole('checkbox')).toBeChecked()
-    await row.getByTestId('item-menu-button').click()
-    await expect(page.getByText(`Completed by ${PARTNER_NAME}`)).toBeVisible()
+    await row.getByTestId('task-item-open').click()
+    await expect(page.getByTestId('task-sheet').getByText(`Completed by ${PARTNER_NAME}`)).toBeVisible()
 
     // Unassigning takes it off the partner's list
-    await page.getByRole('menuitem', { name: 'Assign to…' }).click()
+    await page.getByTestId('task-sheet-assignee').click()
     await page
-      .getByRole('dialog', { name: 'Assign to' })
+      .getByTestId('task-assignee-chooser')
       .getByRole('button', { name: 'Nobody' })
       .click()
     await expect(row.getByTestId('task-item-assignee')).toHaveCount(0)
@@ -125,8 +125,8 @@ test.describe('Assigning tasks', () => {
     await page.getByRole('button', { name: 'Assigned to me' }).click()
     // A list with nothing of yours stays, so you can add to it
     await expect(card).toBeVisible()
-    await card.getByPlaceholder('Add an item...').fill('Water the plants')
-    await card.getByPlaceholder('Add an item...').press('Enter')
+    await card.getByPlaceholder('Add a task…').fill('Water the plants')
+    await card.getByPlaceholder('Add a task…').press('Enter')
 
     const row = taskRow(page, listName, 'Water the plants')
     await expect(row.getByTestId('task-item-assignee')).toHaveText('You')

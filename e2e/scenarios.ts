@@ -13,7 +13,7 @@ export function listItem(page: Page, list: string, content: string): Locator {
 }
 
 export async function addListItem(page: Page, list: string, content: string): Promise<void> {
-  const input = listCard(page, list).getByPlaceholder('Add an item...')
+  const input = listCard(page, list).getByPlaceholder('Add a task…')
   await input.fill(content)
   await input.press('Enter')
   await expect(listItem(page, list, content)).toBeVisible()
@@ -21,9 +21,12 @@ export async function addListItem(page: Page, list: string, content: string): Pr
 
 export async function renameListItem(page: Page, list: string, from: string, to: string): Promise<void> {
   await listItem(page, list, from).getByTestId('task-item-content').click()
-  const input = listCard(page, list).getByTestId('task-item-edit-input')
+  const sheet = page.getByTestId('task-sheet')
+  const input = sheet.getByLabel('Title')
   await input.fill(to)
   await input.press('Enter')
+  await input.press('Escape')
+  await expect(sheet).toBeHidden()
   await expect(listItem(page, list, to)).toBeVisible()
 }
 

@@ -205,6 +205,20 @@ export async function getCommand(
   return db.get('commands', id)
 }
 
+// Moves when a held command may be sent, as its undo window ends early
+export async function setNotBefore(
+  id: string,
+  notBefore: number
+): Promise<void> {
+  const db = await getDb()
+  const tx = db.transaction('commands', 'readwrite')
+  const command = await tx.objectStore('commands').get(id)
+  if (command) {
+    await tx.objectStore('commands').put({ ...command, notBefore })
+  }
+  await tx.done
+}
+
 // Gives a command its mutation numbers if it has none yet, in one
 // transaction with the counter, and returns them. Called right before a
 // command is first sent, so numbers follow send order: a command held back

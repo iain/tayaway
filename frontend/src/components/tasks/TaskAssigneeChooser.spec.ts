@@ -1,13 +1,13 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import TaskAssigneeDialog from './TaskAssigneeDialog.vue'
+import TaskAssigneeChooser from './TaskAssigneeChooser.vue'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useAuthStore } from '@/stores/auth'
 import { makeMember, seedPool } from '@/test/factories'
 
-describe('TaskAssigneeDialog', () => {
+describe('TaskAssigneeChooser', () => {
   let wrapper: VueWrapper | undefined
 
   beforeEach(() => {
@@ -42,9 +42,9 @@ describe('TaskAssigneeDialog', () => {
 
   afterEach(() => wrapper?.unmount())
 
-  function mountDialog(assigneeUserId: string | null = null) {
-    wrapper = mount(TaskAssigneeDialog, {
-      props: { open: true, assigneeUserId },
+  function mountChooser(assigneeUserId: string | null = null) {
+    wrapper = mount(TaskAssigneeChooser, {
+      props: { assigneeUserId },
       attachTo: document.body,
     })
     return wrapper
@@ -65,33 +65,31 @@ describe('TaskAssigneeDialog', () => {
     )
   }
 
-  it("offers you first, then the workspace's other members", () => {
-    mountDialog()
-
-    expect(choices()).toEqual(['You', 'Alex', 'Zoe'])
-  })
-
-  it('offers nobody first, set apart from the people, once someone has the task', () => {
-    mountDialog('user-2')
+  it("offers nobody first, set apart, then you, then the workspace's other members", () => {
+    mountChooser('user-2')
 
     expect(choices()).toEqual(['Nobody', 'You', 'Alex', 'Zoe'])
     expect(document.querySelector('[role="separator"]')).not.toBeNull()
   })
 
-  it('has nothing to set apart on an unassigned task', () => {
-    mountDialog()
+  it('marks nobody on an unassigned task, so no one else looks chosen', () => {
+    mountChooser()
 
-    expect(document.querySelector('[role="separator"]')).toBeNull()
+    const current = document.querySelectorAll('[aria-pressed="true"]')
+    expect(current).toHaveLength(1)
+    expect(
+      current[0]!.querySelector('[data-testid="assignee-name"]')?.textContent
+    ).toBe('Nobody')
   })
 
   it("shows each person's initials, and none for nobody", () => {
-    mountDialog('user-2')
+    mountChooser('user-2')
 
     expect(initials()).toEqual(['', 'S', 'A', 'Z'])
   })
 
   it('marks who has it now', () => {
-    mountDialog('user-2')
+    mountChooser('user-2')
 
     const current = document.querySelector('[aria-pressed="true"]')
     expect(
@@ -100,7 +98,7 @@ describe('TaskAssigneeDialog', () => {
   })
 
   it('picks a member', async () => {
-    const dialog = mountDialog()
+    const dialog = mountChooser()
 
     const alex = Array.from(
       document.querySelectorAll<HTMLButtonElement>(
@@ -113,7 +111,7 @@ describe('TaskAssigneeDialog', () => {
   })
 
   it('picks nobody', () => {
-    const dialog = mountDialog('user-2')
+    const dialog = mountChooser('user-2')
 
     const nobody = Array.from(
       document.querySelectorAll<HTMLButtonElement>(
