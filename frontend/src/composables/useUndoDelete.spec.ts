@@ -32,6 +32,7 @@ function makeTaskItem(
 
 const holdMock = vi.fn()
 const cancelHeldMock = vi.fn()
+const releaseHeldMock = vi.fn()
 
 vi.mock('@/stores/commandQueue', async () => {
   const actual = await vi.importActual<typeof import('@/stores/commandQueue')>(
@@ -42,6 +43,7 @@ vi.mock('@/stores/commandQueue', async () => {
     useCommandQueueStore: () => ({
       hold: holdMock,
       cancelHeld: cancelHeldMock,
+      releaseHeld: releaseHeldMock,
     }),
   }
 })
@@ -52,6 +54,7 @@ describe('useUndoDelete', () => {
     setActivePinia(createPinia())
     holdMock.mockReset().mockResolvedValue('cmd-1')
     cancelHeldMock.mockReset().mockResolvedValue(true)
+    releaseHeldMock.mockReset().mockResolvedValue(undefined)
   })
 
   afterEach(() => {
@@ -92,7 +95,7 @@ describe('useUndoDelete', () => {
     expect(holdMock).toHaveBeenCalledWith(
       'DELETE',
       '/task-lists/list-1/items/item-1',
-      5000,
+      60_000,
       undefined,
       {
         kind: 'destroy',
@@ -232,6 +235,50 @@ describe('useUndoDelete', () => {
     })
 
     expect(pool.get('taskItem', 'item-1')!.content).toBe('Buy oat milk')
+  })
+
+  async function deleteTask() {
+    useObjectPoolStore().set(makeTaskItem(), { scope: Scope.workspace('test') })
+    await useUndoDelete().undoableDelete({
+      objectType: 'taskItem',
+      objectId: 'item-1',
+      message: 'Task deleted',
+      apiPath: '/task-lists/list-1/items/item-1',
+    })
+    return useNotificationsStore()
+  }
+
+  it('[SYNC-G-101] offers Undo for 10 seconds, then sends the delete', async () => {
+    const notifications = await deleteTask()
+
+    await vi.advanceTimersByTimeAsync(9_999)
+    expect(notifications.notifications).toHaveLength(1)
+    expect(releaseHeldMock).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+
+    expect(notifications.notifications).toHaveLength(0)
+    expect(releaseHeldMock).toHaveBeenCalledWith('cmd-1')
+  })
+
+  it('[SYNC-G-101] holds the delete back while the Undo is paused', async () => {
+    const notifications = await deleteTask()
+    const id = notifications.notifications[0]!.id
+
+    notifications.pause(id)
+    await vi.advanceTimersByTimeAsync(30_000)
+
+    expect(releaseHeldMock).not.toHaveBeenCalled()
+  })
+
+  it('sends nothing once undone, though the toast then goes', async () => {
+    const notifications = await deleteTask()
+    const toast = notifications.notifications[0]!
+
+    void toast.action!()
+    notifications.dismiss(toast.id)
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(releaseHeldMock).not.toHaveBeenCalled()
   })
 
   it('restores the object when Undo is clicked', async () => {

@@ -6,13 +6,24 @@ import {
 } from '@heroicons/vue/24/outline'
 import type { Notification } from '@/types/notification'
 
-defineProps<{
+const props = defineProps<{
   notification: Notification
 }>()
 
 const emit = defineEmits<{
   dismiss: [id: string]
+  // Its time stands still while the pointer or the cursor is on it
+  pause: [id: string]
+  resume: [id: string]
 }>()
+
+function leaveFocus(event: FocusEvent): void {
+  const current = event.currentTarget as HTMLElement
+  const next = event.relatedTarget as Node | null
+  if (!next || !current.contains(next)) {
+    emit('resume', props.notification.id)
+  }
+}
 
 function handleAction(notification: Notification) {
   void notification.action?.()
@@ -24,6 +35,10 @@ function handleAction(notification: Notification) {
   <div
     :role="notification.type === 'error' ? 'alert' : 'status'"
     class="bg-surface ring-ring-hairline pointer-events-auto w-full max-w-sm overflow-hidden rounded-lg shadow-lg ring-1"
+    @mouseenter="emit('pause', notification.id)"
+    @mouseleave="emit('resume', notification.id)"
+    @focusin="emit('pause', notification.id)"
+    @focusout="leaveFocus"
   >
     <div class="p-4">
       <div class="flex items-start">

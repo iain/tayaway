@@ -37,6 +37,7 @@ vi.mock('@/api/commandDb', () => {
     }),
     getPendingCommands: vi.fn(async () => []),
     getCommand: vi.fn(async () => undefined),
+    setNotBefore: vi.fn(async () => {}),
     currentClientId: vi.fn(async () => undefined),
     addRejection: vi.fn(async () => {}),
     removeRejection: vi.fn(async () => {}),
@@ -131,6 +132,7 @@ import {
   removeCommand,
   getPendingCommands,
   getCommand,
+  setNotBefore,
   assignMutationId,
   currentClientId,
   addRejection,
@@ -2446,6 +2448,34 @@ describe('commandQueue store — held commands', () => {
     await vi.advanceTimersByTimeAsync(200)
     expect(mockedApi.delete).toHaveBeenCalledOnce()
     expect(removeCommand).toHaveBeenCalledWith('cmd-held')
+  })
+
+  it('[SYNC-G-101] sends a held command at once when its undo is let go', async () => {
+    vi.mocked(getPendingCommands).mockResolvedValue([heldDelete(1_060_000)])
+    mockedApi.delete.mockResolvedValue(okResponse(null))
+    const store = useCommandQueueStore()
+    vi.mocked(addCommand).mockResolvedValueOnce('cmd-held')
+    await store.hold('DELETE', '/api/expenses/exp-1', 60_000)
+
+    vi.mocked(getCommand).mockResolvedValueOnce(heldDelete(1_060_000))
+    vi.mocked(getPendingCommands)
+      .mockResolvedValueOnce([heldDelete(1_000_000)])
+      .mockResolvedValueOnce([heldDelete(1_000_000)])
+      .mockResolvedValue([])
+    await store.releaseHeld('cmd-held')
+    await vi.advanceTimersByTimeAsync(10)
+
+    expect(setNotBefore).toHaveBeenCalledWith('cmd-held', 1_000_000)
+    expect(mockedApi.delete).toHaveBeenCalledOnce()
+  })
+
+  it('lets go of nothing for a command it does not hold', async () => {
+    vi.mocked(getCommand).mockResolvedValueOnce(undefined)
+    const store = useCommandQueueStore()
+
+    await store.releaseHeld('nope')
+
+    expect(setNotBefore).not.toHaveBeenCalled()
   })
 
   it('[SYNC-G-101] sends a held command left over from before a reload', async () => {

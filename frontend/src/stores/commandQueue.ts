@@ -14,6 +14,7 @@ import {
   removeCommand,
   getPendingCommands,
   getCommand,
+  setNotBefore,
   assignMutationId,
   currentClientId,
   addRejection,
@@ -827,6 +828,19 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     return true
   }
 
+  // Its undo is let go of before its window closed: the toast went, so the
+  // command goes now rather than at the window's end
+  async function releaseHeld(commandId: string): Promise<void> {
+    const command = await getCommand(commandId)
+    if (command !== undefined && isHeld(command)) {
+      const now = Date.now()
+      await setNotBefore(commandId, now)
+      heldUntil.set(commandId, now)
+      scheduleRelease(await getPendingCommands())
+      void processQueue()
+    }
+  }
+
   async function initialize(): Promise<void> {
     rejections.value = await getRejections()
     const knownClientId = await currentClientId()
@@ -1365,6 +1379,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     enqueue,
     hold,
     cancelHeld,
+    releaseHeld,
     processQueue,
     sendEverythingNow,
     reportBacklog,
