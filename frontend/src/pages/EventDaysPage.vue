@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, nextTick, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import {
@@ -14,6 +14,7 @@ import {
   useHydratedEvent,
   type HydratedAttendance,
 } from '@/composables/useHydratedEvent'
+import { useWhenEventArrives } from '@/composables/useWhenEventArrives'
 import { useMinuteTicker } from '@/composables/useMinuteTicker'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { api } from '@/api/client'
@@ -167,7 +168,8 @@ function headcountMeta(day: {
 
 // Land the user on today mid-event — the day they came to check. Guarded so
 // it degrades to a no-op under jsdom and honors reduced-motion.
-onMounted(() => {
+async function scrollToToday(): Promise<void> {
+  await nextTick()
   const target = document.querySelector<HTMLElement>(
     `[data-date="${today.value}"]`
   )
@@ -176,22 +178,34 @@ onMounted(() => {
     block: 'start',
     behavior: reduce ? 'auto' : 'smooth',
   })
-})
+}
 
-onMounted(async () => {
-  const fetches: Promise<unknown>[] = [
-    api.get<PoolApiResponse>(`/events/${eventId.value}/attendances`),
-  ]
-  const existingRoster = pool
-    .getAll('choreRoster')
-    .find((r) => r.eventId === eventId.value)
-  if (existingRoster) {
-    fetches.push(
-      api.get<PoolApiResponse>(`/chore-rosters/${existingRoster.id}`)
-    )
+// The days show once the event has loaded, which can be after the page has
+watch(
+  isLoading,
+  (loading) => {
+    if (!loading) void scrollToToday()
+  },
+  { immediate: true }
+)
+
+useWhenEventArrives(
+  () => event.value,
+  async () => {
+    const fetches: Promise<unknown>[] = [
+      api.get<PoolApiResponse>(`/events/${eventId.value}/attendances`),
+    ]
+    const existingRoster = pool
+      .getAll('choreRoster')
+      .find((r) => r.eventId === eventId.value)
+    if (existingRoster) {
+      fetches.push(
+        api.get<PoolApiResponse>(`/chore-rosters/${existingRoster.id}`)
+      )
+    }
+    await Promise.all(fetches)
   }
-  await Promise.all(fetches)
-})
+)
 </script>
 
 <template>
