@@ -34,6 +34,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   highlight: [itemId: string]
+  unhighlight: [itemId: string]
   open: [item: PoolTaskItem]
 }>()
 
@@ -578,6 +579,7 @@ defineExpose({
               @toggle="handleToggle"
               @open="emit('open', $event)"
               @highlight="emit('highlight', $event.id)"
+              @unhighlight="emit('unhighlight', $event.id)"
             />
           </VueDraggable>
         </div>
@@ -619,6 +621,7 @@ defineExpose({
               @toggle="handleToggle"
               @open="emit('open', $event)"
               @highlight="emit('highlight', $event.id)"
+              @unhighlight="emit('unhighlight', $event.id)"
             />
           </ul>
         </div>

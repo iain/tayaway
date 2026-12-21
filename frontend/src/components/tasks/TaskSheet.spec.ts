@@ -227,6 +227,48 @@ describe('TaskSheet', () => {
     expect(links).toEqual(['https://shop.example/oat'])
   })
 
+  it('shows a long title whole, on as many lines as it takes', () => {
+    const sheet = open({
+      content: 'Book the ferry to Texel for the long weekend',
+    })
+
+    expect(sheet.get('[data-testid="task-sheet-title"]').element.tagName).toBe(
+      'TEXTAREA'
+    )
+  })
+
+  it('says who has it right under the title, before the note and schedule', () => {
+    const text = open({ due: '2099-05-04T09:30:00' }).text()
+
+    expect(text.indexOf('Assigned to')).toBeLessThan(text.indexOf('Note'))
+    expect(text.indexOf('Note')).toBeLessThan(text.indexOf('Schedule'))
+  })
+
+  it('offers to clear the date right by it, before the reminder', () => {
+    const text = open({ due: '2099-05-04T09:30:00' }).text()
+
+    expect(text.indexOf('Clear date')).toBeLessThan(text.indexOf('Remind me'))
+  })
+
+  it('says which keys step through the tasks', () => {
+    expect(open().text()).toContain('j / k next or previous task')
+  })
+
+  it('keeps Tab inside the sheet where it fills the screen', async () => {
+    const sheet = open()
+    await flushPromises()
+    const buttons = sheet.findAll('button')
+    const last = buttons[buttons.length - 1]!.element as HTMLButtonElement
+    last.focus()
+
+    last.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Tab', bubbles: true })
+    )
+
+    expect(sheet.element.contains(document.activeElement)).toBe(true)
+    expect(document.activeElement).not.toBe(last)
+  })
+
   it('asks for the task to be ticked off, as its row would', async () => {
     const updateItem = spyUpdate()
     const sheet = open()
@@ -457,7 +499,7 @@ describe('TaskSheet', () => {
       await flushPromises()
       expect(showInfo).toHaveBeenCalledWith(
         'Date cleared',
-        expect.objectContaining({ actionLabel: 'Undo' })
+        expect.objectContaining({ actionLabel: 'Undo', duration: 10_000 })
       )
 
       updateItem.mockClear()

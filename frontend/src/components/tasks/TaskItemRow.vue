@@ -33,6 +33,7 @@ const emit = defineEmits<{
   toggle: [item: PoolTaskItem]
   open: [item: PoolTaskItem]
   highlight: [item: PoolTaskItem]
+  unhighlight: [item: PoolTaskItem]
 }>()
 
 const pool = useObjectPoolStore()
@@ -112,13 +113,14 @@ const alertOffset = computed(
   <li
     class="-mx-2 flex min-h-[44px] items-start gap-2 rounded px-2 py-1.5 sm:gap-3"
     :class="{
-      'bg-surface-sunken': highlighted || open,
-      'outline-line outline-1 -outline-offset-1': open,
+      'bg-surface-sunken': highlighted && !open,
+      'bg-surface-action outline-ring-action outline-1 -outline-offset-1': open,
     }"
     :data-item-id="item.id"
     :data-highlighted="highlighted ? 'true' : undefined"
     data-testid="task-item-row"
     @mouseenter="emit('highlight', item)"
+    @mouseleave="emit('unhighlight', item)"
   >
     <!-- The handle and checkbox each sit in a box the height of a
          one-line row, so they line up with the text's first line, and the
@@ -149,7 +151,7 @@ const alertOffset = computed(
          a screen reader (the content is a separate button, not in the label). -->
     <span :class="besideFirstLine">
       <!-- A flex box, so the checkbox isn't lifted onto a text baseline -->
-      <label class="-m-1 flex cursor-pointer p-1">
+      <label class="-m-2.5 flex cursor-pointer p-2.5">
         <input
           type="checkbox"
           :checked="!!item.completedAt"

@@ -423,6 +423,15 @@ function clearDate(): void {
         :aria-describedby="time ? undefined : `${idPrefix}-time-hint`"
       />
     </div>
+    <!-- Right by the date it clears, with a 44px tap area that doesn't push
+         the fields apart -->
+    <TextButton
+      v-if="date"
+      variant="secondary"
+      class="-my-3 inline-flex min-h-11 items-center"
+      @click="clearDate"
+      >Clear date</TextButton
+    >
     <template v-if="date">
       <p
         v-if="!time"
@@ -526,7 +535,6 @@ function clearDate(): void {
           </div>
         </div>
       </fieldset>
-      <TextButton variant="secondary" @click="clearDate">Clear date</TextButton>
     </template>
   </div>
 </template>

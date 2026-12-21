@@ -52,6 +52,21 @@ describe('TaskItemRow', () => {
     })
   })
 
+  describe('highlight', () => {
+    it('asks for the highlight under the pointer, and lets it go after', async () => {
+      const wrapper = mountRow()
+      const row = wrapper.get('[data-testid="task-item-row"]')
+
+      await row.trigger('mouseenter')
+      await row.trigger('mouseleave')
+
+      expect(wrapper.emitted('highlight')).toHaveLength(1)
+      expect(wrapper.emitted('unhighlight')).toEqual([
+        [expect.objectContaining({ id: 'item-1' })],
+      ])
+    })
+  })
+
   describe('opening the task', () => {
     it('shows the content as a button that opens the task sheet', async () => {
       const wrapper = mountRow()

@@ -64,7 +64,7 @@ const taskList = computed(() => {
 })
 
 const sheet = ref<HTMLElement | null>(null)
-const titleInput = ref<HTMLInputElement | null>(null)
+const titleInput = ref<HTMLTextAreaElement | null>(null)
 const title = ref(item.value?.content ?? '')
 // What the title was last saved as here, or last synced as: the store may
 // not show a save yet when the field loses focus right after it
@@ -304,6 +304,7 @@ function offerUndoClear(before: PoolTaskItem, offset: string | null): void {
   const itemId = before.id
   notifications.showInfo('Date cleared', {
     actionLabel: 'Undo',
+    duration: 10_000,
     action: () => {
       void taskItemsStore
         .updateItem(taskListId, itemId, {
@@ -393,6 +394,28 @@ function onEscape(event: KeyboardEvent): void {
   }
 }
 
+// Filling a phone's screen, the sheet keeps Tab to itself: past its last
+// field is what's hidden behind it
+function keepTabInside(event: KeyboardEvent): void {
+  const wide = window.matchMedia?.('(min-width: 1024px)').matches
+  const focusable = [
+    ...(sheet.value?.querySelectorAll<HTMLElement>(
+      'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+    ) ?? []),
+  ].filter((element) => !element.hasAttribute('disabled'))
+  const first = focusable[0]
+  const last = focusable[focusable.length - 1]
+  if (wide || !first || !last) {
+    // The page goes on past it
+  } else if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault()
+    last.focus()
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault()
+    first.focus()
+  }
+}
+
 function remove(): void {
   deletingHere = true
   void undoableDelete({
@@ -448,6 +471,7 @@ onBeforeUnmount(() => {
     tabindex="-1"
     data-testid="task-sheet"
     class="bg-surface lg:border-line-faint fixed inset-0 z-50 flex flex-col overflow-y-auto focus:outline-none lg:inset-y-auto lg:top-16 lg:right-0 lg:bottom-0 lg:left-auto lg:z-30 lg:w-[26rem] lg:border-l lg:shadow-xl"
+    @keydown.tab="keepTabInside"
   >
     <header
       class="border-line-faint bg-surface sticky top-0 flex min-h-14 items-center gap-2 border-b px-2 lg:px-4"
@@ -479,27 +503,33 @@ onBeforeUnmount(() => {
     </header>
 
     <div class="flex-1 space-y-6 px-4 py-5">
-      <div ref="titleRow" class="flex items-center gap-3">
-        <label class="-m-1 flex shrink-0 cursor-pointer p-1">
-          <input
-            type="checkbox"
-            data-testid="task-sheet-done"
-            :checked="!!item.completedAt"
-            :aria-label="`Mark ${item.content} complete`"
-            class="size-6 cursor-pointer accent-rose-500"
-            @change="toggleDone"
-          />
-        </label>
+      <!-- The checkbox sits by the title's first line, its tap area a full
+           44px around it -->
+      <div ref="titleRow" class="flex items-start gap-3">
+        <span class="flex h-8 shrink-0 items-center">
+          <label class="-m-2.5 flex cursor-pointer p-2.5">
+            <input
+              type="checkbox"
+              data-testid="task-sheet-done"
+              :checked="!!item.completedAt"
+              :aria-label="`Mark ${item.content} complete`"
+              class="size-6 cursor-pointer accent-rose-500"
+              @change="toggleDone"
+            />
+          </label>
+        </span>
         <div class="min-w-0 flex-1">
           <label :for="titleId" class="sr-only">Title</label>
-          <input
+          <!-- A text box that grows, so a long title shows whole; Enter
+               saves rather than starting a line -->
+          <textarea
             :id="titleId"
             ref="titleInput"
             v-model="title"
-            type="text"
+            rows="1"
             data-testid="task-sheet-title"
             :maxlength="TEXT_LIMITS.shortText"
-            class="text-ink hover:outline-line focus:outline-focus pointer-coarse:outline-line-faint -mx-1 w-full rounded px-1 text-lg font-semibold hover:outline-1 focus:outline-2 pointer-coarse:outline-1"
+            class="text-ink hover:outline-line focus:outline-focus pointer-coarse:outline-line-faint -mx-1 block [field-sizing:content] w-full resize-none rounded px-1 py-0.5 text-lg font-semibold hover:outline-1 focus:outline-2 pointer-coarse:outline-1"
             :class="{ 'text-ink-muted line-through': item.completedAt }"
             @input="titleEdited = true"
             @keydown.enter.prevent="saveTitle"
@@ -508,6 +538,36 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
+      <div>
+        <h3 class="text-eyebrow text-ink-faint">Assigned to</h3>
+        <button
+          ref="assigneeToggle"
+          type="button"
+          data-testid="task-sheet-assignee"
+          :aria-label="`Assigned to ${assigneeName}`"
+          :aria-expanded="assigneeOpen ? 'true' : 'false'"
+          class="hover:bg-surface-sunken text-ink focus-visible:outline-focus -mx-2 mt-1 flex min-h-[44px] w-[calc(100%+1rem)] items-center gap-2 rounded-md px-2 text-left text-base focus-visible:outline-2"
+          @click="toggleAssignees"
+        >
+          <UserIcon class="text-ink-muted size-5 shrink-0" aria-hidden="true" />
+          <span
+            class="min-w-0 flex-1 truncate"
+            :class="{ 'text-ink-muted': !item.assigneeUserId }"
+            >{{ assigneeName }}</span
+          >
+          <ChevronDownIcon
+            class="text-ink-muted size-5 shrink-0 transition-transform"
+            :class="{ 'rotate-180': assigneeOpen }"
+            aria-hidden="true"
+          />
+        </button>
+        <div v-if="assigneeOpen" ref="assigneeList" class="mt-1">
+          <TaskAssigneeChooser
+            :assignee-user-id="item.assigneeUserId"
+            @pick="pickAssignee"
+          />
+        </div>
+      </div>
       <div>
         <label :for="noteId" class="text-eyebrow text-ink-faint block"
           >Note</label
@@ -545,44 +605,23 @@ onBeforeUnmount(() => {
           @save="saveSchedule"
         />
       </div>
-
-      <div>
-        <h3 class="text-eyebrow text-ink-faint">Assigned to</h3>
-        <button
-          ref="assigneeToggle"
-          type="button"
-          data-testid="task-sheet-assignee"
-          :aria-label="`Assigned to ${assigneeName}`"
-          :aria-expanded="assigneeOpen ? 'true' : 'false'"
-          class="hover:bg-surface-sunken text-ink focus-visible:outline-focus -mx-2 mt-1 flex min-h-[44px] w-[calc(100%+1rem)] items-center gap-2 rounded-md px-2 text-left text-base focus-visible:outline-2"
-          @click="toggleAssignees"
-        >
-          <UserIcon class="text-ink-muted size-5 shrink-0" aria-hidden="true" />
-          <span
-            class="min-w-0 flex-1 truncate"
-            :class="{ 'text-ink-muted': !item.assigneeUserId }"
-            >{{ assigneeName }}</span
-          >
-          <ChevronDownIcon
-            class="text-ink-muted size-5 shrink-0 transition-transform"
-            :class="{ 'rotate-180': assigneeOpen }"
-            aria-hidden="true"
-          />
-        </button>
-        <div v-if="assigneeOpen" ref="assigneeList" class="mt-1">
-          <TaskAssigneeChooser
-            :assignee-user-id="item.assigneeUserId"
-            @pick="pickAssignee"
-          />
-        </div>
-      </div>
     </div>
 
     <footer class="border-line-faint space-y-3 border-t px-4 py-4">
       <ul class="text-ink-muted space-y-0.5 text-sm">
         <li v-for="line in meta" :key="line">{{ line }}</li>
       </ul>
-      <TextButton variant="danger" @click="remove">Delete task</TextButton>
+      <!-- A 44px tap area that doesn't push the footer apart -->
+      <TextButton
+        variant="danger"
+        class="-my-3 inline-flex min-h-11 items-center"
+        @click="remove"
+        >Delete task</TextButton
+      >
+      <p class="text-ink-muted text-sm max-lg:hidden">
+        <kbd class="font-sans">j</kbd> / <kbd class="font-sans">k</kbd> next or
+        previous task · <kbd class="font-sans">Esc</kbd> close
+      </p>
     </footer>
   </section>
 </template>

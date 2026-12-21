@@ -131,14 +131,34 @@ async function closeTask(): Promise<void> {
     delete query.task
     await router.replace({ query })
   }
-  // Back to the row it was opened from, so the keyboard carries on there
+  // Back to the row it was opened from, so the keyboard carries on there,
+  // or, deleted, to the task now in its place
+  if (itemId && pool.get('taskItem', itemId)) {
+    highlightedItemId.value = itemId
+    await focusRow(itemId)
+  } else {
+    const items = allItems.value
+    const inItsPlace = items[Math.min(lastOpenIndex, items.length - 1)]
+    highlightedItemId.value = inItsPlace?.id ?? null
+    await focusRow(highlightedItemId.value)
+  }
+}
+
+// Where the open task was among the tasks, for when it's deleted
+let lastOpenIndex = 0
+
+// The keyboard follows the highlight, so Enter and Tab start where j and k
+// went
+async function focusRow(itemId: string | null): Promise<void> {
   await nextTick()
   if (itemId) {
-    document
-      .querySelector<HTMLElement>(
-        `[data-item-id="${CSS.escape(itemId)}"] [data-testid="task-item-open"]`
-      )
-      ?.focus()
+    const row = document.querySelector<HTMLElement>(
+      `[data-item-id="${CSS.escape(itemId)}"]`
+    )
+    row
+      ?.querySelector<HTMLElement>('[data-testid="task-item-open"]')
+      ?.focus({ preventScroll: true })
+    row?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
   }
 }
 
@@ -171,6 +191,19 @@ watchEffect(() => {
 
 // Keyboard navigation
 const highlightedItemId = ref<string | null>(null)
+
+// The pointer's highlight goes with the pointer; one j or k moved stays
+let highlightedByPointer: string | null = null
+function highlightUnderPointer(itemId: string) {
+  highlightedItemId.value = itemId
+  highlightedByPointer = itemId
+}
+function pointerLeft(itemId: string) {
+  if (highlightedItemId.value === itemId && highlightedByPointer === itemId) {
+    highlightedItemId.value = null
+  }
+  highlightedByPointer = null
+}
 
 interface TaskListCardExposed {
   focusInput(): void
@@ -233,6 +266,13 @@ watch(allItems, (items) => {
     !items.find((i) => i.id === highlightedItemId.value)
   ) {
     highlightedItemId.value = null
+  }
+})
+
+watch([openTaskId, allItems], () => {
+  const index = allItems.value.findIndex((item) => item.id === openTaskId.value)
+  if (index !== -1) {
+    lastOpenIndex = index
   }
 })
 
@@ -303,10 +343,7 @@ async function handleListKey(e: KeyboardEvent): Promise<void> {
       const idx = items.findIndex((item) => item.id === highlightedItemId.value)
       if (idx < items.length - 1) highlightedItemId.value = items[idx + 1]!.id
     }
-    await nextTick()
-    document
-      .querySelector(`[data-item-id="${highlightedItemId.value}"]`)
-      ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    await focusRow(highlightedItemId.value)
   } else if (e.key === 'k') {
     e.preventDefault()
     if (items.length === 0) return
@@ -316,10 +353,7 @@ async function handleListKey(e: KeyboardEvent): Promise<void> {
       const idx = items.findIndex((item) => item.id === highlightedItemId.value)
       if (idx > 0) highlightedItemId.value = items[idx - 1]!.id
     }
-    await nextTick()
-    document
-      .querySelector(`[data-item-id="${highlightedItemId.value}"]`)
-      ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    await focusRow(highlightedItemId.value)
   } else if (e.key === ' ') {
     if (highlightedItemId.value === null) return
     e.preventDefault()
@@ -534,7 +568,8 @@ const collectionReady = useCollectionReady('taskList')
         :highlighted-item-id="highlightedItemId"
         :open-item-id="openTaskId"
         :assigned-to-me="assignedToMe"
-        @highlight="highlightedItemId = $event"
+        @highlight="highlightUnderPointer"
+        @unhighlight="pointerLeft"
         @open="openTask"
       />
     </VueDraggable>
