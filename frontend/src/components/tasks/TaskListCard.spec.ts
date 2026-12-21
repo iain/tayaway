@@ -49,6 +49,16 @@ describe('TaskListCard', () => {
       expect(showInfo).not.toHaveBeenCalled()
     })
 
+    it('says it will go when back online, when sending it failed', async () => {
+      useSyncStatusStore().connection = 'degraded'
+
+      const showInfo = await addQueued()
+
+      expect(showInfo).toHaveBeenCalledWith(
+        'Task will be added when back online'
+      )
+    })
+
     it('says it will go when back online, when offline', async () => {
       useSyncStatusStore().connection = 'offline'
 

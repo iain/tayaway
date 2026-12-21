@@ -477,8 +477,8 @@ async function handleNewListSubmit(): Promise<void> {
     const { listId, queued } = await taskListsStore.createTaskList(name)
     newListName.value = ''
     showNewListInput.value = false
-    const offline = useSyncStatusStore().connection === 'offline'
-    if (queued && offline) {
+    const waiting = useSyncStatusStore().connection !== 'connected'
+    if (queued && waiting) {
       useNotificationsStore().showInfo(
         'Task list will be created when back online'
       )

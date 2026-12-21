@@ -321,10 +321,10 @@ async function handleAddItem(): Promise<void> {
   isAddingItem.value = true
   try {
     const { queued } = await addItem(content)
-    // Online, a queued add goes out behind the others, so there's nothing
-    // to say
-    const offline = useSyncStatusStore().connection === 'offline'
-    if (queued && offline) {
+    // Connected, a queued add goes out behind the others, so there's
+    // nothing to say; offline, or with sends failing, it waits
+    const waiting = useSyncStatusStore().connection !== 'connected'
+    if (queued && waiting) {
       useNotificationsStore().showInfo('Task will be added when back online')
     }
   } catch {
