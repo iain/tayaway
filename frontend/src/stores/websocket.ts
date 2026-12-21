@@ -593,7 +593,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     workspaces.initialize(message.workspaceIds)
     const after = workspaces.currentWorkspaceId
     // Moved to another workspace, whose data is still to come
-    if (before !== null && after !== null && before !== after) {
+    if (after !== null && before !== after) {
       hasSynced.value = false
     }
     userId = message.userId

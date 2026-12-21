@@ -1,5 +1,6 @@
 import { Scope } from '@/api/scope'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { nextTick } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { useWorkspaceStore, WORKSPACE_ID_STORAGE_KEY } from './workspace'
 import { useObjectPoolStore } from './objectPool'
@@ -487,7 +488,22 @@ describe('workspace store — openFromLink', () => {
     expect(useWorkspaceStore().linkedWorkspaceId).toBeNull()
   })
 
-  it('opens the first workspace of someone who had none, once the server has it', () => {
+  it("doesn't open a workspace that's going too", async () => {
+    seedWorkspaces('ws-1', 'ws-2')
+    const store = useWorkspaceStore()
+    store.initialize([])
+    sendSwitchWorkspaceMock.mockReset()
+
+    useObjectPoolStore().remove('workspace', 'ws-1')
+    useObjectPoolStore().remove('workspace', 'ws-2')
+    await nextTick()
+    await vi.dynamicImportSettled()
+
+    expect(store.currentWorkspaceId).toBeNull()
+    expect(sendSwitchWorkspaceMock).not.toHaveBeenCalled()
+  })
+
+  it('opens the first workspace of someone who had none, once the server has it', async () => {
     const store = useWorkspaceStore()
     store.initialize([])
     const pool = useObjectPoolStore()
@@ -496,11 +512,13 @@ describe('workspace store — openFromLink', () => {
       scope: Scope.personal(),
       isTemp: true,
     })
+    await nextTick()
     expect(store.currentWorkspaceId).toBeNull()
 
     pool.importObjects([makeWorkspace({ id: 'ws-new' })], {
       scope: Scope.personal(),
     })
+    await nextTick()
     expect(store.currentWorkspaceId).toBe('ws-new')
   })
 })

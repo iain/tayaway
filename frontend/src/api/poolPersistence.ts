@@ -177,6 +177,7 @@ async function loadFromCache(): Promise<void> {
         Scope.personal(),
         'workspace'
       )
+      if (wsStore.hasSynced) return
       pool.importObjects(listed, { scope: Scope.personal(), fromCache: true })
     }
     const workspaceId = workspaces.workspaceToRestore()
@@ -198,6 +199,7 @@ async function loadFromCache(): Promise<void> {
       await new Promise<void>((resolve) => setTimeout(resolve, 0))
       for (const scope of scopesToLoad) {
         const objects = await poolDb.loadObjectsByType(scope, type)
+        if (wsStore.hasSynced) return
         if (objects.length > 0) {
           pool.importObjects(objects, { scope, fromCache: true })
           anyLoaded = true

@@ -247,19 +247,16 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   )
 
   // Someone in no workspace who gets one, by an invite or by creating it,
-  // goes there. One they're creating only counts once the server has it.
-  watch(
-    allWorkspaces,
-    (all) => {
-      const first = all.find((w) => isYours(w.id) && !pool.isTemp(w.id))
-      if (serverHasAnswered && currentWorkspaceId.value === null && first) {
-        switchWorkspace(first.id).catch((e) => {
-          console.error('Opening the first workspace failed', e)
-        })
-      }
-    },
-    { flush: 'sync' }
-  )
+  // goes there. One they're creating only counts once the server has it. Not
+  // flushed in sync: a message can take several away, one after the other.
+  watch(allWorkspaces, (all) => {
+    const first = all.find((w) => isYours(w.id) && !pool.isTemp(w.id))
+    if (serverHasAnswered && currentWorkspaceId.value === null && first) {
+      switchWorkspace(first.id).catch((e) => {
+        console.error('Opening the first workspace failed', e)
+      })
+    }
+  })
 
   const { loading, error, create, update } = useMutation()
 
