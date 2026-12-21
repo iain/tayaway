@@ -22,6 +22,7 @@ import type { SortableEvent } from 'vue-draggable-plus'
 import { useTaskListsStore, useNotificationsStore } from '@/stores'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useWorkspaceStore } from '@/stores/workspace'
+import { useSyncStatusStore } from '@/stores/syncStatus'
 import { useAuthStore } from '@/stores/auth'
 import PageHeader from '@/components/common/PageHeader.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
@@ -35,6 +36,7 @@ import { sortTaskLists } from '@/components/tasks/sortTaskLists'
 import { useTaskActions } from '@/composables/useTaskActions'
 import { useMinuteTicker } from '@/composables/useMinuteTicker'
 import { useTaskListPrefs } from '@/composables/useTaskListPrefs'
+import { useUndoDelete } from '@/composables/useUndoDelete'
 import { TEXT_LIMITS } from '@/constants/limits'
 import type { PoolTaskList, PoolTaskItem } from '@/types/pool'
 
@@ -160,6 +162,63 @@ async function closeTask(): Promise<void> {
   }
 }
 
+const { undoableDelete } = useUndoDelete()
+
+// Undo takes you back to where the delete was made, the row or its sheet,
+// as long as you're still there: not once you've gone to another page or
+// workspace
+let leftPage = false
+onUnmounted(() => {
+  leftPage = true
+})
+
+function deleteTask(item: PoolTaskItem, backToIt: () => void): void {
+  const workspaceId = currentWorkspaceId.value
+  void undoableDelete({
+    objectType: 'taskItem',
+    objectId: item.id,
+    message: 'Task deleted',
+    apiPath: `/task-lists/${item.taskListId}/items/${item.id}`,
+    onUndone: () => {
+      if (!leftPage && currentWorkspaceId.value === workspaceId) {
+        backToIt()
+      }
+    },
+  })
+}
+
+async function backOnRow(itemId: string): Promise<void> {
+  highlightedItemId.value = itemId
+  await focusRow(itemId)
+}
+
+function deleteOpenTask(item: PoolTaskItem): void {
+  deleteTask(item, () => {
+    void openTask(item)
+  })
+}
+
+// The sheet's list name: beside the lists, the row is brought to you; on a
+// phone, the sheet gives way to it. Whatever hides the row opens first.
+async function showInList(): Promise<void> {
+  const item = openItem.value
+  if (!item) return
+  if (!isShown(item)) {
+    const query = { ...route.query }
+    delete query.assigned
+    openedHere.value = false
+    await router.replace({ query })
+  }
+  cardRefs.value[item.taskListId]?.reveal(item)
+  const wide = window.matchMedia('(min-width: 1024px)').matches
+  if (wide) {
+    highlightedItemId.value = item.id
+    await focusRow(item.id)
+  } else {
+    await closeTask()
+  }
+}
+
 // Where the open task was among the tasks, for when it's deleted
 let lastOpenIndex = 0
 
@@ -224,7 +283,7 @@ function pointerLeft(itemId: string) {
 interface TaskListCardExposed {
   focusInput(): void
   toggleItem(item: PoolTaskItem): void
-  deleteItem(item: PoolTaskItem): void
+  reveal(item: PoolTaskItem): void
 }
 const cardRefs = ref<Record<string, TaskListCardExposed>>({})
 
@@ -385,7 +444,9 @@ async function handleListKey(e: KeyboardEvent): Promise<void> {
     if (!item) return
     const idx = items.indexOf(item)
     highlightedItemId.value = items[idx + 1]?.id ?? items[idx - 1]?.id ?? null
-    cardRefs.value[item.taskListId]?.deleteItem(item)
+    deleteTask(item, () => {
+      void backOnRow(item.id)
+    })
   } else if (e.key === 'Enter') {
     // A focused button or link already does its own thing with Enter
     const onControl =
@@ -451,9 +512,11 @@ async function handleNewListSubmit(): Promise<void> {
     const { listId, queued } = await taskListsStore.createTaskList(name)
     newListName.value = ''
     showNewListInput.value = false
-    if (queued) {
-      const notifications = useNotificationsStore()
-      notifications.showInfo('Task list will be created when back online')
+    const waiting = useSyncStatusStore().waitingForNetwork
+    if (queued && waiting) {
+      useNotificationsStore().showInfo(
+        'Task list will be created when back online'
+      )
     }
     // Focus the new list's item input so the user can immediately add items
     await nextTick()
@@ -599,6 +662,8 @@ const collectionReady = useCollectionReady('taskList')
       :section="openTaskSection"
       @close="closeTask"
       @toggle="toggleOpenTask"
+      @show-in-list="showInList"
+      @delete="deleteOpenTask"
     />
   </div>
 </template>

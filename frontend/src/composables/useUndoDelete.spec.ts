@@ -303,6 +303,31 @@ describe('useUndoDelete', () => {
     expect(pool.get('taskItem', 'item-1')!.content).toBe('Buy groceries')
   })
 
+  it('takes the user back to what came back, and only when it came back', async () => {
+    const pool = useObjectPoolStore()
+    const notifications = useNotificationsStore()
+    const onUndone = vi.fn()
+    async function deleteAndUndo(): Promise<void> {
+      pool.set(makeTaskItem(), { scope: Scope.workspace('test') })
+      await useUndoDelete().undoableDelete({
+        objectType: 'taskItem',
+        objectId: 'item-1',
+        message: 'Task deleted',
+        apiPath: '/task-lists/list-1/items/item-1',
+        onUndone,
+      })
+      void notifications.notifications.at(-1)!.action!()
+      await vi.advanceTimersByTimeAsync(0)
+    }
+
+    await deleteAndUndo()
+    expect(onUndone).toHaveBeenCalledTimes(1)
+
+    cancelHeldMock.mockResolvedValue(false)
+    await deleteAndUndo()
+    expect(onUndone).toHaveBeenCalledTimes(1)
+  })
+
   it('says so when Undo comes too late to stop the delete', async () => {
     cancelHeldMock.mockResolvedValue(false)
     const pool = useObjectPoolStore()

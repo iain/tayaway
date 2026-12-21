@@ -55,7 +55,7 @@ test.describe('Task notes and the task sheet', () => {
     const sheet = page.getByTestId('task-sheet')
     await expect(sheet).toBeVisible()
     await expect(page).toHaveURL(/[?&]task=/)
-    await sheet.getByLabel('Note').fill('The oat one, not the soy')
+    await sheet.getByLabel('Note', { exact: true }).fill('The oat one, not the soy')
     await sheet.getByRole('button', { name: 'Close' }).click()
 
     await expect(sheet).toBeHidden()
@@ -67,7 +67,7 @@ test.describe('Task notes and the task sheet', () => {
       timeout: PAGE_LOAD_TIMEOUT,
     })
     await row.getByTestId('task-item-content').click()
-    await expect(sheet.getByLabel('Note')).toHaveValue(
+    await expect(sheet.getByLabel('Note', { exact: true })).toHaveValue(
       'The oat one, not the soy'
     )
   })
@@ -231,5 +231,54 @@ test.describe('Task notes and the task sheet', () => {
     // Counted now: a retried count would wait for a notice to fade
     expect(await page.getByText('This task was deleted.').count()).toBe(0)
     expect(await page.getByText('That task isn’t here any more.').count()).toBe(0)
+  })
+
+  test('the list name in the sheet shows the task in its list', async ({ page }) => {
+    const listName = `Shown ${crypto.randomUUID()}`
+    const listId = await createTaskList(apiContext, workspaceId, listName)
+    await addTaskItem(apiContext, listId, 'First')
+    const itemId = await addTaskItem(apiContext, listId, 'Second')
+
+    await setupAuthenticatedPage(page, sessionToken)
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.goto(`/tasks?workspace=${workspaceId}&task=${itemId}`)
+    const sheet = page.getByTestId('task-sheet')
+    const row = page.getByTestId('task-list-card').filter({ hasText: listName })
+      .getByTestId('task-item-row').filter({ hasText: 'Second' })
+
+    // Beside the lists, the sheet stays open and the row is brought to you
+    await sheet.getByRole('button', { name: `Show in ${listName}` }).click({ timeout: PAGE_LOAD_TIMEOUT })
+    await expect(row).toHaveAttribute('data-highlighted', 'true')
+    await expect(row.getByTestId('task-item-open')).toBeFocused()
+    await expect(sheet).toBeVisible()
+
+    // On a phone, where the sheet covers the lists, it gives way to it
+    await page.setViewportSize({ width: 390, height: 844 })
+    await sheet.getByRole('button', { name: `Show in ${listName}` }).click()
+    await expect(sheet).toBeHidden()
+    await expect(row.getByTestId('task-item-open')).toBeFocused()
+  })
+
+  test('the list name shows the task when its list is collapsed or filtered', async ({ page }) => {
+    const listName = `Hidden ${crypto.randomUUID()}`
+    const listId = await createTaskList(apiContext, workspaceId, listName)
+    const itemId = await addTaskItem(apiContext, listId, 'Nobody’s')
+
+    await setupAuthenticatedPage(page, sessionToken)
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.goto(`/tasks?workspace=${workspaceId}`)
+    const card = page.getByTestId('task-list-card').filter({ hasText: listName })
+    const row = card.getByTestId('task-item-row').filter({ hasText: 'Nobody’s' })
+    await expect(row).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
+    await card.getByTestId('collapse-list-button').click()
+    await expect(row).toBeHidden()
+
+    // Unassigned, so "Assigned to me" hides it too
+    await page.goto(`/tasks?workspace=${workspaceId}&assigned=me&task=${itemId}`)
+    const sheet = page.getByTestId('task-sheet')
+    await sheet.getByRole('button', { name: `Show in ${listName}` }).click({ timeout: PAGE_LOAD_TIMEOUT })
+
+    await expect(row.getByTestId('task-item-open')).toBeFocused()
+    await expect(page.getByTestId('assigned-to-me-toggle')).toHaveAttribute('aria-pressed', 'false')
   })
 })

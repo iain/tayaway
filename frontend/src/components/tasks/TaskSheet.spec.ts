@@ -228,6 +228,79 @@ describe('TaskSheet', () => {
     expect(links).toEqual(['https://shop.example/oat'])
   })
 
+  it('asks for its task to be deleted, and claims no delete by anyone else', async () => {
+    const showInfo = vi.spyOn(useNotificationsStore(), 'showInfo')
+    const sheet = open()
+
+    const deleteButton = sheet
+      .findAll('button')
+      .find((button) => button.text() === 'Delete task')!
+    await deleteButton.trigger('click')
+    useObjectPoolStore().remove('taskItem', 'item-1')
+    await flushPromises()
+
+    expect(sheet.emitted('delete')).toEqual([
+      [expect.objectContaining({ id: 'item-1' })],
+    ])
+    expect(showInfo).not.toHaveBeenCalled()
+  })
+
+  it('takes you to the task in its list from the list name', async () => {
+    const sheet = open()
+
+    await sheet
+      .get(`button[aria-label="Show in ${taskList.name}"]`)
+      .trigger('click')
+
+    expect(sheet.emitted('showInList')).toHaveLength(1)
+  })
+
+  it('keeps what tells two links apart, and writes addresses as people do', () => {
+    const sheet = open({
+      description: [
+        'https://www.youtube.com/watch?v=abc',
+        'https://www.youtube.com/watch?v=xyz',
+        'https://de.wikipedia.org/wiki/Stra%C3%9Fe',
+        'https://bücher.de/x',
+      ].join(' '),
+    })
+
+    expect(sheet.findAll('a').map((a) => a.text())).toEqual([
+      'youtube.com/watch?v=abc',
+      'youtube.com/watch?v=xyz',
+      'de.wikipedia.org/wiki/Straße',
+      'bücher.de/x',
+    ])
+  })
+
+  it('offers no way to its list before the list has arrived', async () => {
+    const sheet = open()
+
+    useObjectPoolStore().remove('taskList', taskList.id)
+    await flushPromises()
+
+    expect(sheet.find('button[aria-label^="Show in"]').exists()).toBe(false)
+  })
+
+  it('names a link by where it goes, not the whole address again', () => {
+    const sheet = open({
+      description:
+        'Number is on https://www.example.com/plumbers/noord?ref=fridge and https://maps.example.org/',
+    })
+
+    const links = sheet.findAll('a')
+    expect(links.map((a) => a.text())).toEqual([
+      'example.com/plumbers/noord',
+      'maps.example.org',
+    ])
+    expect(links[0]!.attributes('href')).toBe(
+      'https://www.example.com/plumbers/noord?ref=fridge'
+    )
+    expect(links[0]!.attributes('title')).toBe(
+      'https://www.example.com/plumbers/noord?ref=fridge'
+    )
+  })
+
   it('shows a long title whole, on as many lines as it takes', () => {
     const sheet = open({
       content: 'Book the ferry to Texel for the long weekend',

@@ -13,6 +13,7 @@ import {
 } from '@/stores'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useAuthStore } from '@/stores/auth'
+import { useSyncStatusStore } from '@/stores/syncStatus'
 import { useUndoDelete } from '@/composables/useUndoDelete'
 import { useMediaQuery } from '@/composables/useMediaQuery'
 import { useMinuteTicker } from '@/composables/useMinuteTicker'
@@ -320,8 +321,11 @@ async function handleAddItem(): Promise<void> {
   isAddingItem.value = true
   try {
     const { queued } = await addItem(content)
-    if (queued) {
-      useNotificationsStore().showInfo('Item will be added when back online')
+    // Connected, a queued add goes out behind the others, so there's
+    // nothing to say; offline, or with sends failing, it waits
+    const waiting = useSyncStatusStore().waitingForNetwork
+    if (queued && waiting) {
+      useNotificationsStore().showInfo('Task will be added when back online')
     }
   } catch {
     // error shown via store
@@ -368,15 +372,6 @@ async function handleToggle(item: PoolTaskItem): Promise<void> {
       localCompletedIds.value.add(item.id)
     }
   }
-}
-
-function handleDeleteItem(item: PoolTaskItem): void {
-  void undoableDelete({
-    objectType: 'taskItem',
-    objectId: item.id,
-    message: 'Task deleted',
-    apiPath: `/task-lists/${props.taskList.id}/items/${item.id}`,
-  })
 }
 
 function isShown(item: PoolTaskItem | undefined): boolean {
@@ -457,8 +452,13 @@ defineExpose({
   toggleItem(item: PoolTaskItem): void {
     void handleToggle(item)
   },
-  deleteItem(item: PoolTaskItem): void {
-    handleDeleteItem(item)
+  // Opens what hides a task's row: the list, and History for one done
+  // long ago
+  reveal(item: PoolTaskItem): void {
+    setListCollapsed(props.taskList.id, false)
+    if (historyItems.value.some((i) => i.id === item.id)) {
+      historyOpen.value = true
+    }
   },
 })
 </script>

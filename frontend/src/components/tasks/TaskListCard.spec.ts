@@ -5,6 +5,11 @@ import TaskListCard from './TaskListCard.vue'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useTaskItemsStore } from '@/stores'
 import { useAuthStore } from '@/stores/auth'
+import { useNotificationsStore } from '@/stores/notifications'
+import { useSyncStatusStore } from '@/stores/syncStatus'
+import { useWebSocketStore } from '@/stores/websocket'
+import { useCommandQueueStore } from '@/stores/commandQueue'
+import { useTaskListPrefs } from '@/composables/useTaskListPrefs'
 import { makeTaskItem, makeTaskList, seedPool } from '@/test/factories'
 
 type Added = Awaited<
@@ -20,6 +25,92 @@ describe('TaskListCard', () => {
 
   afterEach(() => {
     wrapper?.unmount()
+  })
+
+  describe('an add that waits in the queue', () => {
+    async function addQueued(): Promise<ReturnType<typeof vi.spyOn>> {
+      const taskList = makeTaskList()
+      seedPool(useObjectPoolStore(), taskList)
+      vi.spyOn(useTaskItemsStore(), 'addItem').mockResolvedValue({
+        itemId: crypto.randomUUID(),
+        queued: true,
+      })
+      const showInfo = vi.spyOn(useNotificationsStore(), 'showInfo')
+      wrapper = mount(TaskListCard, { props: { taskList } })
+      const addInput = wrapper.get('input[placeholder="Add a task…"]')
+      await addInput.setValue('Milk')
+      await addInput.trigger('keyup.enter')
+      await flushPromises()
+      return showInfo
+    }
+
+    it('says nothing while online: it goes out behind the others', async () => {
+      useWebSocketStore().state = 'authenticated'
+
+      const showInfo = await addQueued()
+
+      expect(showInfo).not.toHaveBeenCalled()
+    })
+
+    it('says nothing right after reconnecting, while offline is still shown', async () => {
+      useWebSocketStore().state = 'authenticated'
+      useSyncStatusStore().connection = 'offline'
+
+      const showInfo = await addQueued()
+
+      expect(showInfo).not.toHaveBeenCalled()
+    })
+
+    it('says it will go when back online, when sending it failed', async () => {
+      useWebSocketStore().state = 'authenticated'
+      useCommandQueueStore().retryScheduled = true
+
+      const showInfo = await addQueued()
+
+      expect(showInfo).toHaveBeenCalledWith(
+        'Task will be added when back online'
+      )
+    })
+
+    it('says it will go when back online, when offline', async () => {
+      useWebSocketStore().state = 'disconnected'
+
+      const showInfo = await addQueued()
+
+      expect(showInfo).toHaveBeenCalledWith(
+        'Task will be added when back online'
+      )
+    })
+  })
+
+  describe('revealing a task', () => {
+    it('opens a collapsed list, and History for a task done long ago', async () => {
+      const taskList = makeTaskList()
+      const doneLongAgo = makeTaskItem({
+        taskListId: taskList.id,
+        content: 'Old milk',
+        completedAt: new Date(Date.now() - 2 * 3_600_000).toISOString(),
+      })
+      seedPool(useObjectPoolStore(), taskList, doneLongAgo)
+      useTaskListPrefs().setListCollapsed(taskList.id, true)
+      wrapper = mount(TaskListCard, {
+        props: { taskList },
+        attachTo: document.body,
+      })
+      expect(
+        wrapper.get('[data-testid="history-items-list"]').isVisible()
+      ).toBe(false)
+
+      ;(wrapper.vm as unknown as { reveal(item: unknown): void }).reveal(
+        doneLongAgo
+      )
+      await flushPromises()
+
+      expect(useTaskListPrefs().isListCollapsed(taskList.id)).toBe(false)
+      expect(
+        wrapper.get('[data-testid="history-items-list"]').isVisible()
+      ).toBe(true)
+    })
   })
 
   it('[SYNC-G-1013] puts the cursor back in the add field once an add settles, for the next item', async () => {

@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
+  ArrowTopRightOnSquareIcon,
   ChevronDownIcon,
   ChevronLeftIcon,
+  TrashIcon,
   UserIcon,
   XMarkIcon,
 } from '@heroicons/vue/20/solid'
@@ -18,7 +20,6 @@ import { useNotificationsStore } from '@/stores/notifications'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useSyncStatusStore } from '@/stores/syncStatus'
 import { useCommandQueueStore } from '@/stores/commandQueue'
-import { useUndoDelete } from '@/composables/useUndoDelete'
 import { useLocale } from '@/composables/useLocale'
 import { getMemberName } from '@/utils/member'
 import { TEXT_LIMITS } from '@/constants/limits'
@@ -42,6 +43,9 @@ const emit = defineEmits<{
   close: []
   // Ticked as on its row, so the list keeps track of what it ticked
   toggle: [item: PoolTaskItem]
+  showInList: []
+  // Deleted through its list, as with Backspace, so Undo can bring you back
+  delete: [item: PoolTaskItem]
 }>()
 
 const NOTE_SAVE_DELAY_MS = 800
@@ -52,7 +56,7 @@ const taskAlertsStore = useTaskAlertsStore()
 const authStore = useAuthStore()
 const notifications = useNotificationsStore()
 const syncStatus = useSyncStatusStore()
-const { undoableDelete } = useUndoDelete()
+const commandQueue = useCommandQueueStore()
 const { locale } = useLocale()
 
 const item = computed(() => pool.get('taskItem', props.itemId))
@@ -140,7 +144,7 @@ function deletedOnThisDevice(): boolean {
     `/task-lists/${listIdOnOpen}/items/${props.itemId}`,
     `/task-lists/${listIdOnOpen}`,
   ]
-  return useCommandQueueStore().pendingList.some(
+  return commandQueue.pendingList.some(
     (command) => command.method === 'DELETE' && paths.includes(command.path)
   )
 }
@@ -178,11 +182,38 @@ const status = computed(() => {
   }
 })
 
-// Links in a note open from here: a text box can't make them clickable
+// Links in a note open from here: a text box can't make them clickable.
+// The note shows the whole address, so a link is named by its site and
+// page, and by its query too where that's what tells two links apart.
 const noteLinks = computed(() => {
   const found = note.value.match(/https?:\/\/[^\s<>"]+/g) ?? []
-  return [...new Set(found.map(withoutTrailingPunctuation))]
+  const links = [...new Set(found.map(withoutTrailingPunctuation))]
+  const shortLabels = links.map((href) => linkLabel(href, false))
+  return links.map((href, index) => {
+    const short = shortLabels[index]!
+    const shared = shortLabels.filter((label) => label === short).length > 1
+    return { href, label: linkLabel(href, shared) }
+  })
 })
+
+// As typed, without the scheme or the www, and with %-escapes read back
+function linkLabel(href: string, withQuery: boolean): string {
+  const address = href.replace(/^https?:\/\//, '').replace(/^www\./, '')
+  if (withQuery) {
+    return readable(address)
+  } else {
+    const page = address.split(/[?#]/)[0]!.replace(/\/$/, '')
+    return readable(page)
+  }
+}
+
+function readable(text: string): string {
+  try {
+    return decodeURI(text)
+  } catch {
+    return text
+  }
+}
 
 // A sentence's full stop or closing bracket isn't part of the link it ends,
 // but a bracket the link opened is
@@ -423,12 +454,7 @@ function keepTabInside(event: KeyboardEvent): void {
 
 function remove(): void {
   deletingHere = true
-  void undoableDelete({
-    objectType: 'taskItem',
-    objectId: props.itemId,
-    message: 'Task deleted',
-    apiPath: `/task-lists/${listId()}/items/${props.itemId}`,
-  })
+  emit('delete', item.value!)
 }
 
 // Typing on a wide screen; on a phone, reading first, without the keyboard
@@ -484,12 +510,23 @@ onBeforeUnmount(() => {
       <IconButton label="Close" class="lg:hidden" @click="emit('close')">
         <ChevronLeftIcon class="size-6" aria-hidden="true" />
       </IconButton>
-      <span class="text-ink-muted min-w-0 flex-1 truncate text-sm">
+      <!-- Each part shortens with an ellipsis, so both stay in view -->
+      <span class="text-ink-muted flex min-w-0 flex-1 items-center text-sm">
         <template v-if="titleOutOfView">
-          <span class="text-ink font-medium">{{ item.content }}</span>
-          <span aria-hidden="true"> · </span>
+          <span class="text-ink min-w-0 truncate font-medium">{{
+            item.content
+          }}</span>
+          <span aria-hidden="true" class="shrink-0 px-1">·</span>
         </template>
-        {{ taskList?.name }}
+        <button
+          v-if="taskList"
+          type="button"
+          :aria-label="`Show in ${taskList.name}`"
+          class="hover:text-ink focus-visible:outline-focus min-w-0 cursor-pointer truncate rounded-sm underline-offset-2 hover:underline focus-visible:outline-2"
+          @click="emit('showInList')"
+        >
+          {{ taskList.name }}
+        </button>
       </span>
       <span
         data-testid="task-sheet-status"
@@ -518,7 +555,7 @@ onBeforeUnmount(() => {
               data-testid="task-sheet-done"
               :checked="!!item.completedAt"
               :aria-label="`Mark ${item.content} complete`"
-              class="size-6 cursor-pointer accent-rose-500"
+              class="focus-visible:outline-focus size-6 cursor-pointer accent-rose-500 focus-visible:outline-2 focus-visible:outline-offset-2"
               @change="toggleDone"
             />
           </label>
@@ -535,7 +572,10 @@ onBeforeUnmount(() => {
             data-testid="task-sheet-title"
             :maxlength="TEXT_LIMITS.shortText"
             class="text-ink hover:outline-line focus:outline-focus pointer-coarse:outline-line-faint -mx-1 block [field-sizing:content] w-full resize-none rounded px-1 py-0.5 text-lg font-semibold hover:outline-1 focus:outline-2 pointer-coarse:outline-1"
-            :class="{ 'text-ink-muted line-through': item.completedAt }"
+            :class="{
+              'text-ink-muted line-through focus:no-underline':
+                item.completedAt,
+            }"
             @input="titleEdited = true"
             @keydown.enter.prevent="saveTitle"
             @blur="saveTitle"
@@ -589,14 +629,18 @@ onBeforeUnmount(() => {
           @blur="saveNote"
         />
         <ul v-if="noteLinks.length > 0" class="mt-2 space-y-1">
-          <li v-for="link in noteLinks" :key="link">
+          <li v-for="link in noteLinks" :key="link.href" class="flex">
             <a
-              :href="link"
+              :href="link.href"
+              :title="link.href"
               target="_blank"
               rel="noopener noreferrer"
-              class="block truncate text-sm text-cyan-700 underline underline-offset-2 hover:text-cyan-800 dark:text-cyan-400 dark:hover:text-cyan-300"
-              >{{ link }}</a
-            >
+              class="focus-visible:outline-focus inline-flex min-w-0 items-center gap-1 rounded-sm text-sm text-cyan-700 underline underline-offset-2 hover:text-cyan-800 focus-visible:outline-2 focus-visible:outline-offset-2 dark:text-cyan-400 dark:hover:text-cyan-300"
+              ><span class="truncate">{{ link.label }}</span
+              ><ArrowTopRightOnSquareIcon
+                class="size-3.5 shrink-0"
+                aria-hidden="true"
+            /></a>
           </li>
         </ul>
       </div>
@@ -616,13 +660,16 @@ onBeforeUnmount(() => {
       <ul class="text-ink-muted space-y-0.5 text-sm">
         <li v-for="line in meta" :key="line">{{ line }}</li>
       </ul>
-      <!-- A 44px tap area that doesn't push the footer apart -->
-      <TextButton
-        variant="danger"
-        class="-my-3 inline-flex min-h-11 items-center"
-        @click="remove"
-        >Delete task</TextButton
-      >
+      <!-- Apart from what's said about the task, with a 44px tap area -->
+      <div class="pt-2">
+        <TextButton
+          variant="danger"
+          class="-my-3 inline-flex min-h-11 items-center gap-1.5"
+          @click="remove"
+          ><TrashIcon class="size-4" aria-hidden="true" />Delete
+          task</TextButton
+        >
+      </div>
       <p class="text-ink-muted text-sm max-lg:hidden">
         <kbd class="font-sans">j</kbd> / <kbd class="font-sans">k</kbd> next or
         previous task · <kbd class="font-sans">Esc</kbd> close

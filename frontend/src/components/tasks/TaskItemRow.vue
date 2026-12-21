@@ -4,7 +4,7 @@ import {
   ArrowPathIcon,
   BellIcon,
   CalendarIcon,
-  Bars3BottomLeftIcon,
+  DocumentTextIcon,
   UserIcon,
 } from '@heroicons/vue/16/solid'
 import { repeatSummary } from './taskRepeat'
@@ -156,7 +156,7 @@ const alertOffset = computed(
           type="checkbox"
           :checked="!!item.completedAt"
           :aria-label="`Mark ${item.content} complete`"
-          class="size-6 cursor-pointer accent-rose-500"
+          class="focus-visible:outline-focus size-6 cursor-pointer accent-rose-500 focus-visible:outline-2 focus-visible:outline-offset-2"
           @change="emit('toggle', item)"
         />
       </label>
@@ -237,7 +237,7 @@ const alertOffset = computed(
           title="Has a note"
           class="text-ink-muted shrink-0"
         >
-          <Bars3BottomLeftIcon class="size-3.5" aria-hidden="true" />
+          <DocumentTextIcon class="size-3.5" aria-hidden="true" />
           <span class="sr-only">, has a note</span>
         </span>
       </span>
