@@ -1,4 +1,4 @@
-import { ref } from 'vue'
+import { ref, toRaw } from 'vue'
 import { defineStore } from 'pinia'
 import {
   rawApi,
@@ -464,12 +464,21 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       body?: unknown
       optimistic?: OptimisticRef | OptimisticRef[]
       mutationId?: number
+      workspaceId?: string | null
+      contested?: boolean
     },
     error: unknown
   ): Promise<void> {
     const refs = optimisticRefs(command.optimistic)
     const target = refs.find((r) => r.kind !== 'destroy') as
       { objectType: string; objectId: string } | undefined
+    // Only a single, certain update can be retried as the change it was;
+    // anything else goes again as the request it was
+    let update: Extract<OptimisticRef, { kind: 'update' }> | undefined
+    const only = refs[0]
+    if (refs.length === 1 && only?.kind === 'update' && !command.contested) {
+      update = only
+    }
     const rejection: Rejection = {
       id: command.id,
       label: describeTarget(refs),
@@ -480,7 +489,11 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       objectType: target?.objectType,
       objectId: target?.objectId,
       mutationId: command.mutationId,
+      workspaceId: command.workspaceId,
+      contested: command.contested,
       rejectedAt: Date.now(),
+      changes: update?.overlay?.changes,
+      base: update?.base,
     }
     // A crash between storing a rejection and removing its command makes
     // the next start reject it again; the store keeps one per id too
@@ -502,6 +515,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   async function acknowledgeRejection(id: string): Promise<void> {
     rejections.value = rejections.value.filter((r) => r.id !== id)
     await removeRejection(id)
+    tabs.post({ type: 'changed' })
   }
 
   // Sends the rejected request again, as a new mutation after every
@@ -509,9 +523,21 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   async function retryRejection(id: string): Promise<void> {
     const rejection = rejections.value.find((r) => r.id === id)
     if (!rejection) return
-    await acknowledgeRejection(id)
     try {
-      await enqueue(rejection.method, rejection.path, rejection.body)
+      // Unwrapped: the stored rejection is reactive, which IndexedDB can't
+      // store. Put away once the new command is stored, not before: a
+      // retry this device can't store keeps it.
+      await enqueue(
+        rejection.method,
+        rejection.path,
+        toRaw(rejection.body),
+        undefined,
+        {
+          contested: rejection.contested,
+          workspaceId: rejection.workspaceId,
+          onStored: () => void acknowledgeRejection(id),
+        }
+      )
     } catch (e) {
       if (!(e instanceof CommandQueuedError)) throw e
     }
@@ -948,10 +974,18 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     body?: unknown,
     optimistic?: OptimisticRef | OptimisticRef[],
     // onStored runs as soon as the command is stored, before it is sent:
-    // where the caller shows the change (SYNC-G-101)
-    queueOptions: { contested?: boolean; onStored?: () => void } = {}
+    // where the caller shows the change (SYNC-G-101). workspaceId: the
+    // one the change was made in, for a retry made from another.
+    queueOptions: {
+      contested?: boolean
+      onStored?: () => void
+      workspaceId?: string | null
+    } = {}
   ): Promise<ApiResponse<T>> {
-    const workspaceId = activeScopeId()
+    let workspaceId = activeScopeId()
+    if (queueOptions.workspaceId !== undefined) {
+      workspaceId = queueOptions.workspaceId
+    }
     // The rollback linkage is written atomically with the row — a linkage
     // registered after the fact leaves a window where a raced replay can
     // permanently fail with nothing to roll back.
@@ -1058,7 +1092,15 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       attempts.delete(commandId)
       setState(commandId, 'rejected')
       await recordRejection(
-        { id: commandId, method, path, body, optimistic },
+        {
+          id: commandId,
+          method,
+          path,
+          body,
+          optimistic,
+          workspaceId,
+          contested: queueOptions.contested,
+        },
         e
       )
       clearPendingDestroysFor(optimistic)

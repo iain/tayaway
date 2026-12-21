@@ -7,6 +7,10 @@ import AppVersionSection from '@/components/sync/AppVersionSection.vue'
 import { useSyncStatusStore } from '@/stores/syncStatus'
 import { useCommandQueueStore } from '@/stores/commandQueue'
 import {
+  useRetryRejection,
+  isSuperseded,
+} from '@/composables/useRetryRejection'
+import {
   connectionLabel,
   describeChange,
   changeState,
@@ -23,6 +27,7 @@ const emit = defineEmits<{ close: [] }>()
 
 const status = useSyncStatusStore()
 const queue = useCommandQueueStore()
+const { retry } = useRetryRejection()
 
 // For a bug report (SYNC-G-1105): no change content, only sync state
 const COPY_LABELS = {
@@ -114,11 +119,13 @@ async function copyDiagnostics(): Promise<void> {
               {{ rejection.reason }}
             </p>
             <div class="mt-1 flex gap-2">
+              <!-- Not once changed since: it would undo that change -->
               <AppButton
+                v-if="!isSuperseded(rejection)"
                 data-testid="retry-rejection"
                 size="sm"
                 variant="secondary"
-                @click="queue.retryRejection(rejection.id)"
+                @click="retry(rejection)"
               >
                 Try again
               </AppButton>

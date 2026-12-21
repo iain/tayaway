@@ -25,7 +25,12 @@ export interface CommandEnqueuer {
     optimistic?: OptimisticRef | OptimisticRef[],
     // contested: the change can be refused for someone else's change to
     // another object, so it shows as not certain until confirmed (SYNC-G-508)
-    queueOptions?: { onStored?: () => void; contested?: boolean }
+    // workspaceId: the one the change was made in, for a retry
+    queueOptions?: {
+      onStored?: () => void
+      contested?: boolean
+      workspaceId?: string | null
+    }
   ): Promise<ApiResponse<T>>
 }
 
@@ -40,7 +45,11 @@ function withOptimistic(
     enqueue: (method, path, body, _optimistic, queueOptions) =>
       queue.enqueue(method, path, body, optimistic, {
         contested: queueOptions?.contested,
-        onStored,
+        workspaceId: queueOptions?.workspaceId,
+        onStored: () => {
+          onStored()
+          queueOptions?.onStored?.()
+        },
       }),
   }
 }

@@ -12,7 +12,8 @@ import { useSyncStatusStore } from '@/stores/syncStatus'
 import { useNotificationsStore } from '@/stores/notifications'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useWebSocketStore } from '@/stores/websocket'
-import { useCommandQueueStore } from '@/stores/commandQueue'
+import { useCommandQueueStore, CommandQueuedError } from '@/stores/commandQueue'
+import type { Rejection } from '@/api/commandDb'
 import { ref } from 'vue'
 import {
   makeMember,
@@ -1077,15 +1078,203 @@ describe('TaskSheet', () => {
 
       expect(status(sheet)).toBe('Saved here, will sync when online')
     })
+  })
 
-    it('says a change could not be saved', async () => {
-      const state = syncState({ pending: false, failed: false })
+  describe('a change the server turned down', () => {
+    const path = `/task-lists/${taskList.id}/items/item-1`
+
+    function rejected(overrides: Partial<Rejection> = {}): Rejection {
+      return {
+        id: 'rejection-1',
+        label: null,
+        reason: 'Not a member',
+        method: 'PUT',
+        path,
+        body: { assignee_user_id: 'u-2' },
+        objectType: 'taskItem',
+        objectId: 'item-1',
+        rejectedAt: Date.now(),
+        changes: { assigneeUserId: 'u-2' },
+        base: { assigneeUserId: null },
+        ...overrides,
+      }
+    }
+
+    function failure(sheet: VueWrapper) {
+      return sheet.find('[data-testid="task-sheet-failure"]')
+    }
+
+    function status(sheet: VueWrapper) {
+      return sheet.find('[data-testid="task-sheet-status"]').text()
+    }
+
+    it('says so in the header too, until that part is changed since', async () => {
       const sheet = open()
+      useCommandQueueStore().rejections = [rejected()]
+      await flushPromises()
+      expect(status(sheet)).toBe('Couldn’t save')
 
-      state.value = { ...state.value, failed: true }
+      useObjectPoolStore().addPending('taskItem', 'item-1', {
+        assigneeUserId: 'u-3',
+      })
       await flushPromises()
 
-      expect(status(sheet)).toBe('Couldn’t save')
+      expect(status(sheet)).not.toBe('Couldn’t save')
+    })
+
+    it('says the retry is saving', async () => {
+      const queue = useCommandQueueStore()
+      vi.spyOn(queue, 'acknowledgeRejection').mockImplementation(async (id) => {
+        queue.rejections = queue.rejections.filter((r) => r.id !== id)
+      })
+      vi.spyOn(queue, 'enqueue').mockImplementation(
+        async (_m, _p, _b, _o, options) => {
+          options?.onStored?.()
+          throw new CommandQueuedError()
+        }
+      )
+      vi.spyOn(useSyncStatusStore(), 'objectState').mockReturnValue({
+        pending: true,
+        failed: false,
+        contested: false,
+        changedByOthers: false,
+        changedBy: null,
+      })
+      useSyncStatusStore().connection = 'connected'
+      const sheet = open()
+      queue.rejections = [rejected()]
+      await flushPromises()
+
+      await failure(sheet).get('button[data-action="retry"]').trigger('click')
+      await flushPromises()
+
+      expect(status(sheet)).toBe('Saving…')
+    })
+
+    it('keeps the keyboard in the sheet once the banner goes', async () => {
+      const queue = useCommandQueueStore()
+      vi.spyOn(queue, 'acknowledgeRejection').mockImplementation(async (id) => {
+        queue.rejections = queue.rejections.filter((r) => r.id !== id)
+      })
+      const sheet = open()
+      queue.rejections = [rejected()]
+      await flushPromises()
+      const dismiss = failure(sheet).get('button[data-action="dismiss"]')
+      ;(dismiss.element as HTMLElement).focus()
+
+      await dismiss.trigger('click')
+      await flushPromises()
+
+      expect(failure(sheet).exists()).toBe(false)
+      expect(sheet.element.contains(document.activeElement)).toBe(true)
+    })
+
+    it('says which part failed and why', async () => {
+      const sheet = open()
+
+      useCommandQueueStore().rejections = [rejected()]
+      await flushPromises()
+
+      expect(failure(sheet).text()).toContain(
+        'Your assignee wasn’t saved: Not a member'
+      )
+    })
+
+    it('names the part from the request, for a rejection from before changes were kept', async () => {
+      const sheet = open()
+
+      useCommandQueueStore().rejections = [
+        rejected({
+          body: { recurrence_rules: null },
+          changes: undefined,
+          base: undefined,
+        }),
+      ]
+      await flushPromises()
+
+      expect(failure(sheet).text()).toContain('Your repeat wasn’t saved')
+      // Sent as it was, it would show nowhere until it's back: dismiss only
+      expect(failure(sheet).text()).not.toContain('Retry')
+    })
+
+    it('names a reminder of this task', async () => {
+      const sheet = open()
+
+      useCommandQueueStore().rejections = [
+        rejected({
+          path: `${path}/alert`,
+          body: { id: 'alert-1', trigger: {} },
+          objectType: 'taskAlert',
+          objectId: 'alert-1',
+          changes: undefined,
+          base: undefined,
+        }),
+      ]
+      await flushPromises()
+
+      expect(failure(sheet).text()).toContain('Your reminder wasn’t saved')
+    })
+
+    it('sends it again on Retry, showing it meanwhile', async () => {
+      const queue = useCommandQueueStore()
+      vi.spyOn(queue, 'acknowledgeRejection').mockResolvedValue()
+      const enqueue = vi
+        .spyOn(queue, 'enqueue')
+        .mockRejectedValue(new CommandQueuedError())
+      const sheet = open()
+      queue.rejections = [rejected()]
+      await flushPromises()
+
+      await failure(sheet).get('button[data-action="retry"]').trigger('click')
+      await flushPromises()
+      expect(enqueue).toHaveBeenCalledWith(
+        'PUT',
+        path,
+        { assignee_user_id: 'u-2' },
+        expect.objectContaining({ objectId: 'item-1' }),
+        expect.anything()
+      )
+      expect(
+        useObjectPoolStore().get('taskItem', 'item-1')?.assigneeUserId
+      ).toBe('u-2')
+    })
+
+    it('puts it away on Dismiss', async () => {
+      const queue = useCommandQueueStore()
+      const acknowledge = vi
+        .spyOn(queue, 'acknowledgeRejection')
+        .mockResolvedValue()
+      const sheet = open()
+      queue.rejections = [rejected()]
+      await flushPromises()
+
+      await failure(sheet).get('button[data-action="dismiss"]').trigger('click')
+
+      expect(acknowledge).toHaveBeenCalledWith('rejection-1')
+    })
+
+    it('goes once the part has been changed since', async () => {
+      const sheet = open()
+      useCommandQueueStore().rejections = [rejected()]
+      await flushPromises()
+
+      useObjectPoolStore().addPending('taskItem', 'item-1', {
+        assigneeUserId: 'u-3',
+      })
+      await flushPromises()
+
+      expect(failure(sheet).exists()).toBe(false)
+    })
+
+    it('leaves out another task’s', async () => {
+      const sheet = open()
+
+      useCommandQueueStore().rejections = [
+        rejected({ objectId: 'item-2', path: `${path}2` }),
+      ]
+      await flushPromises()
+
+      expect(failure(sheet).exists()).toBe(false)
     })
   })
 })

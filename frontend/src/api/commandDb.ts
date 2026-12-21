@@ -97,7 +97,16 @@ export interface Rejection {
   objectId?: string
   // The rejected command's number, if it was sent (SYNC-G-1104)
   mutationId?: number
+  // Where it was made, and whether it was shown as not certain, so a
+  // retry goes the same way
+  workspaceId?: string | null
+  contested?: boolean
   rejectedAt: number
+  // For an update: the fields it changed, as the pool names them, and
+  // what they were before, so it can be retried as the same change, and
+  // told apart from one made since. Absent on older rejections.
+  changes?: Record<string, unknown>
+  base?: Record<string, unknown>
 }
 
 // The client's identity and its last mutation number. One record, cleared

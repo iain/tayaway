@@ -22,6 +22,12 @@ const queue = reactive({
 
 vi.mock('@/stores/syncStatus', () => ({ useSyncStatusStore: () => status }))
 vi.mock('@/stores/commandQueue', () => ({ useCommandQueueStore: () => queue }))
+const retry = vi.fn()
+const superseded = vi.fn(() => false)
+vi.mock('@/composables/useRetryRejection', () => ({
+  useRetryRejection: () => ({ retry }),
+  isSuperseded: () => superseded(),
+}))
 
 import SyncStatusPanel from './SyncStatusPanel.vue'
 
@@ -34,6 +40,7 @@ function render() {
 
 describe('SyncStatusPanel', () => {
   beforeEach(() => {
+    superseded.mockReset().mockReturnValue(false)
     status.connection = 'connected'
     status.possiblyOutOfDate = false
     status.everythingSaved = true
@@ -128,9 +135,30 @@ describe('SyncStatusPanel', () => {
     expect(wrapper.text()).toContain("New expense couldn't be saved")
     expect(wrapper.text()).toContain('Amount is too large')
     await wrapper.get('[data-testid="retry-rejection"]').trigger('click')
-    expect(queue.retryRejection).toHaveBeenCalledWith('r')
+    expect(retry).toHaveBeenCalledWith(expect.objectContaining({ id: 'r' }))
     await wrapper.get('[data-testid="dismiss-rejection"]').trigger('click')
     expect(queue.acknowledgeRejection).toHaveBeenCalledWith('r')
+  })
+
+  it('offers no retry of a failed change made old by a later one', () => {
+    superseded.mockReturnValue(true)
+    queue.rejections = [
+      {
+        id: 'r',
+        label: 'task item',
+        reason: 'No',
+        method: 'PUT',
+        path: '/x',
+        rejectedAt: 1,
+      },
+    ]
+
+    const wrapper = render()
+
+    expect(wrapper.find('[data-testid="retry-rejection"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="dismiss-rejection"]').exists()).toBe(
+      true
+    )
   })
 
   it('[SYNC-G-1002] offers to retry the connection when it is down', async () => {

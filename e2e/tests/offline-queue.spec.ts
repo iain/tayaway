@@ -133,4 +133,42 @@ test.describe('Offline command queue', () => {
 
     await page.unroute('**/api/task-lists')
   })
+
+  test('[SYNC-G-601] a refused change goes again from the sync panel', async ({ page, playwright }) => {
+    apiContext = await newApiContext(playwright)
+    const { token } = await getTestSession(
+      apiContext,
+      'offline-queue-try-again@example.com',
+      'Queue Try Again User'
+    )
+    await setupAuthenticatedPage(page, token)
+
+    await queueTaskListCreate(page, 'Second Chance List')
+    await page.route('**/api/task-lists', (route) => {
+      if (route.request().method() === 'GET') {
+        return route.fallback()
+      } else {
+        return route.fulfill({
+          status: 422,
+          contentType: 'application/json',
+          body: JSON.stringify({ error: 'Validation failed' }),
+        })
+      }
+    })
+    await page.unroute('**/api/**')
+    const pill = page.getByTestId('pending-changes-pill')
+    await expect(pill).toHaveText(/1 change couldn't be saved/, { timeout: 20_000 })
+
+    await page.unroute('**/api/task-lists')
+    await pill.click()
+    await page.getByTestId('sync-status-panel').getByTestId('retry-rejection').click()
+
+    await expect(pill).toBeHidden()
+    const workspaceId = await getWorkspaceId(apiContext)
+    const response = await apiContext.get(
+      `${API_BASE}/api/task-lists?workspace_id=${workspaceId}`
+    )
+    const lists = getObjectsByType((await response.json()).objects, 'taskList')
+    expect(lists.map((l) => l.name)).toContain('Second Chance List')
+  })
 })
