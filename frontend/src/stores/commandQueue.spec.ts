@@ -3422,6 +3422,36 @@ describe('commandQueue store — rejections', () => {
     expect(mockedApi.put).toHaveBeenCalledOnce()
   })
 
+  it('keeps what a rejected update changed and what it changed from, to retry it', async () => {
+    vi.mocked(getPendingCommands).mockResolvedValueOnce([
+      {
+        id: 'cmd-u',
+        method: 'PUT' as const,
+        path: '/api/task-lists/l-1/items/t-1',
+        body: { assignee_user_id: 'u-2' },
+        createdAt: 1,
+        protocolVersion: 3,
+        optimistic: {
+          kind: 'update' as const,
+          objectType: 'taskItem' as const,
+          objectId: 't-1',
+          pendingId: 'p-1',
+          base: { assigneeUserId: null },
+          overlay: { changes: { assigneeUserId: 'u-2' } },
+        },
+      },
+    ])
+    mockedApi.put.mockRejectedValueOnce({ status: 403, message: 'No' })
+    const store = useCommandQueueStore()
+
+    await store.processQueue()
+
+    expect(store.rejections[0]).toMatchObject({
+      changes: { assigneeUserId: 'u-2' },
+      base: { assigneeUserId: null },
+    })
+  })
+
   it('[SYNC-G-1003] names a rejected delete by what it removed', async () => {
     vi.mocked(getPendingCommands).mockResolvedValueOnce([
       {

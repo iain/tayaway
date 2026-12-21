@@ -1,4 +1,4 @@
-import { ref } from 'vue'
+import { ref, toRaw } from 'vue'
 import { defineStore } from 'pinia'
 import {
   rawApi,
@@ -470,6 +470,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     const refs = optimisticRefs(command.optimistic)
     const target = refs.find((r) => r.kind !== 'destroy') as
       { objectType: string; objectId: string } | undefined
+    const update = refs.find((r) => r.kind === 'update')
     const rejection: Rejection = {
       id: command.id,
       label: describeTarget(refs),
@@ -481,6 +482,8 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       objectId: target?.objectId,
       mutationId: command.mutationId,
       rejectedAt: Date.now(),
+      changes: update?.overlay?.changes,
+      base: update?.base,
     }
     // A crash between storing a rejection and removing its command makes
     // the next start reject it again; the store keeps one per id too
@@ -511,7 +514,8 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     if (!rejection) return
     await acknowledgeRejection(id)
     try {
-      await enqueue(rejection.method, rejection.path, rejection.body)
+      // Unwrapped: the stored rejection is reactive, which IndexedDB can't store
+      await enqueue(rejection.method, rejection.path, toRaw(rejection.body))
     } catch (e) {
       if (!(e instanceof CommandQueuedError)) throw e
     }

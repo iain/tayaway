@@ -281,4 +281,45 @@ test.describe('Task notes and the task sheet', () => {
     await expect(row.getByTestId('task-item-open')).toBeFocused()
     await expect(page.getByTestId('assigned-to-me-toggle')).toHaveAttribute('aria-pressed', 'false')
   })
+
+  test('a note the server turned down says why, and Retry saves it', async ({ page }) => {
+    const listName = `Refused ${crypto.randomUUID()}`
+    const listId = await createTaskList(apiContext, workspaceId, listName)
+    const itemId = await addTaskItem(apiContext, listId, 'Milk')
+
+    await setupAuthenticatedPage(page, sessionToken)
+    await page.goto(`/tasks?workspace=${workspaceId}&task=${itemId}`)
+    const sheet = page.getByTestId('task-sheet')
+    const note = sheet.getByLabel('Note', { exact: true })
+    await expect(note).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
+
+    await page.route(`**/api/task-lists/${listId}/items/${itemId}`, (route) =>
+      route.request().method() === 'PUT'
+        ? route.fulfill({
+            status: 422,
+            contentType: 'application/json',
+            body: JSON.stringify({ error: 'Note says no' }),
+          })
+        : route.fallback()
+    )
+    await note.fill('The oat one')
+    await sheet.getByLabel('Title').focus()
+
+    const failure = sheet.getByTestId('task-sheet-failure')
+    await expect(failure).toContainText('Your note wasn’t saved: Note says no')
+
+    await page.unroute(`**/api/task-lists/${listId}/items/${itemId}`)
+    const saved = page.waitForResponse(
+      (response) =>
+        response.url().endsWith(`/items/${itemId}`) && response.request().method() === 'PUT'
+    )
+    await failure.getByRole('button', { name: 'Retry' }).click()
+    expect((await saved).status()).toBe(200)
+    await expect(failure).toBeHidden()
+
+    await page.reload()
+    await expect(sheet.getByLabel('Note', { exact: true })).toHaveValue('The oat one', {
+      timeout: PAGE_LOAD_TIMEOUT,
+    })
+  })
 })

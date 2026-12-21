@@ -25,6 +25,10 @@ import { getMemberName } from '@/utils/member'
 import { TEXT_LIMITS } from '@/constants/limits'
 import { sameRule } from './taskRepeat'
 import { taskItemMeta } from './taskItemMeta'
+import {
+  useRetryRejection,
+  isSuperseded,
+} from '@/composables/useRetryRejection'
 import type { PoolTaskItem } from '@/types/pool'
 
 // Where the sheet starts: on its title, or on the sheet itself, for paging
@@ -179,6 +183,48 @@ const status = computed(() => {
     return 'Saving…'
   } else {
     return 'Saved'
+  }
+})
+
+// A change of this task the server turned down: which part and why, so it
+// can be sent again or put away. Not once that part has been changed since.
+// Named by the request's fields, which every rejection keeps.
+const PART_NAMES: Record<string, string> = {
+  content: 'title',
+  description: 'note',
+  due: 'date',
+  show_without_time: 'date',
+  recurrence_rules: 'repeat',
+  repeat_from: 'repeat',
+  assignee_user_id: 'assignee',
+  completed: 'tick',
+}
+const { retry } = useRetryRejection()
+const failure = computed(() => {
+  const reminderPath = `/items/${props.itemId}/alert`
+  const ours = commandQueue.rejections.filter((rejection) => {
+    const ofTask =
+      rejection.objectType === 'taskItem' && rejection.objectId === props.itemId
+    const ofReminder = rejection.path.endsWith(reminderPath)
+    return (ofTask || ofReminder) && !isSuperseded(rejection)
+  })
+  const latest = ours[ours.length - 1]
+  if (latest) {
+    let part: string | undefined
+    if (latest.path.endsWith(reminderPath)) {
+      part = 'reminder'
+    } else {
+      const fields = Object.keys((latest.body ?? {}) as object)
+      part = fields.map((field) => PART_NAMES[field]).find(Boolean)
+    }
+    return {
+      rejection: latest,
+      text: `Your ${part ?? 'change'} wasn’t saved: ${latest.reason}`,
+      // Only a change that comes back here if it fails again
+      retryable: latest.changes !== undefined,
+    }
+  } else {
+    return null
   }
 })
 
@@ -545,6 +591,31 @@ onBeforeUnmount(() => {
     </header>
 
     <div class="flex-1 space-y-6 px-4 py-5">
+      <div
+        v-if="failure"
+        role="alert"
+        data-testid="task-sheet-failure"
+        class="bg-state-danger-fill text-state-danger-ink flex items-start gap-3 rounded-md px-3 py-2 text-sm"
+      >
+        <p class="min-w-0 flex-1 text-pretty">{{ failure.text }}</p>
+        <button
+          v-if="failure.retryable"
+          type="button"
+          data-action="retry"
+          class="focus-visible:outline-focus -my-3 min-h-11 shrink-0 cursor-pointer font-semibold underline underline-offset-2 focus-visible:outline-2"
+          @click="retry(failure.rejection)"
+        >
+          Retry
+        </button>
+        <button
+          type="button"
+          data-action="dismiss"
+          class="focus-visible:outline-focus -my-3 min-h-11 shrink-0 cursor-pointer underline underline-offset-2 focus-visible:outline-2"
+          @click="commandQueue.acknowledgeRejection(failure.rejection.id)"
+        >
+          Dismiss
+        </button>
+      </div>
       <!-- The checkbox sits by the title's first line, its tap area a full
            44px around it -->
       <div ref="titleRow" class="flex items-start gap-3">
