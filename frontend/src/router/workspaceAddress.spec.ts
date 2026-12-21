@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { nextTick, reactive } from 'vue'
+import { nextTick, reactive, watch } from 'vue'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 import { flushPromises } from '@vue/test-utils'
 import {
@@ -65,6 +65,7 @@ describe('workspace pages in the address', () => {
     const router = makeRouter(workspaces)
 
     await router.push('/workspaces/ws-stranger/members?x=1')
+    await settle()
 
     expect(router.currentRoute.value.fullPath).toBe(
       '/workspaces/ws-a/members?x=1'
@@ -76,6 +77,7 @@ describe('workspace pages in the address', () => {
     const router = makeRouter(workspaces)
     await router.push('/tasks')
     await router.push('/workspaces/ws-stranger/members')
+    await settle()
 
     router.back()
     await settle()
@@ -127,32 +129,71 @@ describe('workspace pages in the address', () => {
     expect(router.currentRoute.value.fullPath).toBe('/workspaces/ws-a/members')
   })
 
-  it('still moves the address along after a navigation that failed', async () => {
+  it("doesn't trap Back on a workspace that's no longer yours", async () => {
     const workspaces = fakeWorkspaces('ws-a')
     const router = makeRouter(workspaces)
+    await router.push('/tasks')
     await router.push('/workspaces/ws-a/members')
-    vi.mocked(workspaces.openFromLink).mockRejectedValueOnce(new Error('down'))
-    await router.push('/workspaces/ws-b/members').catch(() => {})
-
     workspaces.currentWorkspaceId = 'ws-b'
     await settle()
+    workspaces.yours = ['ws-b']
 
-    expect(router.currentRoute.value.fullPath).toBe('/workspaces/ws-b/members')
+    router.back()
+    await settle()
+    router.back()
+    await settle()
+
+    expect(router.currentRoute.value.fullPath).toBe('/tasks')
   })
 
-  it('catches the address up when a navigation throws after switching', async () => {
+  it('switches only once the page is reached', async () => {
+    const workspaces = fakeWorkspaces('ws-a')
+    const router = makeRouter(workspaces)
+    await router.push('/tasks')
+    const inPageOnSwitch: string[] = []
+    watch(
+      () => workspaces.currentWorkspaceId,
+      () => inPageOnSwitch.push(router.currentRoute.value.path)
+    )
+
+    await router.push('/workspaces/ws-b/members')
+    await settle()
+
+    expect(inPageOnSwitch).toEqual(['/workspaces/ws-b/members'])
+  })
+
+  it("doesn't switch for a page that was never reached", async () => {
+    const workspaces = fakeWorkspaces('ws-a')
+    const router = makeRouter(workspaces)
+    router.beforeResolve((to) => to.path !== '/workspaces/ws-b/members')
+
+    await router.push('/workspaces/ws-b/members')
+    await settle()
+
+    expect(workspaces.currentWorkspaceId).toBe('ws-a')
+  })
+
+  it('remembers the workspace of a link before start-up, ahead of its page', async () => {
+    const workspaces = fakeWorkspaces(null)
+    workspaces.openFromLink = vi.fn().mockResolvedValue(undefined)
+    const router = makeRouter(workspaces)
+    router.beforeResolve(() => false)
+
+    await router.push('/workspaces/ws-b/members')
+
+    expect(workspaces.openFromLink).toHaveBeenCalledWith('ws-b')
+  })
+
+  it('opens the workspace in ?workspace= and drops it from the address', async () => {
     const workspaces = fakeWorkspaces('ws-a')
     const router = makeRouter(workspaces)
     await router.push('/workspaces/ws-a/members')
-    vi.mocked(workspaces.openFromLink).mockImplementationOnce(async (id) => {
-      workspaces.currentWorkspaceId = id
-      throw new Error('page failed to load')
-    })
 
-    await router.push('/workspaces/ws-b/members').catch(() => {})
+    await router.push('/tasks?workspace=ws-b&x=1#top')
     await settle()
 
-    expect(router.currentRoute.value.fullPath).toBe('/workspaces/ws-b/members')
+    expect(workspaces.currentWorkspaceId).toBe('ws-b')
+    expect(router.currentRoute.value.fullPath).toBe('/tasks?x=1#top')
   })
 
   it('gives way to another navigation started as you switch', async () => {

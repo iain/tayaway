@@ -90,12 +90,17 @@ vi.mock('@/stores/websocket', () => ({
   })),
 }))
 
+const selection = vi.hoisted(() => ({
+  current: 'ws-1' as string | null,
+  linked: null as string | null,
+  toRestore: 'ws-1' as string | null,
+}))
 vi.mock('@/stores/workspace', () => ({
   useWorkspaceStore: vi.fn(() => ({
-    currentWorkspaceId: 'ws-1',
+    currentWorkspaceId: selection.current,
+    linkedWorkspaceId: selection.linked,
+    workspaceToRestore: () => selection.toRestore,
   })),
-  WORKSPACE_ID_STORAGE_KEY: 'current_workspace_id',
-  LINKED_WORKSPACE_ID_STORAGE_KEY: 'linked_workspace_id',
 }))
 
 vi.mock('@/stores/auth', () => ({
@@ -741,10 +746,12 @@ describe('poolPersistence — progressive cache loading', () => {
       .mockResolvedValue(new Map())
     vi.mocked(poolDb.clearAll).mockReset().mockResolvedValue(undefined)
 
+    clearPoolScope.mockClear()
     vi.mocked(useObjectPoolStore).mockReturnValue({
       pendingUpdates: new Map(),
       importObjects: vi.fn(),
       restorePendingUpdates: vi.fn(),
+      clearScope: clearPoolScope,
     } as unknown as ReturnType<typeof useObjectPoolStore>)
 
     vi.mocked(useWebSocketStore).mockReturnValue({
@@ -765,22 +772,39 @@ describe('poolPersistence — progressive cache loading', () => {
     vi.useRealTimers()
   })
 
-  it('also loads the workspace of a link opened before start-up', async () => {
-    localStorage.setItem('linked_workspace_id', 'ws-2')
-    onTestFinished(() => localStorage.removeItem('linked_workspace_id'))
+  const clearPoolScope = vi.fn()
+
+  function selecting(chosen: Partial<typeof selection>): void {
+    const before = { ...selection }
+    onTestFinished(() => void Object.assign(selection, before))
+    Object.assign(selection, chosen)
+  }
+
+  it('loads only the workspace of a link opened before start-up', async () => {
+    selecting({ current: null, linked: 'ws-2', toRestore: 'ws-2' })
 
     const loadPromise = poolPersistence.loadFromCache()
     await vi.runAllTimersAsync()
     await loadPromise
 
     expect(poolDb.loadObjectsByType).toHaveBeenCalledWith(
-      Scope.workspace('ws-1'),
-      'event'
-    )
-    expect(poolDb.loadObjectsByType).toHaveBeenCalledWith(
       Scope.workspace('ws-2'),
       'event'
     )
+    expect(poolDb.loadObjectsByType).not.toHaveBeenCalledWith(
+      Scope.workspace('ws-1'),
+      expect.anything()
+    )
+  })
+
+  it('drops what it loaded when the server chose another workspace meanwhile', async () => {
+    selecting({ current: 'ws-2', toRestore: 'ws-1' })
+
+    const loadPromise = poolPersistence.loadFromCache()
+    await vi.runAllTimersAsync()
+    await loadPromise
+
+    expect(clearPoolScope).toHaveBeenCalledWith(Scope.workspace('ws-1'))
   })
 
   it('reads metadata first then loads objects by type', async () => {

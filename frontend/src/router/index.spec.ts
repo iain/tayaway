@@ -1,9 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import router, {
-  isChunkLoadError,
-  pendingUpdateGuard,
-  workspaceLinkGuard,
-} from './index'
+import router, { isChunkLoadError, pendingUpdateGuard } from './index'
 import { hasPendingUpdate, applyPendingUpdate } from '@/api/autoUpdate'
 
 vi.mock('@/api/autoUpdate', () => ({
@@ -134,38 +130,5 @@ describe('chunk reload guard', () => {
 describe('routes', () => {
   it('resolves /chores to the chores route', () => {
     expect(router.resolve('/chores').name).toBe('chores')
-  })
-})
-
-describe('workspaceLinkGuard', () => {
-  it('opens the linked workspace and drops it from the address', async () => {
-    const openFromLink = vi.fn().mockResolvedValue(undefined)
-    const to = {
-      path: '/tasks',
-      query: { workspace: 'ws-2', x: '1' },
-      hash: '',
-    }
-
-    const next = await workspaceLinkGuard(to, { openFromLink })
-
-    expect(openFromLink).toHaveBeenCalledWith('ws-2')
-    expect(next).toEqual({
-      path: '/tasks',
-      query: { x: '1' },
-      hash: '',
-      replace: true,
-    })
-  })
-
-  it('leaves other addresses alone', async () => {
-    const openFromLink = vi.fn()
-
-    const next = await workspaceLinkGuard(
-      { path: '/tasks', query: {}, hash: '' },
-      { openFromLink }
-    )
-
-    expect(next).toBeUndefined()
-    expect(openFromLink).not.toHaveBeenCalled()
   })
 })

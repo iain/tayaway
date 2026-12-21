@@ -660,6 +660,15 @@ export const useWebSocketStore = defineStore('websocket', () => {
       if (message.reset) fullSyncTimestamps.set(wsId, message.syncedAt)
     }
 
+    // The user's own data lists only workspaces they're in
+    if (!wsId) {
+      for (const object of message.objects) {
+        if (object.objectType === 'workspace') {
+          useWorkspaceStore().markRegained(object.id)
+        }
+      }
+    }
+
     // Names of workspaces this message takes away, read before it applies
     const lostNames = new Map<string, string>()
     for (const gone of message.deleted) {
@@ -800,7 +809,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     if (workspaces.currentWorkspaceId === workspaceId) {
       const next = useObjectPoolStore()
         .getAll('workspace')
-        .find((w) => w.id !== workspaceId)
+        .find((w) => workspaces.isYours(w.id))
       if (next) void workspaces.switchWorkspace(next.id)
     }
   }

@@ -232,37 +232,66 @@ describe('workspace store — restoreFromCache', () => {
     expect(store.currentWorkspaceId).toBe('ws-B')
   })
 
-  it('selects the workspace of a link opened before start-up, when cached', () => {
+  it('selects the workspace of a link opened before start-up, when cached', async () => {
     localStorage.setItem('current_workspace_id', 'ws-A')
-    localStorage.setItem('linked_workspace_id', 'ws-B')
     useObjectPoolStore().importObjects(
       [cachedWorkspace('ws-A'), cachedWorkspace('ws-B')],
       { scope: Scope.personal(), fromCache: true }
     )
-    useObjectPoolStore().importObjects([makeEvent({ id: 'evt-A' })], {
-      scope: Scope.workspace('ws-A'),
-      fromCache: true,
-    })
-
     const store = useWorkspaceStore()
+    await store.openFromLink('ws-B')
+
     store.restoreFromCache()
 
     expect(store.currentWorkspaceId).toBe('ws-B')
-    expect(useObjectPoolStore().get('event', 'evt-A')).toBeUndefined()
   })
 
-  it('keeps the last choice over a link to a workspace not cached', () => {
+  it('keeps the last choice over a link to a workspace not cached', async () => {
     localStorage.setItem('current_workspace_id', 'ws-A')
-    localStorage.setItem('linked_workspace_id', 'ws-gone')
     useObjectPoolStore().importObjects([cachedWorkspace('ws-A')], {
       scope: Scope.personal(),
       fromCache: true,
     })
-
     const store = useWorkspaceStore()
+    await store.openFromLink('ws-gone')
+
     store.restoreFromCache()
 
     expect(store.currentWorkspaceId).toBe('ws-A')
+  })
+
+  it('goes back to the last choice when the server refuses a cached link', async () => {
+    localStorage.setItem('current_workspace_id', 'ws-C')
+    useObjectPoolStore().importObjects(
+      [
+        cachedWorkspace('ws-A'),
+        cachedWorkspace('ws-B'),
+        cachedWorkspace('ws-C'),
+      ],
+      { scope: Scope.personal(), fromCache: true }
+    )
+    const store = useWorkspaceStore()
+    await store.openFromLink('ws-B')
+    store.restoreFromCache()
+
+    store.initialize(['ws-A', 'ws-C'])
+
+    expect(store.currentWorkspaceId).toBe('ws-C')
+  })
+
+  it("leaves the server's choice alone when the cache comes in late", () => {
+    localStorage.setItem('current_workspace_id', 'ws-A')
+    useObjectPoolStore().importObjects(
+      [cachedWorkspace('ws-A'), cachedWorkspace('ws-B')],
+      { scope: Scope.personal(), fromCache: true }
+    )
+    const store = useWorkspaceStore()
+    store.initialize(['ws-B'])
+    localStorage.setItem('current_workspace_id', 'ws-A')
+
+    store.restoreFromCache()
+
+    expect(store.currentWorkspaceId).toBe('ws-B')
   })
 
   it('selects nothing when the stored workspace is not cached', () => {
@@ -372,6 +401,68 @@ describe('workspace store — openFromLink', () => {
 
     await store.openFromLink('ws-2')
     store.initialize(['ws-1', 'ws-2'])
+
+    expect(store.currentWorkspaceId).toBe('ws-2')
+  })
+
+  it("takes the cached workspace's data away when the server confirms the linked one", async () => {
+    localStorage.setItem(WORKSPACE_ID_STORAGE_KEY, 'ws-1')
+    seedWorkspaces('ws-1')
+    useObjectPoolStore().importObjects([makeEvent({ id: 'evt-1' })], {
+      scope: Scope.workspace('ws-1'),
+      fromCache: true,
+    })
+    const store = useWorkspaceStore()
+    await store.openFromLink('ws-2')
+    store.restoreFromCache()
+
+    store.initialize(['ws-1', 'ws-2'])
+
+    expect(store.currentWorkspaceId).toBe('ws-2')
+    expect(useObjectPoolStore().get('event', 'evt-1')).toBeUndefined()
+  })
+
+  it('forgets the link once the user picks a workspace', async () => {
+    localStorage.setItem(WORKSPACE_ID_STORAGE_KEY, 'ws-1')
+    seedWorkspaces('ws-1', 'ws-3')
+    const store = useWorkspaceStore()
+    await store.openFromLink('ws-2')
+    store.restoreFromCache()
+
+    await store.switchWorkspace('ws-3')
+    store.initialize(['ws-1', 'ws-2', 'ws-3'])
+
+    expect(store.currentWorkspaceId).toBe('ws-3')
+  })
+
+  it('stays where this tab is when another tab chose otherwise', () => {
+    const store = useWorkspaceStore()
+    store.initialize(['ws-1', 'ws-2'])
+    localStorage.setItem(WORKSPACE_ID_STORAGE_KEY, 'ws-2')
+
+    store.initialize(['ws-1', 'ws-2'])
+
+    expect(store.currentWorkspaceId).toBe('ws-1')
+  })
+
+  it('counts a lost workspace as yours again once the server lists it', () => {
+    seedWorkspaces('ws-1', 'ws-2')
+    const store = useWorkspaceStore()
+    store.initialize(['ws-1', 'ws-2'])
+    store.markLost('ws-2')
+
+    store.initialize(['ws-1', 'ws-2'])
+
+    expect(store.isYours('ws-2')).toBe(true)
+  })
+
+  it('moves on to a workspace not just lost', () => {
+    seedWorkspaces('ws-1', 'ws-2', 'ws-3')
+    const store = useWorkspaceStore()
+    store.initialize(['ws-3', 'ws-1', 'ws-2'])
+    store.markLost('ws-1')
+
+    useObjectPoolStore().remove('workspace', 'ws-3')
 
     expect(store.currentWorkspaceId).toBe('ws-2')
   })

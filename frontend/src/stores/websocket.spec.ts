@@ -97,6 +97,7 @@ const losses = vi.hoisted(() => {
       return isNews
     }),
     markRegained: vi.fn((id: string) => void ids.delete(id)),
+    isYours: (id: string) => !ids.has(id),
   }
 })
 beforeEach(() => losses.ids.clear())
@@ -107,8 +108,8 @@ vi.mock('./workspace', () => ({
     initialize: vi.fn(),
     markLost: losses.markLost,
     markRegained: losses.markRegained,
+    isYours: losses.isYours,
   })),
-  WORKSPACE_ID_STORAGE_KEY: 'current_workspace_id',
 }))
 
 const queue = vi.hoisted(() => ({
@@ -1904,6 +1905,7 @@ describe('useWebSocketStore — pulling scopes', () => {
         initialize: vi.fn(),
         markLost: losses.markLost,
         markRegained: losses.markRegained,
+        isYours: losses.isYours,
         switchWorkspace,
       } as unknown as ReturnType<typeof useWorkspaceStore>)
       return switchWorkspace
@@ -2008,6 +2010,37 @@ describe('useWebSocketStore — pulling scopes', () => {
       expect([...losses.ids]).toEqual(['ws-2'])
     })
 
+    it('moves on to a workspace that was not refused too', async () => {
+      const pool = await inWorkspaceBeta()
+      pool.importObjects(
+        ['ws-1', 'ws-3'].map((id) => makeWorkspace({ id })),
+        { scope: Scope.personal() }
+      )
+      losses.ids.add('ws-1')
+      const switchWorkspace = await viewingBeta()
+
+      receive({ type: 'sync_error', scope: 'workspace:ws-2', message: 'nope' })
+
+      expect(switchWorkspace).toHaveBeenCalledExactlyOnceWith('ws-3')
+    })
+
+    it("counts a workspace as the user's again when their own data brings it back", async () => {
+      await inWorkspaceBeta()
+      receive({ type: 'sync_error', scope: 'workspace:ws-2', message: 'nope' })
+
+      receive(
+        syncMessage({
+          scope: 'user:u1',
+          from: 'u1-c1',
+          to: 'u1-c2',
+          reset: false,
+          objects: [makeWorkspace({ id: 'ws-2', name: 'Beta' })],
+        })
+      )
+
+      expect([...losses.ids]).toEqual([])
+    })
+
     it('[SYNC-G-701] names a workspace it knows nothing about as just that', async () => {
       await inWorkspaceBeta()
 
@@ -2097,7 +2130,7 @@ describe('useWebSocketStore — pulling scopes', () => {
         scope: Scope.personal(),
       })
 
-      receive({ type: 'sync_error', scope: 'workspace:ws-3', message: 'nope' })
+      receive({ type: 'sync_error', scope: 'workspace:ws-9', message: 'nope' })
       expect(switchWorkspace).not.toHaveBeenCalled()
       receive({ type: 'sync_error', scope: 'workspace:ws-2', message: 'nope' })
 

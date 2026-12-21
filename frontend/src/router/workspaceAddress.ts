@@ -6,6 +6,10 @@ import type { RouteLocationNormalized, Router } from 'vue-router'
 // time, so the address and the current workspace are kept the same: opening
 // a page makes its workspace current, and when the current one changes some
 // other way the address goes along. See doc/workspaces/across-workspaces.md.
+//
+// A link from outside the app, such as a task reminder's, can name the
+// workspace of any page with ?workspace=<id>. It's opened the same way, and
+// the address goes on without it.
 
 const WORKSPACE_PAGES = ['members', 'settle-up'] as const
 export type WorkspacePage = (typeof WORKSPACE_PAGES)[number]
@@ -27,7 +31,7 @@ export function workspacePagePath(
   return `/workspaces/${workspaceId}/${page}`
 }
 
-function workspaceInAddress(route: RouteLocationNormalized): string | null {
+function workspaceInPath(route: RouteLocationNormalized): string | null {
   const workspaceId = route.params.workspaceId
   if (typeof workspaceId === 'string') {
     return workspaceId
@@ -36,12 +40,12 @@ function workspaceInAddress(route: RouteLocationNormalized): string | null {
   }
 }
 
-function samePageIn(route: RouteLocationNormalized, workspaceId: string) {
-  return {
-    name: route.name,
-    params: { ...route.params, workspaceId },
-    query: route.query,
-    hash: route.hash,
+function workspaceInQuery(route: RouteLocationNormalized): string | null {
+  const workspaceId = route.query.workspace
+  if (typeof workspaceId === 'string') {
+    return workspaceId
+  } else {
+    return null
   }
 }
 
@@ -49,70 +53,53 @@ export function installWorkspaceAddress(
   router: Router,
   workspaces: WorkspacesForAddress
 ): void {
-  // Opening a workspace page makes its workspace current before the address
-  // changes; until that navigation ends, the address isn't behind
-  let opening: string | null = null
-
+  // Before start-up has chosen a workspace, a link has to be known in time
+  // for that choice, which can come before the page has loaded
   router.beforeEach(async (to) => {
-    const workspaceId = workspaceInAddress(to)
-    if (workspaceId === null) {
-      return undefined
+    const linked = workspaceInQuery(to) ?? workspaceInPath(to)
+    if (linked !== null && workspaces.currentWorkspaceId === null) {
+      await workspaces.openFromLink(linked)
+    }
+  })
+
+  // A workspace is opened once its page is reached. Any earlier, the page
+  // being left would react to the switch, and could cancel the navigation.
+  router.afterEach((to, _from, failure) => {
+    if (failure) return
+
+    const inQuery = workspaceInQuery(to)
+    const inPath = workspaceInPath(to)
+    if (inQuery !== null) {
+      void workspaces.openFromLink(inQuery)
+      void router.replace(withoutWorkspaceQuery(to))
+    } else if (inPath !== null && workspaces.isYours(inPath)) {
+      void workspaces.openFromLink(inPath)
     } else {
-      opening = workspaceId
-      await workspaces.openFromLink(workspaceId)
-      return yoursInstead(to, workspaceId)
+      followCurrentWorkspace()
     }
   })
 
-  // A navigation that failed, such as one another navigation cancelled,
-  // leaves the address to the navigation that took its place
-  router.afterEach((_to, _from, failure) => {
-    opening = null
-    if (!failure) followCurrentWorkspace()
-  })
-
-  // A navigation that throws ends without afterEach, perhaps after its
-  // workspace became current
-  router.onError(() => {
-    opening = null
-    followCurrentWorkspace()
-  })
-
-  // A workspace you're not in gives your own
-  function yoursInstead(to: RouteLocationNormalized, workspaceId: string) {
-    const current = workspaces.currentWorkspaceId
-    if (current !== null && current !== workspaceId) {
-      return samePageIn(to, current)
-    } else {
-      return undefined
-    }
-  }
-
-  function followCurrentWorkspace(): void {
-    const route = router.currentRoute.value
-    const inAddress = workspaceInAddress(route)
-    const current = workspaces.currentWorkspaceId
-    if (
-      inAddress !== null &&
-      current !== null &&
-      inAddress !== current &&
-      current !== opening
-    ) {
-      moveAddressTo(route, inAddress, current)
-    }
+  function withoutWorkspaceQuery(route: RouteLocationNormalized) {
+    const query = { ...route.query }
+    delete query.workspace
+    return { path: route.path, query, hash: route.hash }
   }
 
   // A switch from a workspace of yours is a step Back can undo; from one
-  // that's no longer yours, or one start-up didn't keep, it's a correction
-  function moveAddressTo(
-    route: RouteLocationNormalized,
-    inAddress: string,
-    current: string
-  ): void {
-    void router.push({
-      ...samePageIn(route, current),
-      replace: !workspaces.isYours(inAddress),
-    })
+  // that's no longer yours, or never was, it's a correction
+  function followCurrentWorkspace(): void {
+    const route = router.currentRoute.value
+    const inPath = workspaceInPath(route)
+    const current = workspaces.currentWorkspaceId
+    if (inPath !== null && current !== null && inPath !== current) {
+      void router.push({
+        name: route.name,
+        params: { ...route.params, workspaceId: current },
+        query: route.query,
+        hash: route.hash,
+        replace: !workspaces.isYours(inPath),
+      })
+    }
   }
 
   watch(() => workspaces.currentWorkspaceId, followCurrentWorkspace)

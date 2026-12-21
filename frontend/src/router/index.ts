@@ -1,6 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import type { RouteLocationNormalized } from 'vue-router'
-import { useAuthStore, useWorkspaceStore } from '@/stores'
+import { useAuthStore } from '@/stores'
 import { hasPendingUpdate, applyPendingUpdate } from '@/api/autoUpdate'
 import AuthenticatedLayout from '@/layouts/AuthenticatedLayout.vue'
 
@@ -172,11 +172,13 @@ const router = createRouter({
           path: 'settle-up',
           component: WorkspacePageHandOff,
           props: { page: 'settle-up' },
+          meta: { workspacePage: 'settle-up' },
         },
         {
           path: 'members',
           component: WorkspacePageHandOff,
           props: { page: 'members' },
+          meta: { workspacePage: 'members' },
         },
       ],
     },
@@ -254,23 +256,6 @@ export function pendingUpdateGuard(
 
 router.beforeEach(pendingUpdateGuard)
 
-// `?workspace=<id>` on a link from outside the app, such as a task reminder,
-// opens that workspace first; the address then goes on without it
-export async function workspaceLinkGuard(
-  to: Pick<RouteLocationNormalized, 'path' | 'query' | 'hash'>,
-  workspaces: { openFromLink: (id: string) => Promise<void> }
-) {
-  const workspaceId = to.query.workspace
-  if (typeof workspaceId === 'string') {
-    await workspaces.openFromLink(workspaceId)
-    const query = { ...to.query }
-    delete query.workspace
-    return { path: to.path, query, hash: to.hash, replace: true }
-  } else {
-    return undefined
-  }
-}
-
 router.beforeEach(async (to) => {
   const authStore = useAuthStore()
 
@@ -281,8 +266,6 @@ router.beforeEach(async (to) => {
     return { name: 'login' }
   } else if (to.meta.requiresGuest && authStore.isAuthenticated) {
     return { name: 'home' }
-  } else if (authStore.isAuthenticated) {
-    return workspaceLinkGuard(to, useWorkspaceStore())
   }
 })
 
