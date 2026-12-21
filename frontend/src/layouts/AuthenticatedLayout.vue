@@ -53,6 +53,7 @@ import EventSubheader from '@/components/events/EventSubheader.vue'
 import { useCommandPalette } from '@/composables/useCommandPalette'
 import { useEventContextCommands } from '@/composables/useEventContextCommands'
 import { useFocusedEvent } from '@/composables/useFocusedEvent'
+import { isWorkspacePage, workspacePagePath } from '@/router/workspaceAddress'
 
 useEventContextCommands()
 
@@ -96,7 +97,8 @@ const stuckCount = computed(
 )
 const { showPendingPill } = storeToRefs(useSyncStatusStore())
 const syncPanelOpen = ref(false)
-const { currentWorkspace, otherWorkspaces } = storeToRefs(workspaceStore)
+const { currentWorkspace, currentWorkspaceId, otherWorkspaces } =
+  storeToRefs(workspaceStore)
 const inboxStore = useInboxStore()
 const { unreadCountByOtherWorkspace } = storeToRefs(inboxStore)
 
@@ -166,16 +168,26 @@ const eventsOn = computed(() => hasArea(currentWorkspace.value, 'events'))
 const tasksOn = computed(() => hasArea(currentWorkspace.value, 'tasks'))
 
 const navigation = computed(() =>
-  allNavigation.filter((item) => {
-    if (isEventsRoute(item.routeName)) {
-      return eventsOn.value
-    } else if (item.routeName === 'tasks') {
-      return tasksOn.value
-    } else {
-      return true
-    }
-  })
+  allNavigation
+    .filter((item) => {
+      if (isEventsRoute(item.routeName)) {
+        return eventsOn.value
+      } else if (item.routeName === 'tasks') {
+        return tasksOn.value
+      } else {
+        return true
+      }
+    })
+    .map((item) => ({ ...item, href: navHref(item) }))
 )
+
+function navHref(item: { href: string; routeName: string }): string {
+  if (isWorkspacePage(item.routeName) && currentWorkspaceId.value) {
+    return workspacePagePath(currentWorkspaceId.value, item.routeName)
+  } else {
+    return item.href
+  }
+}
 
 // A workspace without events opens on its lists, and an old link into the
 // events area lands there too; the same the other way round. It waits for the

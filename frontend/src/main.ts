@@ -3,6 +3,8 @@ import { createPinia } from 'pinia'
 import '@fontsource-variable/inter'
 import App from './App.vue'
 import router from './router'
+import { installWorkspaceAddress } from './router/workspaceAddress'
+import { useWorkspaceStore } from './stores/workspace'
 import './style.css'
 
 const app = createApp(App)
@@ -18,6 +20,7 @@ window.addEventListener('unhandledrejection', (event) => {
 })
 
 app.use(createPinia())
+installWorkspaceAddress(router, useWorkspaceStore())
 app.use(router)
 app.mount('#app')
 

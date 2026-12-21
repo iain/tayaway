@@ -32,6 +32,7 @@ const ChoresPage = () => import('@/pages/ChoresPage.vue')
 const EventExpensesPage = () => import('@/pages/EventExpensesPage.vue')
 const EventChoresPage = () => import('@/pages/EventChoresPage.vue')
 const SettleUpPage = () => import('@/pages/SettleUpPage.vue')
+const WorkspacePageHandOff = () => import('@/pages/WorkspacePageHandOff.vue')
 const LoginPage = () => import('@/pages/LoginPage.vue')
 const AuthVerifyPage = () => import('@/pages/AuthVerifyPage.vue')
 const InviteAcceptPage = () => import('@/pages/InviteAcceptPage.vue')
@@ -158,14 +159,24 @@ const router = createRouter({
           component: ChoresPage,
         },
         {
-          path: 'settle-up',
+          path: 'workspaces/:workspaceId/settle-up',
           name: 'settle-up',
           component: SettleUpPage,
         },
         {
-          path: 'members',
+          path: 'workspaces/:workspaceId/members',
           name: 'members',
           component: MembersPage,
+        },
+        {
+          path: 'settle-up',
+          component: WorkspacePageHandOff,
+          props: { page: 'settle-up' },
+        },
+        {
+          path: 'members',
+          component: WorkspacePageHandOff,
+          props: { page: 'members' },
         },
       ],
     },
