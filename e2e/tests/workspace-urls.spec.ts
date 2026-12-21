@@ -7,6 +7,7 @@ import {
   getWorkspaceId,
   addMemberToWorkspace,
   newApiContext,
+  switchToWorkspace,
 } from '../helpers'
 
 const RUN_TAG = Date.now().toString(36)
@@ -54,16 +55,6 @@ test.describe('Workspace pages in the address', () => {
     await otherContext?.dispose()
     await strangerContext?.dispose()
   })
-
-  async function switchTo(page: import('@playwright/test').Page, id: string) {
-    await page.getByTestId('workspace-switcher-trigger').first().click()
-    await page
-      .locator(
-        `[data-testid="workspace-switcher-option"][data-workspace-id="${id}"]`
-      )
-      .first()
-      .click()
-  }
 
   test('the old Members and Settle up addresses go to the current workspace', async ({
     page,
@@ -119,7 +110,7 @@ test.describe('Workspace pages in the address', () => {
     })
     await expect(page.getByText(OTHER_NAME)).toBeHidden()
 
-    await switchTo(page, workspaceB)
+    await switchToWorkspace(page, workspaceB)
     await expect(page).toHaveURL(`/workspaces/${workspaceB}/members`)
     await expect(page.getByText(OTHER_NAME)).toBeVisible({
       timeout: PAGE_LOAD_TIMEOUT,

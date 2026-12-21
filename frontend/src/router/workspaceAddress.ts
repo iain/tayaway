@@ -36,6 +36,15 @@ function workspaceInAddress(route: RouteLocationNormalized): string | null {
   }
 }
 
+function samePageIn(route: RouteLocationNormalized, workspaceId: string) {
+  return {
+    name: route.name,
+    params: { ...route.params, workspaceId },
+    query: route.query,
+    hash: route.hash,
+  }
+}
+
 export function installWorkspaceAddress(
   router: Router,
   workspaces: WorkspacesForAddress
@@ -73,12 +82,7 @@ export function installWorkspaceAddress(
   function yoursInstead(to: RouteLocationNormalized, workspaceId: string) {
     const current = workspaces.currentWorkspaceId
     if (current !== null && current !== workspaceId) {
-      return {
-        name: to.name,
-        params: { ...to.params, workspaceId: current },
-        query: to.query,
-        hash: to.hash,
-      }
+      return samePageIn(to, current)
     } else {
       return undefined
     }
@@ -105,13 +109,9 @@ export function installWorkspaceAddress(
     inAddress: string,
     current: string
   ): void {
-    const stillYours = workspaces.isYours(inAddress)
     void router.push({
-      name: route.name,
-      params: { ...route.params, workspaceId: current },
-      query: route.query,
-      hash: route.hash,
-      replace: !stillYours,
+      ...samePageIn(route, current),
+      replace: !workspaces.isYours(inAddress),
     })
   }
 

@@ -43,8 +43,11 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   // until the personal sync takes it away
   const lostWorkspaceIds = ref<ReadonlySet<string>>(new Set())
 
-  function markLost(id: string): void {
+  // Says whether it's news: a loss can be reported more than once
+  function markLost(id: string): boolean {
+    const isNews = !lostWorkspaceIds.value.has(id)
     lostWorkspaceIds.value = new Set([...lostWorkspaceIds.value, id])
+    return isNews
   }
 
   function markRegained(id: string): void {

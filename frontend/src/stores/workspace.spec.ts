@@ -347,6 +347,16 @@ describe('workspace store — openFromLink', () => {
     expect(store.currentWorkspaceId).toBe('ws-2')
   })
 
+  it('says whether a loss is news, and again after a reset', () => {
+    const store = useWorkspaceStore()
+
+    expect(store.markLost('ws-2')).toBe(true)
+    expect(store.markLost('ws-2')).toBe(false)
+
+    store.$reset()
+    expect(store.markLost('ws-2')).toBe(true)
+  })
+
   it("before startup has chosen, keeps the last choice over a link to a workspace the user isn't in", async () => {
     localStorage.setItem(WORKSPACE_ID_STORAGE_KEY, 'ws-1')
     const store = useWorkspaceStore()

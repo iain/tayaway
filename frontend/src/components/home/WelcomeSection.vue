@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { useWorkspaceStore } from '@/stores/workspace'
-import { workspacePagePath } from '@/router/workspaceAddress'
+import { useWorkspacePageLink } from '@/composables/useWorkspacePageLink'
 import {
   ArrowRightIcon,
   CalendarDaysIcon,
@@ -27,6 +26,7 @@ const emit = defineEmits<{
 }>()
 
 const router = useRouter()
+const workspacePageLink = useWorkspacePageLink()
 
 const greeting = computed(() => {
   const name = props.userName?.split(' ')[0]
@@ -45,14 +45,7 @@ const inviteLabel = computed(() => {
 })
 
 function navigateToMembers(): void {
-  const workspaceId = useWorkspaceStore().currentWorkspaceId
-  if (props.manageMembersLink) {
-    void router.push(props.manageMembersLink)
-  } else if (workspaceId) {
-    void router.push(workspacePagePath(workspaceId, 'members'))
-  } else {
-    void router.push('/members')
-  }
+  void router.push(props.manageMembersLink ?? workspacePageLink('members'))
 }
 
 function navigateToTasks(): void {

@@ -53,7 +53,8 @@ import EventSubheader from '@/components/events/EventSubheader.vue'
 import { useCommandPalette } from '@/composables/useCommandPalette'
 import { useEventContextCommands } from '@/composables/useEventContextCommands'
 import { useFocusedEvent } from '@/composables/useFocusedEvent'
-import { isWorkspacePage, workspacePagePath } from '@/router/workspaceAddress'
+import { useWorkspacePageLink } from '@/composables/useWorkspacePageLink'
+import { isWorkspacePage } from '@/router/workspaceAddress'
 
 useEventContextCommands()
 
@@ -97,8 +98,8 @@ const stuckCount = computed(
 )
 const { showPendingPill } = storeToRefs(useSyncStatusStore())
 const syncPanelOpen = ref(false)
-const { currentWorkspace, currentWorkspaceId, otherWorkspaces } =
-  storeToRefs(workspaceStore)
+const { currentWorkspace, otherWorkspaces } = storeToRefs(workspaceStore)
+const workspacePageLink = useWorkspacePageLink()
 const inboxStore = useInboxStore()
 const { unreadCountByOtherWorkspace } = storeToRefs(inboxStore)
 
@@ -182,8 +183,8 @@ const navigation = computed(() =>
 )
 
 function navHref(item: { href: string; routeName: string }): string {
-  if (isWorkspacePage(item.routeName) && currentWorkspaceId.value) {
-    return workspacePagePath(currentWorkspaceId.value, item.routeName)
+  if (isWorkspacePage(item.routeName)) {
+    return workspacePageLink(item.routeName)
   } else {
     return item.href
   }

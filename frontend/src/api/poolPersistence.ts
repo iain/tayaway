@@ -209,10 +209,9 @@ async function loadFromCache(): Promise<void> {
     // successful hydration: a partial sync is only sound against the cached
     // baseline these cursors were saved with.
     for (const workspaceId of workspaceIds) {
-      const workspaceSyncedAt = syncedAt.get(Scope.workspace(workspaceId))
-      const workspaceFullSyncedAt = fullSyncedAt.get(
-        Scope.workspace(workspaceId)
-      )
+      const scope = Scope.workspace(workspaceId)
+      const workspaceSyncedAt = syncedAt.get(scope)
+      const workspaceFullSyncedAt = fullSyncedAt.get(scope)
       if (workspaceSyncedAt) {
         wsStore.restoreSyncTimestamp(workspaceId, workspaceSyncedAt)
       }

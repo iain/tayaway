@@ -1,9 +1,6 @@
 <script setup lang="ts">
 import { useSignOut } from '@/composables/useSignOut'
-import {
-  workspacePagePath,
-  type WorkspacePage,
-} from '@/router/workspaceAddress'
+import { useWorkspacePageLink } from '@/composables/useWorkspacePageLink'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { MagnifyingGlassIcon } from '@heroicons/vue/20/solid'
@@ -86,6 +83,7 @@ const router = useRouter()
 const pool = useObjectPoolStore()
 const wsStore = useWebSocketStore()
 const workspaceStore = useWorkspaceStore()
+const workspacePageLink = useWorkspacePageLink()
 const { nextPreference, cycle: cycleTheme } = useDarkMode()
 
 // The command names the state it moves to, so the palette can't quietly pin
@@ -160,16 +158,6 @@ const quickActions = computed<NavAction[]>(() =>
   })
 )
 
-// Straight to the current workspace's page, rather than by its old address
-function workspaceHref(page: WorkspacePage): string {
-  const workspaceId = workspaceStore.currentWorkspaceId
-  if (workspaceId) {
-    return workspacePagePath(workspaceId, page)
-  } else {
-    return `/${page}`
-  }
-}
-
 const allQuickActions = computed<NavAction[]>(() => [
   ...workspaceSwitchActions.value,
   { type: 'action', id: 'home', name: 'Dashboard', icon: HomeIcon, href: '/' },
@@ -206,14 +194,14 @@ const allQuickActions = computed<NavAction[]>(() => [
     id: 'settle-up',
     name: 'Settle up',
     icon: ScaleIcon,
-    href: workspaceHref('settle-up'),
+    href: workspacePageLink('settle-up'),
   },
   {
     type: 'action',
     id: 'members',
     name: 'Members',
     icon: UserGroupIcon,
-    href: workspaceHref('members'),
+    href: workspacePageLink('members'),
   },
   {
     type: 'action',

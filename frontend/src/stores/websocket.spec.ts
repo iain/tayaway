@@ -86,12 +86,27 @@ vi.mock('./auth', () => ({
   useAuthStore: vi.fn(() => ({ isAuthenticated: true, $reset: vi.fn() })),
 }))
 
+// Remembers losses as the real store does, since a loss is told only once
+const losses = vi.hoisted(() => {
+  const ids = new Set<string>()
+  return {
+    ids,
+    markLost: vi.fn((id: string) => {
+      const isNews = !ids.has(id)
+      ids.add(id)
+      return isNews
+    }),
+    markRegained: vi.fn((id: string) => void ids.delete(id)),
+  }
+})
+beforeEach(() => losses.ids.clear())
+
 vi.mock('./workspace', () => ({
   useWorkspaceStore: vi.fn(() => ({
     currentWorkspaceId: 'ws-1',
     initialize: vi.fn(),
-    markLost: vi.fn(),
-    markRegained: vi.fn(),
+    markLost: losses.markLost,
+    markRegained: losses.markRegained,
   })),
   WORKSPACE_ID_STORAGE_KEY: 'current_workspace_id',
 }))
@@ -1887,8 +1902,8 @@ describe('useWebSocketStore — pulling scopes', () => {
       vi.mocked(useWorkspaceStore).mockReturnValue({
         currentWorkspaceId: 'ws-2',
         initialize: vi.fn(),
-        markLost: vi.fn(),
-        markRegained: vi.fn(),
+        markLost: losses.markLost,
+        markRegained: losses.markRegained,
         switchWorkspace,
       } as unknown as ReturnType<typeof useWorkspaceStore>)
       return switchWorkspace
@@ -1987,11 +2002,10 @@ describe('useWebSocketStore — pulling scopes', () => {
     it('tells the workspace store a refused workspace is no longer yours', async () => {
       await inWorkspaceBeta()
       await viewingBeta()
-      const { useWorkspaceStore } = await import('./workspace')
 
       receive({ type: 'sync_error', scope: 'workspace:ws-2', message: 'nope' })
 
-      expect(useWorkspaceStore().markLost).toHaveBeenCalledWith('ws-2')
+      expect([...losses.ids]).toEqual(['ws-2'])
     })
 
     it('[SYNC-G-701] names a workspace it knows nothing about as just that', async () => {
@@ -3647,8 +3661,8 @@ describe('useWebSocketStore — while connected', () => {
     vi.mocked(useWorkspaceStore).mockReturnValue({
       currentWorkspaceId,
       initialize,
-      markLost: vi.fn(),
-      markRegained: vi.fn(),
+      markLost: losses.markLost,
+      markRegained: losses.markRegained,
     } as unknown as ReturnType<typeof useWorkspaceStore>)
   }
 
@@ -4362,13 +4376,5 @@ describe('useWebSocketStore — while connected', () => {
     expect(store.getFullSyncedAt('ws-1')).toBeUndefined()
     expect(store.syncProblems).toEqual([])
     expect(store.isComplete('workspace:ws-1')).toBe(false)
-    const { useNotificationsStore } = await import('./notifications')
-    const notifications = useNotificationsStore()
-    await connected()
-    receive({ type: 'sync_error', scope: 'workspace:ws-2' })
-    expect(notifications.notifications.map((n) => n.message)).toEqual([
-      'You no longer have access to Beta.',
-      'You no longer have access to Beta.',
-    ])
   })
 })
