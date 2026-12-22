@@ -126,7 +126,9 @@ const attendanceById = computed(() => {
 
 const memberByUserId = computed(() => {
   const map = new Map<string, PoolMember>()
-  for (const m of pool.getAll('member')) map.set(m.userId, m)
+  for (const m of pool.getAll('member')) {
+    if (m.workspaceId === event.value?.workspaceId) map.set(m.userId, m)
+  }
   return map
 })
 

@@ -3,11 +3,13 @@ import { useObjectPoolStore } from '@/stores'
 import type { ObjectTypeMap } from '@/types/pool'
 import { localIsoDate } from '@/utils/date'
 import { useNow } from './useNow'
+import { useWorkspaceEvents } from './useWorkspaceEvents'
 
 // `now` is injectable for testing; in the app it's the shared midnight ticker,
 // so the current/upcoming split stays correct in a tab left open overnight.
 export function useEventsList(now: Ref<Date> = useNow().now) {
   const pool = useObjectPoolStore()
+  const allEvents = useWorkspaceEvents()
 
   // Local calendar day, not the UTC one — an event that ended local-yesterday
   // must fall out of "current", and one starting local-today must appear, for
@@ -22,7 +24,7 @@ export function useEventsList(now: Ref<Date> = useNow().now) {
     const past: ObjectTypeMap['event'][] = []
     const planning: ObjectTypeMap['event'][] = []
 
-    for (const e of pool.getAll('event')) {
+    for (const e of allEvents.value) {
       if (e.startDate == null) {
         planning.push(e)
       } else if (e.startDate > t) {
@@ -43,10 +45,6 @@ export function useEventsList(now: Ref<Date> = useNow().now) {
     )
 
     return { current, upcoming, past, planning }
-  })
-
-  const allEvents = computed(() => {
-    return pool.getAll('event')
   })
 
   const currentEvents = computed(() => categorized.value.current)

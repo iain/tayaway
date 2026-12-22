@@ -12,6 +12,7 @@ export interface PollItem {
 }
 
 import { formatDeadline } from '@/utils/date'
+import { useWorkspaceEvents } from './useWorkspaceEvents'
 
 export { formatDeadline }
 
@@ -26,6 +27,7 @@ export function isPastDeadline(deadline: string): boolean {
 
 export function usePollsNeedingAttention() {
   const pool = useObjectPoolStore()
+  const events = useWorkspaceEvents()
   const authStore = useAuthStore()
   const { currentUserId } = storeToRefs(authStore)
 
@@ -54,6 +56,7 @@ export function usePollsNeedingAttention() {
       }
     }
 
+    const eventsById = new Map(events.value.map((e) => [e.id, e]))
     const items: PollItem[] = []
 
     for (const datePoll of pool.getAll('datePoll')) {
@@ -64,7 +67,7 @@ export function usePollsNeedingAttention() {
 
       const [totalCount, votedCount] = counts
       if (votedCount < totalCount) {
-        const event = pool.get('event', datePoll.eventId)
+        const event = eventsById.get(datePoll.eventId)
         if (!event) continue
 
         items.push({

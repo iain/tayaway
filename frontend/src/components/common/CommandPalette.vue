@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useWorkspaceEvents } from '@/composables/useWorkspaceEvents'
 import { useSignOut } from '@/composables/useSignOut'
 import { useWorkspacePageLink } from '@/composables/useWorkspacePageLink'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
@@ -301,11 +302,12 @@ const allQuickActions = computed<NavAction[]>(() => [
 
 const query = ref('')
 
+const events = useWorkspaceEvents()
+
 const filteredEvents = computed<EventResult[]>(() => {
   if (!query.value || !areaOn('events')) return []
   const q = query.value.toLowerCase()
-  return pool
-    .getAll('event')
+  return events.value
     .filter((e) => e.name.toLowerCase().includes(q))
     .map((e) => ({ type: 'event' as const, id: e.id, name: e.name }))
 })

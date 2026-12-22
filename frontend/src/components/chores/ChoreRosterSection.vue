@@ -106,7 +106,9 @@ const attendanceMap = computed(() => {
 })
 
 const members = computed(() => {
-  return pool.getAll('member')
+  return pool
+    .getAll('member')
+    .filter((m) => m.workspaceId === event.value?.workspaceId)
 })
 
 const userIsAttending = computed(() => {

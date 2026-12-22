@@ -2,6 +2,7 @@ import { Scope } from '@/api/scope'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { useObjectPoolStore } from '@/stores/objectPool'
+import { useWorkspaceStore } from '@/stores/workspace'
 import { useAuthStore } from '@/stores/auth'
 import { makeEvent, makeAttendance, makeDatePoll } from '@/test/factories'
 import { useUpcomingEvents } from './useUpcomingEvents'
@@ -28,6 +29,7 @@ function signIn(userId: string): void {
 describe('useUpcomingEvents', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
+    useWorkspaceStore().currentWorkspaceId = 'ws-1'
     vi.useFakeTimers()
     vi.setSystemTime(TODAY)
   })

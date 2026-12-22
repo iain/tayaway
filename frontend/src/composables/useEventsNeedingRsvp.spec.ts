@@ -4,6 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { ref } from 'vue'
 import { useEventsNeedingRsvp } from './useEventsNeedingRsvp'
 import { useObjectPoolStore } from '@/stores'
+import { useWorkspaceStore } from '@/stores/workspace'
 import { makeAttendance, makeDatePoll, makeEvent } from '@/test/factories'
 
 // The composable pulls currentUserId out via storeToRefs, so the mocked
@@ -23,6 +24,7 @@ vi.mock('pinia', async () => {
 describe('useEventsNeedingRsvp', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
+    useWorkspaceStore().currentWorkspaceId = 'ws-1'
   })
 
   function seedEventWithAttendance(

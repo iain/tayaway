@@ -44,7 +44,7 @@ const {
   visibleChores,
   hiddenCount: choresHiddenCount,
 } = useUpcomingChores()
-const { currentEvents, pastEvents, hasEvents } = useEventsList()
+const { allEvents, currentEvents, pastEvents, hasEvents } = useEventsList()
 // Shared with `useFocusedEvent`: an event with money still in flight is one
 // the group isn't done with, on the dashboard and for focus decay alike.
 const {
@@ -74,7 +74,9 @@ const isNewUser = computed(() => {
   if (hasEvents.value) {
     return false
   } else if (tasksOn.value) {
-    return pool.getAll('taskList').length === 0
+    return !pool
+      .getAll('taskList')
+      .some((list) => list.workspaceId === workspaceStore.currentWorkspaceId)
   } else {
     return true
   }
@@ -83,10 +85,18 @@ const isNewUser = computed(() => {
 const myUnpaidTransfers = computed(() => {
   const uid = currentUserId.value
   if (!uid) return []
+  const eventIds = new Set(allEvents.value.map((e) => e.id))
+  const settlementIds = new Set(
+    pool
+      .getAll('settlement')
+      .filter((s) => eventIds.has(s.eventId))
+      .map((s) => s.id)
+  )
   return pool
     .getAll('settlementTransfer')
     .filter(
       (t) =>
+        settlementIds.has(t.settlementId) &&
         t.paidAt === null &&
         !t.supersededAt &&
         (t.fromUserId === uid || t.toUserId === uid)
