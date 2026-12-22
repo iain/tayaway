@@ -3,6 +3,7 @@ import {
   onPoolChange,
   offPoolChange,
 } from '@/stores/objectPool'
+import { useAuthStore } from '@/stores/auth'
 import { useWebSocketStore } from '@/stores/websocket'
 import { useWorkspaceStore } from '@/stores/workspace'
 import * as poolDb from '@/api/poolDb'
@@ -26,24 +27,25 @@ let flushTimer: ReturnType<typeof setTimeout> | undefined
 let pendingFlushTimer: ReturnType<typeof setTimeout> | undefined
 let pendingWrites: poolDb.ObjectWrite[] = []
 let stopListening: (() => void) | null = null
-let ownerAtStart: string | null = null
-
-function storageOwner(): string | null {
-  return localStorage.getItem(STORAGE_NAMES.queueOwnerKey)
-}
+// Whose data this page writes
+let writingFor: string | null = null
 
 // Tabs share the storage. Once another tab signed out or signed someone else
 // in, it isn't this page's any more (SYNC-G-106); accountWatch.ts starts the
 // page again.
 function storageIsOurs(): boolean {
-  return storageOwner() === ownerAtStart
+  return localStorage.getItem(STORAGE_NAMES.queueOwnerKey) === writingFor
 }
 
 async function flushWrites(): Promise<void> {
   const writes = pendingWrites
   pendingWrites = []
-  if (!storageIsOurs()) return
+  if (storageIsOurs()) {
+    await write(writes)
+  }
+}
 
+async function write(writes: poolDb.ObjectWrite[]): Promise<void> {
   try {
     // As of these objects: a message applied while they are written moves
     // the cursor, but its objects wait for the next flush
@@ -55,15 +57,16 @@ async function flushWrites(): Promise<void> {
     }))
 
     await poolDb.writeObjects(writes)
-    if (!storageIsOurs()) return
 
     // Persist the sync cursor only after the objects it describes are
     // written: cold starts trust it for partial syncs, and a cursor that
     // ran ahead of the object flush (crash in the debounce window) would
     // leave a cache claiming sync N while missing sync N's objects.
-    for (const { scope, syncedAt, cursor } of syncState) {
-      persistSyncedAt(scope, syncedAt)
-      persistCursor(scope, cursor)
+    if (storageIsOurs()) {
+      for (const { scope, syncedAt, cursor } of syncState) {
+        persistSyncedAt(scope, syncedAt)
+        persistCursor(scope, cursor)
+      }
     }
   } catch (e) {
     // Stryker disable next-line StringLiteral: logging only
@@ -84,12 +87,13 @@ function schedulePendingFlush(): void {
   if (pendingFlushTimer) return
   pendingFlushTimer = setTimeout(() => {
     pendingFlushTimer = undefined
-    if (!storageIsOurs()) return
-    // Stryker disable next-line BlockStatement: logging only
-    poolDb.savePendingUpdates(plainPendingUpdates()).catch((e) => {
-      // Stryker disable next-line StringLiteral: logging only
-      console.warn('Failed to persist pending updates to IndexedDB', e)
-    })
+    if (storageIsOurs()) {
+      // Stryker disable next-line BlockStatement: logging only
+      poolDb.savePendingUpdates(plainPendingUpdates()).catch((e) => {
+        // Stryker disable next-line StringLiteral: logging only
+        console.warn('Failed to persist pending updates to IndexedDB', e)
+      })
+    }
   }, 500)
 }
 
@@ -250,8 +254,6 @@ async function loadFromCache(): Promise<void> {
 }
 
 function persistReplaceScope(scope: Scope, objects: PoolObject[]): void {
-  if (!storageIsOurs()) return
-
   // Drop any pending debounced writes for this scope — the replace is
   // authoritative and would race with stale buffered saves/removes. The
   // dropped saves are reconciled against the pool after the replace lands
@@ -318,11 +320,13 @@ function persistForgetScope(scope: Scope): void {
 
 function startPersisting(): void {
   if (stopListening) return
-  ownerAtStart = storageOwner()
+  writingFor = useAuthStore().currentUserId
 
   const onChange = (change: PoolChange) => {
     if (change.type === 'replaceScope') {
-      persistReplaceScope(change.scope, change.objects)
+      if (storageIsOurs()) {
+        persistReplaceScope(change.scope, change.objects)
+      }
     } else if (change.type === 'import') {
       for (const object of change.objects) {
         pendingWrites.push({ kind: 'put', scope: change.scope, object })
@@ -350,7 +354,9 @@ function startPersisting(): void {
       scheduleFlush()
       schedulePendingFlush()
     } else if (change.type === 'forgetScope') {
-      persistForgetScope(change.scope)
+      if (storageIsOurs()) {
+        persistForgetScope(change.scope)
+      }
     }
     // A clearScope leaves the cache alone: it frees the in-memory pool on a
     // workspace switch, and the cache must survive so a switch-back can

@@ -13,6 +13,7 @@ describe('storage names', () => {
       channelName: 'tayaway-command-queue',
       accountLockName: 'tayaway-account',
       queueOwnerKey: 'tayaway_last_user_id',
+      sessionEndedKey: 'tayaway_session_ended',
       syncReportsKey: 'tayaway_sync_reports',
       storageMarkerKey: 'tayaway_storage_marker',
       lastViewedKey: 'tayaway_last_viewed',

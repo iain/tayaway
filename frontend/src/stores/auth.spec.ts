@@ -1277,4 +1277,23 @@ describe('auth store – initialize() finding a sign-in made elsewhere', () => {
     expect(userDuringCleanUp).toBeNull()
     expect(store.user).toMatchObject({ id: 'user-2' })
   })
+
+  it('[SYNC-G-106] asks again when another tab signed someone in before the answer', async () => {
+    vi.useFakeTimers()
+    localStorage.setItem(LAST_USER_ID_KEY, 'user-1')
+    vi.mocked(fetch).mockImplementationOnce(async () => {
+      localStorage.setItem(LAST_USER_ID_KEY, 'user-2')
+      return me('user-1')
+    })
+    meAnswers(me('user-2'))
+    mockStopPersisting.mockClear()
+    const { useAuthStore } = await import('./auth')
+    const store = useAuthStore()
+
+    void store.initialize()
+    await vi.advanceTimersByTimeAsync(1_000)
+
+    expect(store.user).toMatchObject({ id: 'user-2' })
+    expect(mockStopPersisting).not.toHaveBeenCalled()
+  })
 })

@@ -2,6 +2,21 @@ import { STORAGE_NAMES } from '@/api/storageNames'
 import { restartPage } from '@/api/restartPage'
 import { useAuthStore } from '@/stores/auth'
 
+function showsUser(): boolean {
+  return useAuthStore().currentUserId !== null
+}
+
+function storageIsTheirs(): boolean {
+  const owner = localStorage.getItem(STORAGE_NAMES.queueOwnerKey)
+  return owner === useAuthStore().currentUserId
+}
+
+async function loginAfterExpiry(): Promise<string> {
+  const { default: router } = await import('@/router')
+  const login = { name: 'login', query: { reason: 'session_revoked' } }
+  return router.resolve(login).href
+}
+
 /**
  * The browser's tabs share their session and storage. When another tab signs
  * out or signs someone else in, this page still shows the previous user and
@@ -11,28 +26,30 @@ import { useAuthStore } from '@/stores/auth'
 export function watchForAccountChange(): () => void {
   let restarting = false
 
-  function restart(): void {
+  function restart(targetUrl?: string): void {
     if (!restarting) {
       restarting = true
-      void restartPage()
+      void restartPage(targetUrl)
     }
   }
 
   function restartIfNotOurs(): void {
-    const userId = useAuthStore().currentUserId
-    const owner = localStorage.getItem(STORAGE_NAMES.queueOwnerKey)
-    if (userId !== null && owner !== userId) {
+    if (showsUser() && !storageIsTheirs()) {
       restart()
     }
   }
 
   function onStorage(event: StorageEvent): void {
     const cleared = event.key === null
-    if (cleared && useAuthStore().currentUserId !== null) {
-      // Also when the owner is the same: their session expired
-      restart()
-    } else if (event.key === STORAGE_NAMES.queueOwnerKey) {
+    if (cleared || event.key === STORAGE_NAMES.queueOwnerKey) {
       restartIfNotOurs()
+    } else if (
+      event.key === STORAGE_NAMES.sessionEndedKey &&
+      event.newValue !== null &&
+      showsUser()
+    ) {
+      // The login page then says that their unsent changes are kept
+      void loginAfterExpiry().then(restart)
     }
   }
 

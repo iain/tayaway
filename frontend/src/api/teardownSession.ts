@@ -8,7 +8,15 @@ export interface TeardownOptions {
   // Session expiry keeps the queue for the same user's next sign-in
   // (SYNC-G-108), together with the marker that says whose it is.
   keepQueue?: boolean
+  // Another tab already prepared the storage for the next user, so only what
+  // this page itself holds has to go
+  keepStorage?: boolean
 }
+
+// Whose the storage is while it's being cleared. The other tabs stop writing
+// to it at once, and when this is interrupted, the next sign-in finds it isn't
+// its user's and clears it again.
+const BEING_CLEARED = 'being-cleared'
 
 /**
  * Shared session teardown used by both the logout flow and the session-
@@ -38,13 +46,12 @@ export async function teardownSession(
   const { useWebSocketStore } = await import('@/stores/websocket')
   useWebSocketStore().$reset()
 
-  if (!options.keepQueue) {
+  if (options.keepStorage) {
     const { useCommandQueueStore } = await import('@/stores/commandQueue')
-    await useCommandQueueStore().reset()
+    useCommandQueueStore().$reset()
+  } else {
+    await clearDatabases(options)
   }
-
-  const { clearAll } = await import('@/api/poolDb')
-  await clearAll()
 
   const { useObjectPoolStore } = await import('@/stores/objectPool')
   useObjectPoolStore().$reset()
@@ -52,12 +59,41 @@ export async function teardownSession(
   const { useWorkspaceStore } = await import('@/stores/workspace')
   useWorkspaceStore().$reset()
 
-  const queueOwner = localStorage.getItem(LAST_USER_ID_KEY)
-  localStorage.clear()
-  if (options.keepQueue && queueOwner !== null) {
-    localStorage.setItem(LAST_USER_ID_KEY, queueOwner)
+  if (!options.keepStorage) {
+    clearLocalStorage(options)
+    const { clearUserCaches } = await import('@/api/clearUserCaches')
+    await clearUserCaches()
+  }
+}
+
+async function clearDatabases(options: TeardownOptions): Promise<void> {
+  if (options.keepQueue) {
+    localStorage.setItem(STORAGE_NAMES.sessionEndedKey, String(Date.now()))
+  } else {
+    localStorage.setItem(LAST_USER_ID_KEY, BEING_CLEARED)
+    const { useCommandQueueStore } = await import('@/stores/commandQueue')
+    await useCommandQueueStore().reset()
   }
 
-  const { clearUserCaches } = await import('@/api/clearUserCaches')
-  await clearUserCaches()
+  const { clearAll } = await import('@/api/poolDb')
+  await clearAll()
+}
+
+function storedKeys(): string[] {
+  return Array.from({ length: localStorage.length }, (_, index) =>
+    localStorage.key(index)!
+  )
+}
+
+function clearLocalStorage(options: TeardownOptions): void {
+  if (options.keepQueue) {
+    // Never without whose it is: another tab would take that for a sign-out
+    for (const key of storedKeys()) {
+      if (key !== LAST_USER_ID_KEY) {
+        localStorage.removeItem(key)
+      }
+    }
+  } else {
+    localStorage.clear()
+  }
 }

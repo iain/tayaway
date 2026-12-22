@@ -13,6 +13,8 @@ export const STORAGE_NAMES = {
   // Who the persisted queue and cache belong to; auth keeps it for the
   // signed-in user and across an expired session
   queueOwnerKey: `${APP}_last_user_id`,
+  // Set for a moment when the session expired, to tell the other tabs
+  sessionEndedKey: `${APP}_session_ended`,
   syncReportsKey: `${APP}_sync_reports`,
   storageMarkerKey: `${APP}_storage_marker`,
   lastViewedKey: `${APP}_last_viewed`,

@@ -1,4 +1,9 @@
-import { test, expect, type APIRequestContext, type Page } from '@playwright/test'
+import {
+  test,
+  expect,
+  type APIRequestContext,
+  type Page,
+} from '@playwright/test'
 import {
   API_BASE,
   PAGE_LOAD_TIMEOUT,
@@ -16,16 +21,26 @@ const NOTICE_TIMEOUT = 8_000
 
 async function openTasks(page: Page, listName: string): Promise<void> {
   await page.goto('/tasks')
-  await expect(listCard(page, listName)).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
+  await expect(listCard(page, listName)).toBeVisible({
+    timeout: PAGE_LOAD_TIMEOUT,
+  })
 }
 
-async function signInByLink(page: Page, api: APIRequestContext, email: string): Promise<void> {
-  const response = await api.post(`${API_BASE}/api/test/login-link`, { data: { email } })
+async function signInByLink(
+  page: Page,
+  api: APIRequestContext,
+  email: string
+): Promise<void> {
+  const response = await api.post(`${API_BASE}/api/test/login-link`, {
+    data: { email },
+  })
   const { loginLink } = await response.json()
   const { pathname, search } = new URL(loginLink)
   await page.goto(pathname + search)
   await page.getByTestId('confirm-login').click()
-  await expect(page).not.toHaveURL(/\/auth\/verify/, { timeout: PAGE_LOAD_TIMEOUT })
+  await expect(page).not.toHaveURL(/\/auth\/verify/, {
+    timeout: PAGE_LOAD_TIMEOUT,
+  })
 }
 
 test.describe('an account change in one tab', () => {
@@ -41,7 +56,11 @@ test.describe('an account change in one tab', () => {
       `alice-tabs-${test.info().workerIndex}-${Date.now()}@example.com`,
       'Alice'
     )
-    await createTaskList(aliceApi, await getWorkspaceId(aliceApi), 'Alice groceries')
+    await createTaskList(
+      aliceApi,
+      await getWorkspaceId(aliceApi),
+      'Alice groceries'
+    )
     first = await context.newPage()
     second = await context.newPage()
     await setupAuthenticatedPage(first, token)
@@ -61,16 +80,52 @@ test.describe('an account change in one tab', () => {
     await expect(second).toHaveURL(/\/login/, { timeout: NOTICE_TIMEOUT })
   })
 
-  test('starts the other tab again as the new user', { tag: ['@SYNC-G-106'] }, async ({ playwright }) => {
-    const partnerApi = await newApiContext(playwright)
-    const email = `partner-tabs-${test.info().workerIndex}-${Date.now()}@example.com`
-    await getTestSession(partnerApi, email, 'Partner')
-    await createTaskList(partnerApi, await getWorkspaceId(partnerApi), 'Partner chores')
+  test(
+    'starts the other tab again as the new user',
+    { tag: ['@SYNC-G-106'] },
+    async ({ playwright }) => {
+      const partnerApi = await newApiContext(playwright)
+      const email = `partner-tabs-${test.info().workerIndex}-${Date.now()}@example.com`
+      await getTestSession(partnerApi, email, 'Partner')
+      await createTaskList(
+        partnerApi,
+        await getWorkspaceId(partnerApi),
+        'Partner chores'
+      )
 
-    await signInByLink(first, partnerApi, email)
+      await signInByLink(first, partnerApi, email)
 
-    await expect(listCard(second, 'Partner chores')).toBeVisible({ timeout: NOTICE_TIMEOUT })
-    await expect(listCard(second, 'Alice groceries')).toHaveCount(0)
-    await partnerApi.dispose()
-  })
+      await expect(listCard(second, 'Partner chores')).toBeVisible({
+        timeout: NOTICE_TIMEOUT,
+      })
+      await expect(listCard(second, 'Alice groceries')).toHaveCount(0)
+      await partnerApi.dispose()
+    }
+  )
+
+  test(
+    'tells both tabs that their session has ended',
+    { tag: ['@SYNC-G-108'] },
+    async ({ context }) => {
+      // The first tab finds out by itself, and the second from the first
+      await context.addCookies([
+        {
+          name: 'session_token',
+          value: 'ended',
+          domain: 'localhost',
+          path: '/',
+        },
+      ])
+      await first.getByRole('link', { name: 'Events' }).first().click()
+      await first.evaluate(() => window.dispatchEvent(new Event('offline')))
+      await first.evaluate(() => window.dispatchEvent(new Event('online')))
+
+      for (const page of [first, second]) {
+        await expect(page).toHaveURL(/reason=session_revoked/, {
+          timeout: PAGE_LOAD_TIMEOUT,
+        })
+        await expect(page.getByText('Your session has ended')).toBeVisible()
+      }
+    }
+  )
 })

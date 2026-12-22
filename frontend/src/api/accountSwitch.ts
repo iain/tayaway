@@ -15,9 +15,10 @@ export async function leavePreviousAccount(
 ): Promise<void> {
   if (previousUserId !== null && previousUserId !== userId) {
     await oneTabAtATime(async () => {
-      // Clearing it again would take what another tab, first to get here,
-      // has stored for the new user since
-      if (localStorage.getItem(STORAGE_NAMES.queueOwnerKey) !== userId) {
+      if (localStorage.getItem(STORAGE_NAMES.queueOwnerKey) === userId) {
+        // Another tab was first, and may have stored things for the new user
+        await teardownSession({ keepStorage: true })
+      } else {
         await clearPreviousAccount()
         localStorage.setItem(STORAGE_NAMES.queueOwnerKey, userId)
       }

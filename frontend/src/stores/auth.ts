@@ -76,8 +76,6 @@ function claimStorage(u: AuthUser): void {
 }
 
 function cacheUser(u: AuthUser): void {
-  if (storageOwner() !== u.id) return
-
   // Omit iban + iban_holder_name before caching — sensitive payment data
   // should not persist in localStorage.
   const entry = {
@@ -94,7 +92,9 @@ function cacheUser(u: AuthUser): void {
     },
     cachedAt: Date.now(),
   }
-  localStorage.setItem(AUTH_USER_KEY, JSON.stringify(entry))
+  if (storageOwner() === u.id) {
+    localStorage.setItem(AUTH_USER_KEY, JSON.stringify(entry))
+  }
 }
 
 function getCachedUser(): AuthUser | null {
@@ -243,13 +243,19 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  // Asks /me again, backing off, for as long as the server can't be reached
+  // Asks /me again, backing off, for as long as the server can't be reached or
+  // another tab changes the account before the answer, which is then outdated
   async function askUntilAnswered(): Promise<MeAnswer> {
     let delayMs = FIRST_RETRY_MS
+    let ownerWhenAsked = storageOwner()
     let answer = await fetchMe()
-    while (answer.kind === 'unreachable') {
+    while (
+      answer.kind === 'unreachable' ||
+      (answer.kind === 'user' && storageOwner() !== ownerWhenAsked)
+    ) {
       await new Promise((resolve) => setTimeout(resolve, delayMs))
       delayMs = Math.min(delayMs * 2, LONGEST_RETRY_MS)
+      ownerWhenAsked = storageOwner()
       answer = await fetchMe()
     }
     return answer

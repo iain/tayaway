@@ -108,6 +108,10 @@ vi.mock('@/stores/auth', () => ({
   useAuthStore: vi.fn(() => ({ currentUserId: 'user-1' })),
 }))
 
+beforeEach(() => {
+  localStorage.setItem(STORAGE_NAMES.queueOwnerKey, 'user-1')
+})
+
 // Flushes that wrote something; an empty buffer still makes an empty call
 function objectWrites(): unknown[][] {
   return vi
@@ -1210,7 +1214,7 @@ describe("poolPersistence — once the storage is another user's", () => {
     vi.mocked(onPoolChange).mockImplementation((handler) => {
       change = handler
     })
-    localStorage.setItem(OWNER, 'alice')
+    localStorage.setItem(OWNER, 'user-1') // whom the page shows
     poolPersistence.startPersisting()
   })
 
@@ -1234,6 +1238,17 @@ describe("poolPersistence — once the storage is another user's", () => {
     await vi.advanceTimersByTimeAsync(0)
   }
 
+  it('[SYNC-G-106] leaves the storage alone when it changed hands before the page got here', async () => {
+    poolPersistence.stopPersisting()
+    localStorage.setItem(OWNER, 'bob')
+    poolPersistence.startPersisting()
+
+    setItem()
+    await flush()
+
+    expect(objectWrites()).toEqual([])
+  })
+
   it('writes while the user is the same', async () => {
     setItem()
     await flush()
@@ -1252,8 +1267,10 @@ describe("poolPersistence — once the storage is another user's", () => {
       scope: Scope.workspace('ws-1'),
       objects: [],
     })
+    change({ type: 'forgetScope', scope: Scope.workspace('ws-1') })
 
     expect(objectWrites()).toEqual([])
+    expect(poolDb.clearScope).not.toHaveBeenCalled()
     expect(poolDb.savePendingUpdates).not.toHaveBeenCalled()
     expect(poolDb.replaceScope).not.toHaveBeenCalled()
   })

@@ -157,7 +157,11 @@ describe('leavePreviousAccount in several tabs at once', () => {
       leavePreviousAccount('user-1', 'user-2'),
     ])
 
-    expect(mocks.teardownSession).toHaveBeenCalledOnce()
+    // The second still forgets what the page itself holds
+    expect(mocks.teardownSession.mock.calls).toEqual([
+      [],
+      [{ keepStorage: true }],
+    ])
     expect(localStorage.getItem(OWNER)).toBe('user-2')
   })
 

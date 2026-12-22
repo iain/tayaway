@@ -4,9 +4,11 @@ import { useWebSocketStore } from '@/stores/websocket'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { Scope } from '@/api/scope'
+import { STORAGE_NAMES } from '@/api/storageNames'
 import type { PoolObject } from '@/types/pool'
 import { poolPersistence } from '@/api/poolPersistence'
 import { watchForSessionChange } from '@/api/signIns'
+import { clearAll } from '@/api/poolDb'
 import { teardownSession } from './teardownSession'
 
 vi.mock('@/api/poolPersistence', () => ({
@@ -21,7 +23,7 @@ vi.mock('@/api/clearUserCaches', () => ({
   clearUserCaches: vi.fn(),
 }))
 
-const queue = vi.hoisted(() => ({ reset: vi.fn() }))
+const queue = vi.hoisted(() => ({ reset: vi.fn(), $reset: vi.fn() }))
 vi.mock('@/stores/commandQueue', () => ({
   useCommandQueueStore: () => queue,
 }))
@@ -101,5 +103,64 @@ describe('teardownSession', () => {
 
     expect(useObjectPoolStore().get('taskList', 'list-1')).toBeUndefined()
     expect(useWorkspaceStore().currentWorkspaceId).toBeNull()
+  })
+
+  // Another tab would take a missing owner for a sign-out, and the queue for
+  // nobody's
+  it('[SYNC-G-108] tells the other tabs that the session expired, and whose the storage is throughout', async () => {
+    localStorage.setItem(LAST_USER_ID_KEY, 'user-1')
+    localStorage.setItem('other', 'value')
+    vi.mocked(localStorage.clear).mockClear()
+    vi.mocked(localStorage.removeItem).mockClear()
+
+    await teardownSession({ keepQueue: true })
+
+    expect(localStorage.setItem).toHaveBeenCalledWith(
+      STORAGE_NAMES.sessionEndedKey,
+      expect.any(String)
+    )
+    expect(localStorage.clear).not.toHaveBeenCalled()
+    expect(localStorage.removeItem).not.toHaveBeenCalledWith(LAST_USER_ID_KEY)
+    expect(localStorage.length).toBe(1)
+    expect(localStorage.getItem(LAST_USER_ID_KEY)).toBe('user-1')
+  })
+
+  it('[SYNC-G-106] takes the storage from the other tabs before clearing it', async () => {
+    localStorage.setItem(LAST_USER_ID_KEY, 'user-1')
+    let ownerDuringClear: string | null = null
+    vi.mocked(clearAll).mockImplementationOnce(async () => {
+      ownerDuringClear = localStorage.getItem(LAST_USER_ID_KEY)
+    })
+
+    await teardownSession()
+
+    // Still someone's: when interrupted, the next start clears it again
+    expect(ownerDuringClear).not.toBeNull()
+    expect(ownerDuringClear).not.toBe('user-1')
+    expect(localStorage.getItem(LAST_USER_ID_KEY)).toBeNull()
+  })
+
+  it('[SYNC-G-106] forgets only what the page holds when another tab prepared the storage', async () => {
+    localStorage.setItem(LAST_USER_ID_KEY, 'user-2')
+    const pool = useObjectPoolStore()
+    pool.importObjects(
+      [
+        {
+          id: 'e1',
+          objectType: 'event',
+          updatedAt: '2026-01-01T00:00:00Z',
+        } as PoolObject,
+      ],
+      { scope: Scope.workspace('ws-1') }
+    )
+    vi.mocked(clearAll).mockClear()
+
+    await teardownSession({ keepStorage: true })
+
+    expect(pool.get('event', 'e1')).toBeUndefined()
+    expect(queue.$reset).toHaveBeenCalledOnce()
+    expect(queue.reset).not.toHaveBeenCalled()
+    expect(clearAll).not.toHaveBeenCalled()
+    expect(localStorage.getItem(LAST_USER_ID_KEY)).toBe('user-2')
   })
 })
