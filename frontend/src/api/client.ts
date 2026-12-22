@@ -3,7 +3,11 @@ import { processPoolResponse } from '@/api/processPoolResponse'
 import { activeScopeId } from '@/api/activeScope'
 import { Scope } from '@/api/scope'
 import { handleSessionExpired } from '@/api/sessionExpired'
-import { EarlierSessionError, watchForSignIn } from '@/api/signIns'
+import {
+  EarlierSessionError,
+  watchForSessionChange,
+  watchForSignIn,
+} from '@/api/signIns'
 import { handleUpdateRequired } from '@/api/updateRequired'
 import { PROTOCOL_VERSION } from '@/api/protocolVersion'
 import { deletesSomethingGone } from '@/api/deletesSomethingGone'
@@ -309,8 +313,11 @@ export const api = {
     // objects with workspace:B and orphan them when B's scope is cleared.
     const wsId = activeScopeId()
     const scope = wsId ? Scope.workspace(wsId) : undefined
+    const sessionChangedSince = watchForSessionChange()
     const response = await rawApi.get<T>(path, options)
-    processPoolResponse(response.data, scope)
+    if (!sessionChangedSince()) {
+      processPoolResponse(response.data, scope)
+    }
     return response
   },
 }

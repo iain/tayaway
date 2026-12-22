@@ -6,6 +6,7 @@ import { useNotificationsStore } from '@/stores/notifications'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { Scope } from '@/api/scope'
+import { watchForSessionChange } from '@/api/signIns'
 import type { PoolNotification } from '@/types/pool'
 import type { OptimisticRef } from '@/api/commandDb'
 import { useMutation } from '@/composables/useMutation'
@@ -76,11 +77,14 @@ export const useInboxStore = defineStore('inbox', () => {
   async function load(): Promise<void> {
     loading.value = true
     lastError.value = null
+    const sessionChangedSince = watchForSessionChange()
     try {
       const { data } = await rawApi.get<InboxResponse>('/notifications', {})
-      // Notifications live in the personal scope — they're delivered to the
-      // user across all workspaces.
-      pool().importObjects(data.objects, { scope: Scope.personal() })
+      if (!sessionChangedSince()) {
+        // Notifications live in the personal scope — they're delivered to the
+        // user across all workspaces.
+        pool().importObjects(data.objects, { scope: Scope.personal() })
+      }
     } catch (e) {
       lastError.value =
         e && typeof e === 'object' && 'message' in e

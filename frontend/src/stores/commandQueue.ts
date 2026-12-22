@@ -33,7 +33,7 @@ import { tabCoordinator, type TabMessage } from '@/api/tabCoordinator'
 import { reportSyncEvent } from '@/api/syncReporter'
 import { useWebSocketStore } from './websocket'
 import { activeScopeId } from '@/api/activeScope'
-import { EarlierSessionError } from '@/api/signIns'
+import { EarlierSessionError, watchForSessionChange } from '@/api/signIns'
 import { useObjectPoolStore } from './objectPool'
 
 export class CommandQueuedError extends Error {
@@ -1494,6 +1494,7 @@ async function executeRequest<T>(
   workspaceId: string | null | undefined,
   overtaken: (serverScope: string) => boolean
 ): Promise<ApiResponse<T>> {
+  const sessionChangedSince = watchForSessionChange()
   let response: ApiResponse<T>
   try {
     response =
@@ -1522,6 +1523,8 @@ async function executeRequest<T>(
   // workspace switch between enqueue and replay doesn't misroute the
   // response into the new workspace's scope.
   const scope = workspaceId ? Scope.workspace(workspaceId) : undefined
-  processPoolResponse(response.data, scope, overtaken)
+  if (!sessionChangedSince()) {
+    processPoolResponse(response.data, scope, overtaken)
+  }
   return response
 }

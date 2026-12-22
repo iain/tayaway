@@ -9,7 +9,11 @@ import { useMutation, type CommandEnqueuer } from '@/composables/useMutation'
 import { teardownSession } from '@/api/teardownSession'
 import { leavePreviousAccount } from '@/api/accountSwitch'
 import { poolPersistence } from '@/api/poolPersistence'
-import { countSignIn, watchForSignIn } from '@/api/signIns'
+import {
+  countSignIn,
+  watchForSessionChange,
+  watchForSignIn,
+} from '@/api/signIns'
 import { handleUpdateRequired } from '@/api/updateRequired'
 import { PROTOCOL_VERSION } from '@/api/protocolVersion'
 import { startRegistration, startAuthentication } from '@simplewebauthn/browser'
@@ -163,6 +167,7 @@ export const useAuthStore = defineStore('auth', () => {
    */
   async function fetchMe(): Promise<MeAnswer> {
     const signedInSince = watchForSignIn()
+    const sessionChangedSince = watchForSessionChange()
     try {
       const response = await fetch('/api/auth/me', {
         signal: AbortSignal.timeout(5000),
@@ -173,8 +178,12 @@ export const useAuthStore = defineStore('auth', () => {
 
       if (response.ok) {
         const data = (await response.json()) as MeResponse
-        // Whoever signed in since is the current user, not this one
-        if (!signedInSince()) {
+        if (signedInSince()) {
+          // Whoever signed in since is the current user, not this one
+          return 'signed-in'
+        } else if (sessionChangedSince()) {
+          return 'signed-out'
+        } else {
           // Signed in outside this page, such as from a login link in
           // another tab
           if (!user.value) {
@@ -182,8 +191,8 @@ export const useAuthStore = defineStore('auth', () => {
           }
           user.value = mapMeResponseToAuthUser(data)
           cacheUser(user.value)
+          return 'signed-in'
         }
-        return 'signed-in'
       } else if (response.status === 401 || response.status === 403) {
         if (signedInSince()) {
           return 'signed-in'
