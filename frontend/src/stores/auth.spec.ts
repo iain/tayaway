@@ -669,16 +669,24 @@ describe('auth store – verifyEmailChange()', () => {
     expect(mockStopPersisting).not.toHaveBeenCalled()
   })
 
-  it('[SYNC-G-106] starts again when someone else signed in from another tab', async () => {
+  it("[SYNC-G-106] doesn't take on the user who signed in from another tab", async () => {
     answerMe(async () => Response.json({ user_id: 'u2', name: 'B' }))
     const store = await signedInStore()
-    mockRestartPage.mockClear()
 
-    await store.verifyEmailChange('token')
+    expect(await store.verifyEmailChange('token')).toBe('Updated')
 
-    expect(mockRestartPage).toHaveBeenCalledOnce()
     expect(store.user?.id).toBe('u1')
     expect(localStorage.getItem(OWNER)).toBe('u1')
+  })
+
+  it("still reports the change when this device can't store the user", async () => {
+    answerMe(async () => Response.json({ user_id: 'u1', name: 'B' }))
+    const store = await signedInStore()
+    vi.spyOn(localStorage, 'setItem').mockImplementationOnce(() => {
+      throw new DOMException('Full', 'QuotaExceededError')
+    })
+
+    expect(await store.verifyEmailChange('token')).toBe('Updated')
   })
 
   it('[SYNC-G-106] stays signed out when the user signs out before the answer', async () => {
@@ -1198,5 +1206,34 @@ describe('auth store – initialize() finding a sign-in made elsewhere', () => {
     await startedStore()
 
     expect(workspaces.openFromLink).toHaveBeenCalledExactlyOnceWith('ws-2')
+  })
+
+  it('[SYNC-G-106] lets a sign-in wait for a clean-up that outlasted the start', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    localStorage.setItem(LAST_USER_ID_KEY, 'user-1')
+    let answerStorage!: (count: number) => void
+    queueMocks.storedCount.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answerStorage = resolve
+      })
+    )
+    mockStopPersisting.mockClear()
+    meAnswers(me('user-2'))
+    const { useAuthStore } = await import('./auth')
+    const store = useAuthStore()
+    void store.initialize()
+    await vi.advanceTimersByTimeAsync(5_000)
+
+    meAnswers(Response.json({}), me('user-1')) // the link, then who it is
+    const signingIn = store.verifyToken('tok')
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(store.user).toBeNull()
+    answerStorage(0)
+    await signingIn
+
+    expect(mockStopPersisting).toHaveBeenCalledOnce()
+    expect(store.user).toMatchObject({ id: 'user-1' })
+    expect(localStorage.getItem(LAST_USER_ID_KEY)).toBe('user-1')
   })
 })

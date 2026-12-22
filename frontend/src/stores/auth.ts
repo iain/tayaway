@@ -300,11 +300,19 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
+  // Goes on after the start gave up on it, so signing in waits for it
+  let leavingLastAccount: Promise<void> = Promise.resolve()
+
   async function leaveLastAccount(userId: string): Promise<void> {
     // The link this page was opened with is the new user's
     const linkedWorkspaceId = useWorkspaceStore().linkedWorkspaceId
+    const leaving = leavePreviousAccount(
+      localStorage.getItem(LAST_USER_ID_KEY),
+      userId
+    )
+    leavingLastAccount = leaving.catch(() => {})
     await Promise.race([
-      leavePreviousAccount(localStorage.getItem(LAST_USER_ID_KEY), userId),
+      leaving,
       new Promise((_, reject) =>
         setTimeout(() => reject(new Error('Timed out')), LEAVE_ACCOUNT_LIMIT_MS)
       ),
@@ -402,6 +410,7 @@ export const useAuthStore = defineStore('auth', () => {
     const meResponse = await rawApi.get<MeResponse>('/auth/me')
     const verifiedUser = mapMeResponseToAuthUser(meResponse.data)
 
+    await leavingLastAccount
     await leavePreviousAccount(
       user.value?.id ?? localStorage.getItem(LAST_USER_ID_KEY),
       verifiedUser.id
@@ -620,11 +629,22 @@ export const useAuthStore = defineStore('auth', () => {
     // The change ends all sessions of its account, which may be another one
     // than is signed in here
     if (user.value) {
-      const answer = await fetchMe()
-      if (answer.kind === 'user') {
-        await adopt(answer.user)
-      } else if (answer.kind === 'signed-out') {
-        await leaveEndedSession()
+      const sessionChangedSince = watchForSessionChange()
+      try {
+        const meResponse = await rawApi.get<MeResponse>('/auth/me', {
+          silent: true,
+        })
+        const answered = mapMeResponseToAuthUser(meResponse.data)
+        // Someone else's when they signed in from another tab. This page
+        // starts again as them once its socket finds out.
+        if (!sessionChangedSince() && answered.id === user.value.id) {
+          user.value = answered
+          cacheUser(answered)
+        }
+      } catch (e) {
+        if (sessionAlreadyGone(e) && !sessionChangedSince()) {
+          await leaveEndedSession()
+        }
       }
     }
 
