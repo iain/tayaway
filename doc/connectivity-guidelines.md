@@ -101,6 +101,7 @@ The WebSocket connection state (`disconnected` → `connecting` → `authenticat
 **Don't:**
 - Leave state at `connecting` after an error
 - Assume `getWebSocketUrl()` will always resolve — it can timeout
+- Assume an opened socket will be authenticated or closed — the server's answer can get lost
 - Silently swallow connection failures — at minimum log them
 
 ### 7. Degrade Gracefully, Don't Fail Silently
@@ -148,6 +149,7 @@ If the app freezes for more than 200ms or shows a spinner for more than 1 second
 |-----------|---------|--------|--------|
 | `/api/auth/me` | 5s | N/A | Should have SW cache |
 | `/auth/ws-ticket` | 5s | N/A | No |
+| WebSocket handshake and authentication | 15s, then retry with backoff | N/A | No |
 | Regular API reads | 10s | N/A | Consider SW cache |
 | API mutations | 15s | N/A | Command queue |
 | Command queue flush | 15s per cmd | Yes, between commands | N/A |

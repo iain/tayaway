@@ -3369,8 +3369,7 @@ describe('useWebSocketStore — connection lifecycle', () => {
     vi.resetModules()
   })
 
-  async function connected(): Promise<MockSocket> {
-    await store.connect()
+  function authenticate(): void {
     lastSocket.onmessage!({
       data: JSON.stringify({
         type: 'authenticated',
@@ -3378,6 +3377,11 @@ describe('useWebSocketStore — connection lifecycle', () => {
         workspaceIds: ['ws-1'],
       }),
     } as MessageEvent)
+  }
+
+  async function connected(): Promise<MockSocket> {
+    await store.connect()
+    authenticate()
     return lastSocket
   }
 
@@ -3553,7 +3557,8 @@ describe('useWebSocketStore — connection lifecycle', () => {
     expect(old.close).toHaveBeenCalled()
     expect(old.onclose).toBeNull()
     const sendsBefore = old.send.mock.calls.length
-    await vi.advanceTimersByTimeAsync(60_000)
+    // Short of the new connection's own timeout
+    await vi.advanceTimersByTimeAsync(14_000)
     expect(old.send.mock.calls.length).toBe(sendsBefore)
     // The reconnect scheduled by the earlier close was cancelled
     expect(sockets).toHaveLength(3)
@@ -3675,6 +3680,91 @@ describe('useWebSocketStore — connection lifecycle', () => {
     await vi.advanceTimersByTimeAsync(10)
 
     expect(store.state).toBe('connecting')
+  })
+
+  it('[SYNC-G-1006] tries again when the server has not authenticated it after fifteen seconds', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0)
+    await store.connect()
+    const silent = lastSocket
+
+    await vi.advanceTimersByTimeAsync(14_999)
+    expect(store.state).toBe('connecting')
+    await vi.advanceTimersByTimeAsync(1)
+    expect(store.state).toBe('disconnected')
+    expect(silent.close).toHaveBeenCalled()
+
+    await vi.advanceTimersByTimeAsync(500)
+    expect(sockets).toHaveLength(2)
+    expect(store.state).toBe('connecting')
+  })
+
+  it('[SYNC-G-1006] keeps a connection the server authenticated in time', async () => {
+    await store.connect()
+    await vi.advanceTimersByTimeAsync(10_000)
+    authenticate()
+
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    expect(store.state).toBe('authenticated')
+    expect(sockets).toHaveLength(1)
+  })
+
+  it('[SYNC-G-1002] does not try again when it disconnects before it is authenticated', async () => {
+    await store.connect()
+
+    store.disconnect()
+    await vi.advanceTimersByTimeAsync(60_000)
+
+    expect(sockets).toHaveLength(1)
+    expect(store.connectionHistory).toHaveLength(1)
+  })
+
+  it('[SYNC-G-1006] gives each attempt its own fifteen seconds', async () => {
+    await store.connect()
+    await vi.advanceTimersByTimeAsync(10_000)
+    store.reconnect()
+
+    await vi.advanceTimersByTimeAsync(14_999)
+    expect(store.state).toBe('connecting')
+    expect(sockets).toHaveLength(2)
+  })
+
+  it('[SYNC-G-1006] keeps a new connection when the one before it failed without closing', async () => {
+    await store.connect()
+    const failed = lastSocket
+    failed.onerror!(new Event('error'))
+    await vi.advanceTimersByTimeAsync(10_000)
+    await connected()
+
+    await vi.advanceTimersByTimeAsync(6_000)
+
+    expect(store.state).toBe('authenticated')
+    expect(sockets).toHaveLength(2)
+    expect(failed.close).toHaveBeenCalled()
+  })
+
+  it('[SYNC-G-1108] waits longer each time the server does not authenticate it', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(1)
+    await store.connect()
+
+    for (const backoff of [1_000, 2_000, 4_000]) {
+      const attempts = sockets.length
+      await vi.advanceTimersByTimeAsync(15_000 + backoff - 1)
+      expect(sockets).toHaveLength(attempts)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(sockets).toHaveLength(attempts + 1)
+    }
+  })
+
+  it('[SYNC-G-806] records that the server did not authenticate it', async () => {
+    await store.connect()
+
+    await vi.advanceTimersByTimeAsync(15_000)
+
+    expect(store.connectionHistory.at(-1)).toMatchObject({
+      event: 'stalled',
+      cause: 'not authenticated',
+    })
   })
 
   it('[SYNC-G-1108] waits no longer after disconnecting for the attempts that failed before it', async () => {
