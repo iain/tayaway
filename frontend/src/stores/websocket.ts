@@ -347,9 +347,9 @@ export const useWebSocketStore = defineStore('websocket', () => {
   let pongTimeout: ReturnType<typeof setTimeout> | undefined
   const PING_INTERVAL_MS = 10_000
   const PONG_TIMEOUT_MS = 5_000
-  // Armed when the socket opens; cleared once the server has authenticated
-  // it. The ping watchdog only starts then, so without this a handshake or
-  // an answer lost without a close would leave the store connecting.
+  // Armed when the socket is created; cleared once the server has
+  // authenticated it. The ping watchdog only starts then, so this covers a
+  // handshake or authentication that never completes.
   let authenticationTimeout: ReturnType<typeof setTimeout> | undefined
   const AUTHENTICATION_TIMEOUT_MS = 15_000
   let reconnectAttempts = 0
@@ -487,7 +487,6 @@ export const useWebSocketStore = defineStore('websocket', () => {
     // Stryker disable next-line CallExpression,StringLiteral: logging only
     console.warn('[WebSocket] Not authenticated in time, trying again')
     recordConnection('stalled', 'not authenticated')
-    closeQuietly()
     cleanup()
     scheduleReconnect()
   }
@@ -988,7 +987,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
 
   function cleanup(): void {
     stopWatching()
-    socket = null
+    closeQuietly()
     state.value = 'disconnected'
   }
 
@@ -1010,9 +1009,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
 
   function reconnect(): void {
     stopConnecting()
-    stopWatching()
-    closeQuietly()
-    state.value = 'disconnected'
+    cleanup()
 
     void connect()
   }
@@ -1032,7 +1029,6 @@ export const useWebSocketStore = defineStore('websocket', () => {
   const onOffline = (): void => {
     if (socket) {
       recordConnection('disconnected', 'offline')
-      closeQuietly()
       cleanup()
       scheduleReconnect()
     }
@@ -1105,11 +1101,9 @@ export const useWebSocketStore = defineStore('websocket', () => {
     document.removeEventListener('visibilitychange', onVisibilityChange)
 
     stopConnecting()
-    stopWatching()
-    closeQuietly()
+    cleanup()
 
     workspaceIds.value = []
-    state.value = 'disconnected'
     hasSynced.value = false
     hasCachedData.value = false
     connectionFailed.value = false
