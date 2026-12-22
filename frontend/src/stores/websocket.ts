@@ -348,8 +348,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
   const PING_INTERVAL_MS = 10_000
   const PONG_TIMEOUT_MS = 5_000
   let reconnectAttempts = 0
-  // Goes up when a connection attempt under way has to be given up
-  let givenUpAttempts = 0
+  let timesStopped = 0
   const MIN_RECONNECT_DELAY_MS = 500
   const gitSha = ref<string | null>(null)
   // When the server was last heard from, and how long the last ping took
@@ -403,14 +402,14 @@ export const useWebSocketStore = defineStore('websocket', () => {
   }
 
   async function connect(): Promise<void> {
-    const givenUpBefore = givenUpAttempts
-    const givenUp = () => givenUpAttempts !== givenUpBefore
+    const timesStoppedAtStart = timesStopped
+    const wasStopped = () => timesStopped !== timesStoppedAtStart
 
     // Don't connect if not authenticated (cookie-based, no token to check)
     const { useAuthStore } = await import('./auth')
     const authStore = useAuthStore()
     if (!authStore.isAuthenticated) return
-    if (givenUp()) return
+    if (wasStopped()) return
 
     // If already connecting or connected, skip
     if (state.value !== 'disconnected') return
@@ -430,7 +429,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
 
     try {
       const url = await getWebSocketUrl()
-      if (givenUp()) return
+      if (wasStopped()) return
       socket = new WebSocket(url)
       pulledWorkspaceScopes.clear()
 
@@ -461,7 +460,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
         recordConnection('disconnected', 'error')
       }
     } catch (e) {
-      if (givenUp()) return
+      if (wasStopped()) return
       state.value = 'disconnected'
       recordConnection('disconnected', 'no ticket')
       // 401 from ws-ticket means session expired — the API client
@@ -937,7 +936,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
 
   // Also gives up an attempt still waiting for its ticket
   function stopConnecting(): void {
-    givenUpAttempts++
+    timesStopped++
     clearTimeout(reconnectTimeout)
     reconnectTimeout = undefined
   }
@@ -1052,8 +1051,8 @@ export const useWebSocketStore = defineStore('websocket', () => {
   //
   // If the close was already noticed while backgrounded, don't sit out the
   // rest of the reconnect backoff — the user is looking at the app again,
-  // reconnect now. A 'connecting' attempt is left alone: forcing a second
-  // connect mid-ticket-fetch would race two sockets.
+  // reconnect now. A 'connecting' attempt is left alone: it is already on
+  // its way, and starting over would only ask for a second ticket.
   const onVisibilityChange = (): void => {
     if (document.visibilityState !== 'visible') return
     if (state.value === 'authenticated') {

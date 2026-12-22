@@ -3599,8 +3599,7 @@ describe('useWebSocketStore — connection lifecycle', () => {
     expect(sockets).toHaveLength(1)
   })
 
-  // The next ticket request, answered when the test says so
-  async function holdTicket() {
+  async function connectWithHeldTicket() {
     const { rawApi } = await import('@/api/client')
     let arrive!: () => void
     let fail!: () => void
@@ -3611,13 +3610,13 @@ describe('useWebSocketStore — connection lifecycle', () => {
       }
     )
     vi.mocked(rawApi.post).mockReturnValueOnce(answer)
+    void store.connect()
+    await vi.waitFor(() => expect(store.state).toBe('connecting'))
     return { arrive, fail }
   }
 
   it('[SYNC-G-1002] opens no socket when it disconnects before its ticket arrives', async () => {
-    const ticket = await holdTicket()
-    void store.connect()
-    await vi.waitFor(() => expect(store.state).toBe('connecting'))
+    const ticket = await connectWithHeldTicket()
 
     store.disconnect()
     ticket.arrive()
@@ -3629,9 +3628,7 @@ describe('useWebSocketStore — connection lifecycle', () => {
 
   it('[SYNC-G-1002] does not try again when its ticket fails after it disconnected', async () => {
     const { rawApi } = await import('@/api/client')
-    const ticket = await holdTicket()
-    void store.connect()
-    await vi.waitFor(() => expect(store.state).toBe('connecting'))
+    const ticket = await connectWithHeldTicket()
 
     store.disconnect()
     ticket.fail()
@@ -3652,9 +3649,7 @@ describe('useWebSocketStore — connection lifecycle', () => {
   })
 
   it('[SYNC-G-1002] opens one socket when it reconnects before its ticket arrives', async () => {
-    const ticket = await holdTicket()
-    void store.connect()
-    await vi.waitFor(() => expect(store.state).toBe('connecting'))
+    const ticket = await connectWithHeldTicket()
 
     store.reconnect()
     await vi.advanceTimersByTimeAsync(0)
