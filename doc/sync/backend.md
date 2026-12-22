@@ -1,6 +1,6 @@
-# Backend Object Sync
+# Sync on the backend
 
-How the Ruby backend gets changes to clients: a per-scope change log that the database writes, and pulls that read it. Companion to `doc/offline-support.md`, which covers the frontend half; the design and its reasons are in `doc/sync/protocol-redesign.md`.
+How the Ruby backend gets changes to clients: a per-scope change log that the database writes, and pulls that read it. [frontend.md](frontend.md) covers the other half; the design and its reasons are in [protocol-redesign.md](protocol-redesign.md).
 
 ## The contract in one sentence
 
@@ -24,7 +24,7 @@ service ─► INSERT/UPDATE/DELETE ─► deferred trigger at COMMIT
 - **`ObjectRegistry`** (`app/object_registry.rb`): what's syncable. Each entry binds a registry key (`"task_item"`) to a model, a client `objectType` (`"taskItem"`), a serializer, a policy, an `audience` (`:workspace` or `:user`) and merge rules. A type whose snapshot holds only the newest objects is also marked `windowed`, which leaves it out of the divergence checksum; clients leave the same types out by name.
 - **`Sync::Pull`** (`app/services/sync/pull.rb`): answers a pull for one scope from an opaque cursor (`Sync::Cursor`): the log entries after it, collapsed per object and serialized for the member, or a reset (`Sync::WorkspaceSync`, `Sync::PersonalSync`) when the cursor is too old, from another epoch, or from before a policy change.
 - **`Sync::ForceReset`** (`app/services/sync/force_reset.rb`): makes clients reset on their next sync (`SYNC-G-805`), for example after fixing a bug that left bad data on clients. Run from the console: `.workspace(id)`, `.user(id)` and `.everyone` rotate the epochs of those scopes; `.protocol(version)` resets only the clients that last connected with that protocol version (recorded on `sync_clients` at each pull), in every scope their user syncs, and stays due per client until it pulls from its reset's cursor. Each pokes the scopes, so connected clients reset at once; pending work is kept (`SYNC-G-801`).
-- **`Listener`, `SyncPoker`, `PullDelivery`** (`app/websocket/`): one fiber per worker listens for pokes and pulls on behalf of each connection that follows the scope, from the cursor last sent to it. See `doc/falcon-architecture.md` for the fiber model.
+- **`Listener`, `SyncPoker`, `PullDelivery`** (`app/websocket/`): one fiber per worker listens for pokes and pulls on behalf of each connection that follows the scope, from the cursor last sent to it. See [falcon-architecture.md](../falcon-architecture.md) for the fiber model.
 - **`PoolSerializer` and `PermissionAttacher`**: build the `{ objects: [...] }` payload and stamp each object with the member's `permissions`.
 - **`Sync::CompactChangeLog`**: keeps the latest entry per object, and deletion entries for 30 days. `Findable` reads those to answer 410 instead of 404 for an object that was deleted.
 
@@ -45,9 +45,14 @@ The response still lists what a mutation deleted (`{ deleted: [...] }`) for the 
 ## Adding a new syncable object type
 
 1. Add a row to `ObjectRegistry::TYPES` with the model, serializer, policy, and `audience` (`:workspace` by default; `:user` for per-recipient types).
-2. Give the table a `workspace_id` (or `user_id` for user audience) and a change-log trigger, in an additive migration, the way 055 and 056 do. The coverage spec checks both.
+2. Give the table a `workspace_id` (or `user_id` for user audience) and a change-log trigger, in an additive migration; `061_create_task_alerts.rb` shows both for a new table. The coverage spec checks both.
 3. **Workspace audience only:** implement `<Model>.changed_since(workspace_id, since)`; `WorkspaceSync` builds resets with it.
 4. Implement `<Model>Serializer.serialize_batch` (or extend `PoolObjectSerializer` if it fits).
-5. Implement `<Model>Policy` with at least the actions your routes enforce. User-audience types may set `policy: nil`.
+5. Implement `<Model>Policy` with at least the actions your routes enforce ([authorization.md](../authorization.md)). User-audience types may set `policy: nil`.
 6. Bump `CACHE_VERSION` in `frontend/src/api/poolDb.ts` if the wire shape changes. A policy change needs nothing: cursors carry a digest of the policy code, so a deploy that changes one resets every client.
 7. Add a `CASCADE_RULES` entry in `frontend/src/stores/objectPool.ts` if the new type is a parent.
+8. Add the type to `frontend/src/types/pool.ts`.
+
+## After restoring a database backup
+
+A restore reuses log numbers for different changes, so clients would trust cursors that no longer mean the same. Rotate every epoch, which resets them all (`Sync::ForceReset.everyone` in the console, or `UPDATE sync_scopes SET epoch = gen_random_uuid()`). Their pending work is kept.

@@ -2,7 +2,7 @@
 
 Rules for writing code that stays responsive on slow, flaky, or offline connections. Every developer and AI agent working on this codebase must follow these guidelines.
 
-See `doc/offline-support.md` for how the offline system works. This document covers **what to do and what to avoid**.
+See [frontend.md](frontend.md) for how the offline system works. This document covers **what to do and what to avoid**.
 
 ## Core Principle
 
@@ -26,17 +26,11 @@ The router, layout, and page components must render from cache before any networ
 
 ### 2. Every Fetch Must Have a Timeout
 
-All HTTP requests must use an `AbortController` with a timeout. The default should be 15 seconds for mutations, 10 seconds for reads. Auth and WebSocket ticket requests use 5 seconds.
+All HTTP requests must have a timeout. The API client (`api/client.ts`) gives every request 15 seconds, so going through it is enough. The start-up session check and the WebSocket ticket bypass it and use 5 seconds.
 
-**Do:**
+**Do:** use `api` or `rawApi`, or for a bare `fetch()`:
 ```typescript
-const controller = new AbortController()
-const timeout = setTimeout(() => controller.abort(), 15_000)
-try {
-  const response = await fetch(url, { signal: controller.signal })
-} finally {
-  clearTimeout(timeout)
-}
+const response = await fetch(url, { signal: AbortSignal.timeout(5_000) })
 ```
 
 **Don't:**
@@ -59,25 +53,24 @@ for (const item of items) {
 **Don't:**
 - `for (const cmd of commands) { await execute(cmd) }` without yielding
 - Break one sync message's objects into chunks across tasks: the app would show part of a server transaction (SYNC-G-307). Large loads come as several messages instead (the first load's parts)
-- Call `triggerRef()` inside a loop — collect changes and trigger once at the end
+- Bump type versions (`bumpVersion`) inside a loop: collect the changed types and bump once at the end
 
 ### 4. Batch Reactivity Updates
 
-Vue reactivity triggers (`triggerRef`, `bumpVersion`) must fire once per logical operation, not once per object. A sync that imports 500 objects should cause one reactivity cycle, not 500.
+`bumpVersion`, which memoized lists over the pool depend on, must run once per logical operation, not once per object.
 
 **Do:**
-- Collect all changes, then call `triggerRef()` once
-- Use `bumpVersion(...changedTypes)` with the set of changed types
-- Debounce `triggerRef()` with `queueMicrotask` if multiple sync messages arrive in rapid succession
+- Collect all changes, then call `bumpVersion(...changedTypes)` once with the set of changed types
 
 **Don't:**
-- Call `triggerRef()` inside a `for` loop
 - Trigger reactivity for types that didn't change
 - Let cascade deletes trigger per-object reactivity updates
 
 ### 5. Keep IndexedDB Off the Critical Path
 
-IndexedDB writes are for durability, not for rendering. Never block user interaction on an IndexedDB transaction.
+Writes to the pool cache are for the next start, not for rendering. Never block user interaction on them.
+
+The command queue is the deliberate exception: a change is shown only once its command is stored, so nothing the user saw can be lost (`SYNC-G-101`).
 
 **Do:**
 - Fire-and-forget for pool persistence writes (log errors, don't await)
@@ -85,7 +78,7 @@ IndexedDB writes are for durability, not for rendering. Never block user interac
 - Load cache meta (workspace ID, version) first, then stream objects progressively
 
 **Don't:**
-- `await poolDb.saveObjects(saves)` on the main interaction path
+- `await poolDb.writeObjects(writes)` on the main interaction path
 - Block `importObjects()` on a persistence flush
 - Read all 5000 cached objects in one synchronous IndexedDB transaction on startup
 
@@ -109,8 +102,8 @@ The WebSocket connection state (`disconnected` → `connecting` → `authenticat
 When something goes wrong on a slow connection, the user must know. Silent failures are worse than visible errors.
 
 **Do:**
-- Show "Offline" or "Reconnecting..." badge when the socket is down
-- Show a toast when a queued command fails permanently
+- Show the "Offline" badge when the socket is down
+- Report a queued command that fails permanently, and keep it listed until the user retries or dismisses it
 - Log connection failures to console with context (attempt count, close code, error message)
 
 **Don't:**
@@ -125,10 +118,10 @@ All domain object mutations must use `useMutation` and the command queue. This e
 **Do:**
 - `useMutation().create()` / `.update()` / `.destroy()` for all CRUD
 - Generate client-side UUIDs for new objects
-- Handle `CommandQueuedError` gracefully (mutation will retry later)
+- Handle the `{ queued: true }` result (the change will be sent later)
 
 **Don't:**
-- Call `api.post()` directly from a store for domain mutations
+- Call `rawApi.post()` from a store for domain mutations
 - Assume the server will respond — always handle the queued case
 - Skip optimistic updates ("it'll be fast enough") — it won't be on 2G
 
@@ -138,7 +131,7 @@ Chrome DevTools Network Throttling is the minimum. Test these scenarios:
 
 - **Slow 3G** (400ms RTT, 400kbps): App cold start, creating an event, switching workspaces
 - **Offline → Online**: Queue 5 mutations offline, come back online, verify they all apply
-- **Flaky** (50% packet loss): Open WebSocket, verify reconnection works repeatedly
+- **Flaky** (50% packet loss): Open WebSocket, verify reconnection works repeatedly. The `impaired` Playwright project runs the sync scenarios with delays, losses and stalls ([test-framework.md](test-framework.md))
 - **PWA homescreen launch** on Slow 3G: Time from tap to interactive content
 
 If the app freezes for more than 200ms or shows a spinner for more than 1 second when cached data exists, something is wrong.
@@ -147,14 +140,14 @@ If the app freezes for more than 200ms or shows a spinner for more than 1 second
 
 | Operation | Timeout | Yield? | Cache? |
 |-----------|---------|--------|--------|
-| `/api/auth/me` | 5s | N/A | Should have SW cache |
+| `/api/auth/me` at start | 5s | N/A | The signed-in user is cached and rechecked in the background |
 | `/auth/ws-ticket` | 5s | N/A | No |
 | WebSocket handshake and authentication | 15s, then retry with backoff | N/A | No |
-| Regular API reads | 10s | N/A | Consider SW cache |
+| Regular API reads | 15s | N/A | Object pool |
 | API mutations | 15s | N/A | Command queue |
 | Command queue flush | 15s per cmd | Yes, between commands | N/A |
 | `importObjects()` | N/A | One message in one step | Debounced persistence |
 | `replaceScope()` | N/A | One message in one step | Atomic persistence |
-| `cascadeRemove()` | N/A | Chunk if >100 removals | Debounced persistence |
+| `cascadeRemove()` | N/A | In one step | Debounced persistence |
 | IndexedDB writes | N/A | `requestIdleCallback` | N/A |
 | IndexedDB reads (startup) | N/A | Progressive load | N/A |

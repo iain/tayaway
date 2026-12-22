@@ -4,7 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-Tayaway is a real-time collaborative event planning app. Ruby 4 / Roda backend, Vue 3 / TypeScript 6 frontend, PostgreSQL database with LISTEN/NOTIFY for real-time sync.
+Tayaway is a real-time collaborative app for planning events and sharing task lists. Ruby 4 / Roda backend, Vue 3 / TypeScript 6 frontend, PostgreSQL database with LISTEN/NOTIFY for real-time sync.
+
+`doc/README.md` lists every doc by the question it answers. Add new docs there.
 
 ## Commands
 
@@ -42,7 +44,7 @@ Run `mise tasks ls --all` for the full task surface.
 - **WebSocket store** (`src/stores/websocket.ts`): Connection management, full/partial sync coordination, reconnection
 - **Command queue** (`src/stores/commandQueue.ts`): Offline mutation queue persisted to IndexedDB
 - **API client** (`src/api/client.ts`): Exports two entry points. `api.get` is pool-aware — responses automatically hydrate the object pool via `processPoolResponse`. `rawApi` is the pure, low-level client used only by auth/session/invite/ws-ticket flows and internally by the command queue; it does **not** hydrate the pool. **Mutations must flow through `useMutation` so they participate in the offline command queue** — `api` deliberately does not expose `post/put/patch/delete` to make this hard to bypass. If you truly need a non-queued mutation (e.g. auth), use `rawApi` explicitly
-- **Composables** (`src/composables/`): `useMutation` (create/update/destroy with optimistic updates), `useHydratedEvent`, `useCalendar`, etc.
+- **Composables** (`src/composables/`): `useMutation` (create/update/destroy with optimistic updates), `useHydratedEvent`, `useCalendar`, etc. Rules for code that fetches, stores or waits: `doc/sync/connectivity-guidelines.md`
 - **Persistence** (`src/api/poolDb.ts`): IndexedDB cache for instant startup before WebSocket connects
 
 ### Real-Time Sync Flow
@@ -52,7 +54,7 @@ Run `mise tasks ls --all` for the full task surface.
 3. Clients merge into the local object pool (strictly newer `updatedAt` wins) and store the opaque cursor
 4. Optimistic updates stay pending until a pull confirms their mutation number
 
-See `doc/backend-sync.md` and `doc/sync/protocol-redesign.md`.
+See `doc/sync/backend.md`, `doc/sync/frontend.md` and, for the design, `doc/sync/protocol-redesign.md`. The guarantees tests cite as `SYNC-G-…` are in `doc/sync/spec.md`.
 
 ## Testing
 
