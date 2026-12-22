@@ -109,13 +109,19 @@ RSpec.describe "A WebSocket client that stops reading" do
 
   # The worker is killed 10 seconds after it is told to stop
   it "doesn't hold up a shutdown, however many there are" do
-    stub_const("Websocket::CLOSE_TIMEOUT", 0.5)
-    # All at once: one after another takes 2 seconds
-    in_reactor(limit: 1.5) do |task|
+    stub_const("Websocket::CLOSE_TIMEOUT", 1)
+    in_reactor(limit: 20) do |task|
       4.times { connect_stalled(task) }
 
-      expect(manager.close_all).to eq(4)
+      # Only the closing is timed: a slow machine needs seconds to connect them
+      started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      closed = manager.close_all
+      duration = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started_at
+
+      expect(closed).to eq(4)
       expect(manager.connection_count).to eq(0)
+      # All at once: one after another takes 4 seconds
+      expect(duration).to be < 3
     end
   end
 
