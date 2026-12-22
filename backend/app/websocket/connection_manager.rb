@@ -207,8 +207,8 @@ module Websocket
     # worker hangs until falcon-host / podman SIGKILL it. Closing here lets
     # the read loops finish, the worker drain in milliseconds, and clients
     # reconnect immediately instead of discovering a dead TCP connection
-    # later. All at once, so clients that stopped reading don't use up the
-    # worker's time to stop. Returns the number of connections closed.
+    # later. Many at a time, so clients that stopped reading don't use up
+    # the worker's time to stop. Returns the number of connections closed.
     def close_all
       targets = @mutex.synchronize { @connections.values }
       fan_out(targets) do |connection|

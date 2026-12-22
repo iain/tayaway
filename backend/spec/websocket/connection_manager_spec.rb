@@ -725,8 +725,7 @@ RSpec.describe Websocket::ConnectionManager do
       expect(logged).to eq(["[ConnectionManager] Error sending session_revoked to conn #{id}: StandardError: broken pipe"])
     end
 
-    # Each connection has its own fiber, which is what stops
-    it "doesn't take being stopped while revoking for a failed write" do
+    it "leaves a connection registered when its fiber is stopped while revoking" do
       websocket = FakeWebsocket.new
       allow(websocket).to receive(:write).and_raise(Async::Stop)
       manager.register(websocket, "user-1", "session-1", protocol_version: 3)
@@ -736,7 +735,7 @@ RSpec.describe Websocket::ConnectionManager do
       expect([websocket.closed?, manager.connection_count]).to eq([false, 1])
     end
 
-    it "doesn't take being stopped while closing for a failed close" do
+    it "leaves a connection registered when its fiber is stopped while closing" do
       websocket = FakeWebsocket.new
       allow(websocket).to receive(:close).and_raise(Async::Stop)
       manager.register(websocket, "user-1", nil, protocol_version: 3)
