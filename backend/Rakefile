@@ -71,9 +71,9 @@ namespace :db do
   desc "Run database migrations"
   task :migrate do
     require_relative "config/database"
+    require_relative "lib/migrations"
 
-    Sequel.extension :migration
-    Sequel::Migrator.run(DB, "db/migrations")
+    Migrations.run(DB, "db/migrations")
     puts "Migrations complete"
   end
 

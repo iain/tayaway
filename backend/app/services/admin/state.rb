@@ -26,8 +26,7 @@ module Admin
         db.run("PRAGMA journal_mode = WAL")
         db.run("PRAGMA busy_timeout = 5000")
 
-        Sequel.extension :migration
-        Sequel::Migrator.run(db, APP_DIR.join("db", "admin_migrations").to_s)
+        Migrations.run(db, APP_DIR.join("db", "admin_migrations").to_s)
         db
       end
     end

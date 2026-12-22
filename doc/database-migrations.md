@@ -127,6 +127,16 @@ default, or let the database fill the column: `056_add_workspace_id_to_synced_ta
 adds a `BEFORE INSERT` trigger that does so for rows old code inserts, and leaves
 the column nullable until a later deploy.
 
+## Rolling back a deploy
+
+When a new release fails its health check, the server restarts the previous one,
+which runs `db:migrate` again with its own, older files. The database is then ahead
+of those files, so the task skips the migrations with a message and leaves the
+schema as it is. The previous release has to work on the newer schema, which is the
+same thing the golden rule asks for.
+
+The admin site's SQLite store does the same when it starts.
+
 ## PR Checklist for Migrations
 
 Before merging a PR that includes a migration, verify:
