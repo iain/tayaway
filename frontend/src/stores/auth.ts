@@ -449,6 +449,7 @@ export const useAuthStore = defineStore('auth', () => {
     // Not before the previous account's queue is gone: a change of theirs
     // refused after this is sent again (SYNC-G-106)
     countSignIn()
+    startFailed = false
     user.value = verifiedUser
     claimStorage(verifiedUser)
     cacheUser(verifiedUser)

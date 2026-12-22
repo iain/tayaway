@@ -1328,4 +1328,20 @@ describe('auth store – initialize() finding a sign-in made elsewhere', () => {
     expect(store.user).toBeNull()
     expect(store.sessionExpired).toBe(false)
   })
+
+  it('asks again about the session after signing in on a page that failed to start', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    localStorage.setItem(LAST_USER_ID_KEY, 'user-1')
+    queueMocks.storedCount.mockRejectedValueOnce(new Error('no IndexedDB'))
+    meAnswers(me('user-2'))
+    const store = await startedStore()
+    meAnswers(Response.json({}), me('user-2'))
+    await store.verifyToken('tok')
+    store.$reset()
+    meAnswers(signedOut())
+
+    await store.initialize()
+
+    expect(store.sessionExpired).toBe(true)
+  })
 })
