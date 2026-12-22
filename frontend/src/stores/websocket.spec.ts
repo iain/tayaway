@@ -8,7 +8,7 @@ import {
   afterEach,
   onTestFinished,
 } from 'vitest'
-import { createPinia, setActivePinia } from 'pinia'
+import { createPinia, getStores, setActivePinia, type Pinia } from 'pinia'
 import { useObjectPoolStore } from './objectPool'
 import {
   makeEvent,
@@ -68,6 +68,29 @@ function installWebSocketMock() {
     configurable: true,
   })
 }
+
+// ---- Fresh stores ----------------------------------------------------------
+
+// Every pinia the running test started: property tests start many.
+// A store left connected keeps its real ping and pong timers, and once those
+// run out it reconnects in the middle of a later test and replaces
+// `lastSocket`.
+const startedPinias: Pinia[] = []
+
+function startFreshPinia(): void {
+  const pinia = createPinia()
+  startedPinias.push(pinia)
+  setActivePinia(pinia)
+}
+
+// Runs after each describe's own afterEach, so with real timers back in place
+afterEach(() => {
+  for (const pinia of startedPinias.splice(0)) {
+    getStores(pinia)
+      .find((store) => store.$id === 'websocket')
+      ?.disconnect()
+  }
+})
 
 // hoisted so the vi.mock factory below can reference it
 const registerSWMocks = vi.hoisted(() => ({
@@ -171,7 +194,7 @@ describe('useWebSocketStore — online listener lifecycle', () => {
 
   beforeEach(() => {
     installWebSocketMock()
-    setActivePinia(createPinia())
+    startFreshPinia()
     vi.spyOn(console, 'info').mockImplementation(() => {})
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     vi.useFakeTimers()
@@ -231,18 +254,14 @@ describe('useWebSocketStore — online listener lifecycle', () => {
     const { useWebSocketStore } = await import('./websocket')
     const store = useWebSocketStore()
     await store.connect()
+    const socket = lastSocket
     store.disconnect()
 
-    // Grab the handler that was registered and removed
-    const addedHandler = addSpy.mock.calls.find(
-      ([type]: [string]) => type === 'online'
-    )![1] as EventListener
+    window.dispatchEvent(new Event('online'))
+    await vi.advanceTimersByTimeAsync(0)
 
-    // Manually invoke it as if the browser fired the event
-    addedHandler(new Event('online'))
-
-    // State should remain disconnected — no reconnect was triggered
     expect(store.state).toBe('disconnected')
+    expect(lastSocket).toBe(socket)
   })
 })
 
@@ -251,7 +270,7 @@ describe('useWebSocketStore — online listener lifecycle', () => {
 describe('useWebSocketStore — connection logging', () => {
   beforeEach(() => {
     installWebSocketMock()
-    setActivePinia(createPinia())
+    startFreshPinia()
     vi.spyOn(console, 'info').mockImplementation(() => {})
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     vi.useFakeTimers()
@@ -349,7 +368,7 @@ describe('useWebSocketStore — reconnect spread', () => {
 
   // How long a client waits before its sixth reconnect attempt.
   async function sixthReconnectDelay(random: number): Promise<number> {
-    setActivePinia(createPinia())
+    startFreshPinia()
     vi.spyOn(Math, 'random').mockReturnValue(random)
     const { useWebSocketStore } = await import('./websocket')
     await useWebSocketStore().connect()
@@ -384,7 +403,7 @@ describe('useWebSocketStore — reconnect spread', () => {
 describe('[SYNC-G-303] websocket store — cascade delete', () => {
   beforeEach(async () => {
     installWebSocketMock()
-    setActivePinia(createPinia())
+    startFreshPinia()
 
     // Connect so the socket's onmessage handler is set up
     const { useWebSocketStore } = await import('./websocket')
@@ -559,7 +578,7 @@ describe('useWebSocketStore — authentication', () => {
 
   beforeEach(async () => {
     installWebSocketMock()
-    setActivePinia(createPinia())
+    startFreshPinia()
     const { useWebSocketStore } = await import('./websocket')
     store = useWebSocketStore()
     await store.connect()
@@ -591,7 +610,7 @@ describe('useWebSocketStore — pulling scopes', () => {
 
   beforeEach(async () => {
     installWebSocketMock()
-    setActivePinia(createPinia())
+    startFreshPinia()
     const { useWebSocketStore } = await import('./websocket')
     store = useWebSocketStore()
   })
@@ -938,7 +957,7 @@ describe('useWebSocketStore — pulling scopes', () => {
     )
     await fc.assert(
       fc.property(fc.array(actionArb, { maxLength: 25 }), async (actions) => {
-        setActivePinia(createPinia())
+        startFreshPinia()
         const { useWebSocketStore } = await import('./websocket')
         const socket = useWebSocketStore()
         await socket.connect()
@@ -1084,7 +1103,7 @@ describe('useWebSocketStore — pulling scopes', () => {
     )
     await fc.assert(
       fc.property(fc.array(actionArb, { maxLength: 30 }), async (actions) => {
-        setActivePinia(createPinia())
+        startFreshPinia()
         const { useWebSocketStore } = await import('./websocket')
         const socket = useWebSocketStore()
         const pool = useObjectPoolStore()
@@ -1254,7 +1273,7 @@ describe('useWebSocketStore — pulling scopes', () => {
       fc.property(
         fc.array(messageArb, { minLength: 1, maxLength: 8 }),
         async (messages) => {
-          setActivePinia(createPinia())
+          startFreshPinia()
           const { useWebSocketStore } = await import('./websocket')
           const socket = useWebSocketStore()
           await socket.connect()
@@ -2422,7 +2441,7 @@ describe('useWebSocketStore — pulling scopes', () => {
       )
       await fc.assert(
         fc.property(fc.array(stepArb, { maxLength: 12 }), async (steps) => {
-          setActivePinia(createPinia())
+          startFreshPinia()
           const { useWebSocketStore } = await import('./websocket')
           const socket = useWebSocketStore()
           await socket.connect()
@@ -2812,7 +2831,7 @@ describe('useWebSocketStore — pulling scopes', () => {
 describe('useWebSocketStore — state reset after ticket failure', () => {
   beforeEach(() => {
     installWebSocketMock()
-    setActivePinia(createPinia())
+    startFreshPinia()
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     vi.useFakeTimers()
   })
@@ -2882,7 +2901,7 @@ describe('useWebSocketStore — state reset after ticket failure', () => {
 describe('useWebSocketStore — connectionFailed', () => {
   beforeEach(() => {
     installWebSocketMock()
-    setActivePinia(createPinia())
+    startFreshPinia()
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     vi.useFakeTimers()
   })
@@ -2978,7 +2997,7 @@ describe('useWebSocketStore — connectionFailed', () => {
 describe('useWebSocketStore — gitSha triggers SW update on version change', () => {
   beforeEach(() => {
     installWebSocketMock()
-    setActivePinia(createPinia())
+    startFreshPinia()
     vi.spyOn(console, 'info').mockImplementation(() => {})
     vi.spyOn(console, 'warn').mockImplementation(() => {})
 
@@ -3037,7 +3056,7 @@ describe('useWebSocketStore — gitSha triggers SW update on version change', ()
 describe('useWebSocketStore — protocol version gate', () => {
   beforeEach(() => {
     installWebSocketMock()
-    setActivePinia(createPinia())
+    startFreshPinia()
     vi.spyOn(console, 'info').mockImplementation(() => {})
     vi.spyOn(console, 'warn').mockImplementation(() => {})
 
@@ -3079,7 +3098,7 @@ describe('useWebSocketStore — protocol version gate', () => {
 describe('useWebSocketStore — pong timeout', () => {
   beforeEach(() => {
     installWebSocketMock()
-    setActivePinia(createPinia())
+    startFreshPinia()
     vi.spyOn(console, 'info').mockImplementation(() => {})
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     vi.useFakeTimers()
@@ -3333,7 +3352,7 @@ describe('useWebSocketStore — connection lifecycle', () => {
       writable: true,
       configurable: true,
     })
-    setActivePinia(createPinia())
+    startFreshPinia()
     vi.spyOn(console, 'info').mockImplementation(() => {})
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     vi.useFakeTimers()
@@ -3344,7 +3363,6 @@ describe('useWebSocketStore — connection lifecycle', () => {
   })
 
   afterEach(() => {
-    store.disconnect()
     vi.useRealTimers()
     vi.restoreAllMocks()
     vi.resetModules()
@@ -3540,8 +3558,6 @@ describe('useWebSocketStore — connection lifecycle', () => {
     expect(sockets).toHaveLength(3)
   })
 
-  // Stores from earlier tests still listen on window, so this checks the
-  // listeners come off rather than firing events
   it('[SYNC-G-1002] stops everything when it disconnects', async () => {
     const add = vi.spyOn(window, 'addEventListener')
     const addDoc = vi.spyOn(document, 'addEventListener')
@@ -3627,7 +3643,7 @@ describe('useWebSocketStore — while connected', () => {
 
   beforeEach(async () => {
     installWebSocketMock()
-    setActivePinia(createPinia())
+    startFreshPinia()
     vi.spyOn(console, 'info').mockImplementation(() => {})
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     vi.useFakeTimers({ now: 1_000_000_000 })
@@ -3650,7 +3666,6 @@ describe('useWebSocketStore — while connected', () => {
   })
 
   afterEach(() => {
-    store.disconnect()
     Object.defineProperty(document, 'visibilityState', {
       value: 'visible',
       configurable: true,
