@@ -1,3 +1,4 @@
+import { countSessionEnd } from '@/api/signIns'
 import { STORAGE_NAMES } from '@/api/storageNames'
 
 // Who the persisted client state belongs to; see auth.ts.
@@ -28,6 +29,9 @@ export interface TeardownOptions {
 export async function teardownSession(
   options: TeardownOptions = {}
 ): Promise<void> {
+  // First, so an answer that arrives meanwhile isn't kept
+  countSessionEnd()
+
   const { poolPersistence } = await import('@/api/poolPersistence')
   poolPersistence.stopPersisting()
 

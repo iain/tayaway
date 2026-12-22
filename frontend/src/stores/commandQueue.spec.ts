@@ -11,7 +11,7 @@ import {
 } from './commandQueue'
 import { useObjectPoolStore } from './objectPool'
 import { Scope } from '@/api/scope'
-import { EarlierSessionError } from '@/api/signIns'
+import { countSessionEnd, EarlierSessionError } from '@/api/signIns'
 import { emitSyncApplied } from '@/api/syncEvents'
 import {
   setTabCoordinatorForTests,
@@ -1313,6 +1313,16 @@ describe('commandQueue store', () => {
       await old
 
       expect(store.pendingCount).toBe(1)
+    })
+
+    it("[SYNC-G-106] doesn't show the new session what the old request answers", async () => {
+      const { old, settle } = await inFlightThenReset()
+      countSessionEnd()
+
+      settle('ok')
+      await old
+
+      expect(processPoolResponse).not.toHaveBeenCalled()
     })
 
     it("stops a drain from sending the old session's other commands", async () => {

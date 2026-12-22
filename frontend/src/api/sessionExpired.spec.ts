@@ -147,6 +147,21 @@ describe('handleSessionExpired', () => {
     )
   })
 
+  // Otherwise an answer from /auth/me could sign them in again in between
+  it('[SYNC-G-115] ends the session together with clearing the user', async () => {
+    // Imported here, as the modules are reset for each test
+    const { watchForSessionChange } = await import('@/api/signIns')
+    const sessionChangedSince = watchForSessionChange()
+    let endedAlready = false
+    mockReset.mockImplementationOnce(() => {
+      queueMicrotask(() => (endedAlready = sessionChangedSince()))
+    })
+
+    await callHandler()
+
+    expect(endedAlready).toBe(true)
+  })
+
   it('redirects to login with session_revoked reason', async () => {
     await callHandler()
     expect(mockRouterPush).toHaveBeenCalledWith({
@@ -182,8 +197,8 @@ describe('handleSessionExpired', () => {
     const mod = await import('./sessionExpired')
     const first = mod.handleSessionExpired()
 
-    // Yield so the first call progresses past $reset up to the blocked router.push
-    await new Promise((r) => setTimeout(r, 0))
+    // The first call is past $reset, at the blocked router.push
+    await vi.waitFor(() => expect(mockRouterPush).toHaveBeenCalled())
     expect(mockReset).toHaveBeenCalledTimes(1)
 
     // Second call while first is in progress — should be a no-op

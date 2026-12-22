@@ -6,6 +6,7 @@ import type { ApiResponse } from '@/api/client'
 import type { ObjectType, ObjectTypeMap, PoolObject } from '@/types/pool'
 import { once } from '@/utils/once'
 import type { Scope } from '@/api/scope'
+import { watchForSessionChange } from '@/api/signIns'
 
 /**
  * The slice of the command queue handed to mutation callbacks. create/
@@ -300,6 +301,7 @@ export function useMutation() {
 
     loading.value = true
     error.value = null
+    const sessionChangedSince = watchForSessionChange()
     try {
       const commandQueue = useCommandQueueStore()
       const response = await fn(
@@ -318,8 +320,11 @@ export function useMutation() {
       }
       // Restore each removed object to every scope it came from. The pool
       // tracks scope membership per object, so callers don't have to.
-      // Objects still present stay as they are.
-      pool.restore(removedObjects)
+      // Objects still present stay as they are. Not when the session ended
+      // meanwhile: the pool may be another user's by now.
+      if (!sessionChangedSince()) {
+        pool.restore(removedObjects)
+      }
       error.value = errorMessage
       throw e
     } finally {

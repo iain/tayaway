@@ -1,7 +1,12 @@
 let count = 0
+let endedCount = 0
 
 export function countSignIn(): void {
   count++
+}
+
+export function countSessionEnd(): void {
+  endedCount++
 }
 
 // Call it when sending a request: the function it returns tells whether
@@ -10,6 +15,14 @@ export function countSignIn(): void {
 export function watchForSignIn(): () => boolean {
   const countAtStart = count
   return () => count !== countAtStart
+}
+
+// Likewise, but also tells whether the session ended. An answer then holds
+// the data of a user who may not be the current one (SYNC-G-106).
+export function watchForSessionChange(): () => boolean {
+  const signedInSince = watchForSignIn()
+  const endedCountAtStart = endedCount
+  return () => signedInSince() || endedCount !== endedCountAtStart
 }
 
 // Not an ApiError with status 401, because the current session wasn't refused

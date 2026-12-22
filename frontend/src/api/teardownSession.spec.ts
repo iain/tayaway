@@ -5,6 +5,8 @@ import { useObjectPoolStore } from '@/stores/objectPool'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { Scope } from '@/api/scope'
 import type { PoolObject } from '@/types/pool'
+import { poolPersistence } from '@/api/poolPersistence'
+import { watchForSessionChange } from '@/api/signIns'
 import { teardownSession } from './teardownSession'
 
 vi.mock('@/api/poolPersistence', () => ({
@@ -40,6 +42,18 @@ describe('teardownSession', () => {
 
     expect(queue.reset).toHaveBeenCalledOnce()
     expect(localStorage.getItem(LAST_USER_ID_KEY)).toBeNull()
+  })
+
+  it('[SYNC-G-115] tells requests under way that their session ended, before clearing anything', async () => {
+    const sessionEndedSince = watchForSessionChange()
+    vi.mocked(poolPersistence.stopPersisting).mockImplementationOnce(() => {
+      expect(sessionEndedSince()).toBe(true)
+    })
+
+    await teardownSession()
+
+    expect(poolPersistence.stopPersisting).toHaveBeenCalled()
+    expect(sessionEndedSince()).toBe(true)
   })
 
   it('[SYNC-G-108] keeps the queue and whose it is when the session expires', async () => {
