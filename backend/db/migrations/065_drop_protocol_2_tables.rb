@@ -7,12 +7,9 @@ Sequel.migration do
   up do
     drop_table(:idempotency_keys)
     drop_table(:deleted_items)
-    alter_table(:audit_log_entries) { drop_column :idempotency_key_hash }
   end
 
   down do
-    alter_table(:audit_log_entries) { add_column :idempotency_key_hash, String, null: true, fixed: true, size: 64 }
-
     create_table(:deleted_items) do
       column :id, :uuid, primary_key: true, default: Sequel.lit("gen_random_uuid()")
       column :workspace_id, :uuid, null: false
