@@ -1,7 +1,11 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import type { RouteLocationNormalized } from 'vue-router'
 import { useAuthStore } from '@/stores'
-import { hasPendingUpdate, applyPendingUpdate } from '@/api/autoUpdate'
+import {
+  hasPendingUpdate,
+  applyPendingUpdate,
+  reloadAt,
+} from '@/api/autoUpdate'
 import AuthenticatedLayout from '@/layouts/AuthenticatedLayout.vue'
 
 const HomePage = () => import('@/pages/HomePage.vue')
@@ -256,17 +260,26 @@ export function pendingUpdateGuard(
 
 router.beforeEach(pendingUpdateGuard)
 
-router.beforeEach(async (to) => {
+export async function authGuard(
+  to: Pick<RouteLocationNormalized, 'fullPath' | 'meta'>
+): Promise<{ name: string } | undefined> {
   const authStore = useAuthStore()
 
   // Initialize or re-initialize if token was added after initial load
   await authStore.initialize()
 
-  if (to.meta.requiresAuth && !authStore.isAuthenticated) {
+  if (authStore.signedInElsewhere) {
+    reloadAt(router.resolve(to.fullPath).href)
+    // Not cancelled: after Back, the router would then move the history
+    // forward again while the page loads
+    return new Promise(() => {})
+  } else if (to.meta.requiresAuth && !authStore.isAuthenticated) {
     return { name: 'login' }
   } else if (to.meta.requiresGuest && authStore.isAuthenticated) {
     return { name: 'home' }
   }
-})
+}
+
+router.beforeEach(authGuard)
 
 export default router

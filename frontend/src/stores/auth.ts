@@ -3,12 +3,15 @@ import { defineStore } from 'pinia'
 import { rawApi } from '@/api/client'
 import { useCommandQueueStore } from './commandQueue'
 import { useObjectPoolStore } from './objectPool'
+import { useNotificationsStore } from './notifications'
 import { useWebSocketStore } from './websocket'
+import { useWorkspaceStore } from './workspace'
 import { useMutation, type CommandEnqueuer } from '@/composables/useMutation'
 
 import { teardownSession } from '@/api/teardownSession'
 import { leavePreviousAccount } from '@/api/accountSwitch'
 import { poolPersistence } from '@/api/poolPersistence'
+import { restartPage } from '@/api/restartPage'
 import {
   countSignIn,
   watchForSessionChange,
@@ -47,9 +50,13 @@ const AUTH_USER_TTL_MS = 24 * 60 * 60 * 1000 // 24 hours
 
 // What /api/auth/me said: unknown is an outdated client, a bug, or a session
 // that ended meanwhile, which asking again won't change
-type MeAnswer = 'signed-in' | 'signed-out' | 'unreachable' | 'unknown'
+type MeAnswer =
+  | { kind: 'user'; user: AuthUser }
+  | { kind: 'signed-in-since' | 'signed-out' | 'unreachable' | 'unknown' }
 const FIRST_RETRY_MS = 1_000
 const LONGEST_RETRY_MS = 30_000
+// A wedged IndexedDB must not keep the page from ever showing
+const LEAVE_ACCOUNT_LIMIT_MS = 5_000
 
 // Who the persisted client state (pool cache, cursors, command queue)
 // belongs to. Unlike AUTH_USER_KEY this has no TTL: IndexedDB survives the
@@ -155,15 +162,19 @@ export const useAuthStore = defineStore('auth', () => {
   let lostSignOut: Set<string> | null = null
   const loading = ref(false)
   const initialized = ref(false)
+  let startedBefore = false
+  let startFailed = false
+  // Someone signed in outside this page after it started signed out. Only
+  // loading the page again signs it in too, so the router does that.
+  const signedInElsewhere = ref(false)
 
   const isAuthenticated = computed(() => user.value !== null)
 
   const currentUserId = computed(() => user.value?.id ?? null)
 
   /**
-   * Fetch /api/auth/me with a 5s timeout and process the result.
-   * Returns true if the session is valid, false if it is definitively invalid
-   * (401/403), and null if the server was unreachable (network/timeout/5xx).
+   * Asks /api/auth/me, with a 5s timeout, whose session the browser has.
+   * Changes nothing here: that's up to the caller.
    */
   async function fetchMe(): Promise<MeAnswer> {
     const signedInSince = watchForSignIn()
@@ -180,35 +191,28 @@ export const useAuthStore = defineStore('auth', () => {
         const data = (await response.json()) as MeResponse
         if (signedInSince()) {
           // Whoever signed in since is the current user, not this one
-          return 'signed-in'
+          return { kind: 'signed-in-since' }
         } else if (sessionChangedSince()) {
-          return 'unknown'
+          return { kind: 'unknown' }
         } else {
-          // Signed in outside this page, such as from a login link in
-          // another tab
-          if (!user.value) {
-            countSignIn()
-          }
-          user.value = mapMeResponseToAuthUser(data)
-          cacheUser(user.value)
-          return 'signed-in'
+          return { kind: 'user', user: mapMeResponseToAuthUser(data) }
         }
       } else if (response.status === 401 || response.status === 403) {
         if (signedInSince()) {
-          return 'signed-in'
+          return { kind: 'signed-in-since' }
         } else if (sessionChangedSince()) {
-          return 'unknown'
+          return { kind: 'unknown' }
         } else {
-          return 'signed-out'
+          return { kind: 'signed-out' }
         }
       } else if (response.status === 426) {
         // Outdated client — the update-required flow takes over. The session
         // is stale, not invalid: keep it, the forced update reloads shortly.
         void handleUpdateRequired()
-        return 'unknown'
+        return { kind: 'unknown' }
       } else {
         // Server unavailable (5xx)
-        return 'unreachable'
+        return { kind: 'unreachable' }
       }
     } catch (e) {
       // Genuine network/abort errors are expected when offline or on slow
@@ -220,10 +224,10 @@ export const useAuthStore = defineStore('auth', () => {
           : e instanceof TypeError &&
             /fetch|network|failed to fetch/i.test(e.message)
       if (isNetworkError) {
-        return 'unreachable'
+        return { kind: 'unreachable' }
       } else {
         console.error('[auth] initialize() caught unexpected error:', e)
-        return 'unknown'
+        return { kind: 'unknown' }
       }
     }
   }
@@ -232,7 +236,7 @@ export const useAuthStore = defineStore('auth', () => {
   async function askUntilAnswered(): Promise<MeAnswer> {
     let delayMs = FIRST_RETRY_MS
     let answer = await fetchMe()
-    while (answer === 'unreachable') {
+    while (answer.kind === 'unreachable') {
       await new Promise((resolve) => setTimeout(resolve, delayMs))
       delayMs = Math.min(delayMs * 2, LONGEST_RETRY_MS)
       answer = await fetchMe()
@@ -256,6 +260,69 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   async function start(): Promise<void> {
+    if (startFailed) {
+      // Loading the page again would only fail again
+      initialized.value = true
+    } else if (startedBefore) {
+      await lookForSignIn()
+    } else {
+      startedBefore = true
+      await startPage()
+    }
+  }
+
+  async function lookForSignIn(): Promise<void> {
+    try {
+      if (getCachedUser()) {
+        signedInElsewhere.value = true
+      } else {
+        const answer = await askUntilAnswered()
+        signedInElsewhere.value = answer.kind === 'user'
+      }
+    } finally {
+      initialized.value = true
+    }
+  }
+
+  async function adopt(found: AuthUser): Promise<void> {
+    if (user.value && user.value.id !== found.id) {
+      // The page already shows another user's data. A start without a cached
+      // user leaves their account before anything is loaded.
+      clearCachedUser()
+      await restartPage()
+    } else {
+      if (!user.value) {
+        await leaveLastAccount(found.id)
+        countSignIn()
+      }
+      user.value = found
+      cacheUser(found)
+    }
+  }
+
+  // Goes on after the start gave up on it, so signing in waits for it
+  let leavingLastAccount: Promise<void> = Promise.resolve()
+
+  async function leaveLastAccount(userId: string): Promise<void> {
+    // The link this page was opened with is the new user's
+    const linkedWorkspaceId = useWorkspaceStore().linkedWorkspaceId
+    const leaving = leavePreviousAccount(
+      localStorage.getItem(LAST_USER_ID_KEY),
+      userId
+    )
+    leavingLastAccount = leaving.catch(() => {})
+    await Promise.race([
+      leaving,
+      new Promise((_, reject) =>
+        setTimeout(() => reject(new Error('Timed out')), LEAVE_ACCOUNT_LIMIT_MS)
+      ),
+    ])
+    if (linkedWorkspaceId) {
+      await useWorkspaceStore().openFromLink(linkedWorkspaceId)
+    }
+  }
+
+  async function startPage(): Promise<void> {
     const cached = getCachedUser()
 
     if (cached) {
@@ -274,18 +341,25 @@ export const useAuthStore = defineStore('auth', () => {
       loading.value = true
       const answer = await askUntilAnswered()
 
-      if (answer === 'signed-in') {
-        // fetchMe() already set user.value and cached the user. The
-        // WebSocket connect happens in App.vue after cache hydration — the
-        // connect URL's partial-vs-full sync decision needs the restored
+      if (answer.kind === 'user') {
+        // The WebSocket connect happens in App.vue after cache hydration —
+        // the connect URL's partial-vs-full sync decision needs the restored
         // cursors.
-      } else if (answer === 'signed-out') {
+        await adopt(answer.user)
+      } else if (answer.kind === 'signed-in-since') {
+        // Signing in already set the user
+      } else if (answer.kind === 'signed-out') {
         // Session truly invalid — clear cache and require re-login
-        user.value = null
-        clearCachedUser()
+        forgetUser()
       } else {
         user.value = null
       }
+    } catch (e) {
+      console.error('[auth] Failed to leave the previous account:', e)
+      startFailed = true
+      useNotificationsStore().showError(
+        "Couldn't remove the data of the account previously signed in on this device. Reload the page to try again."
+      )
     } finally {
       loading.value = false
       initialized.value = true
@@ -307,13 +381,14 @@ export const useAuthStore = defineStore('auth', () => {
   function validateInBackground(): void {
     fetchMe()
       .then(async (answer) => {
-        if (answer === 'signed-out') {
+        if (answer.kind === 'user') {
+          await adopt(answer.user)
+        } else if (answer.kind === 'signed-out') {
           // Session expired — full cleanup and redirect to login
           const { handleSessionExpired } = await import('@/api/sessionExpired')
           await handleSessionExpired()
         }
-        // Signed in: nothing else to do. Unreachable or unknown: keep the
-        // cached state, stay connected
+        // Unreachable or unknown: keep the cached state, stay connected
       })
       .catch((e: unknown) => {
         // Unexpected error in the background validator — log but don't crash
@@ -335,6 +410,7 @@ export const useAuthStore = defineStore('auth', () => {
     const meResponse = await rawApi.get<MeResponse>('/auth/me')
     const verifiedUser = mapMeResponseToAuthUser(meResponse.data)
 
+    await leavingLastAccount
     await leavePreviousAccount(
       user.value?.id ?? localStorage.getItem(LAST_USER_ID_KEY),
       verifiedUser.id
@@ -364,6 +440,13 @@ export const useAuthStore = defineStore('auth', () => {
   async function verifyToken(token: string): Promise<AuthUser> {
     await rawApi.post<VerifyResponse>('/auth/verify', { token })
     return completeLogin()
+  }
+
+  // Both at once: a cached user without a current one is taken for someone
+  // who signed in elsewhere
+  function forgetUser(): void {
+    user.value = null
+    clearCachedUser()
   }
 
   // Signing out deletes the queue, so it first tries to send it; whatever
@@ -398,7 +481,7 @@ export const useAuthStore = defineStore('auth', () => {
       }
     }
     lostSignOut = null
-    user.value = null
+    forgetUser()
     await teardownSession()
   }
 
@@ -413,7 +496,7 @@ export const useAuthStore = defineStore('auth', () => {
 
     const stored = await useCommandQueueStore().storedCommandIds()
     if (stored.every((id) => agreed.has(id))) {
-      user.value = null
+      forgetUser()
       await teardownSession()
       return true
     } else {
@@ -529,8 +612,7 @@ export const useAuthStore = defineStore('auth', () => {
   async function leaveEndedSession(): Promise<void> {
     try {
       if (!(await finishLostSignOut())) {
-        user.value = null
-        clearCachedUser()
+        forgetUser()
         await teardownSession({ keepQueue: true })
       }
     } catch (e) {
@@ -547,14 +629,20 @@ export const useAuthStore = defineStore('auth', () => {
     // The change ends all sessions of its account, which may be another one
     // than is signed in here
     if (user.value) {
+      const sessionChangedSince = watchForSessionChange()
       try {
         const meResponse = await rawApi.get<MeResponse>('/auth/me', {
           silent: true,
         })
-        user.value = mapMeResponseToAuthUser(meResponse.data)
-        cacheUser(user.value)
+        const answered = mapMeResponseToAuthUser(meResponse.data)
+        // Someone else's when they signed in from another tab. This page
+        // starts again as them once its socket finds out.
+        if (!sessionChangedSince() && answered.id === user.value.id) {
+          user.value = answered
+          cacheUser(answered)
+        }
       } catch (e) {
-        if (sessionAlreadyGone(e)) {
+        if (sessionAlreadyGone(e) && !sessionChangedSince()) {
           await leaveEndedSession()
         }
       }
@@ -637,8 +725,7 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   function $reset() {
-    clearCachedUser()
-    user.value = null
+    forgetUser()
     loading.value = false
     initialized.value = false
   }
@@ -648,6 +735,7 @@ export const useAuthStore = defineStore('auth', () => {
     finishLostSignOut,
     loading,
     initialized,
+    signedInElsewhere,
     isAuthenticated,
     currentUserId,
     initialize,
