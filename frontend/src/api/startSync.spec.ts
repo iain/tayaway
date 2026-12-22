@@ -1,6 +1,17 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import {
+  describe,
+  it,
+  expect,
+  vi,
+  beforeEach,
+  afterEach,
+  onTestFinished,
+} from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
+import { rawApi } from '@/api/client'
 import { poolPersistence } from '@/api/poolPersistence'
+import { updateRequired } from '@/api/updateRequired'
+import { useAuthStore } from '@/stores/auth'
 import { useCommandQueueStore } from '@/stores/commandQueue'
 import { useSyncStatusStore } from '@/stores/syncStatus'
 import { useWebSocketStore } from '@/stores/websocket'
@@ -42,5 +53,39 @@ describe('startSync', () => {
     await vi.advanceTimersByTimeAsync(0)
 
     expect(connect).toHaveBeenCalledOnce()
+  })
+
+  it('[SYNC-G-802] does not connect when told to update while the cache loads', async () => {
+    let finishLoading!: () => void
+    vi.spyOn(poolPersistence, 'loadFromCache').mockReturnValue(
+      new Promise((resolve) => (finishLoading = resolve))
+    )
+    const post = vi
+      .spyOn(rawApi, 'post')
+      .mockRejectedValue({ status: 426, message: 'Upgrade Required' })
+    useAuthStore().user = {
+      id: 'user-1',
+      email: 'user@example.com',
+      name: 'Test User',
+      phoneNumber: null,
+      birthday: null,
+      locationName: null,
+      latitude: null,
+      longitude: null,
+      iban: null,
+      ibanHolderName: null,
+      timezone: null,
+    }
+    onTestFinished(() => {
+      useWebSocketStore().disconnect()
+      updateRequired.value = false
+    })
+
+    void startSync()
+    updateRequired.value = true
+    finishLoading()
+    await vi.advanceTimersByTimeAsync(60_000)
+
+    expect(post).not.toHaveBeenCalled()
   })
 })
