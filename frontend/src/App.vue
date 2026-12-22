@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
+import { onMounted, onUnmounted } from 'vue'
 import { storeToRefs } from 'pinia'
 import { RouterView } from 'vue-router'
 import { useAuthStore } from '@/stores'
+import { watchForAccountChange } from '@/api/accountWatch'
 import { startSync } from '@/api/startSync'
 import { updateRequired } from '@/api/updateRequired'
 import ToastContainer from '@/components/common/ToastContainer.vue'
@@ -10,6 +11,8 @@ import UpdateRequiredOverlay from '@/components/common/UpdateRequiredOverlay.vue
 
 const authStore = useAuthStore()
 const { initialized } = storeToRefs(authStore)
+
+onUnmounted(watchForAccountChange())
 
 onMounted(async () => {
   await authStore.initialize()

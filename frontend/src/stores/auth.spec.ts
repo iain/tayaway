@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { STORAGE_NAMES } from '@/api/storageNames'
+import { BEING_CLEARED, STORAGE_NAMES } from '@/api/storageNames'
 
 const mockStopPersisting = vi.fn()
 const mockStartPersisting = vi.fn()
@@ -83,8 +83,8 @@ vi.mock('@/api/poolDb', () => ({
 
 vi.mock('@/composables/useMutation', () => ({
   useMutation: vi.fn(() => ({
-    mutate: vi.fn(),
-    update: vi.fn(),
+    mutate: vi.fn(async () => ({ queued: false })),
+    update: vi.fn(async () => ({ queued: false })),
   })),
 }))
 
@@ -789,7 +789,7 @@ describe('auth store – initialize() with cached user (background validation)',
     // Simulate server returning 401 after navigation has already rendered
     resolveFetch({ ok: false, status: 401, headers: new Headers() } as Response)
 
-    // Flush microtasks so the .then() chain inside validateInBackground runs
+    // Flush microtasks so the .then() chain inside checkSession runs
     await new Promise((resolve) => setTimeout(resolve, 0))
 
     expect(store.user).toBeNull()
@@ -1232,8 +1232,116 @@ describe('auth store – initialize() finding a sign-in made elsewhere', () => {
     answerStorage(0)
     await signingIn
 
-    expect(mockStopPersisting).toHaveBeenCalledOnce()
+    expect(mockStopPersisting).toHaveBeenCalled()
     expect(store.user).toMatchObject({ id: 'user-1' })
     expect(localStorage.getItem(LAST_USER_ID_KEY)).toBe('user-1')
+  })
+
+  it("[SYNC-G-106] starts again when another tab took the storage over while it asked who's signed in", async () => {
+    seedCache()
+    localStorage.setItem(LAST_USER_ID_KEY, 'user-1')
+    mockRestartPage.mockClear()
+    vi.mocked(fetch).mockImplementationOnce(async () => {
+      localStorage.setItem(LAST_USER_ID_KEY, 'user-2')
+      return me('user-1')
+    })
+
+    await startedStore()
+
+    await vi.waitFor(() => expect(mockRestartPage).toHaveBeenCalledOnce())
+    expect(localStorage.getItem(LAST_USER_ID_KEY)).toBe('user-2')
+  })
+
+  it("[SYNC-G-106] doesn't put the user back after another tab signed them out", async () => {
+    meAnswers(me('user-1'))
+    const store = await startedStore()
+    localStorage.clear()
+
+    await store.updateProfile({ name: 'Alice' })
+
+    expect(localStorage.getItem(AUTH_USER_KEY)).toBeNull()
+    expect(localStorage.getItem(LAST_USER_ID_KEY)).toBeNull()
+  })
+
+  it('stays signed out here while someone else signs in on this page', async () => {
+    meAnswers(me('user-1'))
+    const store = await startedStore()
+    let userDuringCleanUp: unknown = 'not cleaned up'
+    mockStopPersisting.mockImplementationOnce(() => {
+      userDuringCleanUp = store.user
+    })
+    meAnswers(Response.json({}), me('user-2')) // the link, then who it is
+
+    await store.verifyToken('tok')
+
+    expect(userDuringCleanUp).toBeNull()
+    expect(store.user).toMatchObject({ id: 'user-2' })
+  })
+
+  it('[SYNC-G-106] asks again when another tab signed someone in before the answer', async () => {
+    vi.useFakeTimers()
+    localStorage.setItem(LAST_USER_ID_KEY, 'user-1')
+    vi.mocked(fetch).mockImplementationOnce(async () => {
+      localStorage.setItem(LAST_USER_ID_KEY, 'user-2')
+      return me('user-1')
+    })
+    meAnswers(me('user-2'))
+    mockStopPersisting.mockClear()
+    const { useAuthStore } = await import('./auth')
+    const store = useAuthStore()
+
+    void store.initialize()
+    await vi.advanceTimersByTimeAsync(1_000)
+
+    expect(store.user).toMatchObject({ id: 'user-2' })
+    expect(mockStopPersisting).not.toHaveBeenCalled()
+  })
+
+  // Signing out leaves the storage nobody's, or being cleared while another
+  // tab is still at it. An expired session keeps it for its user.
+  it.each([
+    ['user-1', true],
+    [null, false],
+    [BEING_CLEARED, false],
+  ])(
+    '[SYNC-G-108] knows whether the session expired when the storage is of %s',
+    async (owner, expired) => {
+      if (owner !== null) {
+        localStorage.setItem(LAST_USER_ID_KEY, owner)
+      }
+      meAnswers(signedOut())
+
+      const store = await startedStore()
+
+      expect(store.sessionExpired).toBe(expired)
+    }
+  )
+
+  it("doesn't call the session expired when the previous account can't be left", async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    localStorage.setItem(LAST_USER_ID_KEY, 'user-1')
+    queueMocks.storedCount.mockRejectedValueOnce(new Error('no IndexedDB'))
+    meAnswers(me('user-2'))
+
+    const store = await startedStore()
+
+    expect(store.user).toBeNull()
+    expect(store.sessionExpired).toBe(false)
+  })
+
+  it('asks again about the session after signing in on a page that failed to start', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    localStorage.setItem(LAST_USER_ID_KEY, 'user-1')
+    queueMocks.storedCount.mockRejectedValueOnce(new Error('no IndexedDB'))
+    meAnswers(me('user-2'))
+    const store = await startedStore()
+    meAnswers(Response.json({}), me('user-2'))
+    await store.verifyToken('tok')
+    store.$reset()
+    meAnswers(signedOut())
+
+    await store.initialize()
+
+    expect(store.sessionExpired).toBe(true)
   })
 })

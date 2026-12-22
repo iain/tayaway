@@ -9,10 +9,18 @@ export const STORAGE_NAMES = {
   poolDb: `${APP}-pool-cache`,
   lockName: `${APP}-command-queue`,
   channelName: `${APP}-command-queue`,
+  accountLockName: `${APP}-account`,
   // Who the persisted queue and cache belong to; auth keeps it for the
   // signed-in user and across an expired session
   queueOwnerKey: `${APP}_last_user_id`,
+  // Set for a moment when the session expired, to tell the other tabs
+  sessionEndedKey: `${APP}_session_ended`,
   syncReportsKey: `${APP}_sync_reports`,
   storageMarkerKey: `${APP}_storage_marker`,
   lastViewedKey: `${APP}_last_viewed`,
 } as const
+
+// The owner while the storage is being cleared. The other tabs stop writing to
+// it at once, and if the clearing is interrupted, the next sign-in finds the
+// storage isn't its user's and clears it again.
+export const BEING_CLEARED = 'being-cleared'

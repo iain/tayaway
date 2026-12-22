@@ -20,6 +20,7 @@ const auth = vi.hoisted(() => ({
   initialize: vi.fn(),
   isAuthenticated: false,
   signedInElsewhere: false,
+  sessionExpired: false,
 }))
 vi.mock('@/stores', () => ({ useAuthStore: () => auth }))
 
@@ -100,11 +101,21 @@ describe('authGuard', () => {
   beforeEach(() => {
     auth.isAuthenticated = false
     auth.signedInElsewhere = false
+    auth.sessionExpired = false
     vi.mocked(reloadAt).mockClear()
   })
 
   it('sends someone signed out to the login page', async () => {
     expect(await authGuard(router.resolve('/tasks'))).toEqual({ name: 'login' })
+  })
+
+  it('[SYNC-G-108] says so on the login page when the session expired', async () => {
+    auth.sessionExpired = true
+
+    expect(await authGuard(router.resolve('/tasks'))).toEqual({
+      name: 'login',
+      query: { reason: 'session_revoked' },
+    })
   })
 
   it('sends someone signed in home from the login page', async () => {

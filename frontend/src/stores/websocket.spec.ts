@@ -108,12 +108,14 @@ vi.mock('@/api/client', () => ({
 
 const authMocks = vi.hoisted(() => ({
   currentUserId: null as string | null,
+  checkSession: vi.fn(),
 }))
 
 vi.mock('./auth', () => ({
   useAuthStore: vi.fn(() => ({
     isAuthenticated: true,
     currentUserId: authMocks.currentUserId,
+    checkSession: authMocks.checkSession,
     $reset: vi.fn(),
   })),
 }))
@@ -722,6 +724,7 @@ describe('useWebSocketStore — pulling scopes', () => {
     afterEach(() => {
       authMocks.currentUserId = null
       restartMocks.restartPage.mockClear()
+      authMocks.checkSession.mockClear()
       localStorage.clear()
     })
 
@@ -748,6 +751,21 @@ describe('useWebSocketStore — pulling scopes', () => {
       expect(store.state).toBe('disconnected')
       await vi.advanceTimersByTimeAsync(1_000)
       expect(lastSocket).not.toBe(refused)
+      expect(authMocks.checkSession).not.toHaveBeenCalled()
+    })
+
+    // It set the session's cookie but got no further, so nothing else will
+    // tell this page
+    it("[SYNC-G-106] checks whose session it is when the sign-in doesn't finish", async () => {
+      localStorage.setItem(STORAGE_NAMES.queueOwnerKey, 'u2')
+      const startedAt = Date.now()
+
+      while (Date.now() - startedAt < 90_000) {
+        authenticate()
+        await vi.advanceTimersByTimeAsync(30_000)
+      }
+
+      expect(authMocks.checkSession).toHaveBeenCalled()
     })
   })
 

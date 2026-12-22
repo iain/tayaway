@@ -1,4 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { STORAGE_NAMES } from '@/api/storageNames'
 import { leavePreviousAccount } from './accountSwitch'
 
 const mocks = vi.hoisted(() => ({
@@ -24,6 +25,7 @@ vi.mock('@/stores/notifications', () => ({
 describe('leavePreviousAccount', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    localStorage.setItem(STORAGE_NAMES.queueOwnerKey, 'user-1')
   })
 
   it('[SYNC-G-106] tears down the state of another account', async () => {
@@ -123,5 +125,52 @@ describe('leavePreviousAccount', () => {
     await leavePreviousAccount('user-1', 'user-2')
 
     expect(order).toEqual(['count', 'teardown'])
+  })
+})
+
+describe('leavePreviousAccount in several tabs at once', () => {
+  const OWNER = STORAGE_NAMES.queueOwnerKey
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    localStorage.setItem(OWNER, 'user-1')
+    // One holder at a time, as the browser's
+    let last: Promise<unknown> = Promise.resolve()
+    vi.stubGlobal('navigator', {
+      locks: {
+        request: (_name: string, work: () => Promise<unknown>) => {
+          last = last.then(work)
+          return last
+        },
+      },
+    })
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    localStorage.clear()
+  })
+
+  it('[SYNC-G-106] prepares the storage once, and says whose it is now', async () => {
+    await Promise.all([
+      leavePreviousAccount('user-1', 'user-2'),
+      leavePreviousAccount('user-1', 'user-2'),
+    ])
+
+    // The second still forgets what the page itself holds
+    expect(mocks.teardownSession.mock.calls).toEqual([
+      [],
+      [{ keepStorage: true }],
+    ])
+    expect(localStorage.getItem(OWNER)).toBe('user-2')
+  })
+
+  it('prepares the storage where the browser has no locks', async () => {
+    vi.stubGlobal('navigator', {})
+
+    await leavePreviousAccount('user-1', 'user-2')
+
+    expect(mocks.teardownSession).toHaveBeenCalledOnce()
+    expect(localStorage.getItem(OWNER)).toBe('user-2')
   })
 })

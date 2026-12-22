@@ -333,7 +333,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     leftAtStartUp.value = null
     forgetLink()
     serverHasAnswered = false
-    localStorage.removeItem(STORAGE_KEY)
     loading.value = false
     error.value = null
   }

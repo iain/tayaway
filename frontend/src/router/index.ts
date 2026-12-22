@@ -1,5 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import type { RouteLocationNormalized } from 'vue-router'
+import type { RouteLocationNormalized, RouteLocationRaw } from 'vue-router'
 import { useAuthStore } from '@/stores'
 import {
   hasPendingUpdate,
@@ -260,9 +260,17 @@ export function pendingUpdateGuard(
 
 router.beforeEach(pendingUpdateGuard)
 
+function loginPage(sessionExpired: boolean): RouteLocationRaw {
+  if (sessionExpired) {
+    return { name: 'login', query: { reason: 'session_revoked' } }
+  } else {
+    return { name: 'login' }
+  }
+}
+
 export async function authGuard(
   to: Pick<RouteLocationNormalized, 'fullPath' | 'meta'>
-): Promise<{ name: string } | undefined> {
+): Promise<RouteLocationRaw | undefined> {
   const authStore = useAuthStore()
 
   // Initialize or re-initialize if token was added after initial load
@@ -274,7 +282,7 @@ export async function authGuard(
     // forward again while the page loads
     return new Promise(() => {})
   } else if (to.meta.requiresAuth && !authStore.isAuthenticated) {
-    return { name: 'login' }
+    return loginPage(authStore.sessionExpired)
   } else if (to.meta.requiresGuest && authStore.isAuthenticated) {
     return { name: 'home' }
   }
