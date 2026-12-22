@@ -254,9 +254,11 @@ RSpec.describe Websocket::MessageHandler do
     it "lets an exception that isn't an error through while closing" do
       allow(connection).to receive(:close).and_raise(Async::Stop)
 
-      expect do
-        described_class.handle(connection, connection_id, user_id, { type: "ping" }.to_json)
-      end.to raise_error(Async::Stop)
+      Sync do
+        expect do
+          described_class.handle(connection, connection_id, user_id, { type: "ping" }.to_json)
+        end.to raise_error(Async::Stop)
+      end
     end
 
     it "answers a message that isn't JSON with an error" do
