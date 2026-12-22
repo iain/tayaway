@@ -143,11 +143,11 @@ export function useFocusedEvent(now: Ref<Date> = useNow().now) {
     save(key, rest)
   }
 
-  // Under the event's own workspace, which needn't be the current one
+  // Only an event of the current workspace: the bar never names another's
   function pinEvent(eventId: string): void {
-    const event = pool.get('event', eventId)
-    const workspaceId = event?.workspaceId ?? workspace.currentWorkspaceId
+    const workspaceId = workspace.currentWorkspaceId
     if (!workspaceId) return
+    if (pool.get('event', eventId)?.workspaceId !== workspaceId) return
     pinnedByWorkspace.value = {
       ...pinnedByWorkspace.value,
       [workspaceId]: eventId,

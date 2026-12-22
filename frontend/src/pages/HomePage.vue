@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { PoolSettlementTransfer } from '@/types/pool'
+import { useNoWorkspace } from '@/composables/useNoWorkspace'
 import { useWorkspaceTaskLists } from '@/composables/useWorkspaceTaskLists'
 import { computed, ref } from 'vue'
 import { CheckCircleIcon } from '@heroicons/vue/24/solid'
@@ -72,10 +73,15 @@ const tasksOn = computed(() =>
 
 const taskLists = useWorkspaceTaskLists()
 
-// Until a workspace is chosen there is nothing to tell by. Lists left over from
-// before tasks were switched off don't make it a workspace in use.
+const noWorkspace = useNoWorkspace()
+const workspaceUndecided = computed(
+  () => workspaceStore.currentWorkspaceId === null && !noWorkspace.value
+)
+
+// Lists left over from before tasks were switched off don't make it a
+// workspace in use
 const isNewUser = computed(() => {
-  if (workspaceStore.currentWorkspaceId === null || hasEvents.value) {
+  if (workspaceUndecided.value || hasEvents.value) {
     return false
   } else if (tasksOn.value) {
     return taskLists.value.length === 0

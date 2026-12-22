@@ -119,18 +119,29 @@ describe.each([
   )
 })
 
-it('[SYNC-G-205] Home does not welcome someone as new before their workspace is chosen', async () => {
-  setUp({}, true)
-  useWorkspaceStore().currentWorkspaceId = null
+describe('Home without a current workspace', () => {
+  async function homeText(serverAnswered: boolean): Promise<string> {
+    setUp({}, true)
+    useWorkspaceStore().currentWorkspaceId = null
+    useWebSocketStore().hasSynced = serverAnswered
+    const home = signedInPages.find((route) => route.name === 'home')!
+    const page = await mountPage(home)
+    await flushPromises()
+    const text = page.text()
+    page.unmount()
+    return text
+  }
 
-  const home = signedInPages.find((route) => route.name === 'home')!
-  const page = await mountPage(home)
-  await flushPromises()
-  const text = page.text()
-  page.unmount()
+  it('[SYNC-G-205] welcomes nobody as new while it is still being chosen', async () => {
+    const text = await homeText(false)
 
-  expect(text).toContain('Dashboard')
-  expect(text).not.toContain('Welcome')
+    expect(text).toContain('Dashboard')
+    expect(text).not.toContain('Welcome')
+  })
+
+  it('welcomes someone who turns out to have none', async () => {
+    expect(await homeText(true)).toContain('Welcome')
+  })
 })
 
 async function busyOn(route: RouteRecordNormalized): Promise<number> {
