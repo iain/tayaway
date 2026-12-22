@@ -9,6 +9,7 @@ import { useMutation, type CommandEnqueuer } from '@/composables/useMutation'
 import { teardownSession } from '@/api/teardownSession'
 import { leavePreviousAccount } from '@/api/accountSwitch'
 import { poolPersistence } from '@/api/poolPersistence'
+import { countSignIn, watchForSignIn } from '@/api/signIns'
 import { handleUpdateRequired } from '@/api/updateRequired'
 import { PROTOCOL_VERSION } from '@/api/protocolVersion'
 import { startRegistration, startAuthentication } from '@simplewebauthn/browser'
@@ -161,6 +162,7 @@ export const useAuthStore = defineStore('auth', () => {
    * (401/403), and null if the server was unreachable (network/timeout/5xx).
    */
   async function fetchMe(): Promise<MeAnswer> {
+    const signedInSince = watchForSignIn()
     try {
       const response = await fetch('/api/auth/me', {
         signal: AbortSignal.timeout(5000),
@@ -171,11 +173,23 @@ export const useAuthStore = defineStore('auth', () => {
 
       if (response.ok) {
         const data = (await response.json()) as MeResponse
-        user.value = mapMeResponseToAuthUser(data)
-        cacheUser(user.value)
+        // Whoever signed in since is the current user, not this one
+        if (!signedInSince()) {
+          // Signed in outside this page, such as from a login link in
+          // another tab
+          if (!user.value) {
+            countSignIn()
+          }
+          user.value = mapMeResponseToAuthUser(data)
+          cacheUser(user.value)
+        }
         return 'signed-in'
       } else if (response.status === 401 || response.status === 403) {
-        return 'signed-out'
+        if (signedInSince()) {
+          return 'signed-in'
+        } else {
+          return 'signed-out'
+        }
       } else if (response.status === 426) {
         // Outdated client — the update-required flow takes over. The session
         // is stale, not invalid: keep it, the forced update reloads shortly.
@@ -315,6 +329,9 @@ export const useAuthStore = defineStore('auth', () => {
       verifiedUser.id
     )
 
+    // Not before the previous account's queue is gone: a change of theirs
+    // refused after this is sent again (SYNC-G-106)
+    countSignIn()
     user.value = verifiedUser
     cacheUser(verifiedUser)
 
@@ -355,13 +372,17 @@ export const useAuthStore = defineStore('auth', () => {
     // everything kept, or the next start would sign them straight back in.
     const commandQueue = useCommandQueueStore()
     const syncClientId = await commandQueue.clientId()
+    const signedInSince = watchForSignIn()
     try {
       await rawApi.post<LogoutResponse>('/auth/logout', undefined, {
         syncClientId,
       })
     } catch (e) {
       if (!sessionAlreadyGone(e)) {
-        lostSignOut = new Set(await commandQueue.storedCommandIds())
+        // What the queue holds after signing in again wasn't agreed to
+        if (!signedInSince()) {
+          lostSignOut = new Set(await commandQueue.storedCommandIds())
+        }
         throw new SignOutFailedError()
       }
     }

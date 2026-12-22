@@ -33,6 +33,7 @@ import { tabCoordinator, type TabMessage } from '@/api/tabCoordinator'
 import { reportSyncEvent } from '@/api/syncReporter'
 import { useWebSocketStore } from './websocket'
 import { activeScopeId } from '@/api/activeScope'
+import { EarlierSessionError } from '@/api/signIns'
 import { useObjectPoolStore } from './objectPool'
 
 export class CommandQueuedError extends Error {
@@ -64,6 +65,10 @@ function isRetryableError(e: unknown): boolean {
   // the backend is restarting behind the proxy and will be back shortly.
   // 429 is overload, never a verdict on the command (SYNC-G-104).
   if ([429, 502, 503, 504].includes(statusOf(e) as number)) {
+    return true
+  }
+  // The session before this one was refused; this one hasn't been asked yet
+  if (e instanceof EarlierSessionError) {
     return true
   }
   // Any other answer carrying Retry-After is the server saying "not yet".

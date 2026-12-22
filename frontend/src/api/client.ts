@@ -3,6 +3,7 @@ import { processPoolResponse } from '@/api/processPoolResponse'
 import { activeScopeId } from '@/api/activeScope'
 import { Scope } from '@/api/scope'
 import { handleSessionExpired } from '@/api/sessionExpired'
+import { EarlierSessionError, watchForSignIn } from '@/api/signIns'
 import { handleUpdateRequired } from '@/api/updateRequired'
 import { PROTOCOL_VERSION } from '@/api/protocolVersion'
 import { deletesSomethingGone } from '@/api/deletesSomethingGone'
@@ -179,6 +180,7 @@ class RawApiClient {
       ? AbortSignal.any([timeoutSignal, options.signal])
       : timeoutSignal
 
+    const signedInSince = watchForSignIn()
     const response = await fetch(url, {
       method,
       headers,
@@ -193,7 +195,17 @@ class RawApiClient {
         response.status === 401 &&
         !AUTH_PATHS.some((p) => path.startsWith(p))
       ) {
-        void handleSessionExpired()
+        if (signedInSince()) {
+          const error = new EarlierSessionError()
+          // A queued change is sent again, and a read is no loss
+          const lost = method !== 'GET' && options?.syncMutation === undefined
+          if (lost && !options?.silent) {
+            useNotificationsStore().showError(error.message)
+          }
+          throw error
+        } else {
+          void handleSessionExpired()
+        }
       }
 
       // 426: the server no longer supports this client's protocol version.
