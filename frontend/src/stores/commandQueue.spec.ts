@@ -111,8 +111,10 @@ vi.mock('./websocket', () => ({
   }),
 }))
 
+const shown = vi.hoisted(() => ({ userId: null as string | null }))
 vi.mock('./auth', () => ({
   useAuthStore: () => ({
+    currentUserId: shown.userId,
     $reset: vi.fn(),
   }),
 }))
@@ -3301,7 +3303,26 @@ describe('commandQueue store — issuer', () => {
   })
 
   afterEach(() => {
+    shown.userId = null
     localStorage.removeItem('tayaway_last_user_id')
+  })
+
+  it("[SYNC-G-106] takes no change for a user whose storage it isn't any more", async () => {
+    shown.userId = 'user-1'
+    localStorage.setItem('tayaway_last_user_id', 'user-2')
+    const queue = useCommandQueueStore()
+    const onStored = vi.fn()
+
+    await expect(
+      queue.enqueue('PUT', '/api/events/1', {}, undefined, { onStored })
+    ).rejects.toThrow('signed in or out in another tab')
+    await expect(queue.hold('DELETE', '/api/events/1', 5_000)).rejects.toThrow(
+      'signed in or out in another tab'
+    )
+
+    expect(addCommand).not.toHaveBeenCalled()
+    expect(onStored).not.toHaveBeenCalled()
+    expect(queue.pendingCount).toBe(0)
   })
 
   it('[SYNC-G-113] records who issued a command', async () => {

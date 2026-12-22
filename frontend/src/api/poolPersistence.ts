@@ -319,8 +319,8 @@ function persistForgetScope(scope: Scope): void {
 }
 
 function startPersisting(): void {
-  if (stopListening) return
   writingFor = useAuthStore().currentUserId
+  if (stopListening) return
 
   const onChange = (change: PoolChange) => {
     if (change.type === 'replaceScope') {

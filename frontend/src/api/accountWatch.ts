@@ -11,12 +11,6 @@ function storageIsTheirs(): boolean {
   return owner === useAuthStore().currentUserId
 }
 
-async function loginAfterExpiry(): Promise<string> {
-  const { default: router } = await import('@/router')
-  const login = { name: 'login', query: { reason: 'session_revoked' } }
-  return router.resolve(login).href
-}
-
 /**
  * The browser's tabs share their session and storage. When another tab signs
  * out or signs someone else in, this page still shows the previous user and
@@ -26,10 +20,10 @@ async function loginAfterExpiry(): Promise<string> {
 export function watchForAccountChange(): () => void {
   let restarting = false
 
-  function restart(targetUrl?: string): void {
+  function restart(): void {
     if (!restarting) {
       restarting = true
-      void restartPage(targetUrl)
+      void restartPage()
     }
   }
 
@@ -48,8 +42,7 @@ export function watchForAccountChange(): () => void {
       event.newValue !== null &&
       showsUser()
     ) {
-      // The login page then says that their unsent changes are kept
-      void loginAfterExpiry().then(restart)
+      restart()
     }
   }
 

@@ -31,6 +31,7 @@ import { STORAGE_NAMES } from '@/api/storageNames'
 import { onSyncApplied, type SyncApplied } from '@/api/syncEvents'
 import { tabCoordinator, type TabMessage } from '@/api/tabCoordinator'
 import { reportSyncEvent } from '@/api/syncReporter'
+import { useAuthStore } from './auth'
 import { useWebSocketStore } from './websocket'
 import { activeScopeId } from '@/api/activeScope'
 import { EarlierSessionError, watchForSessionChange } from '@/api/signIns'
@@ -828,7 +829,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       workspaceId: activeScopeId(),
       optimistic,
       protocolVersion: PROTOCOL_VERSION,
-      issuerUserId: queueOwner(),
+      issuerUserId: issuer(),
       notBefore: Date.now() + delayMs,
     }
     const commandId = await addCommand(command)
@@ -1003,7 +1004,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       // Stamped so a future build replaying this row after a forced update
       // knows which protocol version wrote it (see StoredCommand).
       protocolVersion: PROTOCOL_VERSION,
-      issuerUserId: queueOwner(),
+      issuerUserId: issuer(),
       ...(queueOptions.contested ? { contested: true } : {}),
     }
     const commandId = await addCommand(command)
@@ -1441,6 +1442,19 @@ const QUEUE_OWNER_KEY = STORAGE_NAMES.queueOwnerKey
 
 function queueOwner(): string | null {
   return localStorage.getItem(QUEUE_OWNER_KEY)
+}
+
+// The queue is the browser's, so another tab may have signed the user this
+// page shows out, or someone else in. A change of theirs would then be sent
+// as someone else's, or never. accountWatch.ts starts the page again.
+function issuer(): string | null {
+  const owner = queueOwner()
+  const shownUserId = useAuthStore().currentUserId
+  if (shownUserId && owner !== shownUserId) {
+    throw new Error('Someone signed in or out in another tab')
+  } else {
+    return owner
+  }
 }
 
 // Commands queued by an older protocol than this are reported, not sent

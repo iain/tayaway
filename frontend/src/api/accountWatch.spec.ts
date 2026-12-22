@@ -8,13 +8,6 @@ const mocks = vi.hoisted(() => ({
 }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => mocks.auth }))
 vi.mock('@/api/restartPage', () => ({ restartPage: mocks.restartPage }))
-vi.mock('@/router', () => ({
-  default: {
-    resolve: ({ query }: { query: { reason: string } }) => ({
-      href: `/login?reason=${query.reason}`,
-    }),
-  },
-}))
 
 const OWNER = STORAGE_NAMES.queueOwnerKey
 
@@ -60,15 +53,10 @@ describe('watchForAccountChange', () => {
     expect(mocks.restartPage).toHaveBeenCalledOnce()
   })
 
-  // The queue stays theirs, as the login page then says
-  it('[SYNC-G-108] goes to the login page when their session expired in another tab', async () => {
+  it('[SYNC-G-108] starts the page again when their session expired in another tab', () => {
     anotherTabSets(STORAGE_NAMES.sessionEndedKey, 'now')
 
-    await vi.waitFor(() =>
-      expect(mocks.restartPage).toHaveBeenCalledExactlyOnceWith(
-        '/login?reason=session_revoked'
-      )
-    )
+    expect(mocks.restartPage).toHaveBeenCalledOnce()
   })
 
   it('starts the page again only once', () => {

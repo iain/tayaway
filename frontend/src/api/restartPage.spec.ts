@@ -9,15 +9,8 @@ vi.mock('@/api/poolPersistence', () => ({
 
 describe('restartPage', () => {
   it("[SYNC-G-106] reloads, without writing this page's data to the storage the tabs share", async () => {
-    steps.length = 0
-    await restartPage(undefined, { reload: () => steps.push('reload') })
+    await restartPage({ reload: () => steps.push('reload') })
 
     expect(steps).toEqual(['stop persisting', 'reload'])
-  })
-
-  it('starts at another address when given one', async () => {
-    await restartPage('/login', { reload: () => {} })
-
-    expect(window.location.pathname).toBe('/login')
   })
 })

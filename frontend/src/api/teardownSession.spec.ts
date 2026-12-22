@@ -154,8 +154,11 @@ describe('teardownSession', () => {
       { scope: Scope.workspace('ws-1') }
     )
     vi.mocked(clearAll).mockClear()
+    localStorage.setItem('current_workspace_id', 'ws-2')
 
     await teardownSession({ keepStorage: true })
+
+    expect(localStorage.getItem('current_workspace_id')).toBe('ws-2')
 
     expect(pool.get('event', 'e1')).toBeUndefined()
     expect(queue.$reset).toHaveBeenCalledOnce()

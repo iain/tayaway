@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { STORAGE_NAMES } from '@/api/storageNames'
 import router, {
   authGuard,
   isChunkLoadError,
@@ -105,6 +106,17 @@ describe('authGuard', () => {
 
   it('sends someone signed out to the login page', async () => {
     expect(await authGuard(router.resolve('/tasks'))).toEqual({ name: 'login' })
+  })
+
+  // Signing out leaves no owner; an expired session keeps the queue for them
+  it('[SYNC-G-108] says so on the login page when the session expired', async () => {
+    localStorage.setItem(STORAGE_NAMES.queueOwnerKey, 'user-1')
+
+    expect(await authGuard(router.resolve('/tasks'))).toEqual({
+      name: 'login',
+      query: { reason: 'session_revoked' },
+    })
+    localStorage.clear()
   })
 
   it('sends someone signed in home from the login page', async () => {

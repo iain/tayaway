@@ -104,8 +104,9 @@ vi.mock('@/stores/workspace', () => ({
   })),
 }))
 
+const shown = vi.hoisted(() => ({ userId: 'user-1' as string | null }))
 vi.mock('@/stores/auth', () => ({
-  useAuthStore: vi.fn(() => ({ currentUserId: 'user-1' })),
+  useAuthStore: vi.fn(() => ({ currentUserId: shown.userId })),
 }))
 
 beforeEach(() => {
@@ -1247,6 +1248,20 @@ describe("poolPersistence — once the storage is another user's", () => {
     await flush()
 
     expect(objectWrites()).toEqual([])
+  })
+
+  // The session ended while the page still loaded its cache
+  it('writes after a sign-in that follows a start without a user', async () => {
+    poolPersistence.stopPersisting()
+    shown.userId = null
+    poolPersistence.startPersisting()
+    shown.userId = 'user-1'
+    poolPersistence.startPersisting()
+
+    setItem()
+    await flush()
+
+    expect(objectWrites()).toHaveLength(1)
   })
 
   it('writes while the user is the same', async () => {

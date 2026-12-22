@@ -70,14 +70,12 @@ vi.mock('@/api/sessionExpired', () => ({
   },
 }))
 // What a switch of users tears down that this test watches: the queue
-vi.mock('@/api/teardownSession', async () => {
-  const { useCommandQueueStore } = await import('./commandQueue')
-  return {
-    teardownSession: async () => {
-      await useCommandQueueStore().reset()
-    },
-  }
-})
+vi.mock('@/api/teardownSession', () => ({
+  teardownSession: async () => {
+    const { useCommandQueueStore } = await import('./commandQueue')
+    await useCommandQueueStore().reset()
+  },
+}))
 
 import { useCommandQueueStore } from './commandQueue'
 import { leavePreviousAccount } from '@/api/accountSwitch'
