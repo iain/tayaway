@@ -100,9 +100,9 @@ The same additive discipline applies to the client↔server API: deployed PWA cl
 
 ## Commits and PRs
 
-This repo uses **Conventional Commits**: the subject starts with a type — `feat:`, `fix:`, `docs:`, `perf:`, `refactor:`, `chore:`, `ci:`, etc. — optionally scoped (`feat(dashboard): …`), with a trailing `!` or a `BREAKING CHANGE:` footer for breaking changes. This **overrides the global "no conventional-commit prefixes" preference** for this repo, because `CHANGELOG.md` is generated from commit history by git-cliff (`mise run changelog`; grouping and skip rules live in `cliff.toml`). The rest of the global commit conventions still hold — imperative subject, a body only to explain *why*, no trailers.
+We squash-merge to `main`, so only the PR's title and body survive as a commit. The **PR title** must be a valid **Conventional Commit**: a type (`feat:`, `fix:`, `docs:`, `perf:`, `refactor:`, `test:`, `chore:`, `ci:`), optionally scoped (`feat(dashboard): …`), with a trailing `!` for breaking changes. git-cliff builds `CHANGELOG.md` from those subjects (`mise run changelog`, rules in `cliff.toml`). The PR body should read as that commit's body: why, not what.
 
-We squash-merge to `main`, so the **PR title** becomes the squashed commit subject and must itself be a valid Conventional Commit; the body should read as that commit's body.
+Commits inside a PR don't use Conventional Commits, since the squash drops them. Write a plain imperative subject, with a body only to explain *why*.
 
 Don't push to `main` without asking first.
 
