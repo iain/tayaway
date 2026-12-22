@@ -190,12 +190,12 @@ module SyncOverwrites
       !WorkspaceMembership.find_by_workspace_and_user(workspace_id, user_id).nil?
     end
 
-    # Its own slot: a serializer may add an object's children before it
+    # Found by id: a serializer may add an object's children before it
     def serialized(entry, object_id)
       pool = PoolSerializer.new
       pool.add(entry.key, entry.model_class.find(object_id))
-      # evilution:equivalent: every serializer adds the object after its children, and every slot has an id
-      pool.to_a.find { |slot| slot[:id] == object_id }
+      # evilution:equivalent: every serializer adds the object after its children, and every object has an id
+      pool.to_a.find { |object| object[:id] == object_id }
     end
 
     def shown_value(field, value)

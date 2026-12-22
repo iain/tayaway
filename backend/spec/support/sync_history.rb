@@ -155,7 +155,7 @@ class SyncHistory
   end
 
   def leave_scope(key, index)
-    model = Object.const_get(ObjectRegistry::BY_KEY.fetch(key).model)
+    model = ObjectRegistry::BY_KEY.fetch(key).model_class
     row = pick(rows(key).all.select { |candidate| model.synced?(model.find(candidate[:id])) }, index)
     if row
       send(LEAVES.fetch(key), row)
@@ -209,7 +209,7 @@ class SyncHistory
   end
 
   def table(key)
-    Object.const_get(ObjectRegistry::BY_KEY.fetch(key).model).table_name
+    ObjectRegistry::BY_KEY.fetch(key).model_class.table_name
   end
 
   def rows(key)

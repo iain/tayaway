@@ -12,7 +12,7 @@
 #   { objects: pool.to_a }
 class PoolSerializer
   def initialize(membership: nil)
-    @slots = {}
+    @objects = {}
     @membership = membership
   end
 
@@ -23,17 +23,17 @@ class PoolSerializer
     raise ArgumentError, "Unknown object key: #{key.inspect}" unless entry
 
     # Parents add their children, so a snapshot adds many objects twice
-    missing = Array(items).reject { |item| @slots.key?(slot_key(entry, item)) }
+    missing = Array(items).reject { |item| @objects.key?(object_key(entry, item)) }
     add_batch(entry, missing)
   end
 
   def to_a
-    @slots.values
+    @objects.values
   end
 
   private
 
-  def slot_key(entry, item)
+  def object_key(entry, item)
     "#{entry.key}:#{item.id}"
   end
 
@@ -58,7 +58,7 @@ class PoolSerializer
       next unless hash
 
       # The first wins when a batch holds an object twice
-      @slots[slot_key(entry, item)] ||= PermissionAttacher.call(
+      @objects[object_key(entry, item)] ||= PermissionAttacher.call(
         hash,
         raw_object: item,
         membership: @membership,

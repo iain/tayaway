@@ -17,7 +17,9 @@
 #
 # `windowed` marks the types whose snapshot holds only the newest objects,
 # while clients load older ones on demand. The two never match on them, so the
-# divergence check (Sync::Pull) leaves them out.
+# divergence check (Sync::Pull) leaves them out. Clients leave the same types
+# out by name (verifiedObjectsIn in websocket.ts), so marking another type
+# needs a client change behind a protocol version.
 module ObjectRegistry
   class Entry
     attr_reader :key, :model, :client_type, :policy, :serializer_class, :audience, :merge_rules, :core, :windowed
