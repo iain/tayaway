@@ -348,6 +348,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
   const PING_INTERVAL_MS = 10_000
   const PONG_TIMEOUT_MS = 5_000
   let reconnectAttempts = 0
+  let timesStopped = 0
   const MIN_RECONNECT_DELAY_MS = 500
   const gitSha = ref<string | null>(null)
   // When the server was last heard from, and how long the last ping took
@@ -401,13 +402,16 @@ export const useWebSocketStore = defineStore('websocket', () => {
   }
 
   async function connect(): Promise<void> {
+    const timesStoppedAtStart = timesStopped
+    const wasStopped = () => timesStopped !== timesStoppedAtStart
+
     // Don't connect if not authenticated (cookie-based, no token to check)
     const { useAuthStore } = await import('./auth')
     const authStore = useAuthStore()
     if (!authStore.isAuthenticated) return
 
-    // If already connecting or connected, skip
-    if (state.value !== 'disconnected') return
+    // If stopped meanwhile, or already connecting or connected, skip
+    if (wasStopped() || state.value !== 'disconnected') return
 
     state.value = 'connecting'
     recordConnection('connecting', 'connect')
@@ -424,49 +428,61 @@ export const useWebSocketStore = defineStore('websocket', () => {
 
     try {
       const url = await getWebSocketUrl()
-      socket = new WebSocket(url)
-      pulledWorkspaceScopes.clear()
-
-      socket.onopen = () => {
-        // Strip the ticket from the URL before logging to avoid leaking the JWT
-        const safeUrl = url.replace(/ticket=[^&]+/, 'ticket=<redacted>')
-        console.info('[WebSocket] Connected to', safeUrl)
-      }
-
-      socket.onmessage = (event) => {
-        handleMessage(event.data)
-      }
-
-      socket.onclose = (event) => {
-        console.warn(
-          `[WebSocket] Closed — code: ${event.code}, reason: ${event.reason || '(none)'}, reconnect attempt: ${reconnectAttempts + 1}`
-        )
-        recordConnection('disconnected', `closed ${event.code}`)
-        cleanup()
-        scheduleReconnect()
-      }
-
-      socket.onerror = (event) => {
-        console.warn('[WebSocket] Error', event)
-        // Reset state so the close handler (or reconnect logic) can proceed.
-        // Without this, a socket error without a close event leaves state stuck.
-        state.value = 'disconnected'
-        recordConnection('disconnected', 'error')
+      if (!wasStopped()) {
+        openSocket(url)
       }
     } catch (e) {
-      state.value = 'disconnected'
-      recordConnection('disconnected', 'no ticket')
-      // 401 from ws-ticket means session expired — the API client
-      // triggers handleSessionExpired, so just bail out here
-      if ((e as { status?: unknown } | null | undefined)?.status === 401) {
-        return
+      if (!wasStopped()) {
+        handleFailedTicket(e)
       }
-      // Surface the failure: exit the loading screen so the connection badge
-      // is visible even when hasSynced and hasCachedData are both false.
-      console.warn('[WebSocket] Ticket fetch failed', e)
-      connectionFailed.value = true
+    }
+  }
+
+  function openSocket(url: string): void {
+    socket = new WebSocket(url)
+    pulledWorkspaceScopes.clear()
+
+    socket.onopen = () => {
+      // Strip the ticket from the URL before logging to avoid leaking the JWT
+      const safeUrl = url.replace(/ticket=[^&]+/, 'ticket=<redacted>')
+      console.info('[WebSocket] Connected to', safeUrl)
+    }
+
+    socket.onmessage = (event) => {
+      handleMessage(event.data)
+    }
+
+    socket.onclose = (event) => {
+      console.warn(
+        `[WebSocket] Closed — code: ${event.code}, reason: ${event.reason || '(none)'}, reconnect attempt: ${reconnectAttempts + 1}`
+      )
+      recordConnection('disconnected', `closed ${event.code}`)
+      cleanup()
       scheduleReconnect()
     }
+
+    socket.onerror = (event) => {
+      console.warn('[WebSocket] Error', event)
+      // Reset state so the close handler (or reconnect logic) can proceed.
+      // Without this, a socket error without a close event leaves state stuck.
+      state.value = 'disconnected'
+      recordConnection('disconnected', 'error')
+    }
+  }
+
+  function handleFailedTicket(e: unknown): void {
+    state.value = 'disconnected'
+    recordConnection('disconnected', 'no ticket')
+    // 401 from ws-ticket means session expired — the API client
+    // triggers handleSessionExpired, so just bail out here
+    if ((e as { status?: unknown } | null | undefined)?.status === 401) {
+      return
+    }
+    // Surface the failure: exit the loading screen so the connection badge
+    // is visible even when hasSynced and hasCachedData are both false.
+    console.warn('[WebSocket] Ticket fetch failed', e)
+    connectionFailed.value = true
+    scheduleReconnect()
   }
 
   function handleMessage(raw: string): void {
@@ -927,15 +943,20 @@ export const useWebSocketStore = defineStore('websocket', () => {
     pongTimeout = undefined
   }
 
-  function stopReconnecting(): void {
+  // Also gives up an attempt still waiting for its ticket
+  function stopConnecting(): void {
+    timesStopped++
     clearTimeout(reconnectTimeout)
     reconnectTimeout = undefined
+    reconnectAttempts = 0
   }
 
-  // Without its close handler, which would schedule a reconnect
+  // Without its handlers, which would schedule a reconnect or mark the
+  // next attempt as disconnected
   function closeQuietly(): void {
     if (socket) {
       socket.onclose = null
+      socket.onerror = null
       socket.close()
       socket = null
     }
@@ -964,11 +985,10 @@ export const useWebSocketStore = defineStore('websocket', () => {
   }
 
   function reconnect(): void {
-    stopReconnecting()
+    stopConnecting()
     stopHeartbeat()
     closeQuietly()
     state.value = 'disconnected'
-    reconnectAttempts = 0
 
     void connect()
   }
@@ -1042,8 +1062,8 @@ export const useWebSocketStore = defineStore('websocket', () => {
   //
   // If the close was already noticed while backgrounded, don't sit out the
   // rest of the reconnect backoff — the user is looking at the app again,
-  // reconnect now. A 'connecting' attempt is left alone: forcing a second
-  // connect mid-ticket-fetch would race two sockets.
+  // reconnect now. A 'connecting' attempt is left alone: it is already on
+  // its way, and starting over would only ask for a second ticket.
   const onVisibilityChange = (): void => {
     if (document.visibilityState !== 'visible') return
     if (state.value === 'authenticated') {
@@ -1059,7 +1079,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     window.removeEventListener('offline', onOffline)
     document.removeEventListener('visibilitychange', onVisibilityChange)
 
-    stopReconnecting()
+    stopConnecting()
     stopHeartbeat()
     closeQuietly()
 
