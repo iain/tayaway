@@ -515,14 +515,20 @@ export const useAuthStore = defineStore('auth', () => {
       { token }
     )
 
-    // If authenticated, refresh user info
+    // The change ends all sessions of its account, which may be another one
+    // than is signed in here
     if (user.value) {
       try {
-        const meResponse = await rawApi.get<MeResponse>('/auth/me')
+        const meResponse = await rawApi.get<MeResponse>('/auth/me', {
+          silent: true,
+        })
         user.value = mapMeResponseToAuthUser(meResponse.data)
         cacheUser(user.value)
-      } catch {
-        // May not be authenticated (different browser) — that's fine
+      } catch (e) {
+        if (sessionAlreadyGone(e)) {
+          user.value = null
+          await teardownSession({ keepQueue: true })
+        }
       }
     }
 

@@ -91,7 +91,10 @@ for them one after another, so a slow TCP receiver delays the others
 following that scope.
 
 The Keepalive fiber is the same shape: a `loop { task.sleep; tick }` that
-prunes idle WebSockets.
+prunes idle WebSockets, and closes those whose session was deleted or has
+expired. A socket's session is only checked when it connects, so this is
+what ends live data for a device that was signed out, whichever process
+ended the session, within 30 seconds.
 
 A client that stops reading blocks every write to it, so sync messages and
 pings have a deadline (`Websocket::WRITE_TIMEOUT`, and the shorter

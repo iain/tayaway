@@ -14,7 +14,46 @@ RSpec.describe Websocket::Keepalive do
   end
 
   describe ".tick" do
-    let(:manager) { instance_double(Websocket::ConnectionManager) }
+    let(:manager) { instance_double(Websocket::ConnectionManager, close_ended_sessions: 0, ping_all: 0) }
+
+    # Pings can take up to their 30-second deadline
+    it "closes the connections of ended sessions before it pings" do
+      described_class.tick(manager)
+
+      expect(manager).to have_received(:close_ended_sessions).ordered
+      expect(manager).to have_received(:ping_all).ordered
+    end
+
+    it "logs how many connections of ended sessions it closed" do
+      allow(manager).to receive(:close_ended_sessions).and_return(2)
+      allow(APP_LOGGER).to receive(:info)
+
+      described_class.tick(manager)
+
+      expect(APP_LOGGER).to have_received(:info) do |&block|
+        expect(block.call).to eq("[Keepalive] Closed 2 connections of ended sessions")
+      end
+    end
+
+    it "says nothing when no session ended" do
+      allow(APP_LOGGER).to receive(:info)
+
+      described_class.tick(manager)
+
+      expect(APP_LOGGER).not_to have_received(:info)
+    end
+
+    it "still pings when the sessions can't be checked" do
+      allow(manager).to receive(:close_ended_sessions).and_raise(Sequel::DatabaseError, "gone")
+      allow(APP_LOGGER).to receive(:error)
+
+      described_class.tick(manager)
+
+      expect(manager).to have_received(:ping_all)
+      expect(APP_LOGGER).to have_received(:error) do |&block|
+        expect(block.call).to eq("[Keepalive] Error checking sessions: gone")
+      end
+    end
 
     it "asks the connection manager to ping all and prune at the configured idle timeout" do
       allow(manager).to receive(:ping_all).and_return(0)
