@@ -348,6 +348,8 @@ export const useWebSocketStore = defineStore('websocket', () => {
   const PING_INTERVAL_MS = 10_000
   const PONG_TIMEOUT_MS = 5_000
   let reconnectAttempts = 0
+  // Goes up when a connection attempt under way has to be given up
+  let givenUpAttempts = 0
   const MIN_RECONNECT_DELAY_MS = 500
   const gitSha = ref<string | null>(null)
   // When the server was last heard from, and how long the last ping took
@@ -401,10 +403,14 @@ export const useWebSocketStore = defineStore('websocket', () => {
   }
 
   async function connect(): Promise<void> {
+    const givenUpBefore = givenUpAttempts
+    const givenUp = () => givenUpAttempts !== givenUpBefore
+
     // Don't connect if not authenticated (cookie-based, no token to check)
     const { useAuthStore } = await import('./auth')
     const authStore = useAuthStore()
     if (!authStore.isAuthenticated) return
+    if (givenUp()) return
 
     // If already connecting or connected, skip
     if (state.value !== 'disconnected') return
@@ -424,6 +430,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
 
     try {
       const url = await getWebSocketUrl()
+      if (givenUp()) return
       socket = new WebSocket(url)
       pulledWorkspaceScopes.clear()
 
@@ -454,6 +461,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
         recordConnection('disconnected', 'error')
       }
     } catch (e) {
+      if (givenUp()) return
       state.value = 'disconnected'
       recordConnection('disconnected', 'no ticket')
       // 401 from ws-ticket means session expired — the API client
@@ -927,7 +935,9 @@ export const useWebSocketStore = defineStore('websocket', () => {
     pongTimeout = undefined
   }
 
-  function stopReconnecting(): void {
+  // Also gives up an attempt still waiting for its ticket
+  function stopConnecting(): void {
+    givenUpAttempts++
     clearTimeout(reconnectTimeout)
     reconnectTimeout = undefined
   }
@@ -964,7 +974,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
   }
 
   function reconnect(): void {
-    stopReconnecting()
+    stopConnecting()
     stopHeartbeat()
     closeQuietly()
     state.value = 'disconnected'
@@ -1059,7 +1069,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     window.removeEventListener('offline', onOffline)
     document.removeEventListener('visibilitychange', onVisibilityChange)
 
-    stopReconnecting()
+    stopConnecting()
     stopHeartbeat()
     closeQuietly()
 

@@ -3599,6 +3599,72 @@ describe('useWebSocketStore — connection lifecycle', () => {
     expect(sockets).toHaveLength(1)
   })
 
+  // The next ticket request, answered when the test says so
+  async function holdTicket() {
+    const { rawApi } = await import('@/api/client')
+    let arrive!: () => void
+    let fail!: () => void
+    const answer = new Promise<{ data: { ticket: string }; status: number }>(
+      (resolve, reject) => {
+        arrive = () => resolve({ data: { ticket: 'held-ticket' }, status: 200 })
+        fail = () => reject(new Error('Refused'))
+      }
+    )
+    vi.mocked(rawApi.post).mockReturnValueOnce(answer)
+    return { arrive, fail }
+  }
+
+  it('[SYNC-G-1002] opens no socket when it disconnects before its ticket arrives', async () => {
+    const ticket = await holdTicket()
+    void store.connect()
+    await vi.waitFor(() => expect(store.state).toBe('connecting'))
+
+    store.disconnect()
+    ticket.arrive()
+    await vi.advanceTimersByTimeAsync(60_000)
+
+    expect(sockets).toHaveLength(0)
+    expect(store.state).toBe('disconnected')
+  })
+
+  it('[SYNC-G-1002] does not try again when its ticket fails after it disconnected', async () => {
+    const { rawApi } = await import('@/api/client')
+    const ticket = await holdTicket()
+    void store.connect()
+    await vi.waitFor(() => expect(store.state).toBe('connecting'))
+
+    store.disconnect()
+    ticket.fail()
+    await vi.advanceTimersByTimeAsync(60_000)
+
+    expect(rawApi.post).toHaveBeenCalledTimes(1)
+    expect(store.connectionFailed).toBe(false)
+  })
+
+  it('[SYNC-G-1002] stays disconnected when it disconnects as soon as it starts connecting', async () => {
+    void store.connect()
+
+    store.disconnect()
+    await vi.advanceTimersByTimeAsync(60_000)
+
+    expect(sockets).toHaveLength(0)
+    expect(store.state).toBe('disconnected')
+  })
+
+  it('[SYNC-G-1002] opens one socket when it reconnects before its ticket arrives', async () => {
+    const ticket = await holdTicket()
+    void store.connect()
+    await vi.waitFor(() => expect(store.state).toBe('connecting'))
+
+    store.reconnect()
+    await vi.advanceTimersByTimeAsync(0)
+    ticket.arrive()
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(sockets).toHaveLength(1)
+    expect(sockets[0]!.url).toContain('ticket=test-ticket')
+  })
+
   it('[SYNC-G-1002] listens for the network and the tab once per connection', async () => {
     const add = vi.spyOn(window, 'addEventListener')
     const remove = vi.spyOn(window, 'removeEventListener')
