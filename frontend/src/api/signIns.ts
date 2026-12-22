@@ -15,7 +15,7 @@ export function watchForSignIn(): () => boolean {
 // Not an ApiError with status 401, because the current session wasn't refused
 export class EarlierSessionError extends Error {
   constructor() {
-    super('This request was sent before the latest sign-in')
+    super('You signed in again before this was done. Try again.')
     this.name = 'EarlierSessionError'
   }
 }

@@ -196,9 +196,16 @@ class RawApiClient {
         !AUTH_PATHS.some((p) => path.startsWith(p))
       ) {
         if (signedInSince()) {
-          throw new EarlierSessionError()
+          const error = new EarlierSessionError()
+          // A queued change is sent again, and a read is no loss
+          const lost = method !== 'GET' && options?.syncMutation === undefined
+          if (lost && !options?.silent) {
+            useNotificationsStore().showError(error.message)
+          }
+          throw error
+        } else {
+          void handleSessionExpired()
         }
-        void handleSessionExpired()
       }
 
       // 426: the server no longer supports this client's protocol version.

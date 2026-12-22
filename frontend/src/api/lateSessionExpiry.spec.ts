@@ -25,7 +25,11 @@ vi.mock('@/stores/websocket', () => ({
   useWebSocketStore: () => ({ connect: vi.fn() }),
 }))
 vi.mock('@/stores/commandQueue', () => ({
-  useCommandQueueStore: () => ({ initialize: vi.fn() }),
+  useCommandQueueStore: () => ({
+    initialize: vi.fn(),
+    clientId: vi.fn(),
+    storedCommandIds: vi.fn(async () => ['made-in-the-new-session']),
+  }),
 }))
 vi.mock('@simplewebauthn/browser', () => ({
   startAuthentication: vi.fn(async () => ({})),
@@ -34,7 +38,7 @@ vi.mock('@simplewebauthn/browser', () => ({
 
 const { rawApi } = await import('./client')
 const { EarlierSessionError } = await import('./signIns')
-const { useAuthStore } = await import('@/stores/auth')
+const { useAuthStore, SignOutFailedError } = await import('@/stores/auth')
 
 const ME = { user_id: 'user-1', email: 'user@example.com', name: 'Test User' }
 
@@ -70,6 +74,8 @@ function stubServer() {
     holdNext: (path: string) => slow.add(path),
     refuseHeld: (path: string) =>
       waiting.get(path)!(answer(401, { error: 'Unauthorized' })),
+    acceptHeld: (path: string, body: unknown) =>
+      waiting.get(path)!(answer(200, body)),
     endSession: () => (signedIn = false),
     // Signed in somewhere the page can't see, such as another tab
     startSession: () => (signedIn = true),
@@ -172,5 +178,88 @@ describe('a refusal that arrives after signing in again', () => {
     await expireSession()
 
     expect(useAuthStore().isAuthenticated).toBe(false)
+  })
+
+  it('[SYNC-G-115] leaves someone signed in who did so while navigating asked who they were', async () => {
+    await expireSession()
+    server.holdNext('/auth/me')
+    const navigating = useAuthStore().initialize()
+    await useAuthStore().authenticateWithPasskey()
+
+    server.refuseHeld('/auth/me')
+    await navigating
+
+    expect(useAuthStore().isAuthenticated).toBe(true)
+  })
+
+  it('[SYNC-G-115] keeps the session when an earlier refusal arrives while signing in finishes', async () => {
+    server.holdNext('/events/1')
+    const late = rawApi.get('/events/1')
+    server.holdNext('/auth/me')
+    const signingIn = useAuthStore().authenticateWithPasskey()
+    await settle()
+
+    server.refuseHeld('/events/1')
+    await expect(late).rejects.toThrow(EarlierSessionError)
+    server.acceptHeld('/auth/me', ME)
+    await signingIn
+
+    expect(mocks.teardownSession).not.toHaveBeenCalled()
+  })
+
+  it('[SYNC-G-115] ignores who was signed in before', async () => {
+    setActivePinia(createPinia())
+    server.holdNext('/auth/me')
+    await useAuthStore().initialize()
+    await expireSession()
+    await useAuthStore().authenticateWithPasskey()
+
+    server.acceptHeld('/auth/me', { ...ME, user_id: 'user-before' })
+    await settle()
+
+    expect(useAuthStore().currentUserId).toBe('user-1')
+  })
+
+  it("[SYNC-G-103] doesn't take a sign-out refused late as leave to discard newer changes", async () => {
+    server.holdNext('/auth/logout')
+    const signingOut = useAuthStore().logout({ discardUnsent: true })
+    await settle()
+    await expireSession()
+    await useAuthStore().authenticateWithPasskey()
+
+    server.refuseHeld('/auth/logout')
+    await expect(signingOut).rejects.toThrow(SignOutFailedError)
+
+    expect(await useAuthStore().finishLostSignOut()).toBe(false)
+  })
+
+  it('says so when a change was refused with the session before', async () => {
+    server.holdNext('/auth/sessions/1')
+    const late = rawApi.delete('/auth/sessions/1')
+    await expireSession()
+    await useAuthStore().authenticateWithPasskey()
+
+    server.refuseHeld('/auth/sessions/1')
+    await expect(late).rejects.toThrow(EarlierSessionError)
+
+    expect(mocks.showError).toHaveBeenCalledWith(
+      'You signed in again before this was done. Try again.'
+    )
+  })
+
+  it("doesn't call a queued change refused with the session before failed", async () => {
+    server.holdNext('/events/1')
+    const late = rawApi.put(
+      '/events/1',
+      {},
+      { syncMutation: { clientId: 'client-1', mutationId: 1 } }
+    )
+    await expireSession()
+    await useAuthStore().authenticateWithPasskey()
+
+    server.refuseHeld('/events/1')
+    await expect(late).rejects.toThrow(EarlierSessionError)
+
+    expect(mocks.showError).not.toHaveBeenCalled()
   })
 })

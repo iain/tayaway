@@ -143,21 +143,22 @@ describe('auth store – initialize() error handling', () => {
     expect(consoleSpy).not.toHaveBeenCalled()
   })
 
-  it('falls back to cached user silently on an AbortError (timeout)', async () => {
-    seedCache()
-    const abortError = new DOMException(
-      'The operation was aborted.',
-      'AbortError'
-    )
-    vi.mocked(fetch).mockRejectedValue(abortError)
+  it.each(['AbortError', 'TimeoutError'])(
+    'falls back to cached user silently on %s',
+    async (name) => {
+      seedCache()
+      vi.mocked(fetch).mockRejectedValue(
+        new DOMException('No answer in time.', name)
+      )
 
-    const { useAuthStore } = await import('./auth')
-    const store = useAuthStore()
-    await store.initialize()
+      const { useAuthStore } = await import('./auth')
+      const store = useAuthStore()
+      await store.initialize()
 
-    expect(store.user).toMatchObject({ id: 'user-1' })
-    expect(consoleSpy).not.toHaveBeenCalled()
-  })
+      expect(store.user).toMatchObject({ id: 'user-1' })
+      expect(consoleSpy).not.toHaveBeenCalled()
+    }
+  )
 
   it('falls back to cached user AND logs on an unexpected error (programming bug)', async () => {
     seedCache()
