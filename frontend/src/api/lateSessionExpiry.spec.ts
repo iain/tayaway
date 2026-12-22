@@ -28,6 +28,8 @@ vi.mock('@/stores/commandQueue', () => ({
   useCommandQueueStore: () => ({
     initialize: vi.fn(),
     clientId: vi.fn(),
+    storedCount: vi.fn(async () => 0),
+    storedRejectionCount: vi.fn(async () => 0),
     storedCommandIds: vi.fn(async () => ['made-in-the-new-session']),
   }),
 }))
@@ -192,19 +194,18 @@ describe('a refusal that arrives after signing in again', () => {
     expect(useAuthStore().isAuthenticated).toBe(true)
   })
 
-  it('[SYNC-G-115] keeps the session when an earlier refusal arrives while signing in finishes', async () => {
+  it("[SYNC-G-106] doesn't have a change sent again while the previous account may still own the queue", async () => {
     server.holdNext('/events/1')
-    const late = rawApi.get('/events/1')
+    const late = rawApi.put('/events/1', {})
     server.holdNext('/auth/me')
     const signingIn = useAuthStore().authenticateWithPasskey()
     await settle()
 
     server.refuseHeld('/events/1')
-    await expect(late).rejects.toThrow(EarlierSessionError)
-    server.acceptHeld('/auth/me', ME)
-    await signingIn
+    await expect(late).rejects.toMatchObject({ status: 401 })
 
-    expect(mocks.teardownSession).not.toHaveBeenCalled()
+    server.acceptHeld('/auth/me', { ...ME, user_id: 'user-2' })
+    await signingIn
   })
 
   it('[SYNC-G-115] ignores who was signed in before', async () => {

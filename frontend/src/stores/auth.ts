@@ -204,8 +204,7 @@ export const useAuthStore = defineStore('auth', () => {
       // connections. Any other error (programming bug, unexpected
       // exception) is logged so it doesn't disappear unnoticed.
       const isNetworkError =
-        e instanceof DOMException &&
-        (e.name === 'AbortError' || e.name === 'TimeoutError')
+        e instanceof DOMException && e.name === 'AbortError'
           ? true
           : e instanceof TypeError &&
             /fetch|network|failed to fetch/i.test(e.message)
@@ -321,9 +320,7 @@ export const useAuthStore = defineStore('auth', () => {
     return response.data
   }
 
-  // Called once the server has set the new session's cookie
   async function completeLogin(): Promise<AuthUser> {
-    countSignIn()
     const meResponse = await rawApi.get<MeResponse>('/auth/me')
     const verifiedUser = mapMeResponseToAuthUser(meResponse.data)
 
@@ -332,6 +329,9 @@ export const useAuthStore = defineStore('auth', () => {
       verifiedUser.id
     )
 
+    // Not before the previous account's queue is gone: a change of theirs
+    // refused after this is sent again (SYNC-G-106)
+    countSignIn()
     user.value = verifiedUser
     cacheUser(verifiedUser)
 
