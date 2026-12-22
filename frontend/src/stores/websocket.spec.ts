@@ -254,18 +254,14 @@ describe('useWebSocketStore — online listener lifecycle', () => {
     const { useWebSocketStore } = await import('./websocket')
     const store = useWebSocketStore()
     await store.connect()
+    const socket = lastSocket
     store.disconnect()
 
-    // Grab the handler that was registered and removed
-    const addedHandler = addSpy.mock.calls.find(
-      ([type]: [string]) => type === 'online'
-    )![1] as EventListener
+    window.dispatchEvent(new Event('online'))
+    await vi.advanceTimersByTimeAsync(0)
 
-    // Manually invoke it as if the browser fired the event
-    addedHandler(new Event('online'))
-
-    // State should remain disconnected — no reconnect was triggered
     expect(store.state).toBe('disconnected')
+    expect(lastSocket).toBe(socket)
   })
 })
 
@@ -3562,8 +3558,6 @@ describe('useWebSocketStore — connection lifecycle', () => {
     expect(sockets).toHaveLength(3)
   })
 
-  // Stores from earlier tests still listen on window, so this checks the
-  // listeners come off rather than firing events
   it('[SYNC-G-1002] stops everything when it disconnects', async () => {
     const add = vi.spyOn(window, 'addEventListener')
     const addDoc = vi.spyOn(document, 'addEventListener')
