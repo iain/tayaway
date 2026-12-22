@@ -33,6 +33,7 @@ import { tabCoordinator, type TabMessage } from '@/api/tabCoordinator'
 import { reportSyncEvent } from '@/api/syncReporter'
 import { useWebSocketStore } from './websocket'
 import { activeScopeId } from '@/api/activeScope'
+import { EarlierSessionError } from '@/api/signIns'
 import { useObjectPoolStore } from './objectPool'
 
 export class CommandQueuedError extends Error {
@@ -67,7 +68,7 @@ function isRetryableError(e: unknown): boolean {
     return true
   }
   // The session before this one was refused; this one hasn't been asked yet
-  if (isFromEarlierSession(e)) {
+  if (e instanceof EarlierSessionError) {
     return true
   }
   // Any other answer carrying Retry-After is the server saying "not yet".
@@ -85,12 +86,7 @@ function statusOf(e: unknown): unknown {
 }
 
 function isAuthError(e: unknown): boolean {
-  return statusOf(e) === 401 && !isFromEarlierSession(e)
-}
-
-function isFromEarlierSession(e: unknown): boolean {
-  const error = e as { fromEarlierSession?: boolean } | null | undefined
-  return error?.fromEarlierSession === true
+  return statusOf(e) === 401
 }
 
 // 426: the server no longer supports this client's protocol version. The

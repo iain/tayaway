@@ -3,7 +3,7 @@ import { processPoolResponse } from '@/api/processPoolResponse'
 import { activeScopeId } from '@/api/activeScope'
 import { Scope } from '@/api/scope'
 import { handleSessionExpired } from '@/api/sessionExpired'
-import { signInCount } from '@/api/signInCount'
+import { EarlierSessionError, watchForSignIn } from '@/api/signIns'
 import { handleUpdateRequired } from '@/api/updateRequired'
 import { PROTOCOL_VERSION } from '@/api/protocolVersion'
 import { deletesSomethingGone } from '@/api/deletesSomethingGone'
@@ -26,9 +26,6 @@ export interface ApiError {
   retryAfterMs?: number
   // On a rejection: who changed what the request touched first (SYNC-G-604)
   conflictBy?: string
-  // On a 401: someone signed in after the request was sent, so it isn't the
-  // current session that was refused (SYNC-G-115)
-  fromEarlierSession?: boolean
 }
 
 // Retry-After is either a number of seconds or an HTTP date.
@@ -183,7 +180,7 @@ class RawApiClient {
       ? AbortSignal.any([timeoutSignal, options.signal])
       : timeoutSignal
 
-    const signInCountWhenSent = signInCount()
+    const signedInSince = watchForSignIn()
     const response = await fetch(url, {
       method,
       headers,
@@ -194,13 +191,13 @@ class RawApiClient {
     if (!response.ok) {
       // Redirect to login on 401 for non-auth endpoints
       const AUTH_PATHS = ['/auth/login-link', '/auth/verify', '/auth/me']
-      const fromEarlierSession =
-        response.status === 401 && signInCountWhenSent !== signInCount()
       if (
         response.status === 401 &&
-        !fromEarlierSession &&
         !AUTH_PATHS.some((p) => path.startsWith(p))
       ) {
+        if (signedInSince()) {
+          throw new EarlierSessionError()
+        }
         void handleSessionExpired()
       }
 
@@ -228,9 +225,6 @@ class RawApiClient {
       if (retryAfterMs !== undefined) {
         error.retryAfterMs = retryAfterMs
       }
-      if (fromEarlierSession) {
-        error.fromEarlierSession = true
-      }
       const conflictBy = response.headers.get('Sync-Conflict-By')
       if (conflictBy) {
         error.conflictBy = decodeURIComponent(conflictBy)
@@ -244,8 +238,7 @@ class RawApiClient {
       // success, so a "not found" toast here would contradict the outcome
       // the user sees. A 426 stays quiet too: the update-required overlay
       // is the messaging. A queued command the server asked to retry stays
-      // queued, so a failure toast would be wrong too. Neither should someone
-      // who just signed in be told to log in.
+      // queued, so a failure toast would be wrong too.
       const alreadyDeleted = deletesSomethingGone(method, response.status)
       const queued = options?.syncMutation !== undefined
       const queuedForRetry = queued && retryAfterMs !== undefined
@@ -253,7 +246,6 @@ class RawApiClient {
         !options?.silent &&
         !alreadyDeleted &&
         !queuedForRetry &&
-        !fromEarlierSession &&
         response.status !== 426
       ) {
         const notificationsStore = useNotificationsStore()

@@ -11,6 +11,7 @@ import {
 } from './commandQueue'
 import { useObjectPoolStore } from './objectPool'
 import { Scope } from '@/api/scope'
+import { EarlierSessionError } from '@/api/signIns'
 import { emitSyncApplied } from '@/api/syncEvents'
 import {
   setTabCoordinatorForTests,
@@ -5581,7 +5582,7 @@ describe('commandQueue store — more of the queue', () => {
     ])
     vi.mocked(dbCount).mockResolvedValue(1)
     mockedApi.put
-      .mockRejectedValueOnce({ status: 401, fromEarlierSession: true })
+      .mockRejectedValueOnce(new EarlierSessionError())
       .mockResolvedValue(okResponse(null))
     sessionExpired.handleSessionExpired.mockClear()
 
@@ -5593,10 +5594,7 @@ describe('commandQueue store — more of the queue', () => {
   })
 
   it('[SYNC-G-108] keeps a new command refused for the session before this one', async () => {
-    mockedApi.put.mockRejectedValueOnce({
-      status: 401,
-      fromEarlierSession: true,
-    })
+    mockedApi.put.mockRejectedValueOnce(new EarlierSessionError())
     sessionExpired.handleSessionExpired.mockClear()
 
     await expect(

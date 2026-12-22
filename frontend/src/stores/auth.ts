@@ -9,7 +9,7 @@ import { useMutation, type CommandEnqueuer } from '@/composables/useMutation'
 import { teardownSession } from '@/api/teardownSession'
 import { leavePreviousAccount } from '@/api/accountSwitch'
 import { poolPersistence } from '@/api/poolPersistence'
-import { countSignIn, signInCount } from '@/api/signInCount'
+import { countSignIn, watchForSignIn } from '@/api/signIns'
 import { handleUpdateRequired } from '@/api/updateRequired'
 import { PROTOCOL_VERSION } from '@/api/protocolVersion'
 import { startRegistration, startAuthentication } from '@simplewebauthn/browser'
@@ -286,11 +286,10 @@ export const useAuthStore = defineStore('auth', () => {
    * - Network error / 5xx: keep the cached state optimistically
    */
   function validateInBackground(): void {
-    const signInCountWhenSent = signInCount()
+    const signedInSince = watchForSignIn()
     fetchMe()
       .then(async (answer) => {
-        const sameSession = signInCountWhenSent === signInCount()
-        if (answer === 'signed-out' && sameSession) {
+        if (answer === 'signed-out' && !signedInSince()) {
           // Session expired — full cleanup and redirect to login
           const { handleSessionExpired } = await import('@/api/sessionExpired')
           await handleSessionExpired()

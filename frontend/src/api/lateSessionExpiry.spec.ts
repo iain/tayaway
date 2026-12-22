@@ -2,6 +2,7 @@
 // refusal of a request sent in the session before it. These run the real
 // client, auth store and expiry handling together.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 
 const mocks = vi.hoisted(() => ({
@@ -32,6 +33,7 @@ vi.mock('@simplewebauthn/browser', () => ({
 }))
 
 const { rawApi } = await import('./client')
+const { EarlierSessionError } = await import('./signIns')
 const { useAuthStore } = await import('@/stores/auth')
 
 const ME = { user_id: 'user-1', email: 'user@example.com', name: 'Test User' }
@@ -75,7 +77,9 @@ function stubServer() {
 }
 
 async function settle(): Promise<void> {
-  await new Promise((resolve) => setTimeout(resolve, 20))
+  await flushPromises()
+  await vi.dynamicImportSettled()
+  await flushPromises()
 }
 
 describe('a refusal that arrives after signing in again', () => {
@@ -98,19 +102,25 @@ describe('a refusal that arrives after signing in again', () => {
   async function expireSession(): Promise<void> {
     server.endSession()
     await rawApi.get('/events').catch(() => undefined)
-    await vi.waitFor(() => expect(mocks.routerPush).toHaveBeenCalled())
     await settle()
+    expect(mocks.routerPush).toHaveBeenCalled()
     vi.clearAllMocks()
   }
 
-  it('[SYNC-G-115] leaves the new session signed in', async () => {
-    server.holdNext('/auth/ws-ticket')
-    const late = rawApi.post('/auth/ws-ticket')
+  // A request sent in a session that ends before it is answered
+  async function sendThenExpire(path: string) {
+    server.holdNext(path)
+    const late = rawApi.get(path)
     await expireSession()
+    return { late }
+  }
+
+  it('[SYNC-G-115] leaves the new session signed in', async () => {
+    const { late } = await sendThenExpire('/auth/ws-ticket')
     await useAuthStore().authenticateWithPasskey()
 
     server.refuseHeld('/auth/ws-ticket')
-    await expect(late).rejects.toMatchObject({ status: 401 })
+    await expect(late).rejects.toThrow(EarlierSessionError)
     await settle()
 
     expect(useAuthStore().isAuthenticated).toBe(true)
@@ -119,15 +129,13 @@ describe('a refusal that arrives after signing in again', () => {
   })
 
   it('[SYNC-G-115] leaves a session found on navigating signed in', async () => {
-    server.holdNext('/auth/ws-ticket')
-    const late = rawApi.post('/auth/ws-ticket')
-    await expireSession()
+    const { late } = await sendThenExpire('/auth/ws-ticket')
     server.startSession()
     await useAuthStore().initialize()
     expect(useAuthStore().isAuthenticated).toBe(true)
 
     server.refuseHeld('/auth/ws-ticket')
-    await expect(late).rejects.toMatchObject({ status: 401 })
+    await expect(late).rejects.toThrow(EarlierSessionError)
     await settle()
 
     expect(useAuthStore().isAuthenticated).toBe(true)
@@ -148,14 +156,12 @@ describe('a refusal that arrives after signing in again', () => {
   })
 
   it("[SYNC-G-115] doesn't ask someone who just signed in to log in", async () => {
-    server.holdNext('/events/1')
-    const late = rawApi.get('/events/1')
-    await expireSession()
+    const { late } = await sendThenExpire('/events/1')
     await useAuthStore().authenticateWithPasskey()
 
     server.refuseHeld('/events/1')
 
-    await expect(late).rejects.toMatchObject({ fromEarlierSession: true })
+    await expect(late).rejects.toThrow(EarlierSessionError)
     expect(mocks.showError).not.toHaveBeenCalled()
   })
 
