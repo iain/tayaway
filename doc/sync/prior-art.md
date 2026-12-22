@@ -320,7 +320,7 @@ Game netcode calls this client-side prediction plus server reconciliation. Repli
 - Store the key in the same transaction as the work; effects outside the database should be staged in that transaction and sent afterwards.
 - Retries need exponential backoff with jitter; without jitter, clients that failed together retry together.
 
-**For Tayaway:** `Idempotency.wrap` covers every mutating route in `backend/app/routes/api.rb`, and create services also tolerate replays on the client-generated ID. There are gaps, including keys that change when queued commands are merged and a 24–48 hour effective retention: see [bugs-to-verify.md](bugs-to-verify.md). The spec should state the guarantee (each queued command takes effect at most once, even across retries and reloads) and its limits.
+**For Tayaway:** `Idempotency.wrap` covers every mutating route in `backend/app/routes/api.rb`, and create services also tolerate replays on the client-generated ID. There are gaps, including keys that change when queued commands are merged and a 24–48 hour effective retention. The spec should state the guarantee (each queued command takes effect at most once, even across retries and reloads) and its limits.
 
 **Sources:**
 - [Stripe: Designing robust and predictable APIs with idempotency](https://stripe.com/blog/idempotency) and [idempotent requests](https://docs.stripe.com/api/idempotent_requests)
@@ -371,7 +371,7 @@ The themes above are where sources converge. These are the points where they mak
 
 ## Implications for Tayaway
 
-Observations from a first look at the current engine, set against the themes above. These are not yet a gap inventory: they are candidates for one, to verify once the spec exists. Concrete suspected bugs are tracked in [bugs-to-verify.md](bugs-to-verify.md).
+Observations from a first look at the current engine, set against the themes above. These are not yet a gap inventory: they are candidates for one, to verify once the spec exists. They describe the engine before Sync Engine v2, which has since addressed them.
 
 - **The catch-up cursor is a wall-clock timestamp.** Partial sync returns rows with `updated_at` after the client's `since`, and `syncedAt` is the server's `Time.now`. A transaction that started before `syncedAt` but commits after it has an `updated_at` earlier than the new cursor, and the next partial sync can skip it. The sources that use a server-assigned sequence (Linear, Replicache, PowerSync) avoid this by design.
 - **Pending updates are cleared by comparing clocks.** `importObjects` drops a pending update when the server object's `updatedAt` is newer than when the pending update was created on the client. That compares a server timestamp with a client timestamp. Confirmation by ID (sync ID, `lastMutationID`, transaction ID) would remove the clock dependency.

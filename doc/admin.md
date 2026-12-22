@@ -1,7 +1,7 @@
 # Admin site
 
 The operator-only maintenance site: job overviews, audit log, CSP
-violations, user counts, and client protocol-version stats, at
+violations, user counts, client protocol versions and sync health, at
 `https://admin.tayaway.nl`. One user
 (the operator), read-only dashboards; break-glass actions are a planned
 follow-up.
@@ -31,7 +31,8 @@ follow-up.
   site cheap to maintain. It shares nothing with the main frontend's
   Tailwind/DESIGN.json system, which would drag a build step in with it.
 - **Pages.** `/` is the dashboard and holds counters only — jobs by
-  state, users, client versions — with the listings on their own pages
+  state, users, client versions, sync clients and what they reported in the
+  last day (`Admin::SyncStats`) — with the listings on their own pages
   behind the topbar nav. `/jobs?state=due|scheduled|retrying|dead` lists
   the rows behind each job counter; the states overlap exactly as the
   counters do, so a retrying job also shows up under due or scheduled
@@ -202,7 +203,9 @@ run on the main (writable) role — functional, just without this layer.
 Auth flows never touch the main database: credentials, sessions, and
 sign-count bumps all live in the admin's own SQLite store.
 
-## Rollout checklist (first deploy)
+## Setting it up from scratch
+
+The site has been live since July 2026; this is for rebuilding it.
 
 1. `tofu apply` in `vps/` (private infra repo) — creates the `admin` A/AAAA records.
 2. Mint the CA + client cert (above); import the `.p12` on your devices.
@@ -228,7 +231,8 @@ exists.
 ## Development
 
 ```sh
-mise run admin:dev        # admin site on http://localhost:9393
+mise run dev                      # starts it with the other dev servers
+mise run '//backend:admin:dev'    # or on its own, on http://localhost:9393
 ```
 
 No configuration needed: `ADMIN_ORIGIN` defaults to

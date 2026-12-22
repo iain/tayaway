@@ -1,6 +1,6 @@
 # Sync Engine v2: reusing it in other applications
 
-**Status:** a plan, not started. Written 2026-12-15, after the engine's launch work. Nothing here is needed for the launch, and nothing here has been decided beyond the order of work.
+**Status:** a plan, not started. Written 2026-12-15, just before Sync Engine v2 launched. Nothing here has been decided beyond the order of work.
 
 The engine is good enough that another application should be able to install it instead of redoing the work in [spec.md](spec.md). There are two ways to reuse it, and they share a first step:
 
@@ -11,7 +11,7 @@ Both need the engine separated from Tayaway first. That separation is the real c
 
 ## What is engine and what is Tayaway today
 
-Counted from the code on the Sync Engine v2 branch.
+Counted from the code when Sync Engine v2 launched.
 
 ### Backend
 

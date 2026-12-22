@@ -1,5 +1,8 @@
 # Across workspaces
 
+**Status (2026-12-22):** steps 1 and 2 are built, and the first PR of step 3
+(lists read from the current workspace). Next: follow and cache every workspace.
+
 Today the app has a current workspace: you pick one in the switcher and
 everything you see belongs to it. We want to drop that. You see what you can
 see in every workspace you belong to, with labels to tell them apart and a
@@ -40,13 +43,13 @@ selection.
 Each step can be merged on its own; stopping after any of them leaves the app
 whole.
 
-1. **The workspace in the address for workspace pages.** Members and Settle
+1. **The workspace in the address for workspace pages.** *(Built.)* Members and Settle
    up move to `/workspaces/:id/members` and `/workspaces/:id/settle-up`; the
    old paths redirect to the current workspace's. Opening one makes its
    workspace current, and switching workspaces moves the address along, so
    the address and the switcher never disagree. A workspace you're not in
    gives you your own instead.
-2. **Events find their workspace from the event.** Catching up an event's
+2. **Events find their workspace from the event.** *(Built.)* Catching up an event's
    workspace reads the event's `workspaceId`, not the current workspace.
    For an event the device lacks, the server says which workspace it's in,
    and that workspace becomes current, so a link to an event works from any
@@ -60,7 +63,7 @@ whole.
 
    In two PRs:
 
-   1. **Read lists from the current workspace.** Lists that took everything
+   1. **Read lists from the current workspace.** *(Built.)* Lists that took everything
       loaded filter by workspace first, or they'd show every workspace's
       events once those are there. `otherWorkspaceLoaded.spec.ts` checks that
       every page shows the same with a second workspace loaded.

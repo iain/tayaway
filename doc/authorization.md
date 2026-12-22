@@ -43,7 +43,10 @@ workspace has real permissions and must use `can()` as usual.
 1. Add the action symbol to the policy's `ACTIONS` array
 2. Implement the method (return `Success()` or `Failure(:reason)`)
 3. Call `Policy.enforce(:action, ...)` in the service
-4. If the reason is new, add it to `usePermission.ts`:
+4. If the reason is new, give it a sentence in `Policy::REFUSALS`
+   (`app/policies/policy.rb`). A change made offline can be refused long after
+   the user made it, so the sentence has to make sense on its own.
+5. And add it to `usePermission.ts`:
    - `HIDE_REASONS` — user can never do this (wrong role/owner)
    - `DISABLE_REASONS` — user could do this but something temporary blocks them
    - `MODAL_REASONS` — needs a longer explanation
@@ -112,15 +115,12 @@ Pull cursors carry a digest of `backend/app/policies/**/*.rb` (`Sync::Cursor`), 
 
 Some policies need data that would cause N+1 queries if fetched per-object
 (e.g., EventPolicy needs to know if an event has expenses). Pass this as a
-keyword to avoid the query inside the policy:
+keyword to avoid the query inside the policy. The type's serializer fetches it
+for the whole batch as its policy context (see `EventSerializer`), and
+`PermissionAttacher` passes it on. A service checking one object can query for it:
 
 ```ruby
-# In PoolSerializer — batch query, then pass result
-events_with_expenses = DB[:expenses].where(event_id: ids).distinct.select_map(:event_id).to_set
-attach_permissions(hash, event, has_expenses: events_with_expenses.include?(event.id.to_s))
-
-# In service — single query is fine
-EventPolicy.enforce(:delete, event, membership: m, has_expenses: DB[:expenses].where(event_id: event.id).any?)
+EventPolicy.enforce(:delete, event, membership: m, has_expenses: event_has_expenses?(event))
 ```
 
 ## Frontend UX patterns

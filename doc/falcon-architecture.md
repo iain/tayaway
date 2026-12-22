@@ -35,8 +35,9 @@ practice that's nothing today.
 
 ## Entry point
 
-`bin/falcon-host falcon.rb` is the only command. Dev and prod run the same
-binary; the systemd unit is one `ExecStart` line. Per-environment behaviour
+`falcon-host falcon.rb` starts the main app, in dev and in production alike.
+(The admin site has its own, `admin/falcon.rb`; see [admin.md](admin.md).)
+Per-environment behaviour
 comes from env vars (`MISE_ENV`, `WEB_CONCURRENCY`, `JOB_CONCURRENCY`,
 `DATABASE_URL`, `FALCON_URL`).
 
@@ -44,7 +45,7 @@ Inside `falcon.rb`:
 
 - `service "web"` is a `Falcon::Environment::Rack` service. We bind it
   directly to a TCP url instead of falcon-host's default Unix-socket proxy
-  layout — there is exactly one service serving HTTP, with nginx (prod) or
+  layout — there is exactly one service serving HTTP, with Caddy (prod) or
   Vite (dev) in front.
 - `service "jobs"` is a managed service whose `run` hook starts
   `Jobs::Worker.run` inside an `Async {}` block.
@@ -54,8 +55,10 @@ Inside `falcon.rb`:
   worker. The watcher lives in the host (not a forked service) so its
   fsevent/inotify subprocess stays a direct child and exits cleanly.
 
-There is no scheduler service and no supervisor service. If we add either
-later, they slot in as additional `service "..."` blocks.
+There is no scheduler service and no supervisor service. Recurring work is a
+job that schedules its own next run (`Maintenance::PruneExpired`, seeded when
+the jobs worker starts); work for a set time, such as a reminder, is a job
+with a `scheduled_at`.
 
 ### libpq + fork
 
@@ -130,11 +133,13 @@ The durability invariants worth knowing:
   before calling `.run`, so a row with a foreign class name fails fast
   instead of resolving to whatever `Object.const_get` returns.
 
-Mailers are the only job consumer today. Each mailer module owns its
-delivery job as an inner class — `Mailers::LoginLink::DeliveryJob`,
-`Mailers::WorkspaceInvite::DeliveryJob`, etc. The mailer's `send_email`
-enqueues; the worker fires `perform_delivery` to build the message and
-hand it to `Mailers::Base.deliver`. SMTP credentials are read at send
+Jobs send mail and push notifications, send chore and task reminders at
+their moment, and prune expired data. Each lives as an inner class of what
+it belongs to: `Mailers::LoginLink::DeliveryJob`, the `EmailDeliveryJob` of
+each kind in `app/notifications/kinds/`, `TaskAlerts::Send::Job`. For a
+login link, the mailer's `send_email` enqueues, and the worker fires
+`perform_delivery` to build the message and hand it to
+`Mailers::Base.deliver`. SMTP credentials are read at send
 time, not at boot, so a missing env var only raises when an email is
 actually sent.
 
@@ -207,9 +212,6 @@ to multiple replicas:
 
 - **Per-pod LISTEN consolidation** if the connection budget gets tight
   (see above).
-- **A Postgres-backed scheduler with leader election** (e.g.
-  `pg_try_advisory_lock`) or a separate `replicas: 1` deployment, so a
-  scheduled tick fires once across the cluster rather than N times.
 - **Drop `Restart=on-failure` reliance** in favour of the orchestrator's
   liveness handling.
 

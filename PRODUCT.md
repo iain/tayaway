@@ -6,7 +6,9 @@ product
 
 ## Users
 
-Friend groups planning trips, parties, and hangouts together. They coordinate across busy schedules, vote on dates and options, split costs, and hand off chores. Use is bursty: quick mobile check-ins between other things, occasional longer desktop sessions during active planning.
+Friend groups planning trips, parties, and hangouts together, and couples and small groups who share task lists. A workspace can be used for either or both (`doc/tasks/scope.md` has the task side).
+
+Friend groups coordinate across busy schedules, vote on dates and options, split costs, and hand off chores. Use is bursty: quick mobile check-ins between other things, occasional longer desktop sessions during active planning.
 
 The relevant task changes with the **event phase**:
 

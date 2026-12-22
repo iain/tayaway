@@ -153,8 +153,7 @@ service "web" do
   include DevHealthCheckTimeout
 
   # Defaults to one container until the production readiness handshake
-  # is verified under falcon-host's forked-container model — see
-  # doc/falcon-architecture.md migration step 1 — but exposed as
+  # is verified under falcon-host's forked-container model, but exposed as
   # WEB_CONCURRENCY (matching JOB_CONCURRENCY below) so the cap can be
   # lifted from deployment without a code change. `.to_i` (rather than
   # Integer(...)) because the service block runs inside an
@@ -166,7 +165,7 @@ service "web" do
 
   # Falcon::Environment::Rack defaults to a Unix-socket proxy endpoint
   # because falcon-host's canonical layout is many services behind a
-  # TLS-terminating proxy service. We have nginx in front in prod and
+  # TLS-terminating proxy service. We have Caddy in front in prod and
   # Vite in front in dev, so bind directly to the TCP url instead.
   endpoint { Async::HTTP::Endpoint.parse(url) }
 end
