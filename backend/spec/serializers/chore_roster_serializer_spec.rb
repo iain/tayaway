@@ -15,7 +15,7 @@ RSpec.describe ChoreRosterSerializer do
       let(:event_row) { TestFactories.event(workspace: workspace, user: user) }
       let(:roster_row) { TestFactories.chore_roster(event: event_row, user: user) }
       let(:pool_object) do
-        pool = PoolSerializer.new(workspace_id: workspace[:id])
+        pool = PoolSerializer.new
         described_class.serialize_batch([ChoreRoster.find(roster_row[:id])], pool: pool).first
       end
 
@@ -27,7 +27,7 @@ RSpec.describe ChoreRosterSerializer do
       roster_row = TestFactories.chore_roster(event: event, user: user)
       chore_row = TestFactories.chore(chore_roster: roster_row)
       roster = ChoreRoster.find(roster_row[:id])
-      pool = PoolSerializer.new(workspace_id: workspace[:id])
+      pool = PoolSerializer.new
 
       result = described_class.serialize_batch([roster], pool: pool).first
 
@@ -54,7 +54,7 @@ RSpec.describe ChoreRosterSerializer do
       assignment_row = TestFactories.chore_assignment(chore: chore_row, user: user, date: Date.today)
       roster = ChoreRoster.find(roster_row[:id])
 
-      pool = PoolSerializer.new(workspace_id: workspace[:id])
+      pool = PoolSerializer.new
       pool.add(:chore_roster, [roster])
 
       objects = pool.to_a

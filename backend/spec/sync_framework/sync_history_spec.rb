@@ -18,7 +18,7 @@ RSpec.describe SyncHistory do
   end
 
   it "knows how to take out of its scope every type whose state can" do
-    leaving = ObjectRegistry::TYPES.select { |entry| Object.const_get(entry.model).respond_to?(:synced?) }
+    leaving = ObjectRegistry::TYPES.select { |entry| entry.model_class.respond_to?(:synced?) }
 
     expect(described_class::LEAVES.keys).to match_array(leaving.map(&:key))
   end
@@ -37,7 +37,7 @@ RSpec.describe SyncHistory do
 
     children = ObjectRegistry::TYPES.reject { |entry| entry.key == "workspace" }
     missing = children.select do |entry|
-      DB[Object.const_get(entry.model).table_name].where(workspace_id: workspace[:id]).empty?
+      DB[entry.model_class.table_name].where(workspace_id: workspace[:id]).empty?
     end
     expect(missing.map(&:key)).to eq([])
   end

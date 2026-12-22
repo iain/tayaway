@@ -41,7 +41,7 @@ RSpec.describe Sync::Pull, :committed do
 
   it "[SYNC-G-311] [SYNC-G-307] holds a reset to one point, whatever commits while it reads" do
     made = {}
-    first_read = Object.const_get(ObjectRegistry::TYPES.find(&:workspace_audience?).model)
+    first_read = ObjectRegistry::TYPES.find(&:workspace_audience?).model_class
     allow(first_read).to receive(:changed_since).and_wrap_original(&commit_elsewhere_once(made))
 
     reset = pull(nil)

@@ -17,7 +17,7 @@ module Votes
           subject_id: vote_id
         ) do
           Success()
-            .bind { find_vote(vote_id) }
+            .bind { Vote.find_result(vote_id) }
             .bind { |vote| VotePolicy.enforce(:delete, vote, membership: membership) }
             .bind { |vote| validate_vote_belongs_to_event(vote, event_id) }
             .bind { |vote| validate_poll_open(vote) }
@@ -26,17 +26,6 @@ module Votes
       end
 
       private
-
-      def find_vote(vote_id)
-        vote = Vote.find(vote_id)
-        if vote
-          Success(vote)
-        elsif DB[:sync_changes].where(object_type: "vote", object_id: vote_id.to_s, op: "delete").any?
-          Failure(ServiceError.gone("Vote not found"))
-        else
-          Failure(ServiceError.not_found("Vote not found"))
-        end
-      end
 
       def validate_vote_belongs_to_event(vote, event_id)
         date_range = DateRange.find(vote.date_range_id)

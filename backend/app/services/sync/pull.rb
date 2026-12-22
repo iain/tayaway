@@ -60,27 +60,30 @@ module Sync
           due = due_reset(requester.fetch(:client_id), scope)
           cause = reset_cause(fields, scope, state, now) || due_reset_cause(due, fields)
           message = if cause.nil?
-                      partial(scope, cursor, fields, membership, requester.fetch(:client_id), now)
+                      partial(scope, cursor, fields, state.fetch(:seq), membership, requester.fetch(:client_id), now)
                     else
                       # evilution:equivalent: the message is a fresh hash
                       full(scope, cursor, state, membership, now)
                         .merge(resetCause: cause, confirmedUpTo: processed_up_to(**requester))
                     end
-          message[:checksum] = Checksum.of(verified(scope, membership)) if verify
+          message[:checksum] = checksum(scope, message, membership) if verify
           settle(due, message) if due
           message
         end
       end
 
-      # A scope's objects as the divergence check compares them (SYNC-G-313).
-      # Notifications are left out: only the user's own scope holds them,
-      # its snapshot has only the newest, and the inbox loads older ones into
-      # the client's copy, so the two never match on them.
-      def verified(scope, membership)
-        snapshot(scope, membership).reject do |object|
-          # evilution:equivalent: object types are deduplicated frozen literals
-          object.fetch(:objectType) == "notification"
+      # Of the scope's objects as the divergence check compares them
+      # (SYNC-G-313). A reset already holds them all.
+      def checksum(scope, message, membership)
+        objects = if message.fetch(:reset)
+                    message.fetch(:objects)
+                  else
+                    snapshot(scope, membership)
+                  end
+        compared = objects.reject do |object|
+          ObjectRegistry::BY_CLIENT_TYPE.fetch(object.fetch(:objectType)).windowed
         end
+        Checksum.of(compared)
       end
 
       def snapshot(scope, membership)
@@ -142,9 +145,8 @@ module Sync
         end
       end
 
-      def partial(scope, cursor, fields, membership, client_id, now)
-        changes = ChangeLog.catch_up(scope: scope, after: fields.seq, membership: membership)
-        to = changes.fetch(:to)
+      def partial(scope, cursor, fields, to, membership, client_id, now)
+        changes = ChangeLog.catch_up(scope: scope, after: fields.seq, to: to, membership: membership)
         message(
           scope: scope, from: cursor, reset: false, now: now,
           to: Cursor.encode(scope: scope, epoch: fields.epoch, seq: to, full_due_at: fields.full_due_at),
@@ -159,12 +161,11 @@ module Sync
       def confirmed_mutations(scope, client_id, after, to)
         return [] unless UUID::REGEX.match?(client_id)
 
-        DB[:sync_changes]
-          .where(scope: scope, client_id: client_id)
-          .where { (seq > after) & (seq <= to) }
-          .order(:mutation_id)
-          .select_map(:mutation_id)
-          .uniq
+        ChangeLog.entries(scope: scope, after: after, to: to)
+                 .where(client_id: client_id)
+                 .order(:mutation_id)
+                 .select_map(:mutation_id)
+                 .uniq
       end
 
       # A reset includes everything, so it confirms every mutation in this

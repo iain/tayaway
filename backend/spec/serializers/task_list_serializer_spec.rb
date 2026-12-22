@@ -12,7 +12,7 @@ RSpec.describe TaskListSerializer do
 
       let(:task_list_row) { TestFactories.task_list(workspace: workspace, user: user) }
       let(:pool_object) do
-        pool = PoolSerializer.new(workspace_id: workspace[:id])
+        pool = PoolSerializer.new
         described_class.serialize_batch([TaskList.find(task_list_row[:id])], pool: pool).first
       end
 
@@ -22,7 +22,7 @@ RSpec.describe TaskListSerializer do
     it "serializes task list fields" do
       task_list_row = TestFactories.task_list(workspace: workspace, user: user, name: "Groceries")
       task_list = TaskList.find(task_list_row[:id])
-      pool = PoolSerializer.new(workspace_id: workspace[:id])
+      pool = PoolSerializer.new
 
       result = described_class.serialize_batch([task_list], pool: pool).first
 
@@ -40,7 +40,7 @@ RSpec.describe TaskListSerializer do
       item2 = TestFactories.task_item(task_list: task_list_row, user: user, content: "bread")
       task_list = TaskList.find(task_list_row[:id])
 
-      pool = PoolSerializer.new(workspace_id: workspace[:id])
+      pool = PoolSerializer.new
       pool.add(:task_list, [task_list])
 
       items = pool.to_a.select { |o| o[:objectType] == "taskItem" }

@@ -13,7 +13,7 @@ RSpec.describe ChoreSerializer do
       let(:event_row) { TestFactories.event(workspace: workspace, user: user) }
       let(:roster_row) { TestFactories.chore_roster(event: event_row, user: user) }
       let(:chore_row) { TestFactories.chore(chore_roster: roster_row) }
-      let(:pool_object) { described_class.serialize_batch([Chore.find(chore_row[:id])], pool: PoolSerializer.new(workspace_id: workspace[:id])).first }
+      let(:pool_object) { described_class.serialize_batch([Chore.find(chore_row[:id])], pool: PoolSerializer.new).first }
 
       it_behaves_like "a pool object with createdAt", "chore"
     end
@@ -25,7 +25,7 @@ RSpec.describe ChoreSerializer do
       assignment = TestFactories.chore_assignment(chore: chore_row, user: user, date: Date.today)
       chore = Chore.find(chore_row[:id])
 
-      result = described_class.serialize_batch([chore], pool: PoolSerializer.new(workspace_id: workspace[:id])).first
+      result = described_class.serialize_batch([chore], pool: PoolSerializer.new).first
 
       expect(result[:id]).to eq(chore.id.to_s)
       expect(result[:objectType]).to eq("chore")
@@ -41,7 +41,7 @@ RSpec.describe ChoreSerializer do
       chore_row = TestFactories.chore(chore_roster: roster, time: "09:30")
       chore = Chore.find(chore_row[:id])
 
-      result = described_class.serialize_batch([chore], pool: PoolSerializer.new(workspace_id: workspace[:id])).first
+      result = described_class.serialize_batch([chore], pool: PoolSerializer.new).first
 
       expect(result[:time]).to eq("09:30")
     end
@@ -51,7 +51,7 @@ RSpec.describe ChoreSerializer do
       chore_row = TestFactories.chore(chore_roster: roster)
       chore = Chore.find(chore_row[:id])
 
-      result = described_class.serialize_batch([chore], pool: PoolSerializer.new(workspace_id: workspace[:id])).first
+      result = described_class.serialize_batch([chore], pool: PoolSerializer.new).first
 
       expect(result[:time]).to be_nil
     end

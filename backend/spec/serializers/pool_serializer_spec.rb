@@ -15,7 +15,7 @@ RSpec.describe PoolSerializer do
       poll = TestFactories.date_poll(event: event1)
       attendance = TestFactories.attendance(event: event1, user: user)
 
-      pool = described_class.new(workspace_id: workspace[:id])
+      pool = described_class.new
       events = Event.for_workspace(workspace[:id])
 
       pool.add(:event, events)
@@ -38,15 +38,30 @@ RSpec.describe PoolSerializer do
       event = TestFactories.event(workspace: workspace, user: user)
       event_model = Event.find(event[:id])
 
-      pool = described_class.new(workspace_id: workspace[:id])
+      pool = described_class.new
       pool.add(:event, [event_model])
       pool.add(:event, [event_model])
 
       expect(pool.to_a.count { |o| o[:objectType] == "event" }).to eq(1)
     end
 
+    # A snapshot adds task items with their lists and again as their own type
+    it "does no work for objects a parent already added" do
+      list = TestFactories.task_list(workspace: workspace, user: user)
+      item = TestFactories.task_item(task_list: list, user: user)
+      pool = described_class.new
+      pool.add(:task_list, [TaskList.find(list[:id])])
+      items = [TaskItem.find(item[:id])]
+      allow(TaskItemSerializer).to receive(:serialize_batch).and_call_original
+
+      pool.add(:task_item, items)
+
+      expect(TaskItemSerializer).not_to have_received(:serialize_batch)
+      expect(pool.to_a.count { |o| o[:objectType] == "taskItem" }).to eq(1)
+    end
+
     it "raises on an unknown object key" do
-      pool = described_class.new(workspace_id: workspace[:id])
+      pool = described_class.new
 
       expect { pool.add(:nope, []) }.to raise_error(ArgumentError, /Unknown object key/)
     end
@@ -58,7 +73,7 @@ RSpec.describe PoolSerializer do
       TestFactories.task_item(task_list: list2_row, user: user)
       lists = [TaskList.find(list1_row[:id]), TaskList.find(list2_row[:id])]
 
-      pool = described_class.new(workspace_id: workspace[:id])
+      pool = described_class.new
       queries = QueryCounter.new.count { pool.add(:task_list, lists) }
 
       expect(pool.to_a.count { |o| o[:objectType] == "taskItem" }).to eq(2)
@@ -79,7 +94,7 @@ RSpec.describe PoolSerializer do
       TestFactories.chore_assignment(chore: chore2, user: user, date: Date.today)
       rosters = [ChoreRoster.find(roster1_row[:id]), ChoreRoster.find(roster2_row[:id])]
 
-      pool = described_class.new(workspace_id: workspace[:id])
+      pool = described_class.new
       queries = QueryCounter.new.count { pool.add(:chore_roster, rosters) }
 
       expect(pool.to_a.count { |o| o[:objectType] == "chore" }).to eq(2)
@@ -106,7 +121,7 @@ RSpec.describe PoolSerializer do
       end
       expenses = [Expense.find(e1_id), Expense.find(e2_id)]
 
-      pool = described_class.new(workspace_id: workspace[:id])
+      pool = described_class.new
       queries = QueryCounter.new.count { pool.add(:expense, expenses) }
 
       expect(pool.to_a.count { |o| o[:objectType] == "expenseParticipant" }).to eq(2)
@@ -120,7 +135,7 @@ RSpec.describe PoolSerializer do
       events = [Event.find(event1[:id]), Event.find(event2[:id])]
       allow(EventSerializer).to receive(:serialize_batch).and_return([{ id: events.first.id.to_s, objectType: "event" }])
 
-      pool = described_class.new(workspace_id: workspace[:id])
+      pool = described_class.new
 
       expect { pool.add(:event, events) }.to raise_error(/returned 1 hashes for 2 items/)
     end
@@ -134,7 +149,7 @@ RSpec.describe PoolSerializer do
       poll2 = TestFactories.date_poll(event: event2)
       range = TestFactories.date_range(date_poll: poll1)
 
-      pool = described_class.new(workspace_id: workspace[:id])
+      pool = described_class.new
       polls = [DatePoll.find(poll1[:id]), DatePoll.find(poll2[:id])]
 
       pool.add(:date_poll, polls)
@@ -155,7 +170,7 @@ RSpec.describe PoolSerializer do
       range1 = TestFactories.date_range(date_poll: poll, start_date: Date.today, end_date: Date.today + 3)
       range2 = TestFactories.date_range(date_poll: poll, start_date: Date.today + 7, end_date: Date.today + 10)
 
-      pool = described_class.new(workspace_id: workspace[:id])
+      pool = described_class.new
       ranges = [DateRange.find(range1[:id]), DateRange.find(range2[:id])]
 
       pool.add(:date_range, ranges)
@@ -192,7 +207,7 @@ RSpec.describe PoolSerializer do
         updated_at: Time.now
       )
 
-      pool = described_class.new(workspace_id: workspace[:id])
+      pool = described_class.new
       settlements = [Settlement.find(settlement1_id), Settlement.find(settlement2_id)]
 
       pool.add(:settlement, settlements)

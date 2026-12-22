@@ -18,7 +18,7 @@ module Sync
         types = ObjectRegistry::TYPES.select(&:workspace_audience?)
         # evilution:equivalent: the pool keys objects by type and id, so the order types are added in doesn't matter
         types.each do |entry|
-          pool.add(entry.key, Object.const_get(entry.model).changed_since(membership.workspace_id, EVERYTHING))
+          pool.add(entry.key, entry.model_class.changed_since(membership.workspace_id, EVERYTHING))
         end
         pool.to_a
       end

@@ -26,6 +26,11 @@ module Sync
       def user_id(scope)
         scope.delete_prefix(USER_PREFIX)
       end
+
+      # "workspace" or "user"
+      def kind(scope)
+        scope.split(":").first
+      end
     end
   end
 end

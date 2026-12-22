@@ -73,7 +73,7 @@ module SyncOverwrites
       # evilution:equivalent: find is detect, and each field gives one Result
       found = changed.keys.map { |field| field_author(seen, field, user) }.find(&:success?)
       if found
-        DB[:users].where(id: found.value!).get(:name) || "Someone"
+        user_name(found.value!)
       end
     end
 
@@ -97,7 +97,7 @@ module SyncOverwrites
 
     def base_of(base)
       entry = ObjectRegistry::BY_CLIENT_TYPE[base["objectType"]]
-      id = base["objectId"].to_s
+      id = base["objectId"].to_s.downcase
       values = base["values"]
       # evilution:equivalent: JSON gives plain Hashes, and every operand is a boolean or nil
       if entry && values.is_a?(Hash) && UUID::REGEX.match?(id)
@@ -111,7 +111,7 @@ module SyncOverwrites
     # row stays locked until the mutation commits, so a concurrent one
     # judges against this one's values, not the ones both read.
     def seen_by(entry:, id:, values:, user:)
-      workspace_id = DB[Object.const_get(entry.model).table_name].where(id: id).for_update.get(WORKSPACE_COLUMN[entry.key])
+      workspace_id = DB[entry.model_class.table_name].where(id: id).for_update.get(WORKSPACE_COLUMN[entry.key])
       if member?(workspace_id, user.id)
         Success(Seen.new(entry: entry, id: id, workspace_id: workspace_id, values: values, before: serialized(entry, id)))
       else
@@ -190,12 +190,12 @@ module SyncOverwrites
       !WorkspaceMembership.find_by_workspace_and_user(workspace_id, user_id).nil?
     end
 
-    # Its own slot: a serializer may add an object's children before it
+    # Found by id: a serializer may add an object's children before it
     def serialized(entry, object_id)
       pool = PoolSerializer.new
-      pool.add(entry.key, Object.const_get(entry.model).find(object_id))
-      # evilution:equivalent: every serializer adds the object after its children, and every slot has an id
-      pool.to_a.find { |slot| slot[:id] == object_id }
+      pool.add(entry.key, entry.model_class.find(object_id))
+      # evilution:equivalent: every serializer adds the object after its children, and every object has an id
+      pool.to_a.find { |object| object[:id] == object_id }
     end
 
     def shown_value(field, value)
@@ -208,8 +208,12 @@ module SyncOverwrites
       elsif value.nil?
         "nobody"
       else
-        DB[:users].where(id: value).get(:name) || "Someone"
+        user_name(value)
       end
+    end
+
+    def user_name(user_id)
+      DB[:users].where(id: user_id).get(:name) || "Someone"
     end
 
     def repeat_in_words(rule)

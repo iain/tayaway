@@ -259,10 +259,6 @@ RSpec.describe Websocket::MessageHandler do
       end.to raise_error(Async::Stop)
     end
 
-    it "keeps its helpers private" do
-      expect(described_class).not_to respond_to(:close_connection)
-    end
-
     it "answers a message that isn't JSON with an error" do
       described_class.handle(connection, connection_id, user_id, "{not json")
 

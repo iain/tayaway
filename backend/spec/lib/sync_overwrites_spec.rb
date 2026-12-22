@@ -144,6 +144,15 @@ RSpec.describe SyncOverwrites do
       expect(seen).to be_nil
     end
 
+    it "finds the object when its id is written in uppercase" do
+      list = TestFactories.task_list(workspace: workspace, user: me, name: "Old")
+      seen = described_class.before(request_with(objectType: "taskList", objectId: list[:id].to_s.upcase, values: { name: "Old" }),
+                                    User.find(me[:id])
+                                   )
+
+      expect(seen.before).to include(id: list[:id].to_s, name: "Old")
+    end
+
     it "keeps the object as serialized, its type, and the workspace from its row" do
       list = TestFactories.task_list(workspace: workspace, user: me, name: "Groceries")
 

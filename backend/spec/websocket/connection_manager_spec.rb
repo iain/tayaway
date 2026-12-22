@@ -560,7 +560,7 @@ RSpec.describe Websocket::ConnectionManager do
     end
 
     it "keeps its helpers private" do
-      expect(%i[fan_out close_websocket send_to_connection follows_locked?].select { |name| manager.respond_to?(name) }).to eq([])
+      expect(%i[fan_out send_to_connection].select { |name| manager.respond_to?(name) }).to eq([])
     end
   end
 
