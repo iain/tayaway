@@ -36,4 +36,9 @@ RSpec.describe Sync::Scope do
       expect(described_class.user_id("user:42")).to eq("42")
     end
   end
+
+  it "says which kind a scope is" do
+    expect(described_class.kind("workspace:#{uuid}")).to eq("workspace")
+    expect(described_class.kind("user:42")).to eq("user")
+  end
 end

@@ -5,8 +5,7 @@
 # Owns both the field mapping AND the related-object lookups (date_poll,
 # attendances)
 # AND the policy-context prefetch (has_expenses). This is the single source of
-# truth for event serialization — called by PoolSerializer at sync time and by
-# Websocket::ConnectionManager at broadcast time (via PermissionAttacher).
+# truth for event serialization, called by PoolSerializer.
 class EventSerializer
   class << self
     def serialize_batch(events, pool:)

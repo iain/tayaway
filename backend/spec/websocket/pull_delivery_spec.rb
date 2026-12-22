@@ -196,7 +196,7 @@ RSpec.describe Websocket::PullDelivery do
         change_from(3)
         allow(Sync::ChangeLog).to receive(:catch_up).and_wrap_original do |original, **args|
           result = original.call(**args)
-          DB[:sync_changes].insert(scope: scope, seq: result.fetch(:to) + 1, object_type: "task_list",
+          DB[:sync_changes].insert(scope: scope, seq: args.fetch(:to) + 1, object_type: "task_list",
                                    object_id: SecureRandom.uuid, op: "upsert", changed_at: now - 60
           )
           result

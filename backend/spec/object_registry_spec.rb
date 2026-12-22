@@ -26,8 +26,8 @@ RSpec.describe ObjectRegistry do
         end
 
         it "has a model name that resolves to a class" do
-          expect { Object.const_get(entry.model) }.not_to raise_error
-          expect(Object.const_get(entry.model)).to respond_to(:new)
+          expect { entry.model_class }.not_to raise_error
+          expect(entry.model_class).to respond_to(:new)
         end
 
         it "is discoverable via BY_CLIENT_TYPE by its client_type" do
@@ -45,14 +45,14 @@ RSpec.describe ObjectRegistry do
     it "requires serializer_class and policy when constructing a new entry" do
       expect do
         ObjectRegistry::Entry.new(
-          key: "x", model: "X", client_type: "x", tracks_user: false
+          key: "x", model: "X", client_type: "x"
         )
       end.to raise_error(ArgumentError, /missing keyword/)
     end
 
     it "defaults audience to :workspace so existing entries keep their semantics" do
       entry = ObjectRegistry::Entry.new(
-        key: "x", model: "Workspace", client_type: "x", tracks_user: false,
+        key: "x", model: "Workspace", client_type: "x",
         policy: "WorkspacePolicy", serializer_class: WorkspaceSerializer
       )
       expect(entry.audience).to eq(:workspace)

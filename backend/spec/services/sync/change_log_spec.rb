@@ -174,16 +174,6 @@ RSpec.describe Sync::ChangeLog do
     end
   end
 
-  describe ".head" do
-    it "is 0 for a scope with no changes yet, and the latest number otherwise" do
-      expect(described_class.head(scope: "workspace:#{SecureRandom.uuid}")).to eq(0)
-
-      TestFactories.task_list(workspace: workspace, user: user)
-
-      expect(described_class.head(scope: scope)).to eq(entries.last[:seq])
-    end
-  end
-
   describe ".catch_up, more" do
     def as_client(client_id, mutation_id)
       DB.run("SET LOCAL sync.client_id = '#{client_id}'")
@@ -195,17 +185,17 @@ RSpec.describe Sync::ChangeLog do
       DB.run("RESET sync.mutation_id")
     end
 
-    it "says where it started and nothing more" do
+    it "is empty when there is nothing to catch up on" do
       after = head
 
-      result = described_class.catch_up(scope: scope, after: after, membership: membership)
+      result = described_class.catch_up(scope: scope, after: after, to: head, membership: membership)
 
-      expect(result).to eq(from: after, to: after, objects: [], deleted: [], mutations: [], changed_by: {})
+      expect(result).to eq(objects: [], deleted: [], changed_by: {})
     end
 
     # Outside one snapshot an entry can commit after the head was read; the
     # cursor sent must cover exactly what was sent
-    it "sends nothing numbered after the head it reports" do
+    it "sends nothing numbered after the head it is given" do
       after = head
       list = TestFactories.task_list(workspace: workspace, user: user)
       to = head
@@ -213,9 +203,8 @@ RSpec.describe Sync::ChangeLog do
                                op: "delete"
       )
 
-      result = described_class.catch_up(scope: scope, after: after, membership: membership)
+      result = described_class.catch_up(scope: scope, after: after, to: to, membership: membership)
 
-      expect(result[:to]).to eq(to)
       expect(result[:objects].map { |o| o[:id] }).to eq([list[:id]])
       expect(result[:deleted]).to eq([])
     end
@@ -229,39 +218,24 @@ RSpec.describe Sync::ChangeLog do
       nobodys = TestFactories.task_list(workspace: workspace, user: user)
       DB[:task_lists].where(id: nobodys[:id]).update(name: "By a job")
 
-      result = described_class.catch_up(scope: scope, after: after, membership: membership)
+      result = described_class.catch_up(scope: scope, after: after, to: head, membership: membership)
 
       expect(result[:changed_by]).to eq(theirs[:id] => user[:id])
-    end
-
-    it "reports each mutation once, and none for changes no client made" do
-      after = head
-      client_id = SecureRandom.uuid
-      as_client(client_id, 4)
-      TestFactories.task_list(workspace: workspace, user: user)
-      TestFactories.task_list(workspace: workspace, user: user)
-      without_client
-      TestFactories.task_list(workspace: workspace, user: user)
-
-      result = described_class.catch_up(scope: scope, after: after, membership: membership)
-
-      expect(result[:mutations]).to eq([{ clientId: client_id, mutationId: 4 }])
     end
   end
 
   describe ".catch_up" do
-    it "serialises current rows and lists deletions, with the new head" do
+    it "serialises current rows and lists deletions" do
       gone = TestFactories.task_list(workspace: workspace, user: user)
       after = head
       kept = TestFactories.task_list(workspace: workspace, user: user, name: "Groceries")
       DB[:task_lists].where(id: gone[:id]).delete
 
-      result = described_class.catch_up(scope: scope, after: after, membership: membership)
+      result = described_class.catch_up(scope: scope, after: after, to: head, membership: membership)
 
       expect(result[:objects].map { |o| [o[:objectType], o[:id], o[:name]] })
         .to eq([["taskList", kept[:id].to_s, "Groceries"]])
       expect(result[:deleted]).to eq([{ objectType: "taskList", id: gone[:id].to_s }])
-      expect(result[:to]).to eq(head)
     end
 
     # A workspace snapshot holds only pending invites, so the checksum
@@ -271,7 +245,7 @@ RSpec.describe Sync::ChangeLog do
       after = head
       DB[:workspace_invites].where(id: invite[:id]).update(updated_at: Time.now + 1)
 
-      result = described_class.catch_up(scope: scope, after: after, membership: membership)
+      result = described_class.catch_up(scope: scope, after: after, to: head, membership: membership)
 
       expect(result[:objects].map { |o| [o[:objectType], o[:id]] }).to eq([["workspaceInvite", invite[:id]]])
       expect(result[:deleted]).to eq([])
@@ -282,22 +256,10 @@ RSpec.describe Sync::ChangeLog do
       after = head
       DB[:workspace_invites].where(id: invite[:id]).update(accepted_at: Time.now)
 
-      result = described_class.catch_up(scope: scope, after: after, membership: membership)
+      result = described_class.catch_up(scope: scope, after: after, to: head, membership: membership)
 
       expect(result[:objects]).to be_empty
       expect(result[:deleted]).to eq([{ objectType: "workspaceInvite", id: invite[:id].to_s }])
-    end
-
-    it "reports which mutations the changes carry" do
-      after = head
-      client_id = SecureRandom.uuid
-      DB.run("SET LOCAL sync.client_id = '#{client_id}'")
-      DB.run("SET LOCAL sync.mutation_id = '3'")
-      TestFactories.task_list(workspace: workspace, user: user)
-
-      result = described_class.catch_up(scope: scope, after: after, membership: membership)
-
-      expect(result[:mutations]).to eq([{ clientId: client_id, mutationId: 3 }])
     end
   end
 end

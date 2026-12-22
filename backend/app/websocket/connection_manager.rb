@@ -88,13 +88,13 @@ module Websocket
         connection.websocket.write({ type: "ping" }.to_json)
         connection.websocket.flush
       rescue StandardError => e
-        APP_LOGGER.error { "[ConnectionManager] Error pinging conn #{connection.id}: #{described(e)}" }
+        APP_LOGGER.error { "[ConnectionManager] Error pinging conn #{connection.id}: #{Websocket.describe_error(e)}" }
         stale << connection
       end
 
       stale.each do |connection|
         APP_LOGGER.info { "[ConnectionManager] Pruning stale connection #{connection.id}" }
-        close_websocket(connection.websocket, "idle timeout")
+        Websocket.close_going_away(connection.websocket, "idle timeout")
         unregister(connection.id)
       end
 
@@ -113,11 +113,17 @@ module Websocket
     # Follows a scope before its first answer exists, so a poke during that
     # pull waits for it (on the pull lock) instead of skipping it.
     def follow(connection_id, scope)
-      @mutex.synchronize { @connections[connection_id]&.cursors&.[]=(scope, nil) unless follows_locked?(connection_id, scope) }
+      @mutex.synchronize do
+        connection = @connections[connection_id]
+        if connection && !connection.cursors.key?(scope)
+          connection.cursors[scope] = nil
+        end
+      end
     end
 
     def follows?(connection_id, scope)
-      @mutex.synchronize { follows_locked?(connection_id, scope) }
+      # evilution:equivalent: key? gives true, false or (unknown connection) nil, so | is ||
+      @mutex.synchronize { @connections[connection_id]&.cursors&.key?(scope) || false }
     end
 
     def unfollow(connection_id, scope)
@@ -185,7 +191,7 @@ module Websocket
         rescue StandardError => e
           APP_LOGGER.error { "[ConnectionManager] Error sending session_revoked to conn #{connection.id}: #{e.class}: #{e}" }
         end
-        close_websocket(connection.websocket, "session revoked")
+        Websocket.close_going_away(connection.websocket, "session revoked")
         unregister(connection.id)
       end
 
@@ -207,7 +213,7 @@ module Websocket
     def close_all
       targets = @mutex.synchronize { @connections.values }
       targets.each do |connection|
-        close_websocket(connection.websocket, "server shutting down")
+        Websocket.close_going_away(connection.websocket, "server shutting down")
         unregister(connection.id)
       end
       # evilution:equivalent: an Array's length is its size
@@ -225,12 +231,6 @@ module Websocket
 
     private
 
-    # Only while holding the mutex
-    def follows_locked?(connection_id, scope)
-      # evilution:equivalent: key? gives true, false or (unknown connection) nil, so | is ||
-      @connections[connection_id]&.cursors&.key?(scope) || false
-    end
-
     # Run `block` against each connection on its own fiber under a bounded
     # semaphore, awaiting all of them before returning. `Sync` runs inline
     # if a reactor is already current (the listener and keepalive fibers)
@@ -247,23 +247,11 @@ module Websocket
       end
     end
 
-    # An error and where it happened, for the log
-    def described(error)
-      "#{error.class}: #{error}\n#{error.backtrace&.first(5)&.join("\n")}"
-    end
-
-    # Best-effort close with a close frame; the peer may already be gone.
-    def close_websocket(websocket, reason)
-      websocket.close(Protocol::WebSocket::Error::GOING_AWAY, reason)
-    rescue StandardError
-      # Already gone, which is what closing it was for
-    end
-
     def send_to_connection(connection, json_message, label)
       connection.websocket.write(json_message)
       connection.websocket.flush
     rescue StandardError => e
-      APP_LOGGER.error { "[ConnectionManager] Error writing #{label} to conn #{connection.id}: #{described(e)}" }
+      APP_LOGGER.error { "[ConnectionManager] Error writing #{label} to conn #{connection.id}: #{Websocket.describe_error(e)}" }
       unregister(connection.id)
     end
 

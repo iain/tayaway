@@ -61,7 +61,7 @@ RSpec.describe Sync::WorkspaceSync do
     ObjectRegistry::TYPES.each do |entry|
       next unless entry.workspace_audience?
 
-      model = Object.const_get(entry.model)
+      model = entry.model_class
       allow(model).to receive(:changed_since).and_wrap_original do |orig, *args|
         called_keys << entry.key
         orig.call(*args)

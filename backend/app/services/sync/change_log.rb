@@ -13,16 +13,20 @@ module Sync
     # evilution:equivalent: object ids are UUIDs, so the type only spells out what an object is; nothing mutates it
     OBJECT = %i[object_type object_id].freeze
     # What a change says, with the user whose client made it, if one did.
-    # Only client_id is in both tables.
     # evilution:equivalent: nothing mutates it
-    COLUMNS = [:object_type, :object_id, :op, Sequel[:sync_changes][:client_id], :mutation_id, :user_id].freeze
+    COLUMNS = %i[object_type object_id op user_id].freeze
 
     class << self
-      # The latest entry per object numbered above `after`, up to `to`.
-      def changes_since(scope:, after:, to:)
+      # A scope's entries numbered above `after`, up to `to`
+      def entries(scope:, after:, to:)
         DB[:sync_changes]
           .where(scope: scope)
           .where { (seq > after) & (seq <= to) }
+      end
+
+      # The latest entry per object numbered above `after`, up to `to`.
+      def changes_since(scope:, after:, to:)
+        entries(scope: scope, after: after, to: to)
           .left_join(:sync_clients, client_id: Sequel[:sync_changes][:client_id])
           .distinct(*OBJECT)
           .order(*OBJECT, Sequel.desc(:seq))
@@ -30,15 +34,10 @@ module Sync
           .all
       end
 
-      def head(scope:)
-        DB[:sync_scopes].where(scope: scope).get(:seq) || 0
-      end
-
-      # Everything a client at `after` needs to reach the head: the current
-      # rows of changed objects, serialised for the viewer, the deleted
-      # objects, the mutations the changes carry, and the new cursor.
-      def catch_up(scope:, after:, membership:)
-        to = head(scope: scope)
+      # Everything a client at `after` needs to reach `to`: the current rows
+      # of changed objects, serialised for the viewer, the deleted objects,
+      # and who made the changes.
+      def catch_up(scope:, after:, to:, membership:)
         changes = changes_since(scope: scope, after: after, to: to)
         removed, changed = changes.partition { |c| c.fetch(:op) == "delete" }
         pool = PoolSerializer.new(membership: membership)
@@ -50,7 +49,7 @@ module Sync
         by_type = changed.group_by { |c| c.fetch(:object_type) }
         # evilution:equivalent: the order types are added in, and each's return value, are immaterial
         by_type.each do |object_type, upserts|
-          model = Object.const_get(ObjectRegistry::BY_KEY.fetch(object_type).model)
+          model = ObjectRegistry::BY_KEY.fetch(object_type).model_class
           # evilution:equivalent: map! and flat_map give the same on group_by's fresh array of ids
           ids = upserts.map do |c|
             c.fetch(:object_id)
@@ -67,8 +66,7 @@ module Sync
           deleted.concat(left_out_deletions)
         end
 
-        { from: after, to: to, objects: pool.to_a, deleted: deleted, mutations: mutations_of(changes),
-          changed_by: changed_by(changes) }
+        { objects: pool.to_a, deleted: deleted, changed_by: changed_by(changes) }
       end
 
       # evilution:equivalent: nothing outside calls these
@@ -97,18 +95,6 @@ module Sync
           user_id = change.fetch(:user_id)
           attribution[change.fetch(:object_id)] = user_id if user_id
         end
-      end
-
-      def mutations_of(changes)
-        # evilution:equivalent: filter is select
-        made = changes.select do |c|
-          c.fetch(:client_id)
-        end
-        # evilution:equivalent: map! and flat_map give the same on select's fresh array of hashes
-        mutations = made.map do |c|
-          { clientId: c.fetch(:client_id), mutationId: c.fetch(:mutation_id) }
-        end
-        mutations.uniq
       end
     end
   end

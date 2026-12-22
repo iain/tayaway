@@ -21,7 +21,7 @@ RSpec.describe ExpenseSerializer do
           description: "Test", amount: 1.0, start_date: Date.today, end_date: Date.today,
           created_at: now, updated_at: now
         )
-        pool = PoolSerializer.new(workspace_id: workspace[:id])
+        pool = PoolSerializer.new
         described_class.serialize_batch([Expense.find(expense_id)], pool: pool).first
       end
 
@@ -43,7 +43,7 @@ RSpec.describe ExpenseSerializer do
         id: participant_id, expense_id: expense_id, user_id: user[:id], created_at: now
       )
       expense = Expense.find(expense_id)
-      pool = PoolSerializer.new(workspace_id: workspace[:id])
+      pool = PoolSerializer.new
 
       result = described_class.serialize_batch([expense], pool: pool).first
 
@@ -71,7 +71,7 @@ RSpec.describe ExpenseSerializer do
       )
       expense = Expense.find(expense_id)
 
-      pool = PoolSerializer.new(workspace_id: workspace[:id])
+      pool = PoolSerializer.new
       pool.add(:expense, [expense])
 
       participants = pool.to_a.select { |o| o[:objectType] == "expenseParticipant" }

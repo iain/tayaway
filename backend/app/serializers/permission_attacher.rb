@@ -2,9 +2,7 @@
 
 # Attaches policy-computed permissions to a serialized object hash.
 #
-# This is the single code path for permission merging — used both at sync time
-# (PoolSerializer) and at broadcast time (Websocket::ConnectionManager), so the
-# two can never drift.
+# This is the single code path for permission merging, used by PoolSerializer.
 #
 # @example
 #   PermissionAttacher.call(
@@ -17,10 +15,9 @@
 module PermissionAttacher
   class << self
     # Real policy bugs (NoMethodError, ArgumentError, Sequel::DatabaseError, …)
-    # propagate to the caller — sync returns 500, broadcast's per-object rescue
-    # in `attach_to_message` logs and skips the one bad object. The only
-    # exception we rescue locally is a genuinely-expected NameError from
-    # const_get when a registry entry points at a class that isn't loaded.
+    # propagate to the caller. The only exception we rescue locally is a
+    # genuinely-expected NameError from const_get when a registry entry points
+    # at a class that isn't loaded.
     def call(hash, raw_object:, membership:, policy_context: {})
       return hash unless membership
 

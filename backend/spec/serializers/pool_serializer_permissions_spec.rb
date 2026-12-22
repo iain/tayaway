@@ -31,7 +31,7 @@ RSpec.describe "PoolSerializer permissions" do
   end
 
   it "omits permissions when no membership provided" do
-    pool = PoolSerializer.new(workspace_id: workspace[:id])
+    pool = PoolSerializer.new
     pool.add(:event, [event])
 
     event_obj = pool.to_a.find { |o| o[:objectType] == "event" }

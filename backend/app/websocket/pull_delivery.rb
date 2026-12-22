@@ -90,7 +90,7 @@ module Websocket
         objects = message.fetch(:objects).size
         # evilution:equivalent: length is size for an array
         deleted = message.fetch(:deleted).size
-        line = "[SyncMetrics] pull scope=#{scope.split(':').first} protocol=#{protocol} " \
+        line = "[SyncMetrics] pull scope=#{Sync::Scope.kind(scope)} protocol=#{protocol} " \
                "trigger=#{trigger_of(poke)} reset=#{reset}"
         if reset
           line += " cause=#{message.fetch(:resetCause)}"
@@ -109,7 +109,7 @@ module Websocket
       def convergence_lag_ms(scope, from, to)
         after = Sync::Cursor.decode(from).seq
         upto = Sync::Cursor.decode(to).seq
-        oldest = DB[:sync_changes].where(scope: scope).where { (seq > after) & (seq <= upto) }.min(:changed_at)
+        oldest = Sync::ChangeLog.entries(scope: scope, after: after, to: upto).min(:changed_at)
         if oldest
           ((Time.now - oldest) * 1000).round
         end

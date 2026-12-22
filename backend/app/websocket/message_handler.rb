@@ -18,7 +18,7 @@ module Websocket
           # inbound ping is the liveness signal we use to keep this
           # connection out of the keepalive sweep — without bumping
           # last_pong_at here the server prunes every connection roughly
-          # 90 s after it opens, which silently breaks broadcast routing
+          # 90 s after it opens, which silently stops its syncs
           # while the WebSocket itself stays open.
           if ConnectionManager.instance.update_last_pong(connection_id)
             connection.write({ type: "pong", gitSha: APP_CONFIG.git_sha }.to_json)
@@ -26,9 +26,9 @@ module Websocket
             # A ping from a connection that is no longer registered means
             # the keepalive pruned it while the socket survived (frozen tab,
             # missed close). Ponging would let the client keep trusting a
-            # connection that receives no broadcasts — close it instead so
+            # connection that receives no changes — close it instead so
             # the client reconnects and gets a fresh sync.
-            close_connection(connection)
+            Websocket.close_going_away(connection, "not registered")
           end
         when "pull"
           manager = ConnectionManager.instance
@@ -63,14 +63,6 @@ module Websocket
         # evilution:equivalent: a StandardError's to_s is its message
         APP_LOGGER.error { "[WebSocket] MessageHandler error: #{e.message}" }
         connection.write({ type: "error", message: "Internal error" }.to_json)
-      end
-
-      private
-
-      def close_connection(connection)
-        connection.close(Protocol::WebSocket::Error::GOING_AWAY, "not registered")
-      rescue StandardError
-        # Already gone, which is what closing it was for
       end
     end
   end

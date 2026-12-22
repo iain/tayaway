@@ -14,7 +14,7 @@ RSpec.describe "change log coverage" do
 
   ObjectRegistry::TYPES.each do |entry|
     describe entry.key do
-      let(:table) { Object.const_get(entry.model).table_name }
+      let(:table) { entry.model_class.table_name }
 
       it "names its scope from the row itself" do
         columns = DB.schema(table).map(&:first)

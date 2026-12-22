@@ -19,7 +19,7 @@ module Broadcaster
 
       # updated_at, not the key: an update that sets the key takes a lock
       # that conflicts with concurrent inserts of child rows
-      table = Object.const_get(entry.model).table_name
+      table = entry.model_class.table_name
       DB[table].where(id: object_id.to_s).update(updated_at: Sequel::CURRENT_TIMESTAMP)
     end
   end
