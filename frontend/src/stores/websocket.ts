@@ -411,11 +411,15 @@ export const useWebSocketStore = defineStore('websocket', () => {
     const authStore = useAuthStore()
     if (!authStore.isAuthenticated) return
 
-    // The server refuses this version until the update reloads the page
-    if (updateRequired.value) return
-
-    // If stopped meanwhile, or already connecting or connected, skip
-    if (wasStopped() || state.value !== 'disconnected') return
+    // If stopped meanwhile, or already connecting or connected, skip. Also
+    // when outdated: the server refuses this version until the page reloads.
+    if (
+      wasStopped() ||
+      updateRequired.value ||
+      state.value !== 'disconnected'
+    ) {
+      return
+    }
 
     state.value = 'connecting'
     recordConnection('connecting', 'connect')

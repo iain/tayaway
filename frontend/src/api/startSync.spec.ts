@@ -10,7 +10,7 @@ import {
 import { createPinia, setActivePinia } from 'pinia'
 import { rawApi } from '@/api/client'
 import { poolPersistence } from '@/api/poolPersistence'
-import { handleUpdateRequired, updateRequired } from '@/api/updateRequired'
+import { updateRequired } from '@/api/updateRequired'
 import { useAuthStore } from '@/stores/auth'
 import { useCommandQueueStore } from '@/stores/commandQueue'
 import { useSyncStatusStore } from '@/stores/syncStatus'
@@ -55,7 +55,7 @@ describe('startSync', () => {
     expect(connect).toHaveBeenCalledOnce()
   })
 
-  it('[SYNC-G-802] does not contact the server when told to update while the cache loads', async () => {
+  it('[SYNC-G-802] does not connect when told to update while the cache loads', async () => {
     let finishLoading!: () => void
     vi.spyOn(poolPersistence, 'loadFromCache').mockReturnValue(
       new Promise((resolve) => (finishLoading = resolve))
@@ -82,7 +82,7 @@ describe('startSync', () => {
     })
 
     void startSync()
-    await handleUpdateRequired()
+    updateRequired.value = true
     finishLoading()
     await vi.advanceTimersByTimeAsync(60_000)
 
