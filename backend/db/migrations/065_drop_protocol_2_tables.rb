@@ -1,7 +1,8 @@
 # frozen_string_literal: true
 
 # Protocol 2 leftovers: unused since the sync engine v2 launch (migrations 055-058).
-# Ship a few days after that release, once rolling back to the previous image is off the table.
+# Releases from before that launch can't run against the database after this.
+# `down` brings back the structure, not the rows.
 Sequel.migration do
   up do
     drop_table(:idempotency_keys)
