@@ -3728,6 +3728,20 @@ describe('useWebSocketStore — connection lifecycle', () => {
     expect(sockets).toHaveLength(2)
   })
 
+  it('[SYNC-G-1006] keeps a new connection when the one before it failed without closing', async () => {
+    await store.connect()
+    const failed = lastSocket
+    failed.onerror!(new Event('error'))
+    await vi.advanceTimersByTimeAsync(10_000)
+    await connected()
+
+    await vi.advanceTimersByTimeAsync(6_000)
+
+    expect(store.state).toBe('authenticated')
+    expect(sockets).toHaveLength(2)
+    expect(failed.close).toHaveBeenCalled()
+  })
+
   it('[SYNC-G-1108] waits longer each time the server does not authenticate it', async () => {
     vi.spyOn(Math, 'random').mockReturnValue(1)
     await store.connect()

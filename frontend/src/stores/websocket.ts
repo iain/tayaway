@@ -418,6 +418,8 @@ export const useWebSocketStore = defineStore('websocket', () => {
     // If stopped meanwhile, or already connecting or connected, skip
     if (wasStopped() || state.value !== 'disconnected') return
 
+    // A socket that reported an error without closing is still around
+    cleanup()
     state.value = 'connecting'
     recordConnection('connecting', 'connect')
     connectionFailed.value = false
