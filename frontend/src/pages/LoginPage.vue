@@ -124,7 +124,7 @@ onUnmounted(() => {
         class="mb-6 rounded-md border border-amber-500/20 bg-amber-500/10 p-4"
       >
         <p class="text-sm text-amber-400">
-          Your session was ended from another device. Log in again to continue.
+          Your session has ended. Log in again to continue.
         </p>
         <p
           v-if="keptChanges > 0"

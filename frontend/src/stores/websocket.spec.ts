@@ -105,9 +105,21 @@ vi.mock('@/api/client', () => ({
   },
 }))
 
-vi.mock('./auth', () => ({
-  useAuthStore: vi.fn(() => ({ isAuthenticated: true, $reset: vi.fn() })),
+const authMocks = vi.hoisted(() => ({
+  currentUserId: null as string | null,
 }))
+
+vi.mock('./auth', () => ({
+  useAuthStore: vi.fn(() => ({
+    isAuthenticated: true,
+    currentUserId: authMocks.currentUserId,
+    $reset: vi.fn(),
+  })),
+}))
+
+const restartMocks = vi.hoisted(() => ({ restartPage: vi.fn() }))
+
+vi.mock('@/api/restartPage', () => restartMocks)
 
 // Remembers losses as the real store does, since a loss is told only once
 const losses = vi.hoisted(() => {
@@ -697,6 +709,37 @@ describe('useWebSocketStore — pulling scopes', () => {
       ),
       { numRuns: 200 }
     )
+  })
+
+  // Someone else signed in from another tab, which share one session
+  it("[SYNC-G-106] starts the page again when the session is another user's", async () => {
+    authMocks.currentUserId = 'u2'
+    onTestFinished(() => {
+      authMocks.currentUserId = null
+      restartMocks.restartPage.mockClear()
+    })
+    await store.connect()
+
+    authenticate()
+
+    await vi.waitFor(() =>
+      expect(restartMocks.restartPage).toHaveBeenCalledOnce()
+    )
+    expect(sent('pull')).toEqual([])
+    expect(store.state).toBe('disconnected')
+  })
+
+  it('stays on the page when the session is of the user it shows', async () => {
+    authMocks.currentUserId = 'u1'
+    onTestFinished(() => {
+      authMocks.currentUserId = null
+    })
+    await store.connect()
+
+    authenticate()
+
+    expect(store.state).toBe('authenticated')
+    expect(restartMocks.restartPage).not.toHaveBeenCalled()
   })
 
   it('pulls its own scope and the current workspace once authenticated', async () => {

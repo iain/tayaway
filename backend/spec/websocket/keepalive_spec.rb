@@ -25,13 +25,13 @@ RSpec.describe Websocket::Keepalive do
     end
 
     it "logs how many connections of ended sessions it closed" do
-      allow(manager).to receive(:close_ended_sessions).and_return(2)
+      allow(manager).to receive(:close_ended_sessions).and_return(1)
       allow(APP_LOGGER).to receive(:info)
 
       described_class.tick(manager)
 
       expect(APP_LOGGER).to have_received(:info) do |&block|
-        expect(block.call).to eq("[Keepalive] Closed 2 connections of ended sessions")
+        expect(block.call).to eq("[Keepalive] Closed 1 connections of ended sessions")
       end
     end
 
@@ -53,6 +53,14 @@ RSpec.describe Websocket::Keepalive do
       expect(APP_LOGGER).to have_received(:error) do |&block|
         expect(block.call).to eq("[Keepalive] Error checking sessions: gone")
       end
+    end
+
+    # Async::Stop is how the worker cancels this fiber on shutdown
+    it "stops, without pinging, when it is cancelled while checking sessions" do
+      allow(manager).to receive(:close_ended_sessions).and_raise(Async::Stop)
+
+      expect { described_class.tick(manager) }.to raise_error(Async::Stop)
+      expect(manager).not_to have_received(:ping_all)
     end
 
     it "asks the connection manager to ping all and prune at the configured idle timeout" do

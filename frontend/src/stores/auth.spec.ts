@@ -607,6 +607,32 @@ describe('auth store – verifyEmailChange()', () => {
     expect(notificationMocks.showError).not.toHaveBeenCalled()
   })
 
+  it('still reports the change when signing out fails to clean up', async () => {
+    answerMe(async () => Response.json({ error: 'No' }, { status: 401 }))
+    const store = await signedInStore()
+    localStorage.setItem(AUTH_USER_KEY, 'cached')
+    mockStopPersisting.mockImplementationOnce(() => {
+      throw new Error('storage is broken')
+    })
+
+    expect(await store.verifyEmailChange('token')).toBe('Updated')
+
+    expect(store.user).toBeNull()
+    expect(localStorage.getItem(AUTH_USER_KEY)).toBeNull()
+  })
+
+  it('[SYNC-G-106] finishes a sign-out whose answer was lost, queue included', async () => {
+    const store = await signedInStore()
+    vi.mocked(fetch).mockRejectedValue(new TypeError('Failed to fetch'))
+    await store.logout({ discardUnsent: true }).catch(() => {})
+    answerMe(async () => Response.json({ error: 'No' }, { status: 401 }))
+
+    await store.verifyEmailChange('token')
+
+    expect(store.user).toBeNull()
+    expect(localStorage.getItem(OWNER)).toBeNull()
+  })
+
   it('stays signed in when the link was for another account', async () => {
     answerMe(async () =>
       Response.json({ user_id: 'u1', email: 'old@example.com', name: 'B' })

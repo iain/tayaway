@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, type RouteLocationRaw } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import AppButton from '@/components/common/AppButton.vue'
 
@@ -10,6 +10,7 @@ const authStore = useAuthStore()
 const token = route.query.token as string | undefined
 const verifying = ref(false)
 const success = ref(false)
+const loginPage = ref<RouteLocationRaw>({ name: 'login' })
 const error = ref(token ? '' : 'Invalid verification link. Missing token.')
 
 async function handleVerify() {
@@ -17,8 +18,13 @@ async function handleVerify() {
   verifying.value = true
   error.value = ''
 
+  const wasSignedIn = authStore.isAuthenticated
   try {
     await authStore.verifyEmailChange(token)
+    if (wasSignedIn && !authStore.isAuthenticated) {
+      // So that it says which unsent changes are kept
+      loginPage.value = { name: 'login', query: { reason: 'session_revoked' } }
+    }
     success.value = true
   } catch {
     error.value =
@@ -38,7 +44,7 @@ async function handleVerify() {
         <p class="text-ink-muted mb-8 text-sm/6">
           Your email address has been changed successfully.
         </p>
-        <AppButton to="/login">Go to login</AppButton>
+        <AppButton :to="loginPage">Go to login</AppButton>
       </div>
 
       <div v-else-if="!error">

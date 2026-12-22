@@ -29,6 +29,7 @@ module Websocket
         ping(connections)
       end
 
+      # evilution:equivalent: visibility only
       private
 
       def close_ended_sessions(connections)
