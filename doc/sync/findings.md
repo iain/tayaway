@@ -1,6 +1,6 @@
 # Sync Engine v2: findings
 
-Things learned while building Sync Engine v2 that aren't obvious from the code, the [spec](spec.md) or the commit history: surprises, trade-offs and decisions made along the way. Newest workstream last.
+Things learned while building Sync Engine v2 that aren't obvious from the code, the [spec](spec.md) or the commit history: surprises, trade-offs and decisions made along the way. Newest workstream last. It is a log: an entry describes the code when it was written, and a later one may supersede it. "Bug #n" is a suspected bug from the original code review; all thirteen are fixed. Choices with their alternatives are in [decisions.md](decisions.md).
 
 ## Queue and durability (workstream 1)
 
@@ -143,9 +143,9 @@ Things learned while building Sync Engine v2 that aren't obvious from the code, 
 
 - **Most of the deletion code was only there to feed the old path.** Seventeen services wrote a `deleted_items` row and sent a delete broadcast for every row they removed, including each child a cascade would remove anyway. The change log's delete trigger already covers all of that, cascades included, so phase E removed those lines and nothing replaced them. Several loops existed only to do that; RuboCop's autocorrect turned the variables they left unused into bare expressions instead of flagging them, so the diff needs reading by hand after an autocorrect.
 - **`Broadcaster` survives as a one-line touch.** Services still re-announce rows whose data didn't change so clients recompute permissions. Updating `updated_at` is now the whole mechanism: it fires the deferred change-log trigger with the request's mutation tag.
-- **"Gone" now comes from the change log, which needed a new index.** `Findable` and `Votes::Delete` answer 410 instead of 404 when the log still holds the object's deletion: 30 days, up from the 7 that `deleted_items` kept. The log's only index leads with the scope, which those lookups don't know, so each one would have scanned the whole log; migration 063 adds a partial index on deletion entries.
+- **"Gone" now comes from the change log, which needed a new index.** `Findable` and `Votes::Delete` answer 410 instead of 404 when the log still holds the object's deletion: 30 days, up from the 7 that `deleted_items` kept. The log's only index leads with the scope, which those lookups don't know, so each one would have scanned the whole log; migration 057 adds a partial index on deletion entries.
 - **The socket handshake no longer syncs anything.** The server sends the user's workspaces and the client pulls what it follows. Topics, subscriptions and the per-connection memberships that permission attachment on broadcasts needed went with it.
-- **Phase E was folded into PR #644.** It was built as a second deploy for once the fleet ran protocol 3. Sync Engine v2 now ships as one deploy with a maintenance window, so it went in with the rest (launch-notes.md, Decisions).
+- **Phase E was folded into PR #644.** It was built as a second deploy for once the fleet ran protocol 3. Sync Engine v2 now ships as one deploy with a maintenance window, so it went in with the rest.
 
 ## Late findings
 

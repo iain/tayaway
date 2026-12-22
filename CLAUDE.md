@@ -4,7 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-Tayaway is a real-time collaborative event planning app. Ruby 4 / Roda backend, Vue 3 / TypeScript 6 frontend, PostgreSQL database with LISTEN/NOTIFY for real-time sync.
+Tayaway is a real-time collaborative app for planning events and sharing task lists. Ruby 4 / Roda backend, Vue 3 / TypeScript 6 frontend, PostgreSQL database with LISTEN/NOTIFY for real-time sync.
+
+`doc/README.md` lists every doc by the question it answers. Add new docs there.
 
 ## Commands
 
@@ -42,7 +44,7 @@ Run `mise tasks ls --all` for the full task surface.
 - **WebSocket store** (`src/stores/websocket.ts`): Connection management, full/partial sync coordination, reconnection
 - **Command queue** (`src/stores/commandQueue.ts`): Offline mutation queue persisted to IndexedDB
 - **API client** (`src/api/client.ts`): Exports two entry points. `api.get` is pool-aware — responses automatically hydrate the object pool via `processPoolResponse`. `rawApi` is the pure, low-level client used only by auth/session/invite/ws-ticket flows and internally by the command queue; it does **not** hydrate the pool. **Mutations must flow through `useMutation` so they participate in the offline command queue** — `api` deliberately does not expose `post/put/patch/delete` to make this hard to bypass. If you truly need a non-queued mutation (e.g. auth), use `rawApi` explicitly
-- **Composables** (`src/composables/`): `useMutation` (create/update/destroy with optimistic updates), `useHydratedEvent`, `useCalendar`, etc.
+- **Composables** (`src/composables/`): `useMutation` (create/update/destroy with optimistic updates), `useHydratedEvent`, `useCalendar`, etc. Rules for code that fetches, stores or waits: `doc/sync/connectivity-guidelines.md`
 - **Persistence** (`src/api/poolDb.ts`): IndexedDB cache for instant startup before WebSocket connects
 
 ### Real-Time Sync Flow
@@ -52,7 +54,7 @@ Run `mise tasks ls --all` for the full task surface.
 3. Clients merge into the local object pool (strictly newer `updatedAt` wins) and store the opaque cursor
 4. Optimistic updates stay pending until a pull confirms their mutation number
 
-See `doc/backend-sync.md` and `doc/sync/protocol-redesign.md`.
+See `doc/sync/backend.md`, `doc/sync/frontend.md` and, for the design, `doc/sync/protocol-redesign.md`. The guarantees tests cite as `SYNC-G-…` are in `doc/sync/spec.md`.
 
 ## Testing
 
@@ -100,9 +102,9 @@ The same additive discipline applies to the client↔server API: deployed PWA cl
 
 ## Commits and PRs
 
-This repo uses **Conventional Commits**: the subject starts with a type — `feat:`, `fix:`, `docs:`, `perf:`, `refactor:`, `chore:`, `ci:`, etc. — optionally scoped (`feat(dashboard): …`), with a trailing `!` or a `BREAKING CHANGE:` footer for breaking changes. This **overrides the global "no conventional-commit prefixes" preference** for this repo, because `CHANGELOG.md` is generated from commit history by git-cliff (`mise run changelog`; grouping and skip rules live in `cliff.toml`). The rest of the global commit conventions still hold — imperative subject, a body only to explain *why*, no trailers.
+We squash-merge to `main`, so only the PR's title and body survive as a commit. The **PR title** must be a valid **Conventional Commit**: a type (`feat:`, `fix:`, `docs:`, `perf:`, `refactor:`, `test:`, `chore:`, `ci:`), optionally scoped (`feat(dashboard): …`), with a trailing `!` for breaking changes. git-cliff builds `CHANGELOG.md` from those subjects (`mise run changelog`, rules in `cliff.toml`). The PR body should read as that commit's body: why, not what.
 
-We squash-merge to `main`, so the **PR title** becomes the squashed commit subject and must itself be a valid Conventional Commit; the body should read as that commit's body.
+Commits inside a PR don't use Conventional Commits, since the squash drops them. Write a plain imperative subject, with a body only to explain *why*.
 
 Don't push to `main` without asking first.
 

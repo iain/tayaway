@@ -70,10 +70,10 @@ mise run db:migrate       # Run pending migrations
 mise run db:reset         # Drop, create, and migrate database
 ```
 
-Run a single test:
+Run a single test. Backend specs have to go through mise, which selects the test database; a bare `bundle exec rspec` stops with an error.
 
 ```bash
-cd backend && bundle exec rspec spec/path/to/spec.rb
+mise run '//backend:test' spec/path/to/spec.rb
 cd frontend && aube exec vitest run src/path/to/file.spec.ts
 ```
 
@@ -95,4 +95,4 @@ An alternative to local setup — a devcontainer with all dependencies pre-confi
 .devcontainer/exec.sh bash
 ```
 
-`.devcontainer/claude.sh` starts the container (if needed), pulls your OAuth token from macOS Keychain, and launches Claude Code with `--dangerously-skip-permissions`. Extra args are forwarded: `.devcontainer/claude.sh -p "fix the login bug"`.
+`.devcontainer/claude.sh` starts the container (if needed), passes on your Claude OAuth token from the macOS Keychain and your GitHub token from `gh`, and launches Claude Code with `--dangerously-skip-permissions`. Extra args are forwarded: `.devcontainer/claude.sh -p "fix the login bug"`.

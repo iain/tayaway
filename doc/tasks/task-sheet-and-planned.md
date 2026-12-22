@@ -1,6 +1,6 @@
 # Notes, the task sheet and Planned
 
-The design for the last two items under In in [scope.md](scope.md): notes on a task and the Planned view. Agreed 2026-12-20; built in two PRs, notes and the task sheet first, then Planned.
+The design for the last two items under In in [scope.md](scope.md): notes on a task and the Planned view. Agreed 2026-12-20, built 2026-12-21.
 
 ## Who and what for
 

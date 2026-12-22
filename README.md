@@ -1,17 +1,17 @@
 # Tayaway
 
-A real-time collaborative event planning app. Create events, propose date ranges, vote on the best time, track expenses, and manage task lists — all synced live across devices.
+A real-time collaborative app for planning events and sharing task lists. Propose dates and vote on them, track expenses, divide chores, and keep lists together, all synced live across devices and usable offline.
 
 ## Features
 
-- **Login link authentication** — Passwordless email login with session management
-- **Workspaces** — Organize events by team or group; invite members by email with role-based access (owner/admin/member)
+- **Passwordless login** — Login links by email, or passkeys, with session management
+- **Workspaces** — Organize events by team or group; invite members by email with role-based access (owner/admin/member); each workspace uses events, tasks, or both
 - **Date polls** — Create polls with multiple date range options, set deadlines, and resolve a winner
 - **Live voting** — Vote yes/no/preferably not on each proposed date, with instant results
-- **RSVPs** — Confirm attendance with custom date ranges once event dates are set
+- **RSVPs** — Say which days you're coming once event dates are set, and bring named guests
 - **Expense tracking** — Log event expenses and split costs by nights attended
 - **Chore rosters** — Assign daily chores fairly with pinning and autofill
-- **Task lists** — Workspace-scoped task lists with drag-and-drop reordering and vim-style keyboard navigation
+- **Task lists** — Shared lists with due dates, repeats, personal reminders, assignees and notes, a Planned view, drag-and-drop reordering and vim-style keyboard navigation
 - **Settlements** — Calculate minimal transfers to settle up; EPC QR codes for easy payment
 - **ICS export** — Download `.ics` calendar files for events
 - **Command palette** — Cmd+K to search, navigate, and take actions
@@ -35,7 +35,7 @@ A real-time collaborative event planning app. Create events, propose date ranges
 
 ## Getting Started
 
-See [`GETTING_STARTED.md`](GETTING_STARTED.md) for local setup instructions.
+See [`GETTING_STARTED.md`](GETTING_STARTED.md) for local setup instructions, and [`doc/README.md`](doc/README.md) for all other documentation.
 
 ## Architecture
 
@@ -52,6 +52,7 @@ tayaway/
 │       └── types/         TypeScript type definitions and object pool registry
 │
 ├── backend/               Ruby API server
+│   ├── admin/             Operator-only admin site (its own Roda app)
 │   └── app/
 │       ├── routes/        Roda hash_routes (auth, events, expenses, task_lists, members, ...)
 │       ├── models/        Immutable plain Ruby classes (Data.define) with factory class methods
@@ -61,7 +62,9 @@ tayaway/
 │       └── websocket/     Listener, ConnectionManager, MessageHandler
 │
 ├── e2e/                   Playwright end-to-end tests
-└── doc/                   Architecture docs (backend-sync, offline-support, authorization, falcon-architecture, database-migrations, connectivity-guidelines)
+├── containers/            Container images and Caddy config
+├── scripts/               Repo-level scripts (sync coverage report)
+└── doc/                   Documentation; start at doc/README.md
 ```
 
 ### Real-Time Sync
@@ -83,12 +86,14 @@ Workspace
   │     ├── DatePoll (open → expired → resolved)
   │     │     └── DateRange
   │     │           └── Vote (yes / no / preferably_not)
-  │     ├── Rsvp (attending + custom date range)
-  │     ├── Expense (amount + description)
+  │     ├── Attendance (a member or guest: pending / going / declined + days)
+  │     ├── Expense → ExpenseParticipant
   │     ├── Settlement → SettlementTransfer
   │     └── ChoreRoster → Chore → ChoreAssignment
+  ├── Guest (someone's plus-one, kept across events)
   └── TaskList
         └── TaskItem
+              └── TaskAlert (one person's reminder)
 ```
 
 Users belong to workspaces through memberships (owner/admin/member roles). All domain data is workspace-scoped.

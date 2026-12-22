@@ -206,7 +206,7 @@ description = "Tests for repo-level scripts"
 run = "node --test scripts/"
 
 [tasks."sync:coverage"]
-description = "Sync Engine v2 coverage report from the latest test results (doc/sync/roadmap.md)"
+description = "Sync Engine v2 coverage report from the latest test results (doc/sync/spec.md, Coverage)"
 run = "node scripts/sync-coverage/main.ts"
 
 [tasks.audit]

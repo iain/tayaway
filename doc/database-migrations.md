@@ -1,6 +1,6 @@
 # Migration Safety Guide
 
-Migrations run during `deploy:updated`, **before** the app restarts. This means the
+A deploy runs the migrations with the new image, **before** the app restarts. This means the
 old version of the code is still serving live traffic when the migration executes.
 
 Destructive schema changes (dropping columns, adding NOT NULL constraints, renaming)
@@ -114,20 +114,18 @@ Sequel.migration do
 end
 ```
 
-## Within-Migration Safety (Single Deploy)
+## Constraining a new column in one deploy
 
-If a migration needs to add a column and then constrain it (all in one deploy), it is
-only safe if the backfill and constraint are applied atomically — i.e., the column is
-brand new with no existing rows, or all existing rows are backfilled before the
-constraint is added. Migration `002_add_date_polls.rb` demonstrates this pattern:
+Adding a column, backfilling it and making it `NOT NULL` in one migration is safe
+only if old code can't insert a row without it. Old code doesn't know the column,
+so on a table it writes to, every insert fails from the migration until the app
+has restarted. Backfilling doesn't help: it covers the rows that exist, not the
+ones still to come.
 
-1. Add `date_poll_id` as nullable
-2. Backfill all existing rows via SQL
-3. Set `NOT NULL` and add the foreign key
-
-This is safe because steps 1-3 happen in sequence within a single migration transaction,
-and no old-code traffic can insert rows with a missing `date_poll_id` in between (the
-column is new and the old code path doesn't know about it).
+It is safe when the table itself is new in the same deploy. Otherwise use a
+default, or let the database fill the column: `056_add_workspace_id_to_synced_tables.rb`
+adds a `BEFORE INSERT` trigger that does so for rows old code inserts, and leaves
+the column nullable until a later deploy.
 
 ## PR Checklist for Migrations
 
@@ -136,6 +134,6 @@ Before merging a PR that includes a migration, verify:
 - [ ] No `drop_column`, `drop_table`, or `rename_column`/`rename_table` unless this is
       Deploy 2 of a two-deploy sequence
 - [ ] No `set_column_not_null` on a column that old code might not populate
-- [ ] New NOT NULL columns have a `default:` value or are populated entirely in the
-      same migration before the constraint is applied
+- [ ] New NOT NULL columns have a `default:` value, or belong to a table that is new
+      in the same deploy
 - [ ] Indexes on large tables use `CONCURRENTLY` (with the rubocop disable comment)

@@ -2,7 +2,7 @@
 // doc/sync/spec.md with its status, based on the latest results each test
 // runner wrote to tmp/sync-coverage/ and, for IDs no test settles, the code-read
 // annotations in doc/sync/inventory.md. Exits non-zero when a test or an
-// annotation points at an ID it may not use. See doc/sync/roadmap.md.
+// annotation points at an ID it may not use. See doc/sync/spec.md, Coverage.
 import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import {

@@ -1,6 +1,6 @@
 # Sync Engine v2: spec
 
-**Status: draft.** Principles are agreed. Guarantees and scenarios were seeded from the existing docs and extended with an in-depth prior-art review ([prior-art.md](prior-art.md), 2026-11-28); they are accepted as the target. They describe where the engine should be, not where it is today. Open questions are collected at the end and referenced inline as `OQ-n`; most are answered with a revisitable default, and the four one-way doors by [protocol-redesign.md](protocol-redesign.md).
+**Status: in force** since Sync Engine v2 launched in December 2026. Principles are agreed. Guarantees and scenarios were seeded from the existing docs and extended with an in-depth prior-art review ([prior-art.md](prior-art.md), 2026-11-28); they are what the engine has to meet. `mise run sync:coverage` shows how far each is proven, and [inventory.md](inventory.md#open-on-purpose) which few are not met on purpose. Open questions are collected at the end and referenced inline as `OQ-n`; most are answered with a revisitable default, and the four one-way doors by [protocol-redesign.md](protocol-redesign.md).
 
 This is the normative description of the sync engine: what it promises, to whom, and what it deliberately doesn't do. It does not describe how the engine is built. Implementation notes belong in separate docs that link back here.
 
@@ -796,6 +796,7 @@ Decisions the spec needs before the guarantees above can be final. Each lists th
 - **OQ-13: What a manual repair does with unsynced work.** Replay it against the fresh state, keep it aside for the user to review (keeping the pre-reset pending set until the user has seen the report, as Realm's reset hooks allow), offer to copy or export it (Todoist), or offer to discard it after confirmation. Whether the repair is offered only when something looks wrong or always. Affects `SYNC-G-804`.
 - **OQ-14: Retention windows.** How long deletion records and duplicate checks are kept, and what happens to a client beyond them. Before the redesign: 7 days for deletions, effectively 24–48 hours for idempotency keys, which conflicted with `SYNC-G-102` and `SYNC-G-803`. Shortening a window is irreversible for clients already beyond it (Realm). Affects `SYNC-G-102`, `SYNC-G-303`, `SYNC-G-309`.
 - **OQ-15: Losing access through your own change.** When a user's own valid mutation removes their access to an object, is that reported as a rejection, as a reported disappearance, or as normal confirmation? Affects `SYNC-S-028`, `SYNC-G-701`.
+- **OQ-16: How slow may a first load be on a bad network?** *Still open.* On the e2e `impaired` profile a first load once took just over 10 s: two lost requests retried quickly, then two 3 s stalls on a socket that stayed open. `SYNC-G-1006` calls a connection stalled only after two missed heartbeats, so the client was right to wait, but nothing bounds how long a first load may take on one bar of signal. Measure first loads under the profile (median and worst over many seeds) before choosing a bound, and consider retrying a stalled first pull on a fresh socket sooner than the heartbeat rule allows. Affects `SYNC-S-015`, `SYNC-S-016`.
 
 ### Answers
 
@@ -904,16 +905,4 @@ Example-based tests alone won't catch most sync bugs. The suite should also use:
 
 ## Related documents
 
-To be reorganised once this spec settles: principles move here, implementation stays in the docs below, and guidelines become checklists that reference guarantee IDs.
-
-- [roadmap.md](roadmap.md): how we get from the current engine to this spec, including the gap inventory method.
-- [protocol-redesign.md](protocol-redesign.md): design of the cursor, confirmation, replay and retention (`OQ-1`, `OQ-2`, `OQ-3`, `OQ-14`).
-- [prior-art.md](prior-art.md): research behind the principles and open questions, including where sources disagree.
-- [bugs-to-verify.md](bugs-to-verify.md): suspected bugs in the current engine, each to be confirmed with a failing test.
-- [inventory.md](inventory.md): the code-read status and workstream of every ID.
-- [test-framework.md](test-framework.md): the shared tooling that earns each point of the coverage bar.
-- `doc/backend-sync.md`: backend implementation (broadcasts, partial sync, `deleted_items`).
-- `doc/offline-support.md`: frontend implementation (command queue, pool, persistence).
-- `doc/connectivity-guidelines.md`: rules for writing code that stays responsive offline.
-- `doc/protocol-versioning.md`: how breaking client/server changes ship.
-- `doc/admin.md`: the operator-only admin site, the natural home for `SYNC-G-1103` and `SYNC-G-1106`.
+[The doc index](../README.md#sync) lists the sync docs with what each is for.

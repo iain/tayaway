@@ -1,6 +1,6 @@
 # Tasks: scope
 
-Status: the owner agreed the general shape on 2026-12-16. Lines marked (Decided.) are settled; the rest of the In list is agreed in outline, not detail. Open questions are listed as such. Read [Before you build](#before-you-build) first; the rest says what we build and why.
+Status: everything under In is built (2026-12-21). Next is a view across all of a user's workspaces, planned in [across-workspaces.md](../workspaces/across-workspaces.md). Lines marked (Decided.) are settled. Read [Before you build](#before-you-build) before building something from Later; the rest says what we built and why.
 
 Sync Engine v2 aimed for completeness. This effort aims for the smallest set that makes Tayaway a good shared task list for couples and small groups. The retirement of Microsoft To Do on 2027-06-30 is the occasion, not the audience: we don't build a migration path. Evidence for each line is in [prior-art.md](prior-art.md).
 
@@ -19,6 +19,8 @@ An item is **in** only if it passes all three:
 One exception: anything **cheap to decide now and expensive to change later** gets designed now, even if it's built later.
 
 ## In
+
+All built.
 
 | Item                                                                                                                             | Why                                                                                         |
 | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
@@ -40,7 +42,7 @@ One exception: anything **cheap to decide now and expensive to change later** ge
 - Dated tasks on the calendar: on Tayaway's own calendar, or a subscribable iCalendar feed per workspace for Google, Apple or Outlook calendars
 - My Day and other personal state on shared tasks (per-user rows, the same way as reminders below)
 - A personal workspace for every user by default: Tayaway's answer to private lists
-- Planned and "Assigned to me" across all of a user's workspaces. Not free: the client follows only its user scope and the open workspace (`followedScopes()` in `frontend/src/stores/websocket.ts`), so this needs either following every workspace at once or copying what the view needs into the user scope
+- Planned and "Assigned to me" across all of a user's workspaces: under way, see [across-workspaces.md](../workspaces/across-workspaces.md). Not free: the client follows only its user scope and the open workspace (`followedScopes()` in `frontend/src/stores/websocket.ts`), so this needs either following every workspace at once or copying what the view needs into the user scope
 - Moving a list to another workspace, which is how "share this list" would look for us (the list changes scope; its assignees may not be members there)
 - Taking turns on a repeating task
 - Typing dates in plain language, including Dutch
@@ -109,7 +111,7 @@ Written down so we don't drift into them:
 | Completed-items grouping | `frontend/src/components/tasks/groupTaskItems.ts`, `TaskListCard.vue`                     |
 | Push reminder pattern    | `backend/app/services/chore_rosters/schedule_reminder.rb`, `send_reminder.rb`             |
 | Workspace time zone      | `Workspace#timezone`                                                                      |
-| Adding a synced type     | The checklist in [`doc/backend-sync.md`](../backend-sync.md)                              |
+| Adding a synced type     | The checklist in [`doc/sync/backend.md`](../sync/backend.md)                              |
 | Changing the API shape   | [`doc/protocol-versioning.md`](../protocol-versioning.md); migrations stay additive       |
 | Existing iCalendar code  | `frontend/src/utils/ics.ts`, `backend/app/services/date_polls/on_closed.rb` (VEVENT only) |
 

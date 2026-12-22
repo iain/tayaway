@@ -288,7 +288,7 @@ it('records an offline session', async () => {
   // order without the server holding anything first. Left out: routes
   // that need ids only the server makes (settlement transfers, invites
   // once sent) or a second member (roles), and creating a workspace,
-  // which the queue files under the wrong scope (bugs-to-verify.md #13).
+  // which older builds file under the wrong scope.
   const attendances = useAttendancesStore()
   const guests = useGuestsStore()
   const polls = useDatePollsStore()

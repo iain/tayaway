@@ -14,7 +14,6 @@ import {
 // Sync Engine v2: a mutation whose response is lost (the connection drops
 // after the server applied it) must still take effect exactly once, even
 // when the user keeps editing the same object before the queue is flushed.
-// See doc/sync/bugs-to-verify.md.
 
 type TaskItem = {
   id: string

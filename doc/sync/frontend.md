@@ -1,0 +1,116 @@
+# Sync on the frontend
+
+How the client works offline and catches up: changes go into a queue stored in IndexedDB, the object pool is cached for instant startup, and each reconnect pulls only what changed. [backend.md](backend.md) covers the other half, [spec.md](spec.md) what is promised, and [connectivity-guidelines.md](connectivity-guidelines.md) the rules for new code.
+
+## Principles
+
+- **Stored before shown.** A change is written to IndexedDB, then shown, then sent. Closing the app at any moment loses nothing the user saw (`SYNC-G-101`).
+- **Optimistic.** The user never waits for the server to see their own change.
+- **The server decides.** Its copy replaces the local one when strictly newer by `updatedAt`, which is the database's clock, never the device's. Pending changes are applied on top until the server confirms or refuses them.
+- **The client makes the IDs.** `crypto.randomUUID()` lets it create objects, and refer to them, offline.
+- **In order, one at a time.** Commands go out in the order they were made.
+
+## A change, start to finish
+
+1. A store calls `useMutation().create()`, `update()` or `destroy()`.
+2. The command queue stores the command with what it needs to show, replay or undo the change, then shows it in the pool.
+3. If nothing else is waiting, it is sent at once; otherwise it queues behind the rest. The caller gets `{ queued: false, data }` or `{ queued: true }`.
+4. The response's objects are imported into the pool.
+5. The change counts as confirmed once a sync message for each scope it touched includes it, not on the response alone (`SYNC-G-407`).
+
+| Method | Shown as | Undone on refusal by |
+| --- | --- | --- |
+| `create` | A temporary object | Removing it |
+| `update` | A pending change on top of the server's copy | Dropping the pending change |
+| `destroy` | The object and its children gone | Putting them all back |
+| `mutate` | Whatever the caller shows in `onStored` | The refs the caller passed |
+
+Components read the pool as usual: `pool.get()` returns the server's copy with pending changes merged in.
+
+## Command queue
+
+`stores/commandQueue.ts`, `api/commandDb.ts`
+
+**Mutation numbers.** A command gets a number right before its first send and keeps it on every resend, so the server recognises a repeat however late it comes. Commands are never merged.
+
+**When it drains.** When the WebSocket authenticates, when the browser comes online, after a retry delay, and when a held command's time is up.
+
+**What an answer means:**
+
+| Answer | Then |
+| --- | --- |
+| Success | Remove the command; await confirmation |
+| Network error, timeout, 429, 502, 503, 504, or anything with `Retry-After` | Keep it, stop draining, retry with backoff (5 s doubling to 60 s, with jitter, or as the server asks) |
+| 401 | Keep everything and stop until the user signs in again |
+| 426 | Keep everything; the app updates and reloads ([protocol-versioning.md](../protocol-versioning.md)) |
+| Any other error | Undo the change and store the rejection with its reason; the user can retry or dismiss it |
+
+A delete answered 404 or 410 counts as a success: the object is gone.
+
+**Undoable deletes** are stored at once but held while the undo toast shows.
+
+**Several tabs** share one queue. The tab holding a Web Lock does the sending; a BroadcastChannel tells the others the outcomes (`api/tabCoordinator.ts`).
+
+**Signing out** sends what is left first, and asks before discarding anything unsent. An expired session keeps the queue for the same user.
+
+## Pool cache
+
+`api/poolDb.ts`, `api/poolPersistence.ts`; IndexedDB database `tayaway-pool-cache`
+
+| Store | Contents |
+| --- | --- |
+| `objects` | Pool objects, per scope (the personal scope, or a workspace) |
+| `meta` | `cacheVersion`, and per scope the pull cursor and the time of the last sync |
+| `pendingUpdates` | Pending changes not yet confirmed |
+
+**Starting up** (`api/startSync.ts`): load the cache, start persisting, initialise the queue, then connect. The order matters: the queue rolls back changes the cache restored, and the cursors must describe objects that are in the pool. The cache is shown however old it is; the server resets a cursor it can no longer serve. Loading gives up after 5 seconds, so a stuck IndexedDB can't keep the app from connecting.
+
+**Writing.** Changes are buffered for 500 ms and written when the browser is idle. A reset replaces a scope in one transaction. A cursor is written only after the objects it describes.
+
+**Invalidating.** Bump `CACHE_VERSION` in `poolDb.ts` when the shape of a cached object changes; the comment above it logs every bump. A mismatch clears the cache and pulls everything again; the queue is a separate database and survives. A policy change needs no bump, with one exception ([authorization.md](../authorization.md#shipping-a-policy-change)).
+
+## Connecting and pulling
+
+`stores/websocket.ts`
+
+After the server says `authenticated`, the client pulls each scope it follows (`user:<id>` and the current workspace) from its cursor. The answer holds the changes since, deletions included, and a new cursor; or `reset: true` with the whole scope when the cursor is missing, too old or no longer valid. A message that doesn't follow on from the client's cursor is dropped, and the scope pulled again. Details: [protocol-redesign.md](protocol-redesign.md), section 2.
+
+- **Reconnecting:** after a random delay up to a backoff of 1 s doubling to 30 s; at once when the browser comes online or the user clicks the badge.
+- **Noticing a dead connection:** a ping every 10 s while the tab is visible, and a reconnect if no answer comes within 5 s. Connecting and authenticating together get 15 s.
+- **Missed messages:** the client also pulls after a quiet minute and when the tab becomes visible.
+
+## Cascade deletes
+
+When an object leaves the pool, `cascadeRemove` in `stores/objectPool.ts` removes what hangs off it, by `CASCADE_RULES`:
+
+```
+workspace ── guest
+event ─┬─ datePoll ── dateRange ── vote
+       ├─ attendance
+       ├─ expense ── expenseParticipant
+       ├─ settlement ── settlementTransfer
+       └─ choreRoster ── chore ── choreAssignment
+taskList ── taskItem ── taskAlert
+```
+
+This is so the user's own delete looks complete at once. Other clients don't depend on it: the change log records every cascaded deletion.
+
+## Service worker
+
+`vite.config.ts`, `registerSW.ts`, `api/autoUpdate.ts`, `public/push-sw.js`
+
+Workbox precaches the built app, and every navigation is answered with the cached `index.html`, so the app opens without a network. The worker checks for a new version every hour and when the tab becomes visible. A new version is applied by itself at the first quiet moment (tab hidden, a page change, or 30 seconds idle); the sync status panel also offers it. `push-sw.js` handles push notifications.
+
+## What the user sees
+
+`layouts/AuthenticatedLayout.vue`, `stores/syncStatus.ts`, `components/sync/SyncStatusPanel.vue`
+
+| When | Shown |
+| --- | --- |
+| Nothing synced and nothing cached | Loading screen, with a time limit |
+| Cached data, not synced yet | The app, from the cache |
+| Cached data over a day old | A banner: "You've been offline for N days" |
+| No working connection | "Offline" badge; click to reconnect |
+| Changes waiting, stuck or refused | A pill at the bottom that says which and opens the sync status panel |
+
+`syncStatus` is the one place screens ask about sync. The panel, also in the user menu as "Sync status", lists waiting and refused changes, reloads everything from the server and copies diagnostics.
