@@ -197,8 +197,8 @@ describe('handleSessionExpired', () => {
     const mod = await import('./sessionExpired')
     const first = mod.handleSessionExpired()
 
-    // Yield so the first call progresses past $reset up to the blocked router.push
-    await new Promise((r) => setTimeout(r, 0))
+    // The first call is past $reset, at the blocked router.push
+    await vi.waitFor(() => expect(mockRouterPush).toHaveBeenCalled())
     expect(mockReset).toHaveBeenCalledTimes(1)
 
     // Second call while first is in progress — should be a no-op
