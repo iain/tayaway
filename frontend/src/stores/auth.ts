@@ -9,6 +9,7 @@ import { useMutation, type CommandEnqueuer } from '@/composables/useMutation'
 import { teardownSession } from '@/api/teardownSession'
 import { leavePreviousAccount } from '@/api/accountSwitch'
 import { poolPersistence } from '@/api/poolPersistence'
+import { countSignIn, signInCount } from '@/api/signInCount'
 import { handleUpdateRequired } from '@/api/updateRequired'
 import { PROTOCOL_VERSION } from '@/api/protocolVersion'
 import { startRegistration, startAuthentication } from '@simplewebauthn/browser'
@@ -171,6 +172,11 @@ export const useAuthStore = defineStore('auth', () => {
 
       if (response.ok) {
         const data = (await response.json()) as MeResponse
+        // Signed in outside this page, such as from a login link in
+        // another tab
+        if (!user.value) {
+          countSignIn()
+        }
         user.value = mapMeResponseToAuthUser(data)
         cacheUser(user.value)
         return 'signed-in'
@@ -280,9 +286,11 @@ export const useAuthStore = defineStore('auth', () => {
    * - Network error / 5xx: keep the cached state optimistically
    */
   function validateInBackground(): void {
+    const signInCountWhenSent = signInCount()
     fetchMe()
       .then(async (answer) => {
-        if (answer === 'signed-out') {
+        const sameSession = signInCountWhenSent === signInCount()
+        if (answer === 'signed-out' && sameSession) {
           // Session expired — full cleanup and redirect to login
           const { handleSessionExpired } = await import('@/api/sessionExpired')
           await handleSessionExpired()
@@ -315,6 +323,7 @@ export const useAuthStore = defineStore('auth', () => {
       verifiedUser.id
     )
 
+    countSignIn()
     user.value = verifiedUser
     cacheUser(verifiedUser)
 

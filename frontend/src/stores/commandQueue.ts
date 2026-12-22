@@ -66,6 +66,10 @@ function isRetryableError(e: unknown): boolean {
   if ([429, 502, 503, 504].includes(statusOf(e) as number)) {
     return true
   }
+  // The session before this one was refused; this one hasn't been asked yet
+  if (isFromEarlierSession(e)) {
+    return true
+  }
   // Any other answer carrying Retry-After is the server saying "not yet".
   // A 409 without it is a real conflict.
   return retryAfterMsOf(e) !== undefined
@@ -81,7 +85,12 @@ function statusOf(e: unknown): unknown {
 }
 
 function isAuthError(e: unknown): boolean {
-  return statusOf(e) === 401
+  return statusOf(e) === 401 && !isFromEarlierSession(e)
+}
+
+function isFromEarlierSession(e: unknown): boolean {
+  const error = e as { fromEarlierSession?: boolean } | null | undefined
+  return error?.fromEarlierSession === true
 }
 
 // 426: the server no longer supports this client's protocol version. The

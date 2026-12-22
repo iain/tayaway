@@ -5565,6 +5565,48 @@ describe('commandQueue store — more of the queue', () => {
     }
   )
 
+  it('[SYNC-G-108] sends a command again when the refusal was about the session before this one', async () => {
+    vi.useFakeTimers()
+    websocketMocks.state = 'authenticated'
+    const store = useCommandQueueStore()
+    vi.mocked(getPendingCommands).mockResolvedValue([
+      {
+        id: 'cmd-0',
+        method: 'PUT',
+        path: '/api/events/a',
+        body: {},
+        createdAt: 1,
+        protocolVersion: 3,
+      },
+    ])
+    vi.mocked(dbCount).mockResolvedValue(1)
+    mockedApi.put
+      .mockRejectedValueOnce({ status: 401, fromEarlierSession: true })
+      .mockResolvedValue(okResponse(null))
+    sessionExpired.handleSessionExpired.mockClear()
+
+    void store.processQueue()
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    expect(mockedApi.put.mock.calls.length).toBeGreaterThan(1)
+    expect(sessionExpired.handleSessionExpired).not.toHaveBeenCalled()
+  })
+
+  it('[SYNC-G-108] keeps a new command refused for the session before this one', async () => {
+    mockedApi.put.mockRejectedValueOnce({
+      status: 401,
+      fromEarlierSession: true,
+    })
+    sessionExpired.handleSessionExpired.mockClear()
+
+    await expect(
+      useCommandQueueStore().enqueue('PUT', '/api/events/a', {})
+    ).rejects.toThrow(CommandQueuedError)
+
+    expect(removeCommand).not.toHaveBeenCalled()
+    expect(sessionExpired.handleSessionExpired).not.toHaveBeenCalled()
+  })
+
   it('tells how many rejections storage holds, whether or not it started', async () => {
     vi.mocked(getRejections).mockResolvedValueOnce([
       {
