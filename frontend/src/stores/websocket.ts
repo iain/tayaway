@@ -2,6 +2,7 @@ import { ref, computed } from 'vue'
 import { defineStore } from 'pinia'
 import { rawApi } from '@/api/client'
 import { checkForServiceWorkerUpdate } from '@/api/swUpdate'
+import { updateRequired } from '@/api/updateRequired'
 import { PROTOCOL_VERSION } from '@/api/protocolVersion'
 import { useObjectPoolStore } from './objectPool'
 import { useWorkspaceStore } from './workspace'
@@ -409,6 +410,9 @@ export const useWebSocketStore = defineStore('websocket', () => {
     const { useAuthStore } = await import('./auth')
     const authStore = useAuthStore()
     if (!authStore.isAuthenticated) return
+
+    // The server refuses this version until the update reloads the page
+    if (updateRequired.value) return
 
     // If stopped meanwhile, or already connecting or connected, skip
     if (wasStopped() || state.value !== 'disconnected') return

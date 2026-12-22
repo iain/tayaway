@@ -153,6 +153,7 @@ const updateRequiredMocks = vi.hoisted(() => ({
 
 vi.mock('@/api/updateRequired', () => ({
   handleUpdateRequired: updateRequiredMocks.handleUpdateRequired,
+  updateRequired: { value: false },
 }))
 
 const reporter = vi.hoisted(() => ({
