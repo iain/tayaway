@@ -101,6 +101,8 @@ describe('WebSocket store — connection logging', () => {
   })
 
   afterEach(() => {
+    // Or it reconnects in the middle of a later test
+    useWebSocketStore().disconnect()
     vi.restoreAllMocks()
   })
 

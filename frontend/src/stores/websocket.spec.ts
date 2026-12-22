@@ -8,8 +8,7 @@ import {
   afterEach,
   onTestFinished,
 } from 'vitest'
-import { createApp } from 'vue'
-import { createPinia, setActivePinia } from 'pinia'
+import { createPinia, getStores, setActivePinia, type Pinia } from 'pinia'
 import { useObjectPoolStore } from './objectPool'
 import {
   makeEvent,
@@ -72,27 +71,25 @@ function installWebSocketMock() {
 
 // ---- Fresh stores ----------------------------------------------------------
 
-// Every WebSocket store the running test opened: property tests open many.
-// One left connected keeps its real ping and pong timers, and once those run
-// out it reconnects in the middle of a later test and replaces `lastSocket`.
-const openedStores = new Set<{ disconnect: () => void }>()
+// Every pinia the running test started: property tests start many.
+// A store left connected keeps its real ping and pong timers, and once those
+// run out it reconnects in the middle of a later test and replaces
+// `lastSocket`.
+const startedPinias: Pinia[] = []
 
 function startFreshPinia(): void {
   const pinia = createPinia()
-  pinia.use(({ store }) => {
-    if (store.$id === 'websocket') {
-      openedStores.add(store as unknown as { disconnect: () => void })
-    }
-  })
-  // Pinia applies plugins only once an app has installed it
-  createApp({}).use(pinia)
+  startedPinias.push(pinia)
   setActivePinia(pinia)
 }
 
 // Runs after each describe's own afterEach, so with real timers back in place
 afterEach(() => {
-  openedStores.forEach((store) => store.disconnect())
-  openedStores.clear()
+  for (const pinia of startedPinias.splice(0)) {
+    getStores(pinia)
+      .find((store) => store.$id === 'websocket')
+      ?.disconnect()
+  }
 })
 
 // hoisted so the vi.mock factory below can reference it
@@ -3370,7 +3367,6 @@ describe('useWebSocketStore — connection lifecycle', () => {
   })
 
   afterEach(() => {
-    store.disconnect()
     vi.useRealTimers()
     vi.restoreAllMocks()
     vi.resetModules()
@@ -3676,7 +3672,6 @@ describe('useWebSocketStore — while connected', () => {
   })
 
   afterEach(() => {
-    store.disconnect()
     Object.defineProperty(document, 'visibilityState', {
       value: 'visible',
       configurable: true,
