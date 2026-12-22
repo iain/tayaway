@@ -97,7 +97,7 @@ module SyncOverwrites
 
     def base_of(base)
       entry = ObjectRegistry::BY_CLIENT_TYPE[base["objectType"]]
-      id = base["objectId"].to_s
+      id = base["objectId"].to_s.downcase
       values = base["values"]
       # evilution:equivalent: JSON gives plain Hashes, and every operand is a boolean or nil
       if entry && values.is_a?(Hash) && UUID::REGEX.match?(id)
