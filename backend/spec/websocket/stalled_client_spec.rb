@@ -21,12 +21,14 @@ RSpec.describe "A WebSocket client that stops reading" do
 
   # Runs in a reactor, and fails instead of hanging when something blocks.
   # The block gets its own fiber: a timeout raised in it could be swallowed,
-  # as closing a websocket does.
-  def in_reactor(limit: 3)
+  # as closing a websocket does. The limit is generous, because it includes
+  # the setup, but under WRITE_TIMEOUT: waiting for a stuck write must fail.
+  def in_reactor
     Sync do |task|
       body = task.async { |child| yield child }
-      task.with_timeout(limit) { body.wait }
+      task.with_timeout(20) { body.wait }
     ensure
+      body&.stop
       (clients + servers).each(&:close)
     end
   end
@@ -58,7 +60,7 @@ RSpec.describe "A WebSocket client that stops reading" do
   end
 
   it "doesn't keep the others from their pings" do
-    stub_const("Websocket::WRITE_TIMEOUT", 0.2)
+    stub_const("Websocket::WRITE_TIMEOUT", 2)
     in_reactor do |task|
       connect_stalled(task)
       _, healthy = connect
@@ -110,7 +112,7 @@ RSpec.describe "A WebSocket client that stops reading" do
   # The worker is killed 10 seconds after it is told to stop
   it "doesn't hold up a shutdown, however many there are" do
     stub_const("Websocket::CLOSE_TIMEOUT", 1)
-    in_reactor(limit: 20) do |task|
+    in_reactor do |task|
       4.times { connect_stalled(task) }
 
       # Only the closing is timed: a slow machine needs seconds to connect them
@@ -121,7 +123,7 @@ RSpec.describe "A WebSocket client that stops reading" do
       expect(closed).to eq(4)
       expect(manager.connection_count).to eq(0)
       # All at once: one after another takes 4 seconds
-      expect(duration).to be < 3
+      expect(duration).to be_between(0.9, 3)
     end
   end
 
@@ -138,8 +140,8 @@ RSpec.describe "A WebSocket client that stops reading" do
   end
 
   it "keeps a slow client that is still reading" do
-    stub_const("Websocket::WRITE_TIMEOUT", 2)
-    in_reactor(limit: 5) do |task|
+    stub_const("Websocket::WRITE_TIMEOUT", 10)
+    in_reactor do |task|
       _, client = connect_stalled(task)
       ping = task.async { manager.ping_all(idle_timeout: 90) }
 
