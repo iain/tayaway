@@ -48,8 +48,9 @@ class ServiceError
       new(code: :not_found, message: message)
     end
 
-    # The client takes a 401 as the end of its session, so a bad link or token
-    # that a signed-in user can send is a validation error instead.
+    # The client takes a 401 as the end of its session, except on the paths it
+    # exempts for signing in. Anywhere else, a bad link or token is a
+    # validation error.
     def unauthorized(message)
       new(code: :unauthorized, message: message)
     end

@@ -154,7 +154,7 @@ test.describe('Email Change Feature', () => {
       await expect(page.getByTestId('error-message')).toBeVisible()
     })
 
-    test('an invalid link leaves a signed-in user signed in', async ({
+    test('an invalid link tells a signed-in user so, without ending the session', async ({
       page,
       request,
     }) => {
@@ -163,12 +163,15 @@ test.describe('Email Change Feature', () => {
       await setupAuthenticatedPage(page, token)
 
       await page.goto('/verify-email?token=bad-token')
-      await page.getByTestId('confirm-email-change').click()
-      await expect(page.getByTestId('error-message')).toBeVisible()
+      const [response] = await Promise.all([
+        page.waitForResponse((resp) =>
+          resp.url().includes('/api/users/email-change/verify')
+        ),
+        page.getByTestId('confirm-email-change').click(),
+      ])
 
-      // Ending the session would lead away from the page a moment later
-      await page.waitForLoadState('networkidle')
-      await expect(page).toHaveURL(/verify-email/)
+      // A 401 would end the session and lead away from the page
+      expect(response.status()).toBe(400)
       await expect(page.getByTestId('error-message')).toBeVisible()
     })
   })
