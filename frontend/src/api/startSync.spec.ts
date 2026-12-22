@@ -60,8 +60,6 @@ describe('startSync', () => {
     vi.spyOn(poolPersistence, 'loadFromCache').mockReturnValue(
       new Promise((resolve) => (finishLoading = resolve))
     )
-    vi.spyOn(console, 'info').mockImplementation(() => {})
-    vi.spyOn(console, 'warn').mockImplementation(() => {})
     const post = vi
       .spyOn(rawApi, 'post')
       .mockRejectedValue({ status: 426, message: 'Upgrade Required' })

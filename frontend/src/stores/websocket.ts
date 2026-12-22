@@ -2,7 +2,7 @@ import { ref, computed } from 'vue'
 import { defineStore } from 'pinia'
 import { rawApi } from '@/api/client'
 import { checkForServiceWorkerUpdate } from '@/api/swUpdate'
-import { updateRequired } from '@/api/updateRequired'
+import { handleUpdateRequired, updateRequired } from '@/api/updateRequired'
 import { PROTOCOL_VERSION } from '@/api/protocolVersion'
 import { useObjectPoolStore } from './objectPool'
 import { useWorkspaceStore } from './workspace'
@@ -535,7 +535,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
         void handleSessionRevoked()
         break
       case 'update_required':
-        void handleUpdateRequiredMessage()
+        handleUpdateRequiredMessage()
         break
       case 'error':
         console.warn('[WebSocket] Server error:', message.message)
@@ -578,11 +578,10 @@ export const useWebSocketStore = defineStore('websocket', () => {
     }
   }
 
-  async function handleUpdateRequiredMessage(): Promise<void> {
+  function handleUpdateRequiredMessage(): void {
     // Stryker disable next-line CallExpression,StringLiteral: logging only
     console.warn('[WebSocket] Server requires a newer client — updating')
-    const { handleUpdateRequired } = await import('@/api/updateRequired')
-    await handleUpdateRequired()
+    void handleUpdateRequired()
   }
 
   async function handleSessionRevoked(): Promise<void> {
