@@ -1,4 +1,5 @@
 import { Scope } from '@/api/scope'
+import { countSessionEnd } from '@/api/signIns'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { useMutation } from './useMutation'
@@ -648,6 +649,21 @@ describe('useMutation', () => {
   })
 
   describe('destroy', () => {
+    it("[SYNC-G-106] doesn't bring an object back for the next user when it fails late", async () => {
+      const pool = useObjectPoolStore()
+      pool.importObjects([makeEvent()], { scope: Scope.workspace('ws-1') })
+      const { destroy } = useMutation()
+
+      const deleting = destroy('fail', 'event', 'evt-1', async () => {
+        pool.$reset()
+        countSessionEnd()
+        throw new Error('Refused')
+      })
+
+      await expect(deleting).rejects.toThrow('Refused')
+      expect(pool.get('event', 'evt-1')).toBeUndefined()
+    })
+
     it('removes object from pool and returns data on success', async () => {
       const pool = useObjectPoolStore()
       pool.importObjects([makeEvent()], { scope: Scope.workspace('test') })

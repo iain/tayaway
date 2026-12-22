@@ -3,13 +3,20 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { makeEvent, makeNotification } from '@/test/factories'
+import { Scope } from '@/api/scope'
+import { makeEvent, makeMember, makeNotification } from '@/test/factories'
 
-const mocks = vi.hoisted(() => ({ clearUserCaches: vi.fn(async () => {}) }))
+const mocks = vi.hoisted(() => ({
+  clearUserCaches: vi.fn(async () => {}),
+  enqueue: vi.fn(),
+  routerPush: vi.fn(),
+}))
 
-vi.mock('@/router', () => ({ default: { push: vi.fn() } }))
+vi.mock('@/router', () => ({ default: { push: mocks.routerPush } }))
 vi.mock('@/api/poolDb', () => ({ clearAll: vi.fn() }))
-vi.mock('@/api/clearUserCaches', () => mocks)
+vi.mock('@/api/clearUserCaches', () => ({
+  clearUserCaches: mocks.clearUserCaches,
+}))
 vi.mock('@/api/poolPersistence', () => ({
   poolPersistence: { startPersisting: vi.fn(), stopPersisting: vi.fn() },
 }))
@@ -17,7 +24,9 @@ vi.mock('@/stores/websocket', () => ({
   useWebSocketStore: () => ({ connect: vi.fn(), $reset: vi.fn() }),
 }))
 vi.mock('@/stores/commandQueue', () => ({
+  CommandQueuedError: class extends Error {},
   useCommandQueueStore: () => ({
+    enqueue: mocks.enqueue,
     initialize: vi.fn(),
     reset: vi.fn(),
     clientId: vi.fn(),
@@ -38,8 +47,8 @@ const { useInboxStore } = await import('@/stores/inbox')
 const { useObjectPoolStore } = await import('@/stores/objectPool')
 const { useWorkspaceStore } = await import('@/stores/workspace')
 
-function answer(body: unknown): Response {
-  return new Response(JSON.stringify(body), { status: 200 })
+function answer(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status })
 }
 
 function me(userId: string) {
@@ -68,6 +77,7 @@ function stubServer() {
     holdNext: (path: string) => held.add(path),
     answerHeld: (path: string, body: unknown) =>
       waiting.get(path)!(answer(body)),
+    refuseHeld: (path: string) => waiting.get(path)!(answer({}, 401)),
     signIn: async (id: string) => {
       userId = id
       await useAuthStore().authenticateWithPasskey()
@@ -81,12 +91,15 @@ describe('an answer that arrives after its session ended', () => {
   beforeEach(async () => {
     setActivePinia(createPinia())
     localStorage.clear()
+    vi.clearAllMocks()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
     server = stubServer()
     await server.signIn('alice')
     useWorkspaceStore().currentWorkspaceId = 'ws-1'
   })
 
   afterEach(() => {
+    vi.restoreAllMocks()
     vi.unstubAllGlobals()
   })
 
@@ -153,9 +166,88 @@ describe('an answer that arrives after its session ended', () => {
 
     await server.signIn('bob')
 
-    expect(mocks.clearUserCaches).toHaveBeenCalled()
+    expect(mocks.clearUserCaches).toHaveBeenCalledOnce()
     expect(holdsEvent()).toBe(false)
   })
+
+  describe('while the next user is signing in', () => {
+    // Bob's sign-in clears what Alice left when `arrive` runs
+    async function signInWhile(arrive: () => void): Promise<void> {
+      mocks.clearUserCaches.mockImplementationOnce(async () => {
+        arrive()
+        await flushPromises()
+        await vi.dynamicImportSettled()
+        await flushPromises()
+      })
+      await server.signIn('bob')
+      await flushPromises()
+    }
+
+    function expectBobSignedIn(): void {
+      expect(useAuthStore().currentUserId).toBe('bob')
+      expect(mocks.clearUserCaches).toHaveBeenCalledOnce()
+      expect(mocks.routerPush).not.toHaveBeenCalled()
+    }
+
+    it.each([
+      ['confirmed', () => server.answerHeld('/auth/me', me('alice'))],
+      ['refused', () => server.refuseHeld('/auth/me')],
+    ])(
+      "[SYNC-G-115] isn't disturbed when the session before is %s",
+      async (_what, arrive) => {
+        setActivePinia(createPinia())
+        server.holdNext('/auth/me')
+        await useAuthStore().initialize()
+
+        await signInWhile(arrive)
+
+        expectBobSignedIn()
+      }
+    )
+
+    it("[SYNC-G-115] isn't disturbed when a request of the session before is refused", async () => {
+      const asked = askForEvent().catch(() => {})
+
+      await signInWhile(() => server.refuseHeld('/events/1'))
+      await asked
+
+      expectBobSignedIn()
+    })
+  })
+
+  it.each([
+    ['refused', () => Promise.reject(new Error('Refused'))],
+    ['accepted', () => Promise.resolve({ data: null, status: 200 })],
+  ])(
+    '[SYNC-G-106] leaves the next user alone when a profile change is %s late',
+    async (_what, outcome) => {
+      let finish = () => {}
+      mocks.enqueue.mockImplementationOnce(async () => {
+        await new Promise<void>((resolve) => (finish = resolve))
+        return outcome()
+      })
+      useObjectPoolStore().set(
+        makeMember({ id: 'member-1', userId: 'alice', name: 'Alice' }),
+        { scope: Scope.workspace('ws-1') }
+      )
+      const saving = useAuthStore()
+        .updateProfile({ name: 'Alicia' })
+        .catch(() => {})
+      await flushPromises()
+      await useAuthStore().logout()
+      await server.signIn('bob')
+      // The workspace both are in
+      useObjectPoolStore().set(
+        makeMember({ id: 'member-1', userId: 'alice', name: 'Alice' }),
+        { scope: Scope.workspace('ws-1') }
+      )
+
+      finish()
+      await saving
+
+      expect(useAuthStore().user).toMatchObject({ id: 'bob', name: 'bob' })
+    }
+  )
 
   it("[SYNC-G-106] doesn't show the next user the notifications of the one before", async () => {
     server.holdNext('/notifications')

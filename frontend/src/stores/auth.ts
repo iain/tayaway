@@ -45,8 +45,8 @@ function maskIban(iban: string): string {
 const AUTH_USER_KEY = 'tayaway_auth_user'
 const AUTH_USER_TTL_MS = 24 * 60 * 60 * 1000 // 24 hours
 
-// What /api/auth/me said: unknown is an outdated client or a bug, which
-// asking again won't change
+// What /api/auth/me said: unknown is an outdated client, a bug, or a session
+// that ended meanwhile, which asking again won't change
 type MeAnswer = 'signed-in' | 'signed-out' | 'unreachable' | 'unknown'
 const FIRST_RETRY_MS = 1_000
 const LONGEST_RETRY_MS = 30_000
@@ -182,7 +182,7 @@ export const useAuthStore = defineStore('auth', () => {
           // Whoever signed in since is the current user, not this one
           return 'signed-in'
         } else if (sessionChangedSince()) {
-          return 'signed-out'
+          return 'unknown'
         } else {
           // Signed in outside this page, such as from a login link in
           // another tab
@@ -196,6 +196,8 @@ export const useAuthStore = defineStore('auth', () => {
       } else if (response.status === 401 || response.status === 403) {
         if (signedInSince()) {
           return 'signed-in'
+        } else if (sessionChangedSince()) {
+          return 'unknown'
         } else {
           return 'signed-out'
         }
@@ -435,6 +437,8 @@ export const useAuthStore = defineStore('auth', () => {
     if (!user.value) return
     const previousUser = { ...user.value }
     const userId = user.value.id
+    // Someone else may have signed in by the time the change is answered
+    const isStillSignedIn = () => user.value?.id === userId
     const pool = useObjectPoolStore()
     const member = pool.findBy('member', 'userId', userId)
     const { mutate, update } = useMutation()
@@ -487,7 +491,7 @@ export const useAuthStore = defineStore('auth', () => {
           )
         : await mutate('Failed to update profile', apiCall)
 
-      if (!result.queued && user.value) {
+      if (!result.queued && user.value && isStillSignedIn()) {
         const poolMember = member ? pool.get('member', member.id) : null
         if (poolMember) {
           user.value.name = poolMember.name
@@ -501,7 +505,9 @@ export const useAuthStore = defineStore('auth', () => {
       if (user.value) cacheUser(user.value)
     } catch (e) {
       // Restore previous state on failure
-      if (user.value) Object.assign(user.value, previousUser)
+      if (user.value && isStillSignedIn()) {
+        Object.assign(user.value, previousUser)
+      }
       throw e
     }
   }

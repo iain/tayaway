@@ -185,6 +185,7 @@ class RawApiClient {
       : timeoutSignal
 
     const signedInSince = watchForSignIn()
+    const sessionChangedSince = watchForSessionChange()
     const response = await fetch(url, {
       method,
       headers,
@@ -207,7 +208,7 @@ class RawApiClient {
             useNotificationsStore().showError(error.message)
           }
           throw error
-        } else {
+        } else if (!sessionChangedSince()) {
           void handleSessionExpired()
         }
       }
