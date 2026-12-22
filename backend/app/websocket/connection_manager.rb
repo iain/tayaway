@@ -22,10 +22,10 @@ module Websocket
     # evilution:equivalent: a reloaded class keeps the modules it included
     include Singleton
 
-    # Cap on per-keepalive-tick fan-out fibers. Each child does one `write`
-    # + `flush`, so a slow TCP receiver only stalls its own fiber — other
-    # clients are served in parallel. Well below the Sequel pool so writes
-    # never crowd request connections.
+    # Cap on fan-out fibers. Each child writes to one connection, so a slow
+    # TCP receiver only stalls its own fiber — other clients are served in
+    # parallel. Well below the Sequel pool so writes never crowd request
+    # connections.
     WRITE_CONCURRENCY = 32
 
     def initialize
@@ -85,14 +85,13 @@ module Websocket
       stale, fresh = @mutex.synchronize { @connections.values }.partition { |c| c.last_pong_at < deadline }
 
       fan_out(fresh) do |connection|
-        connection.websocket.write({ type: "ping" }.to_json)
-        connection.websocket.flush
+        Websocket.send_message(connection.websocket, { type: "ping" }.to_json)
       rescue StandardError => e
         APP_LOGGER.error { "[ConnectionManager] Error pinging conn #{connection.id}: #{Websocket.describe_error(e)}" }
         stale << connection
       end
 
-      stale.each do |connection|
+      fan_out(stale) do |connection|
         APP_LOGGER.info { "[ConnectionManager] Pruning stale connection #{connection.id}" }
         Websocket.close_going_away(connection.websocket, "idle timeout")
         unregister(connection.id)
@@ -184,10 +183,9 @@ module Websocket
       end
 
       message = { type: "session_revoked" }.to_json
-      targets.each do |connection|
+      fan_out(targets) do |connection|
         begin
-          connection.websocket.write(message)
-          connection.websocket.flush
+          Websocket.send_message(connection.websocket, message, timeout: CLOSE_TIMEOUT)
         rescue StandardError => e
           APP_LOGGER.error { "[ConnectionManager] Error sending session_revoked to conn #{connection.id}: #{e.class}: #{e}" }
         end
@@ -209,10 +207,11 @@ module Websocket
     # worker hangs until falcon-host / podman SIGKILL it. Closing here lets
     # the read loops finish, the worker drain in milliseconds, and clients
     # reconnect immediately instead of discovering a dead TCP connection
-    # later. Returns the number of connections closed.
+    # later. All at once, so clients that stopped reading don't use up the
+    # worker's time to stop. Returns the number of connections closed.
     def close_all
       targets = @mutex.synchronize { @connections.values }
-      targets.each do |connection|
+      fan_out(targets) do |connection|
         Websocket.close_going_away(connection.websocket, "server shutting down")
         unregister(connection.id)
       end
@@ -248,8 +247,7 @@ module Websocket
     end
 
     def send_to_connection(connection, json_message, label)
-      connection.websocket.write(json_message)
-      connection.websocket.flush
+      Websocket.send_message(connection.websocket, json_message)
     rescue StandardError => e
       APP_LOGGER.error { "[ConnectionManager] Error writing #{label} to conn #{connection.id}: #{Websocket.describe_error(e)}" }
       unregister(connection.id)

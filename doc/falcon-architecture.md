@@ -91,6 +91,11 @@ free slots so these fibers don't crowd request connections.
 The Keepalive fiber is the same shape: a `loop { task.sleep; tick }` that
 prunes idle WebSockets.
 
+A client that stops reading blocks every write to it, so writes have a
+deadline (`Websocket::WRITE_TIMEOUT`, and the shorter `CLOSE_TIMEOUT` when
+closing). When it passes, the socket is shut down, which fails every fiber
+waiting on it.
+
 ## Jobs
 
 The job system is in `lib/jobs/`. Three pieces:

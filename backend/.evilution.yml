@@ -89,6 +89,10 @@ spec_mappings:
   app/websocket/connection_manager.rb:
     - spec/websocket/connection_manager_spec.rb
     - spec/websocket/pull_delivery_spec.rb
+    - spec/websocket/stalled_client_spec.rb
+  app/websocket.rb:
+    - spec/websocket/connection_manager_spec.rb
+    - spec/websocket/stalled_client_spec.rb
   app/websocket/keepalive.rb:
     - spec/websocket/keepalive_spec.rb
   lib/api_cache_control.rb:

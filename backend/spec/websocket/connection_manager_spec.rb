@@ -725,20 +725,25 @@ RSpec.describe Websocket::ConnectionManager do
       expect(logged).to eq(["[ConnectionManager] Error sending session_revoked to conn #{id}: StandardError: broken pipe"])
     end
 
-    it "lets an exception that isn't an error through while revoking" do
+    # Each connection has its own fiber, which is what stops
+    it "doesn't take being stopped while revoking for a failed write" do
       websocket = FakeWebsocket.new
       allow(websocket).to receive(:write).and_raise(Async::Stop)
       manager.register(websocket, "user-1", "session-1", protocol_version: 3)
 
-      expect { manager.close_sessions(["session-1"]) }.to raise_error(Async::Stop)
+      manager.close_sessions(["session-1"])
+
+      expect([websocket.closed?, manager.connection_count]).to eq([false, 1])
     end
 
-    it "lets an exception that isn't an error through while closing" do
+    it "doesn't take being stopped while closing for a failed close" do
       websocket = FakeWebsocket.new
       allow(websocket).to receive(:close).and_raise(Async::Stop)
       manager.register(websocket, "user-1", nil, protocol_version: 3)
 
-      expect { manager.close_all }.to raise_error(Async::Stop)
+      manager.close_all
+
+      expect(manager.connection_count).to eq(1)
     end
 
     it "closes for shutdown, saying so, and logs it" do
@@ -761,7 +766,9 @@ RSpec.describe Websocket::ConnectionManager do
       expect(websocket.flushed?).to be(true)
 
       allow(websocket).to receive(:write).and_raise(Async::Stop)
-      expect { manager.write_to(id, { type: "sync" }) }.to raise_error(Async::Stop)
+      Sync do
+        expect { manager.write_to(id, { type: "sync" }) }.to raise_error(Async::Stop)
+      end
     end
   end
 end
