@@ -10,6 +10,7 @@ import { useNotificationsStore } from './notifications'
 import { Scope } from '@/api/scope'
 import { emitSyncApplied } from '@/api/syncEvents'
 import { restartPage } from '@/api/restartPage'
+import { STORAGE_NAMES } from '@/api/storageNames'
 import { checksumOf } from '@/api/checksum'
 import { reportSyncEvent, flushSyncReports } from '@/api/syncReporter'
 import type { PoolMember, PoolObject } from '@/types/pool'
@@ -623,13 +624,20 @@ export const useWebSocketStore = defineStore('websocket', () => {
   }
 
   // Tabs share one session, so it is another user's once they signed in from
-  // another tab. Their data may not mix with what this page holds.
+  // another tab. Their data may not mix with what this page holds. Until that
+  // sign-in has prepared the storage the tabs share, only try again later: it
+  // may be going on in this very page.
   function authenticateAs(message: AuthenticatedMessage): void {
     if (connectingAs === null || connectingAs === message.userId) {
       handleAuthenticated(message)
-    } else {
+    } else if (
+      localStorage.getItem(STORAGE_NAMES.queueOwnerKey) === message.userId
+    ) {
       disconnect()
       void restartPage()
+    } else {
+      cleanup()
+      scheduleReconnect()
     }
   }
 

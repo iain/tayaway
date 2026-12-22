@@ -28,6 +28,7 @@ import {
   makeTaskList,
 } from '@/test/factories'
 import { checksumOf } from '@/api/checksum'
+import { STORAGE_NAMES } from '@/api/storageNames'
 import * as fc from 'fast-check'
 
 // ---- WebSocket mock --------------------------------------------------------
@@ -711,22 +712,43 @@ describe('useWebSocketStore — pulling scopes', () => {
     )
   })
 
-  // Someone else signed in from another tab, which share one session
-  it("[SYNC-G-106] starts the page again when the session is another user's", async () => {
-    authMocks.currentUserId = 'u2'
-    onTestFinished(() => {
+  describe('when the session is of another user than the page shows', () => {
+    beforeEach(async () => {
+      vi.useFakeTimers()
+      authMocks.currentUserId = 'u2'
+      await store.connect()
+    })
+
+    afterEach(() => {
       authMocks.currentUserId = null
       restartMocks.restartPage.mockClear()
+      localStorage.clear()
     })
-    await store.connect()
 
-    authenticate()
+    it('[SYNC-G-106] starts the page again once another tab finished signing in', () => {
+      localStorage.setItem(STORAGE_NAMES.queueOwnerKey, 'u1')
 
-    await vi.waitFor(() =>
+      authenticate()
+
       expect(restartMocks.restartPage).toHaveBeenCalledOnce()
-    )
-    expect(sent('pull')).toEqual([])
-    expect(store.state).toBe('disconnected')
+      expect(sent('pull')).toEqual([])
+      expect(store.state).toBe('disconnected')
+    })
+
+    // Reloading now would break off a sign-in on this page, whose link works
+    // only once, or start with the previous user's data
+    it('[SYNC-G-106] connects again later while the sign-in is still going on', async () => {
+      localStorage.setItem(STORAGE_NAMES.queueOwnerKey, 'u2')
+      const refused = lastSocket
+
+      authenticate()
+
+      expect(restartMocks.restartPage).not.toHaveBeenCalled()
+      expect(sent('pull')).toEqual([])
+      expect(store.state).toBe('disconnected')
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(lastSocket).not.toBe(refused)
+    })
   })
 
   it('stays on the page when the session is of the user it shows', async () => {
