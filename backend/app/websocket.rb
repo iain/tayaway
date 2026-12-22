@@ -60,7 +60,9 @@ module Websocket
 
     # Ends the connection without writing to it. Shutting the socket down
     # wakes whoever is blocked on it, and the request that owns the
-    # connection then closes it. The framer has no reader for its stream.
+    # connection then closes it. On Linux that needs a TCP socket: a blocked
+    # write to a UNIX socket sleeps on. The framer has no reader for its
+    # stream.
     def drop(websocket)
       websocket.framer.instance_variable_get(:@stream).io.shutdown
     rescue IOError, SystemCallError

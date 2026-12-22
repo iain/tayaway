@@ -5,7 +5,9 @@ require "socket"
 
 # A client that stops reading (a suspended phone, a dead network) fills its
 # socket's send buffer, after which any write to it blocks. On real sockets,
-# because the blocking comes from io-stream's lock and the kernel together.
+# because the blocking comes from io-stream's lock and the kernel together,
+# and on TCP like production: Linux wakes blocked writers differently on
+# UNIX sockets.
 RSpec.describe "A WebSocket client that stops reading" do
   let(:manager) { Websocket::ConnectionManager.instance }
   # More than the send and receive buffers of a socket pair hold
@@ -30,7 +32,10 @@ RSpec.describe "A WebSocket client that stops reading" do
   end
 
   def connect(session_id: nil)
-    client, server = UNIXSocket.pair
+    listener = TCPServer.new("127.0.0.1", 0)
+    client = TCPSocket.new("127.0.0.1", listener.local_address.ip_port)
+    server = listener.accept
+    listener.close
     clients << client
     servers << server
     stream = IO::Stream::Buffered.wrap(server)
