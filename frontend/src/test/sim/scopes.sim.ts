@@ -11,7 +11,7 @@ function byKey(objects: PoolObject[]): string[] {
 }
 
 describe('scopes', () => {
-  // Found replaying a protocol 2 session (doc/sync/bugs-to-verify.md #13):
+  // Found replaying a protocol 2 session:
   // the queue filed a replayed response under the workspace its command
   // was queued in, so a workspace created through the queue was filed
   // under the one the user was in, and only there

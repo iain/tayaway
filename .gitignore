@@ -64,7 +64,7 @@ backend/vendor/bundle/
 # user level (~/.claude/skills) via the gitignored settings.local.json.
 .impeccable/
 .worktrees/
-doc/superpowers/
+docs/superpowers/
 .superpowers/
 
 # GeoIP database
