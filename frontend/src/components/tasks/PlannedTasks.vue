@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useWorkspaceTaskLists } from '@/composables/useWorkspaceTaskLists'
 import { computed, onUnmounted, ref } from 'vue'
 import { CalendarDaysIcon } from '@heroicons/vue/24/outline'
 import BaseCard from '@/components/common/BaseCard.vue'
@@ -58,13 +59,8 @@ const timeZone = computed(
 )
 
 // The workspace's lists, in the order Lists shows them
-const lists = computed(() =>
-  sortTaskLists(
-    pool
-      .getAll('taskList')
-      .filter((list) => list.workspaceId === workspaceStore.currentWorkspaceId)
-  )
-)
+const workspaceTaskLists = useWorkspaceTaskLists()
+const lists = computed(() => sortTaskLists(workspaceTaskLists.value))
 
 const listNames = computed(
   () => new Map(lists.value.map((list) => [list.id, list.name]))

@@ -3,6 +3,7 @@ import { storeToRefs } from 'pinia'
 import { useAuthStore } from '@/stores/auth'
 import { useObjectPoolStore } from '@/stores'
 import { useMinuteTicker } from './useMinuteTicker'
+import { useWorkspaceEvents } from './useWorkspaceEvents'
 import { zonedDateString, wallClockToEpoch } from '@/utils/timezone'
 import { addDays } from '@/utils/date'
 
@@ -36,8 +37,8 @@ export const MAX_VISIBLE_CHORES = 4
 const DONE_GRACE_MS = 60 * 60 * 1000
 
 /**
- * The current user's chores due today or tomorrow, across every event — what
- * the homepage surfaces during an event — plus those of any guests they
+ * The current user's chores due today or tomorrow, across the workspace's
+ * events — what the homepage surfaces during an event — plus those of any guests they
  * host, named as such. "Today"/"tomorrow" and the done-window are reckoned
  * in each event's own zone, so a traveller (or a chore in another region) is
  * bucketed by the event's local day, not the device's. Each item links back
@@ -48,6 +49,7 @@ const DONE_GRACE_MS = 60 * 60 * 1000
  */
 export function useUpcomingChores(now: Ref<number> = useMinuteTicker().now) {
   const pool = useObjectPoolStore()
+  const events = useWorkspaceEvents()
   const { currentUserId } = storeToRefs(useAuthStore())
 
   const upcomingChores = computed<UpcomingChoreItem[]>(() => {
@@ -59,7 +61,7 @@ export function useUpcomingChores(now: Ref<number> = useMinuteTicker().now) {
     const rostersById = new Map(
       pool.getAll('choreRoster').map((r) => [r.id, r])
     )
-    const eventsById = new Map(pool.getAll('event').map((e) => [e.id, e]))
+    const eventsById = new Map(events.value.map((e) => [e.id, e]))
 
     // Assignments are keyed by the attendance behind the holder; collect the
     // user's member attendance rows across events, plus the guests they host

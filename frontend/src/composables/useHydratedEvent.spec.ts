@@ -139,6 +139,24 @@ describe('useHydratedEvent', () => {
       expect(event.value!.member!.name).toBe('Alice')
     })
 
+    it("takes the member of the event's own workspace", () => {
+      const pool = useObjectPoolStore()
+      pool.importObjects(
+        [
+          makeEvent(),
+          makeAttendance(),
+          makeMember({ id: 'mem-1', role: 'owner' }),
+          makeMember({ id: 'mem-2', workspaceId: 'ws-2', role: 'member' }),
+        ],
+        { scope: Scope.workspace('test') }
+      )
+
+      const { event } = useHydratedEvent('evt-1')
+
+      expect(event.value!.member!.id).toBe('mem-1')
+      expect(event.value!.attendances[0]!.attendee.member!.id).toBe('mem-1')
+    })
+
     it('returns undefined member when the member is not in the pool', () => {
       const pool = useObjectPoolStore()
       pool.importObjects([makeEvent({ userId: 'unknown-user' })], {

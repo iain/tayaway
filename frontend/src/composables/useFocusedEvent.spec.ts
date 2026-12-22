@@ -86,6 +86,25 @@ describe('useFocusedEvent', () => {
     expect(focusedEvent.value?.id).toBe('next-summer')
   })
 
+  it("does not pin another workspace's event, and keeps its own pin", () => {
+    seedPool(
+      useObjectPoolStore(),
+      makeEvent({ id: 'here', startDate: null, endDate: null }),
+      makeEvent({
+        id: 'there',
+        workspaceId: 'ws-2',
+        startDate: null,
+        endDate: null,
+      })
+    )
+
+    const { focusedEvent, pinEvent } = useFocusedEvent()
+    pinEvent('here')
+    pinEvent('there')
+
+    expect(focusedEvent.value?.id).toBe('here')
+  })
+
   it('keeps a finished event pinned while its expenses are still open', () => {
     const pool = useObjectPoolStore()
     seedPool(

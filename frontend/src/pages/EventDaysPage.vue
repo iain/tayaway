@@ -11,6 +11,7 @@ import {
 } from '@heroicons/vue/24/outline'
 import { useAuthStore } from '@/stores/auth'
 import {
+  buildMemberIndex,
   useHydratedEvent,
   type HydratedAttendance,
 } from '@/composables/useHydratedEvent'
@@ -30,7 +31,6 @@ import type {
   PoolApiResponse,
   PoolChore,
   PoolChoreAssignment,
-  PoolMember,
 } from '@/types/pool'
 
 const route = useRoute()
@@ -124,11 +124,8 @@ const attendanceById = computed(() => {
   return map
 })
 
-const memberByUserId = computed(() => {
-  const map = new Map<string, PoolMember>()
-  for (const m of pool.getAll('member')) map.set(m.userId, m)
-  return map
-})
+const workspaceId = computed(() => event.value?.workspaceId)
+const memberByUserId = computed(() => buildMemberIndex(workspaceId.value, pool))
 
 // Duty holders resolve through their attendance's attendee, so guest
 // assignments show the guest's name; "(you)" mirrors attendeeLabel above.

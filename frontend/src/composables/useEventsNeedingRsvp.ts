@@ -4,6 +4,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useObjectPoolStore } from '@/stores'
 import { isPollActive } from '@/utils/poll'
 import { useNow } from './useNow'
+import { useWorkspaceEvents } from './useWorkspaceEvents'
 
 export interface RsvpEventItem {
   eventId: string
@@ -16,6 +17,7 @@ export { formatDateRange as formatEventDateRange } from '@/utils/date'
 
 export function useEventsNeedingRsvp() {
   const pool = useObjectPoolStore()
+  const events = useWorkspaceEvents()
   const authStore = useAuthStore()
   const { currentUserId } = storeToRefs(authStore)
   const { now } = useNow()
@@ -46,7 +48,7 @@ export function useEventsNeedingRsvp() {
     const items: RsvpEventItem[] = []
     const currentNow = now.value
 
-    for (const event of pool.getAll('event')) {
+    for (const event of events.value) {
       if (!event.startDate || !event.endDate) continue
       if (new Date(event.endDate) < currentNow) continue
       if (answeredEventIds.has(event.id)) continue
