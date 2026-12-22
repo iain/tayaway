@@ -509,20 +509,39 @@ export const useAuthStore = defineStore('auth', () => {
     return response.data.message
   }
 
+  // Never throws: what ended the session succeeded, whether or not this
+  // device can clean up after it
+  async function leaveEndedSession(): Promise<void> {
+    try {
+      if (!(await finishLostSignOut())) {
+        user.value = null
+        clearCachedUser()
+        await teardownSession({ keepQueue: true })
+      }
+    } catch (e) {
+      console.error('[auth] Failed to clean up an ended session:', e)
+    }
+  }
+
   async function verifyEmailChange(token: string): Promise<string> {
     const response = await rawApi.post<EmailChangeVerifyResponse>(
       '/users/email-change/verify',
       { token }
     )
 
-    // If authenticated, refresh user info
+    // The change ends all sessions of its account, which may be another one
+    // than is signed in here
     if (user.value) {
       try {
-        const meResponse = await rawApi.get<MeResponse>('/auth/me')
+        const meResponse = await rawApi.get<MeResponse>('/auth/me', {
+          silent: true,
+        })
         user.value = mapMeResponseToAuthUser(meResponse.data)
         cacheUser(user.value)
-      } catch {
-        // May not be authenticated (different browser) — that's fine
+      } catch (e) {
+        if (sessionAlreadyGone(e)) {
+          await leaveEndedSession()
+        }
       }
     }
 

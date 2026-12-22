@@ -191,6 +191,24 @@ module Websocket
       end
     end
 
+    # Close the connections whose session is gone or expired, however it
+    # ended and in whichever process: a socket's session is otherwise only
+    # checked when it connects. Without a `session_revoked`, since the browser
+    # may have signed in again meanwhile, and that message would end the new
+    # session too. The client reconnects, and is sent to the login page if
+    # that is refused. Returns the number of connections closed.
+    def close_ended_sessions
+      connections = @mutex.synchronize { @connections.values }
+      if connections.empty?
+        0
+      else
+        unexpired = Session.unexpired_ids(connections.map(&:session_id)).to_set
+        ended = connections.reject { |connection| unexpired.include?(connection.session_id) }
+        close_and_unregister(ended, "session ended")
+        ended.size
+      end
+    end
+
     # Close every connection with a GOING_AWAY frame and empty the registry.
     # Called when the worker begins shutting down (see config.ru): an open
     # websocket parks its request fiber in `connection.read` forever, which
@@ -202,10 +220,7 @@ module Websocket
     # worker's time to stop. Returns the number of connections closed.
     def close_all
       targets = @mutex.synchronize { @connections.values }
-      fan_out(targets) do |connection|
-        Websocket.close_going_away(connection.websocket, "server shutting down")
-        unregister(connection.id)
-      end
+      close_and_unregister(targets, "server shutting down")
       # evilution:equivalent: an Array's length is its size
       closed = targets.size
       if closed.positive?
@@ -222,9 +237,15 @@ module Websocket
     private
 
     def prune(connections)
-      fan_out(connections) do |connection|
+      connections.each do |connection|
         APP_LOGGER.info { "[ConnectionManager] Pruning stale connection #{connection.id}" }
-        Websocket.close_going_away(connection.websocket, "idle timeout")
+      end
+      close_and_unregister(connections, "idle timeout")
+    end
+
+    def close_and_unregister(connections, reason)
+      fan_out(connections) do |connection|
+        Websocket.close_going_away(connection.websocket, reason)
         unregister(connection.id)
       end
     end
