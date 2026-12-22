@@ -72,10 +72,10 @@ const tasksOn = computed(() =>
 
 const taskLists = useWorkspaceTaskLists()
 
-// Lists left over from before tasks were switched off don't make it a
-// workspace in use
+// Until a workspace is chosen there is nothing to tell by. Lists left over from
+// before tasks were switched off don't make it a workspace in use.
 const isNewUser = computed(() => {
-  if (hasEvents.value) {
+  if (workspaceStore.currentWorkspaceId === null || hasEvents.value) {
     return false
   } else if (tasksOn.value) {
     return taskLists.value.length === 0

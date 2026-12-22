@@ -119,6 +119,20 @@ describe.each([
   )
 })
 
+it('[SYNC-G-205] Home does not welcome someone as new before their workspace is chosen', async () => {
+  setUp({}, true)
+  useWorkspaceStore().currentWorkspaceId = null
+
+  const home = signedInPages.find((route) => route.name === 'home')!
+  const page = await mountPage(home)
+  await flushPromises()
+  const text = page.text()
+  page.unmount()
+
+  expect(text).toContain('Dashboard')
+  expect(text).not.toContain('Welcome')
+})
+
 async function busyOn(route: RouteRecordNormalized): Promise<number> {
   params.id = route.path.includes('workspaces') ? 'ws-1' : 'evt-1'
   const page = await mountPage(route)

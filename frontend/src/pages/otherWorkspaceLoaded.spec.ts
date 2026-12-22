@@ -31,9 +31,10 @@ import {
 import { daysFromNow, mountPage, signedInPages } from '@/test/pages'
 
 const params: Record<string, string> = { workspaceId: 'ws-1' }
+let query: Record<string, string> = {}
 vi.mock('vue-router', async (importOriginal) => ({
   ...(await importOriginal<typeof import('vue-router')>()),
-  useRoute: () => ({ params, query: {}, path: '/', fullPath: '/', hash: '' }),
+  useRoute: () => ({ params, query, path: '/', fullPath: '/', hash: '' }),
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),
 }))
 vi.mock('@/api/client', async (importOriginal) => ({
@@ -51,19 +52,24 @@ function ownRowsOf(n: number, role: string) {
   ]
 }
 
-// The rest of a workspace in full use: an event under way, one coming up that asks for
-// an answer, one being planned with an open poll, one that ended with money
-// still owed, a chore for today, a birthday and lists with a task that's due.
+// The rest of a workspace in full use: an event under way, one coming up that
+// asks for an answer, one being planned with an open poll, one that ended with
+// money still owed, a chore for today, a birthday and a list with a task that's
+// due.
 function contentOf(n: number) {
   const id = (name: string) => `${name}-${n}`
   const workspaceId = id('ws')
-  const event = (name: string, start?: number, end?: number) =>
+  const event = (
+    name: string,
+    startDate: string | null,
+    endDate: string | null
+  ) =>
     makeEvent({
       id: id(name),
       name: `${name} of ${n}`,
       workspaceId,
-      startDate: start === undefined ? null : daysFromNow(start),
-      endDate: end === undefined ? null : daysFromNow(end),
+      startDate,
+      endDate,
       permissions: { edit: { allowed: true } },
     } as never)
   return [
@@ -76,10 +82,10 @@ function contentOf(n: number) {
     }),
     makeWorkspaceInvite({ id: id('invite'), workspaceId }),
     makeGuest({ id: id('guest'), workspaceId, name: `Guest ${n}` }),
-    event('now', -1, 1),
-    event('soon', 10, 12),
-    event('planning'),
-    event('past', -12, -10),
+    event('now', daysFromNow(-1), daysFromNow(1)),
+    event('soon', daysFromNow(10), daysFromNow(12)),
+    event('planning', null, null),
+    event('past', daysFromNow(-12), daysFromNow(-10)),
     makeDatePoll({
       id: id('poll'),
       eventId: id('planning'),
@@ -132,6 +138,7 @@ function contentOf(n: number) {
       id: id('task'),
       taskListId: id('list'),
       content: `Milk ${n}`,
+      due: daysFromNow(0),
     }),
   ]
 }
@@ -213,6 +220,7 @@ vi.stubGlobal(
 
 afterEach(() => {
   document.body.innerHTML = ''
+  query = {}
 })
 
 // The app shows one workspace at a time, whatever else is on the device
@@ -234,6 +242,14 @@ describe('with another workspace loaded too, it shows the same', () => {
       await expectSameWithOtherLoaded(() => shownBy(route), { empty: true })
     }
   )
+
+  it('in Planned', async () => {
+    query = { view: 'planned' }
+    const tasks = signedInPages.find((page) => page.name === 'tasks')!
+    setUp({ otherLoaded: false, empty: false })
+    expect(await shownBy(tasks)).toContain('Milk 1')
+    await expectSameWithOtherLoaded(() => shownBy(tasks))
+  })
 
   it('in the command palette', async () => {
     setUp({ otherLoaded: false, empty: false })
