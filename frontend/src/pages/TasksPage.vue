@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useWorkspaceTaskLists } from '@/composables/useWorkspaceTaskLists'
 import { useCaughtUp } from '@/composables/useCaughtUp'
 import { useCollectionReady } from '@/composables/useCollectionReady'
 import {
@@ -327,14 +328,11 @@ const isSubmitting = ref(false)
 const formError = ref<string | null>(null)
 
 // Local sorted list for drag-and-drop (synced from pool)
+const workspaceTaskLists = useWorkspaceTaskLists()
 const taskListsLocal = ref<PoolTaskList[]>([])
 
 watchEffect(() => {
-  taskListsLocal.value = sortTaskLists(
-    pool
-      .getAll('taskList')
-      .filter((tl) => tl.workspaceId === currentWorkspaceId.value)
-  )
+  taskListsLocal.value = sortTaskLists(workspaceTaskLists.value)
 })
 
 // Keyboard navigation

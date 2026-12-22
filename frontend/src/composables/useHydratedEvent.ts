@@ -144,8 +144,8 @@ type Pool = ReturnType<typeof useObjectPoolStore>
  * Build a member lookup by userId for O(1) access during hydration. Someone
  * has a member row in each of their workspaces, with a role of its own.
  */
-function buildMemberIndex(
-  workspaceId: string,
+export function buildMemberIndex(
+  workspaceId: string | undefined,
   pool: Pool
 ): Map<string, PoolMember> {
   const index = new Map<string, PoolMember>()
@@ -341,25 +341,23 @@ export function useHydratedAttendances(
   eventId: ComputedRef<string> | string
 ): ComputedRef<HydratedAttendance[]> {
   const pool = useObjectPoolStore()
+  const id = computed(() =>
+    typeof eventId === 'string' ? eventId : eventId.value
+  )
+  // On its own, so another change to an event doesn't hydrate them again
+  const workspaceId = computed(() => pool.get('event', id.value)?.workspaceId)
 
   return computed(() => {
     const tv = pool.typeVersions
     void tv.get('attendance')
     void tv.get('guest')
     void tv.get('member')
-    void tv.get('event')
 
-    const id = typeof eventId === 'string' ? eventId : eventId.value
-    const event = pool.get('event', id)
-    if (event) {
-      return hydrateAttendances(
-        id,
-        pool,
-        buildMemberIndex(event.workspaceId, pool)
-      )
-    } else {
-      return []
-    }
+    return hydrateAttendances(
+      id.value,
+      pool,
+      buildMemberIndex(workspaceId.value, pool)
+    )
   })
 }
 

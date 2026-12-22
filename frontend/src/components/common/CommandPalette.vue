@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useWorkspaceEvents } from '@/composables/useWorkspaceEvents'
+import { useWorkspaceTaskLists } from '@/composables/useWorkspaceTaskLists'
 import { useSignOut } from '@/composables/useSignOut'
 import { useWorkspacePageLink } from '@/composables/useWorkspacePageLink'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
@@ -303,6 +304,7 @@ const allQuickActions = computed<NavAction[]>(() => [
 const query = ref('')
 
 const events = useWorkspaceEvents()
+const taskLists = useWorkspaceTaskLists()
 
 const filteredEvents = computed<EventResult[]>(() => {
   if (!query.value || !areaOn('events')) return []
@@ -315,8 +317,7 @@ const filteredEvents = computed<EventResult[]>(() => {
 // Build workspace task list index once, shared by both task list and task item filters
 const workspaceTaskLists = computed(() => {
   if (!areaOn('tasks')) return []
-  const wsId = workspaceStore.currentWorkspaceId
-  return pool.getAll('taskList').filter((tl) => tl.workspaceId === wsId)
+  return taskLists.value
 })
 
 const filteredTaskLists = computed<TaskListResult[]>(() => {

@@ -29,9 +29,9 @@ import type {
   PoolApiResponse,
   PoolChore,
   PoolChoreAssignment,
-  PoolMember,
 } from '@/types/pool'
 import {
+  buildMemberIndex,
   useHydratedAttendances,
   type HydratedAttendance,
 } from '@/composables/useHydratedEvent'
@@ -105,10 +105,12 @@ const attendanceMap = computed(() => {
   return map
 })
 
+const memberMap = computed(() =>
+  buildMemberIndex(event.value?.workspaceId, pool)
+)
+
 const members = computed(() => {
-  return pool
-    .getAll('member')
-    .filter((m) => m.workspaceId === event.value?.workspaceId)
+  return [...memberMap.value.values()]
 })
 
 const userIsAttending = computed(() => {
@@ -192,14 +194,6 @@ const showManageChores = ref(false)
 // The roster is a dates x chores matrix on desktop and a day-first stack on the
 // phone. Rendering exactly one keeps the two from ever colliding in the DOM.
 const isDesktop = useMediaQuery('(min-width: 768px)')
-
-const memberMap = computed(() => {
-  const map = new Map<string, PoolMember>()
-  for (const m of members.value) {
-    map.set(m.userId, m)
-  }
-  return map
-})
 
 // Resolved live from the pool so a popover held open across a remote change
 // (or a remote chore deletion) stays truthful.

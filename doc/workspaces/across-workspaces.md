@@ -73,7 +73,9 @@ whole.
    more than one workspace has lists; Planned rows name the workspace next to
    the list; "Assigned to me" covers everything. A new list goes into the
    workspace used last, with a choice only when there is one. This is the
-   personal overview.
+   personal overview. A new task has to be filed under its list's workspace,
+   on the device and in the queue: without a workspace of its own it now goes
+   under the current one.
 5. **Hide workspaces.** A personal setting, like reminders. Tasks says when
    something is hidden, since a workspace that silently drops out of view is
    the way this design lets people down.
