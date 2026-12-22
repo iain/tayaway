@@ -135,7 +135,13 @@ of those files, so the task skips the migrations with a message and leaves the
 schema as it is. The previous release has to work on the newer schema, which is the
 same thing the golden rule asks for.
 
-The admin site's SQLite store does the same when it starts.
+That doesn't hold for a release from before Deploy 1 of a two-deploy sequence: once
+Deploy 2 has run, such a release starts but fails on what was dropped. So let Deploy 1
+reach production before merging Deploy 2, or an automatic rollback can go back too far.
+
+The admin site's SQLite store does the same when it is first used. Outside production,
+a database that is ahead is still an error: another branch migrated it, so this
+branch's own migrations may be missing. Reset it with `mise run db:reset`.
 
 ## PR Checklist for Migrations
 

@@ -15,11 +15,20 @@ RSpec.describe "rake db:migrate", :silence_stdout do
     Rake.application = Rake::Application.new
   end
 
-  it "succeeds on a database that a newer release has migrated" do
-    newer = DB[:schema_info].get(:version) + 1
-    DB[:schema_info].update(version: newer)
+  context "with a database that is ahead of the migration files" do
+    let(:newer) { DB[:schema_info].get(:version) + 1 }
 
-    expect { rake["db:migrate"].invoke }.to output(/Skipping migrations/).to_stderr
-    expect(DB[:schema_info].get(:version)).to eq(newer)
+    before { DB[:schema_info].update(version: newer) }
+
+    it "succeeds in production, where a rollback causes it" do
+      allow(APP_CONFIG).to receive(:production?).and_return(true)
+
+      expect { rake["db:migrate"].invoke }.to output(/Skipping migrations/).to_stderr
+      expect(DB[:schema_info].get(:version)).to eq(newer)
+    end
+
+    it "fails elsewhere, where another branch's migrations cause it" do
+      expect { rake["db:migrate"].invoke }.to raise_error(Sequel::Migrator::Error, /Missing migration version/)
+    end
   end
 end

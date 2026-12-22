@@ -42,7 +42,8 @@ RSpec.describe Migrations do
     expect(version).to eq(3)
   end
 
-  it "leaves a database alone that a newer release has migrated" do
+  it "leaves a database alone that a newer release has migrated, in production" do
+    allow(APP_CONFIG).to receive(:production?).and_return(true)
     described_class.run(db, directory)
     remove_migration(2)
 

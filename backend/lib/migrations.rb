@@ -10,16 +10,19 @@ Sequel.extension :migration
 # newer one has already migrated. Sequel raises then, which would keep the
 # previous release from starting. Migrations are additive, so it can run on the
 # newer schema and there is nothing to do.
+#
+# Outside production, a database that is ahead was migrated on another branch,
+# and may lack this branch's own migrations. There the error is right.
 module Migrations
   class << self
     def run(db, directory)
       database_version, newest_file = versions(db, directory)
 
-      if database_version <= newest_file
-        Sequel::Migrator.run(db, directory)
-      else
+      if APP_CONFIG.production? && database_version > newest_file
         warn "Skipping migrations: the database is at version #{database_version}, " \
              "but the newest migration file is #{newest_file}"
+      else
+        Sequel::Migrator.run(db, directory)
       end
     end
 
