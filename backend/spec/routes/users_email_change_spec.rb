@@ -47,6 +47,12 @@ RSpec.describe "Email change endpoints" do
       expect(last_response.status).to eq(400)
       expect(JSON.parse(last_response.body)["error"]).to include("Invalid or expired")
 
+      # Mangled link, with the token in it twice
+      post "/api/users/email-change/verify", { token: ["a", "b"] }.to_json,
+           "CONTENT_TYPE" => "application/json"
+      expect(last_response.status).to eq(400)
+      expect(JSON.parse(last_response.body)["error"]).to include("Invalid or expired")
+
       # Missing token
       post "/api/users/email-change/verify", {}.to_json,
            "CONTENT_TYPE" => "application/json"

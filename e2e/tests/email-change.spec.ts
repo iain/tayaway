@@ -173,6 +173,11 @@ test.describe('Email Change Feature', () => {
       // A 401 would end the session and lead away from the page
       expect(response.status()).toBe(400)
       await expect(page.getByTestId('error-message')).toBeVisible()
+
+      await page.getByRole('link', { name: 'Go to login settings' }).click()
+      await expect(page.getByTestId('edit-email-button')).toBeVisible({
+        timeout: PAGE_LOAD_TIMEOUT,
+      })
     })
   })
 })
