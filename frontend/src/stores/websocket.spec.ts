@@ -3599,6 +3599,102 @@ describe('useWebSocketStore — connection lifecycle', () => {
     expect(sockets).toHaveLength(1)
   })
 
+  async function connectWithHeldTicket() {
+    const { rawApi } = await import('@/api/client')
+    let arrive!: () => void
+    let fail!: () => void
+    const answer = new Promise<{ data: { ticket: string }; status: number }>(
+      (resolve, reject) => {
+        arrive = () => resolve({ data: { ticket: 'held-ticket' }, status: 200 })
+        fail = () => reject(new Error('Refused'))
+      }
+    )
+    vi.mocked(rawApi.post).mockReturnValueOnce(answer)
+    void store.connect()
+    await vi.waitFor(() => expect(store.state).toBe('connecting'))
+    return { arrive, fail }
+  }
+
+  it('[SYNC-G-1002] opens no socket when it disconnects before its ticket arrives', async () => {
+    const ticket = await connectWithHeldTicket()
+
+    store.disconnect()
+    ticket.arrive()
+    await vi.advanceTimersByTimeAsync(60_000)
+
+    expect(sockets).toHaveLength(0)
+    expect(store.state).toBe('disconnected')
+  })
+
+  it('[SYNC-G-1002] does not try again when its ticket fails after it disconnected', async () => {
+    const { rawApi } = await import('@/api/client')
+    const ticket = await connectWithHeldTicket()
+
+    store.disconnect()
+    ticket.fail()
+    await vi.advanceTimersByTimeAsync(60_000)
+
+    expect(rawApi.post).toHaveBeenCalledTimes(1)
+    expect(store.connectionFailed).toBe(false)
+  })
+
+  it('[SYNC-G-1002] stays disconnected when it disconnects as soon as it starts connecting', async () => {
+    void store.connect()
+
+    store.disconnect()
+    await vi.advanceTimersByTimeAsync(60_000)
+
+    expect(sockets).toHaveLength(0)
+    expect(store.state).toBe('disconnected')
+  })
+
+  it('[SYNC-G-1002] opens one socket when it reconnects before its ticket arrives', async () => {
+    const ticket = await connectWithHeldTicket()
+
+    store.reconnect()
+    await vi.advanceTimersByTimeAsync(0)
+    ticket.arrive()
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(sockets).toHaveLength(1)
+    expect(sockets[0]!.url).toContain('ticket=test-ticket')
+  })
+
+  // A browser reports an error on a socket closed while it is still opening
+  it('[SYNC-G-1002] keeps connecting when the socket it gave up reports an error', async () => {
+    await store.connect()
+    const givenUp = lastSocket
+    givenUp.close.mockImplementation(() => {
+      setTimeout(() => givenUp.onerror?.(new Event('error')), 0)
+    })
+    const { rawApi } = await import('@/api/client')
+    vi.mocked(rawApi.post).mockReturnValueOnce(new Promise(() => {}))
+
+    store.reconnect()
+    await vi.advanceTimersByTimeAsync(10)
+
+    expect(store.state).toBe('connecting')
+  })
+
+  it('[SYNC-G-1108] waits no longer after disconnecting for the attempts that failed before it', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(1)
+    const { rawApi } = await import('@/api/client')
+    for (let attempt = 1; attempt <= 6; attempt++) {
+      vi.mocked(rawApi.post).mockRejectedValueOnce(new Error('Refused'))
+    }
+    await store.connect()
+    // The fifth attempt fails after 1 + 2 + 4 + 8 seconds
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(rawApi.post).toHaveBeenCalledTimes(5)
+
+    store.disconnect()
+    await store.connect()
+    await vi.advanceTimersByTimeAsync(1_000)
+
+    expect(rawApi.post).toHaveBeenCalledTimes(7)
+    expect(sockets).toHaveLength(1)
+  })
+
   it('[SYNC-G-1002] listens for the network and the tab once per connection', async () => {
     const add = vi.spyOn(window, 'addEventListener')
     const remove = vi.spyOn(window, 'removeEventListener')
