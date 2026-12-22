@@ -426,11 +426,13 @@ async function run(
       client.app.commandQueue.pendingCount === 0
     const before = byKey(client.localState())
     await client.crash()
-    // SYNC-G-305: reloading an app that has converged shows the same, unless
-    // it finds its session ended, which clears what it held
-    const foundSessionEnded =
-      elsewhere.expired && !client.app.auth.isAuthenticated
-    if (converged && !foundSessionEnded) {
+    if (elsewhere.expired && !client.app.auth.isAuthenticated) {
+      // SYNC-G-106: it found its session ended, so it clears what it held,
+      // which goes on for a moment after it shows the user signed out
+      await until(() => client.localState().length === 0)
+      expect(client.localState()).toEqual([])
+    } else if (converged) {
+      // SYNC-G-305: reloading an app that has converged shows the same
       expect(byKey(client.localState())).toEqual(before)
     }
   } else if (step.kind === 'leaveAndCrash') {

@@ -197,7 +197,7 @@ For the same set of server changes, a client that received them live and a clien
 
 #### SYNC-G-305: Reload changes nothing
 
-Reloading a client that has converged shows exactly the same local state as before the reload.
+Reloading a client that has converged shows exactly the same local state as before the reload, unless the client finds its session ended: it then clears that state (`SYNC-G-106`) and keeps its commands (`SYNC-G-108`).
 
 #### SYNC-G-306: Local state is referentially complete
 
