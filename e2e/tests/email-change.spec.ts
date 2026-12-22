@@ -65,7 +65,7 @@ test.describe('Email Change Feature', () => {
         `${API_BASE}/api/users/email-change/verify`,
         { data: { token: 'invalid-jwt' } }
       )
-      expect(invalid.status()).toBe(401)
+      expect(invalid.status()).toBe(400)
       expect((await invalid.json()).error).toContain('Invalid or expired')
 
       // Missing token
@@ -151,6 +151,24 @@ test.describe('Email Change Feature', () => {
       })
       await page.getByTestId('confirm-email-change').click()
 
+      await expect(page.getByTestId('error-message')).toBeVisible()
+    })
+
+    test('an invalid link leaves a signed-in user signed in', async ({
+      page,
+      request,
+    }) => {
+      const email = `e2e-ec-stale-${crypto.randomUUID()}@example.com`
+      const { token } = await getTestSession(request, email, TEST_NAME)
+      await setupAuthenticatedPage(page, token)
+
+      await page.goto('/verify-email?token=bad-token')
+      await page.getByTestId('confirm-email-change').click()
+      await expect(page.getByTestId('error-message')).toBeVisible()
+
+      // Ending the session would lead away from the page a moment later
+      await page.waitForLoadState('networkidle')
+      await expect(page).toHaveURL(/verify-email/)
       await expect(page.getByTestId('error-message')).toBeVisible()
     })
   })

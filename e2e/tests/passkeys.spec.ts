@@ -97,7 +97,7 @@ test.describe('Passkeys', () => {
       expect(body.challengeToken).toBeTruthy()
     })
 
-    test('authenticate complete: returns 401 for invalid challenge', async () => {
+    test('authenticate complete: returns 400 for invalid challenge', async () => {
       const response = await apiContext.post(
         `${API_BASE}/api/auth/passkeys/authenticate/complete`,
         {
@@ -107,7 +107,7 @@ test.describe('Passkeys', () => {
           },
         }
       )
-      expect(response.status()).toBe(401)
+      expect(response.status()).toBe(400)
     })
 
     test('delete: returns 404 for non-existent passkey', async () => {

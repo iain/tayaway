@@ -41,10 +41,10 @@ RSpec.describe "Email change endpoints" do
 
   describe "POST /api/users/email-change/verify" do
     it "does not require auth and returns proper errors" do
-      # Invalid JWT — service 401, not auth middleware 401
+      # Invalid JWT. Not a 401: the client would take that for an ended session
       post "/api/users/email-change/verify", { token: "invalid" }.to_json,
            "CONTENT_TYPE" => "application/json"
-      expect(last_response.status).to eq(401)
+      expect(last_response.status).to eq(400)
       expect(JSON.parse(last_response.body)["error"]).to include("Invalid or expired")
 
       # Missing token

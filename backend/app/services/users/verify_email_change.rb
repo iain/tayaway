@@ -25,7 +25,7 @@ module Users
         decoded = Auth::Token.decode_email_change(jwt)
         Success(decoded)
       rescue JWT::DecodeError
-        Failure(ServiceError.unauthorized("Invalid or expired verification link"))
+        Failure(ServiceError.validation("Invalid or expired verification link"))
       end
 
       def find_token(token, new_email)
@@ -33,7 +33,7 @@ module Users
         if email_token
           Success(email_token)
         else
-          Failure(ServiceError.unauthorized("Invalid or expired verification link"))
+          Failure(ServiceError.validation("Invalid or expired verification link"))
         end
       end
 

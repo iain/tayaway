@@ -17,7 +17,7 @@ module Auth
         Success(decoded[:challenge])
       rescue JWT::DecodeError => e
         APP_LOGGER.warn { "[Auth::Passkeys] Challenge validation failed: #{e.class}" }
-        Failure(ServiceError.unauthorized("Invalid or expired challenge"))
+        Failure(ServiceError.validation("Invalid or expired challenge"))
       end
     end
   end

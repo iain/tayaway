@@ -87,6 +87,19 @@ RSpec.describe "Auth passkeys routes" do
 
       expect(DB[:passkey_credentials].where(user_id: user[:id]).count).to eq(1)
     end
+
+    # Not a 401: the client would take that for an ended session
+    it "returns 400 for an expired challenge" do
+      challenge_token = Auth::Token.encode_webauthn_challenge(challenge: "challenge", user_id: user[:id])
+      allow(Time).to receive(:now).and_return(Time.now + Auth::Token::WEBAUTHN_CHALLENGE_EXPIRY_SECONDS + 1)
+
+      post "/api/auth/passkeys/register/complete",
+           { challengeToken: challenge_token, credential: { id: "fake" } }.to_json,
+           json_headers
+
+      expect(last_response.status).to eq(400)
+      expect(JSON.parse(last_response.body)["error"]).to eq("Invalid or expired challenge")
+    end
   end
 
   describe "POST /api/auth/passkeys/authenticate/begin" do
