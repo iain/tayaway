@@ -48,6 +48,10 @@ whole.
    gives you your own instead.
 2. **Events find their workspace from the event.** Catching up an event's
    workspace reads the event's `workspaceId`, not the current workspace.
+   For an event the device lacks, the server says which workspace it's in,
+   and that workspace becomes current, so a link to an event works from any
+   workspace. Offline, only the current workspace's events open, until step 3
+   loads the others too.
 3. **Sync every workspace you belong to.** Follow each workspace's scope and
    load each from the offline cache. Nothing changes on screen. Measure
    start-up and connection load with a user in ten workspaces before going

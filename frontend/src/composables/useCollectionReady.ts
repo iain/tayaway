@@ -1,10 +1,11 @@
 import { computed, toValue, type ComputedRef, type MaybeRefOrGetter } from 'vue'
+import { useObjectPoolStore } from '@/stores/objectPool'
 import { useWebSocketStore } from '@/stores/websocket'
 import { useWorkspaceStore } from '@/stores/workspace'
 import type { ObjectType } from '@/types/pool'
 
 // Whether the current workspace's collection of `objectType` has arrived,
-// or that of one event, so a screen can show "loading" instead of "empty"
+// or that of one event in the event's own workspace, so a screen can show "loading" instead of "empty"
 // (SYNC-G-205)
 export function useCollectionReady(
   objectType: ObjectType,
@@ -12,15 +13,22 @@ export function useCollectionReady(
 ): ComputedRef<boolean> {
   const socket = useWebSocketStore()
   const workspaces = useWorkspaceStore()
+  const pool = useObjectPoolStore()
   return computed(() => {
-    const scope = `workspace:${workspaces.currentWorkspaceId}`
     if (eventId === undefined) {
+      const scope = `workspace:${workspaces.currentWorkspaceId}`
       return socket.isComplete(scope, objectType)
     } else {
-      return (
-        socket.isComplete(scope, objectType) ||
-        socket.isEventComplete(scope, toValue(eventId))
-      )
+      const event = pool.get('event', toValue(eventId))
+      if (event) {
+        const scope = `workspace:${event.workspaceId}`
+        return (
+          socket.isComplete(scope, objectType) ||
+          socket.isEventComplete(scope, event.id)
+        )
+      } else {
+        return false
+      }
     }
   })
 }

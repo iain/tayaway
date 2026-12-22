@@ -1,7 +1,7 @@
-import { computed, ref, watch, type ComputedRef } from 'vue'
+import { computed, type ComputedRef } from 'vue'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useWebSocketStore } from '@/stores/websocket'
-import { useWorkspaceStore } from '@/stores/workspace'
+import { useEventLinkStore } from '@/stores/eventLink'
 import type {
   PoolAttendance,
   PoolDatePoll,
@@ -114,31 +114,16 @@ export function useHydratedEvent(eventId: ComputedRef<string> | string): {
   })
 
   // An event this device lacks may exist and not have arrived yet, as
-  // when a link to a new one is followed: it is loading until the client
-  // has caught up with the server as of opening it (SYNC-G-1009, SYNC-S-017)
-  const catchingUp = ref(false)
-  watch(
-    resolvedId,
-    (id) => {
-      const ws = useWebSocketStore()
-      const workspaceId = useWorkspaceStore().currentWorkspaceId
-      if (pool.get('event', id) === undefined && workspaceId) {
-        catchingUp.value = true
-        void ws.catchUp(`workspace:${workspaceId}`).then(() => {
-          catchingUp.value = false
-        })
-      }
-    },
-    { immediate: true }
-  )
-
+  // when a link to a new one is followed, so it is loading while it's being
+  // found (SYNC-G-1009, SYNC-S-017).
+  //
   // A present event's own collections (its poll, attendances, expenses,
   // chores) may still be arriving; until they have, the page can't tell
   // "none" from "not yet" (SYNC-G-205)
   const isLoading = computed(() => {
     const poolEvent = pool.get('event', resolvedId.value)
     if (poolEvent === undefined) {
-      return catchingUp.value
+      return useEventLinkStore().isFinding(resolvedId.value)
     } else {
       return !useWebSocketStore().isEventComplete(
         `workspace:${poolEvent.workspaceId}`,

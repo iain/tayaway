@@ -8,6 +8,7 @@ import {
   addMemberToWorkspace,
   addTaskItem,
   createTaskList,
+  followLink,
   newApiContext,
   switchToWorkspace,
 } from '../helpers'
@@ -57,14 +58,6 @@ test.describe('Workspace pages in the address', () => {
     await otherContext?.dispose()
     await strangerContext?.dispose()
   })
-
-  // Follows a link inside the running app, as a notification does
-  async function followLink(page: import('@playwright/test').Page, to: string) {
-    await page.evaluate((path) => {
-      window.history.pushState(null, '', path)
-      window.dispatchEvent(new PopStateEvent('popstate'))
-    }, to)
-  }
 
   test('the old Members and Settle up addresses go to the current workspace', async ({
     page,

@@ -34,6 +34,7 @@ import {
   useCommandQueueStore,
 } from '@/stores'
 import { useObjectPoolStore } from '@/stores/objectPool'
+import { useEventLinkStore } from '@/stores/eventLink'
 import { useInboxStore } from '@/stores/inbox'
 import { useSyncStatusStore } from '@/stores/syncStatus'
 import { useMinuteTicker } from '@/composables/useMinuteTicker'
@@ -193,11 +194,16 @@ function navHref(item: { href: string; routeName: string }): string {
 // A workspace without events opens on its lists, and an old link into the
 // events area lands there too; the same the other way round. It waits for the
 // sync, because the copy on this device may be from before an area came back
-// on, and a link sent about it would be lost.
+// on, and a link sent about it would be lost. An event still to be found may
+// be in another workspace, which has events.
+const eventLinkStore = useEventLinkStore()
+const eventPending = computed(() =>
+  eventLinkStore.isPending(String(route.params?.id))
+)
 watch(
-  [eventsOn, tasksOn, () => route.name, hasSynced],
-  ([events, tasks, routeName, synced]) => {
-    if (typeof routeName !== 'string' || !synced) return
+  [eventsOn, tasksOn, () => route.name, hasSynced, eventPending],
+  ([events, tasks, routeName, synced, pending]) => {
+    if (typeof routeName !== 'string' || !synced || pending) return
     if (!events && isEventsRoute(routeName)) {
       void router.replace('/tasks')
     } else if (!tasks && routeName === 'tasks') {
@@ -251,7 +257,8 @@ watch(
 const focusBarSuppressedRoutes = new Set(['events', 'events-new'])
 
 // The bar follows the URL when there is one, and the focused event otherwise,
-// so chores/settle-up/dashboard all say which event they're about.
+// so chores/settle-up/dashboard all say which event they're about. While the
+// URL's event isn't here, naming another one above its page would mislead.
 const subheaderEvent = computed(() => {
   const name = route.name as string
   if (!eventsOn.value) {
@@ -260,6 +267,7 @@ const subheaderEvent = computed(() => {
     return currentEvent.value
   } else if (
     focusBarSuppressedRoutes.has(name) ||
+    eventDetailRoutes.has(name) ||
     name?.startsWith('settings')
   ) {
     return null

@@ -1,5 +1,5 @@
 import { test, expect, pageLoadTimeout } from '../fixtures'
-import { API_BASE, createDatedEvent, offsetDate } from '../helpers'
+import { API_BASE, createDatedEvent, followLink, offsetDate } from '../helpers'
 
 test(
   '[SYNC-S-017] a link to an expense whose event this device lacks: it waits for the event instead of showing the expense without it or saying it is not there',
@@ -44,10 +44,7 @@ test(
     await expect.poll(() => held).toBeGreaterThan(0)
 
     // The link, as a notification would open it
-    await phone.evaluate((path) => {
-      history.pushState({}, '', path)
-      dispatchEvent(new PopStateEvent('popstate'))
-    }, `/events/${eventId}/expenses`)
+    await followLink(phone, `/events/${eventId}/expenses`)
     await expect(phone.getByText('Loading…')).toBeVisible()
     await expect(phone.getByText('Event not found')).toHaveCount(0)
     await expect(phone.getByTestId('expense-row')).toHaveCount(0)

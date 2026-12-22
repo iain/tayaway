@@ -3,7 +3,9 @@ import { createPinia } from 'pinia'
 import '@fontsource-variable/inter'
 import App from './App.vue'
 import router from './router'
+import { installEventAddress } from './router/eventAddress'
 import { installWorkspaceAddress } from './router/workspaceAddress'
+import { useEventLinkStore } from './stores/eventLink'
 import { useWorkspaceStore } from './stores/workspace'
 import './style.css'
 
@@ -21,6 +23,7 @@ window.addEventListener('unhandledrejection', (event) => {
 
 app.use(createPinia())
 installWorkspaceAddress(router, useWorkspaceStore())
+installEventAddress(router, useEventLinkStore())
 app.use(router)
 app.mount('#app')
 

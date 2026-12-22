@@ -24,7 +24,7 @@ import BaseModal from '@/components/common/BaseModal.vue'
 import StaticMap from '@/components/common/StaticMap.vue'
 import LocationInput from '@/components/form/LocationInput.vue'
 import TimezoneSelect from '@/components/form/TimezoneSelect.vue'
-import { useEventsStore, useWorkspaceStore } from '@/stores'
+import { useEventsStore } from '@/stores'
 import { timezoneForCoordinates, effectiveEventZone } from '@/utils/geoTimezone'
 import type { UpdateEventRequest } from '@/types'
 import { useObjectPoolStore } from '@/stores/objectPool'
@@ -140,12 +140,11 @@ const editTimezone = ref('')
 
 // The zone the event would derive from its current location, shown as the hint
 // behind the "Automatic" option.
-const workspaceStore = useWorkspaceStore()
 const editEffectiveTimezone = computed(() =>
   effectiveEventZone(
     event.value?.latitude,
     event.value?.longitude,
-    workspaceStore.currentWorkspace?.timezone
+    event.value?.workspace?.timezone
   )
 )
 

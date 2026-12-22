@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useHydratedEvent } from '@/composables/useHydratedEvent'
+import { useWhenEventArrives } from '@/composables/useWhenEventArrives'
 import { api } from '@/api/client'
 import ExpenseRow from '@/components/expenses/ExpenseRow.vue'
 import LedgerAmount from '@/components/common/LedgerAmount.vue'
@@ -82,13 +83,16 @@ const hasAttendees = computed(() =>
     .some((a) => a.eventId === eventId.value && a.status === 'going')
 )
 
-onMounted(async () => {
-  await Promise.all([
-    api.get<PoolApiResponse>(`/expenses?event_id=${eventId.value}`),
-    api.get<PoolApiResponse>(`/events/${eventId.value}/attendances`),
-    api.get<PoolApiResponse>(`/settlements?event_id=${eventId.value}`),
-  ])
-})
+useWhenEventArrives(
+  () => event.value,
+  async () => {
+    await Promise.all([
+      api.get<PoolApiResponse>(`/expenses?event_id=${eventId.value}`),
+      api.get<PoolApiResponse>(`/events/${eventId.value}/attendances`),
+      api.get<PoolApiResponse>(`/settlements?event_id=${eventId.value}`),
+    ])
+  }
+)
 </script>
 
 <template>

@@ -11,13 +11,25 @@ vi.mock('@/stores/websocket', () => ({
     isComplete: (scope: string, type: string) =>
       scope === 'workspace:ws-1' && type === 'event' && complete.value,
     isEventComplete: (scope: string, eventId: string | undefined) =>
-      scope === 'workspace:ws-1' &&
+      scope === 'workspace:ws-2' &&
       ((eventId === 'evt-1' && eventComplete.value) ||
         (firstPart.arrived && firstPart.eventId === eventId)),
   }),
 }))
 vi.mock('@/stores/workspace', () => ({
   useWorkspaceStore: () => ({ currentWorkspaceId: 'ws-1' }),
+}))
+// The event is in another workspace than the current one
+vi.mock('@/stores/objectPool', () => ({
+  useObjectPoolStore: () => ({
+    get: (_type: string, id: string) => {
+      if (id === 'evt-1') {
+        return { id, workspaceId: 'ws-2' }
+      } else {
+        return undefined
+      }
+    },
+  }),
 }))
 
 import { useCollectionReady } from './useCollectionReady'
@@ -40,7 +52,7 @@ describe('useCollectionReady', () => {
     firstPart.arrived = false
   })
 
-  it("[SYNC-G-205] tells them apart for one event's collection", async () => {
+  it("[SYNC-G-205] tells them apart for one event's collection, in the event's workspace", async () => {
     const ready = useCollectionReady('expense', 'evt-1')
     expect(ready.value).toBe(false)
 
@@ -48,5 +60,9 @@ describe('useCollectionReady', () => {
     await nextTick()
 
     expect(ready.value).toBe(true)
+  })
+
+  it('[SYNC-G-205] has nothing ready of an event this device lacks', () => {
+    expect(useCollectionReady('expense', 'evt-9').value).toBe(false)
   })
 })
