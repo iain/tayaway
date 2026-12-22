@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
+import { STORAGE_NAMES } from '@/api/storageNames'
 
 const mockStopPersisting = vi.fn()
 const mockStartPersisting = vi.fn()
@@ -555,6 +556,105 @@ describe('auth store – logout()', () => {
 
     expect(mockStopPersisting).toHaveBeenCalledOnce()
     expect(store.user).toBeNull()
+  })
+})
+
+describe('auth store – verifyEmailChange()', () => {
+  const OWNER = STORAGE_NAMES.queueOwnerKey
+
+  function answerMe(me: () => Promise<Response>) {
+    vi.mocked(fetch).mockImplementation(async (url) => {
+      if (String(url).endsWith('/auth/me')) {
+        return me()
+      } else {
+        return Response.json({ message: 'Updated' })
+      }
+    })
+  }
+
+  async function signedInStore() {
+    const { useAuthStore } = await import('./auth')
+    const store = useAuthStore()
+    store.user = { id: 'u1', email: 'old@example.com', name: 'A' } as never
+    localStorage.setItem(OWNER, 'u1')
+    return store
+  }
+
+  beforeEach(() => {
+    vi.resetModules()
+    setActivePinia(createPinia())
+    vi.stubGlobal('fetch', vi.fn())
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    localStorage.clear()
+    mockStopPersisting.mockClear()
+    notificationMocks.showError.mockClear()
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it('[SYNC-G-108] signs out, keeping the queue, as the change ended every session', async () => {
+    answerMe(async () => Response.json({ error: 'No' }, { status: 401 }))
+    const store = await signedInStore()
+
+    expect(await store.verifyEmailChange('token')).toBe('Updated')
+
+    expect(store.user).toBeNull()
+    expect(mockStopPersisting).toHaveBeenCalledOnce()
+    expect(localStorage.getItem(OWNER)).toBe('u1')
+    expect(notificationMocks.showError).not.toHaveBeenCalled()
+  })
+
+  it('still reports the change when signing out fails to clean up', async () => {
+    answerMe(async () => Response.json({ error: 'No' }, { status: 401 }))
+    const store = await signedInStore()
+    localStorage.setItem(AUTH_USER_KEY, 'cached')
+    mockStopPersisting.mockImplementationOnce(() => {
+      throw new Error('storage is broken')
+    })
+
+    expect(await store.verifyEmailChange('token')).toBe('Updated')
+
+    expect(store.user).toBeNull()
+    expect(localStorage.getItem(AUTH_USER_KEY)).toBeNull()
+  })
+
+  it('[SYNC-G-106] finishes a sign-out whose answer was lost, queue included', async () => {
+    const store = await signedInStore()
+    vi.mocked(fetch).mockRejectedValue(new TypeError('Failed to fetch'))
+    await store.logout({ discardUnsent: true }).catch(() => {})
+    answerMe(async () => Response.json({ error: 'No' }, { status: 401 }))
+
+    await store.verifyEmailChange('token')
+
+    expect(store.user).toBeNull()
+    expect(localStorage.getItem(OWNER)).toBeNull()
+  })
+
+  it('stays signed in when the link was for another account', async () => {
+    answerMe(async () =>
+      Response.json({ user_id: 'u1', email: 'old@example.com', name: 'B' })
+    )
+    const store = await signedInStore()
+
+    await store.verifyEmailChange('token')
+
+    expect(store.user?.name).toBe('B')
+    expect(mockStopPersisting).not.toHaveBeenCalled()
+  })
+
+  it('stays signed in when the server cannot say whether the session ended', async () => {
+    answerMe(async () => {
+      throw new TypeError('Failed to fetch')
+    })
+    const store = await signedInStore()
+
+    await store.verifyEmailChange('token')
+
+    expect(store.user).not.toBeNull()
+    expect(mockStopPersisting).not.toHaveBeenCalled()
   })
 })
 

@@ -355,6 +355,56 @@ RSpec.describe Websocket::ConnectionManager do
     end
   end
 
+  describe "#close_ended_sessions" do
+    let(:websocket) { FakeWebsocket.new }
+
+    def connect(session_id)
+      manager.register(websocket, SecureRandom.uuid, session_id, protocol_version: 3)
+    end
+
+    it "closes the connection of a session that was deleted" do
+      session_id = TestFactories.session[:id]
+      connect(session_id)
+      DB[:sessions].where(id: session_id).delete
+
+      expect(manager.close_ended_sessions).to eq(1)
+      expect(websocket.close_frame).to eq([Protocol::WebSocket::Error::GOING_AWAY, "session ended"])
+      expect(manager.connection_count).to eq(0)
+    end
+
+    it "closes the connection of a session that expired" do
+      connect(TestFactories.session(expires_at: Time.now - 1)[:id])
+
+      expect(manager.close_ended_sessions).to eq(1)
+      expect(websocket.closed?).to be(true)
+    end
+
+    it "keeps the connection of a session that is still valid" do
+      connect(TestFactories.session[:id])
+
+      expect(manager.close_ended_sessions).to eq(0)
+      expect(websocket.closed?).to be(false)
+      expect(manager.connection_count).to eq(1)
+    end
+
+    # The browser may have signed in again since: `session_revoked` would end
+    # that session too, and a plain close makes the client check first
+    it "doesn't tell the client that its session was revoked" do
+      connect(SecureRandom.uuid)
+
+      manager.close_ended_sessions
+
+      expect(websocket.written).to be_empty
+    end
+
+    it "doesn't ask the database when nobody is connected" do
+      allow(Session).to receive(:unexpired_ids)
+
+      expect(manager.close_ended_sessions).to eq(0)
+      expect(Session).not_to have_received(:unexpired_ids)
+    end
+  end
+
   describe "#close_all" do
     it "closes every websocket, empties the registry, and returns the count" do
       ws1 = FakeWebsocket.new

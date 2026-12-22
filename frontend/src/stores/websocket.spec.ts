@@ -28,6 +28,7 @@ import {
   makeTaskList,
 } from '@/test/factories'
 import { checksumOf } from '@/api/checksum'
+import { STORAGE_NAMES } from '@/api/storageNames'
 import * as fc from 'fast-check'
 
 // ---- WebSocket mock --------------------------------------------------------
@@ -105,9 +106,21 @@ vi.mock('@/api/client', () => ({
   },
 }))
 
-vi.mock('./auth', () => ({
-  useAuthStore: vi.fn(() => ({ isAuthenticated: true, $reset: vi.fn() })),
+const authMocks = vi.hoisted(() => ({
+  currentUserId: null as string | null,
 }))
+
+vi.mock('./auth', () => ({
+  useAuthStore: vi.fn(() => ({
+    isAuthenticated: true,
+    currentUserId: authMocks.currentUserId,
+    $reset: vi.fn(),
+  })),
+}))
+
+const restartMocks = vi.hoisted(() => ({ restartPage: vi.fn() }))
+
+vi.mock('@/api/restartPage', () => restartMocks)
 
 // Remembers losses as the real store does, since a loss is told only once
 const losses = vi.hoisted(() => {
@@ -697,6 +710,58 @@ describe('useWebSocketStore — pulling scopes', () => {
       ),
       { numRuns: 200 }
     )
+  })
+
+  describe('when the session is of another user than the page shows', () => {
+    beforeEach(async () => {
+      vi.useFakeTimers()
+      authMocks.currentUserId = 'u2'
+      await store.connect()
+    })
+
+    afterEach(() => {
+      authMocks.currentUserId = null
+      restartMocks.restartPage.mockClear()
+      localStorage.clear()
+    })
+
+    it('[SYNC-G-106] starts the page again once another tab finished signing in', () => {
+      localStorage.setItem(STORAGE_NAMES.queueOwnerKey, 'u1')
+
+      authenticate()
+
+      expect(restartMocks.restartPage).toHaveBeenCalledOnce()
+      expect(sent('pull')).toEqual([])
+      expect(store.state).toBe('disconnected')
+    })
+
+    // Reloading now would break off a sign-in on this page, whose link works
+    // only once, or start with the previous user's data
+    it('[SYNC-G-106] connects again later while the sign-in is still going on', async () => {
+      localStorage.setItem(STORAGE_NAMES.queueOwnerKey, 'u2')
+      const refused = lastSocket
+
+      authenticate()
+
+      expect(restartMocks.restartPage).not.toHaveBeenCalled()
+      expect(sent('pull')).toEqual([])
+      expect(store.state).toBe('disconnected')
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(lastSocket).not.toBe(refused)
+    })
+  })
+
+  it('stays on the page when the session is of the user it shows', async () => {
+    authMocks.currentUserId = 'u1'
+    onTestFinished(() => {
+      authMocks.currentUserId = null
+    })
+    await store.connect()
+
+    authenticate()
+
+    expect(store.state).toBe('authenticated')
+    expect(restartMocks.restartPage).not.toHaveBeenCalled()
   })
 
   it('pulls its own scope and the current workspace once authenticated', async () => {

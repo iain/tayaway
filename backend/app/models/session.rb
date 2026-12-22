@@ -57,6 +57,12 @@ class Session < Data.define(:id, :user_id, :token, :expires_at, :last_active_at,
       session
     end
 
+    # Which of these sessions still exist and haven't expired. Inactivity
+    # doesn't count: an open app that only listens sends no requests.
+    def unexpired_ids(ids)
+      DB[:sessions].where(id: ids).where(Sequel[:expires_at] > Time.now).select_map(:id)
+    end
+
     def for_user(user_id)
       dataset
         .where(user_id: user_id.to_s)

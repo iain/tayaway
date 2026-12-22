@@ -52,6 +52,16 @@ describe('LoginPage', () => {
     )
   })
 
+  // It may also have expired, or have been signed out in another tab
+  it('says the session ended, without claiming that another device did it', () => {
+    routeQuery = { reason: 'session_revoked' }
+
+    const text = mount(LoginPage).text()
+
+    expect(text).toContain('Your session has ended. Log in again to continue.')
+    expect(text).not.toContain('another device')
+  })
+
   it('says nothing about changes when none are queued', async () => {
     routeQuery = { reason: 'session_revoked' }
 

@@ -9,6 +9,8 @@ import { useWorkspaceStore } from './workspace'
 import { useNotificationsStore } from './notifications'
 import { Scope } from '@/api/scope'
 import { emitSyncApplied } from '@/api/syncEvents'
+import { restartPage } from '@/api/restartPage'
+import { STORAGE_NAMES } from '@/api/storageNames'
 import { checksumOf } from '@/api/checksum'
 import { reportSyncEvent, flushSyncReports } from '@/api/syncReporter'
 import type { PoolMember, PoolObject } from '@/types/pool'
@@ -118,6 +120,8 @@ export const useWebSocketStore = defineStore('websocket', () => {
   // last message applied. Only the server reads it (SYNC-G-318).
   const cursors = new Map<string, string>()
   let userId: string | null = null
+  // Whose page this was when it connected
+  let connectingAs: string | null = null
   const currentUserId = ref<string | null>(null)
   // When a sync message last arrived, for the lost-poke check below
   let lastSyncMessageAt = 0
@@ -428,6 +432,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
 
     // A socket that reported an error without closing is still around
     cleanup()
+    connectingAs = authStore.currentUserId
     state.value = 'connecting'
     recordConnection('connecting', 'connect')
     connectionFailed.value = false
@@ -547,7 +552,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
   function dispatch(message: ServerMessage): void {
     switch (message.type) {
       case 'authenticated':
-        handleAuthenticated(message as unknown as AuthenticatedMessage)
+        authenticateAs(message as unknown as AuthenticatedMessage)
         break
       case 'sync':
         handlePull(message as unknown as PullMessage)
@@ -616,6 +621,24 @@ export const useWebSocketStore = defineStore('websocket', () => {
     console.warn('[WebSocket] Session revoked by another device')
     const { handleSessionExpired } = await import('@/api/sessionExpired')
     await handleSessionExpired()
+  }
+
+  // Tabs share one session, so it is another user's once they signed in from
+  // another tab. Their data may not mix with what this page holds. Until that
+  // sign-in has prepared the storage the tabs share, only try again later: it
+  // may be going on in this very page.
+  function authenticateAs(message: AuthenticatedMessage): void {
+    if (connectingAs === null || connectingAs === message.userId) {
+      handleAuthenticated(message)
+    } else if (
+      localStorage.getItem(STORAGE_NAMES.queueOwnerKey) === message.userId
+    ) {
+      disconnect()
+      void restartPage()
+    } else {
+      cleanup()
+      scheduleReconnect()
+    }
   }
 
   function handleAuthenticated(message: AuthenticatedMessage): void {
