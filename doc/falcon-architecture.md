@@ -81,15 +81,21 @@ fan-out.
 
 The listener fiber parks on a single pooled connection via Sequel's
 `DB.listen(channel, loop: true)`, which handles `LISTEN`/`UNLISTEN`
-and properly escapes the channel identifier. Concurrency is bounded
-via `Async::Semaphore`: each poke is handed to `SyncPoker`, which pulls
-for each following connection on its own child fiber, so the listener
-returns to `wait_for_notify` immediately and a slow TCP receiver can
-only stall its own fiber. The caps stay well below the Sequel pool's
-free slots so these fibers don't crowd request connections.
+and properly escapes the channel identifier. Each poke is handed to
+`SyncPoker`, which pulls for the scope's connections on a fiber of its
+own, so the listener returns to `wait_for_notify` immediately. It pulls
+for them one after another, so a slow TCP receiver delays the others
+following that scope.
 
 The Keepalive fiber is the same shape: a `loop { task.sleep; tick }` that
 prunes idle WebSockets.
+
+A client that stops reading blocks every write to it, so sync messages and
+pings have a deadline (`Websocket::WRITE_TIMEOUT`, and the shorter
+`CLOSE_TIMEOUT` when closing). When it passes, the socket is shut down,
+which fails every fiber waiting on it. Answers written directly, such as
+pongs, have none of their own: the next ping waits behind them and drops
+the client.
 
 ## Jobs
 
