@@ -62,7 +62,10 @@ async function handleVerify() {
         <p data-testid="error-message" class="mb-6 text-sm text-red-400">
           {{ error }}
         </p>
-        <AppButton to="/login">Back to login</AppButton>
+        <AppButton v-if="authStore.isAuthenticated" to="/settings/login">
+          Go to login settings
+        </AppButton>
+        <AppButton v-else to="/login">Back to login</AppButton>
       </div>
     </div>
   </main>

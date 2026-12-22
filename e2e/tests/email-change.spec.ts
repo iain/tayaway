@@ -65,7 +65,7 @@ test.describe('Email Change Feature', () => {
         `${API_BASE}/api/users/email-change/verify`,
         { data: { token: 'invalid-jwt' } }
       )
-      expect(invalid.status()).toBe(401)
+      expect(invalid.status()).toBe(400)
       expect((await invalid.json()).error).toContain('Invalid or expired')
 
       // Missing token
@@ -152,6 +152,32 @@ test.describe('Email Change Feature', () => {
       await page.getByTestId('confirm-email-change').click()
 
       await expect(page.getByTestId('error-message')).toBeVisible()
+    })
+
+    test('an invalid link tells a signed-in user so, without ending the session', async ({
+      page,
+      request,
+    }) => {
+      const email = `e2e-ec-stale-${crypto.randomUUID()}@example.com`
+      const { token } = await getTestSession(request, email, TEST_NAME)
+      await setupAuthenticatedPage(page, token)
+
+      await page.goto('/verify-email?token=bad-token')
+      const [response] = await Promise.all([
+        page.waitForResponse((resp) =>
+          resp.url().includes('/api/users/email-change/verify')
+        ),
+        page.getByTestId('confirm-email-change').click(),
+      ])
+
+      // A 401 would end the session and lead away from the page
+      expect(response.status()).toBe(400)
+      await expect(page.getByTestId('error-message')).toBeVisible()
+
+      await page.getByRole('link', { name: 'Go to login settings' }).click()
+      await expect(page.getByTestId('edit-email-button')).toBeVisible({
+        timeout: PAGE_LOAD_TIMEOUT,
+      })
     })
   })
 })

@@ -48,6 +48,9 @@ class ServiceError
       new(code: :not_found, message: message)
     end
 
+    # The client takes a 401 as the end of its session, except on AUTH_PATHS in
+    # frontend/src/api/client.ts. An endpoint that a signed-in user can send a
+    # bad link or token to answers with a validation error instead.
     def unauthorized(message)
       new(code: :unauthorized, message: message)
     end

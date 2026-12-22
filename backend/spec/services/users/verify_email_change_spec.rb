@@ -10,7 +10,7 @@ RSpec.describe Users::VerifyEmailChange do
 
     invalid_result = described_class.call(token: "not-a-jwt")
     expect(invalid_result.failure?).to be true
-    expect(invalid_result.failure.http_status).to eq(401)
+    expect(invalid_result.failure.http_status).to eq(400)
 
     expired_jwt = JWT.encode({ token: "t", email: "e@e.com", exp: (Time.now - 60).to_i }, APP_CONFIG.app_secret, "HS256")
     expired_result = described_class.call(token: expired_jwt)
@@ -28,7 +28,7 @@ RSpec.describe Users::VerifyEmailChange do
     # Already-used token
     used = TestFactories.email_change_token(user: user, new_email: "used@example.com", used_at: Time.now)
     used_jwt = Auth::Token.encode_email_change(token: used.token, email: "used@example.com")
-    expect(described_class.call(token: used_jwt).failure?).to be true
+    expect(described_class.call(token: used_jwt).failure.http_status).to eq(400)
 
     # Expired token
     expired = TestFactories.email_change_token(user: user, new_email: "expired@example.com", expires_at: Time.now - 60)
