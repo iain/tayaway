@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { STORAGE_NAMES } from '@/api/storageNames'
+import { BEING_CLEARED, STORAGE_NAMES } from '@/api/storageNames'
 
 const mockStopPersisting = vi.fn()
 const mockStartPersisting = vi.fn()
@@ -1295,5 +1295,37 @@ describe('auth store – initialize() finding a sign-in made elsewhere', () => {
 
     expect(store.user).toMatchObject({ id: 'user-2' })
     expect(mockStopPersisting).not.toHaveBeenCalled()
+  })
+
+  // Signing out leaves the storage nobody's, or being cleared while another
+  // tab is still at it. An expired session keeps it for its user.
+  it.each([
+    ['user-1', true],
+    [null, false],
+    [BEING_CLEARED, false],
+  ])(
+    '[SYNC-G-108] knows whether the session expired when the storage is of %s',
+    async (owner, expired) => {
+      if (owner !== null) {
+        localStorage.setItem(LAST_USER_ID_KEY, owner)
+      }
+      meAnswers(signedOut())
+
+      const store = await startedStore()
+
+      expect(store.sessionExpired).toBe(expired)
+    }
+  )
+
+  it("doesn't call the session expired when the previous account can't be left", async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    localStorage.setItem(LAST_USER_ID_KEY, 'user-1')
+    queueMocks.storedCount.mockRejectedValueOnce(new Error('no IndexedDB'))
+    meAnswers(me('user-2'))
+
+    const store = await startedStore()
+
+    expect(store.user).toBeNull()
+    expect(store.sessionExpired).toBe(false)
   })
 })

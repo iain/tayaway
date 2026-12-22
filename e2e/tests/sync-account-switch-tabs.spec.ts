@@ -77,7 +77,7 @@ test.describe('an account change in one tab', () => {
     await first.getByTestId('log-out-button').click()
     await expect(first).toHaveURL(/\/login/)
 
-    await expect(second).toHaveURL(/\/login/, { timeout: NOTICE_TIMEOUT })
+    await expect(second).toHaveURL(/\/login$/, { timeout: NOTICE_TIMEOUT })
   })
 
   test(

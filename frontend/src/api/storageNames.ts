@@ -19,3 +19,8 @@ export const STORAGE_NAMES = {
   storageMarkerKey: `${APP}_storage_marker`,
   lastViewedKey: `${APP}_last_viewed`,
 } as const
+
+// The owner while the storage is being cleared. The other tabs stop writing to
+// it at once, and if the clearing is interrupted, the next sign-in finds the
+// storage isn't its user's and clears it again.
+export const BEING_CLEARED = 'being-cleared'

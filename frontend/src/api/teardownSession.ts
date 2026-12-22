@@ -1,5 +1,5 @@
 import { countSessionEnd } from '@/api/signIns'
-import { STORAGE_NAMES } from '@/api/storageNames'
+import { BEING_CLEARED, STORAGE_NAMES } from '@/api/storageNames'
 
 // Who the persisted client state belongs to; see auth.ts.
 const LAST_USER_ID_KEY = STORAGE_NAMES.queueOwnerKey
@@ -12,11 +12,6 @@ export interface TeardownOptions {
   // this page itself holds has to go
   keepStorage?: boolean
 }
-
-// Whose the storage is while it's being cleared. The other tabs stop writing
-// to it at once, and when this is interrupted, the next sign-in finds it isn't
-// its user's and clears it again.
-const BEING_CLEARED = 'being-cleared'
 
 /**
  * Shared session teardown used by both the logout flow and the session-

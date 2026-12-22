@@ -51,7 +51,7 @@ A delete answered 404 or 410 counts as a success: the object is gone.
 
 **Several tabs** share one queue. The tab holding a Web Lock does the sending; a BroadcastChannel tells the others the outcomes (`api/tabCoordinator.ts`).
 
-**Changing accounts** concerns every tab, as they share the session and the storage. localStorage holds whose the storage is, and only signing in sets that. When it changes or is cleared, a tab still showing the previous user loads again (`api/accountWatch.ts`), and until then writes nothing to the cache and takes no changes. An expired session leaves it as it is, since the queue is kept, and tells the other tabs separately; the login page knows by it that the session expired. Clearing the previous account's data happens under a Web Lock, so two tabs can't both do it (`api/accountSwitch.ts`).
+**Changing accounts** concerns every tab, as they share the session and the storage. localStorage holds whose the storage is, and only signing in sets that. When it changes or is cleared, a tab still showing the previous user loads again (`api/accountWatch.ts`), and until then writes nothing to the cache and takes no changes. An expired session leaves it as it is, since the queue is kept, and tells the other tabs separately; a start that finds the session refused while the storage is still someone's says on the login page that the session ended. Clearing the previous account's data happens under a Web Lock, so two tabs can't both do it (`api/accountSwitch.ts`).
 
 **Signing out** sends what is left first, and asks before discarding anything unsent. An expired session keeps the queue for the same user.
 

@@ -1,7 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import type { RouteLocationNormalized, RouteLocationRaw } from 'vue-router'
 import { useAuthStore } from '@/stores'
-import { STORAGE_NAMES } from '@/api/storageNames'
 import {
   hasPendingUpdate,
   applyPendingUpdate,
@@ -261,13 +260,11 @@ export function pendingUpdateGuard(
 
 router.beforeEach(pendingUpdateGuard)
 
-function loginPage(): RouteLocationRaw {
-  // Signing out leaves the storage nobody's, but an expired session keeps the
-  // unsent changes in it for the next sign-in
-  if (localStorage.getItem(STORAGE_NAMES.queueOwnerKey) === null) {
-    return { name: 'login' }
-  } else {
+function loginPage(sessionExpired: boolean): RouteLocationRaw {
+  if (sessionExpired) {
     return { name: 'login', query: { reason: 'session_revoked' } }
+  } else {
+    return { name: 'login' }
   }
 }
 
@@ -285,7 +282,7 @@ export async function authGuard(
     // forward again while the page loads
     return new Promise(() => {})
   } else if (to.meta.requiresAuth && !authStore.isAuthenticated) {
-    return loginPage()
+    return loginPage(authStore.sessionExpired)
   } else if (to.meta.requiresGuest && authStore.isAuthenticated) {
     return { name: 'home' }
   }

@@ -36,7 +36,7 @@ import type {
   PasskeyDeleteResponse,
 } from '@/types'
 import type { PoolApiResponse } from '@/types/pool'
-import { STORAGE_NAMES } from '@/api/storageNames'
+import { BEING_CLEARED, STORAGE_NAMES } from '@/api/storageNames'
 
 /** Mask an IBAN for display: "NL02 •••• •••• 5678" */
 function maskIban(iban: string): string {
@@ -67,6 +67,13 @@ const LAST_USER_ID_KEY = STORAGE_NAMES.queueOwnerKey
 
 function storageOwner(): string | null {
   return localStorage.getItem(LAST_USER_ID_KEY)
+}
+
+// Signing out leaves the storage nobody's, or being cleared while another tab
+// is still at it. An expired session keeps the unsent changes in it.
+function storageIsKept(): boolean {
+  const owner = storageOwner()
+  return owner !== null && owner !== BEING_CLEARED
 }
 
 // Only for whoever signs in: writing it for a user another tab signed out or
@@ -178,6 +185,8 @@ export const useAuthStore = defineStore('auth', () => {
   // Someone signed in outside this page after it started signed out. Only
   // loading the page again signs it in too, so the router does that.
   const signedInElsewhere = ref(false)
+  // The server refused the session of a user who didn't sign out
+  const sessionExpired = ref(false)
 
   const isAuthenticated = computed(() => user.value !== null)
 
@@ -295,6 +304,7 @@ export const useAuthStore = defineStore('auth', () => {
       } else {
         const answer = await askUntilAnswered()
         signedInElsewhere.value = answer.kind === 'user'
+        sessionExpired.value = answer.kind === 'signed-out' && storageIsKept()
       }
     } finally {
       initialized.value = true
@@ -369,6 +379,7 @@ export const useAuthStore = defineStore('auth', () => {
       } else if (answer.kind === 'signed-out') {
         // Session truly invalid — clear cache and require re-login
         forgetUser()
+        sessionExpired.value = storageIsKept()
       } else {
         user.value = null
       }
@@ -756,6 +767,7 @@ export const useAuthStore = defineStore('auth', () => {
     loading,
     initialized,
     signedInElsewhere,
+    sessionExpired,
     isAuthenticated,
     currentUserId,
     initialize,
