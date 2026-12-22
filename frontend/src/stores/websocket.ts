@@ -122,6 +122,10 @@ export const useWebSocketStore = defineStore('websocket', () => {
   let userId: string | null = null
   // Whose page this was when it connected
   let connectingAs: string | null = null
+  // How long another tab's sign-in gets before this page looks into it
+  const SIGN_IN_LIMIT_MS = 30_000
+  // Since when the server has said the session is another user's
+  let anothersSince: number | null = null
   const currentUserId = ref<string | null>(null)
   // When a sync message last arrived, for the lost-poke check below
   let lastSyncMessageAt = 0
@@ -626,7 +630,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
   // Tabs share one session, so it is another user's once they signed in from
   // another tab. Their data may not mix with what this page holds. Until that
   // sign-in has prepared the storage the tabs share, only try again later: it
-  // may be going on in this very page.
+  // may be going on in this very page. One that takes too long won't finish.
   function authenticateAs(message: AuthenticatedMessage): void {
     if (connectingAs === null || connectingAs === message.userId) {
       handleAuthenticated(message)
@@ -638,10 +642,20 @@ export const useWebSocketStore = defineStore('websocket', () => {
     } else {
       cleanup()
       scheduleReconnect()
+      anothersSince ??= Date.now()
+      if (Date.now() - anothersSince >= SIGN_IN_LIMIT_MS) {
+        void checkSession()
+      }
     }
   }
 
+  async function checkSession(): Promise<void> {
+    const { useAuthStore } = await import('./auth')
+    useAuthStore().checkSession()
+  }
+
   function handleAuthenticated(message: AuthenticatedMessage): void {
+    anothersSince = null
     clearTimeout(authenticationTimeout)
     state.value = 'authenticated'
     recordConnection('connected', 'authenticated')

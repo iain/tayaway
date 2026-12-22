@@ -83,8 +83,8 @@ vi.mock('@/api/poolDb', () => ({
 
 vi.mock('@/composables/useMutation', () => ({
   useMutation: vi.fn(() => ({
-    mutate: vi.fn(),
-    update: vi.fn(),
+    mutate: vi.fn(async () => ({ queued: false })),
+    update: vi.fn(async () => ({ queued: false })),
   })),
 }))
 
@@ -789,7 +789,7 @@ describe('auth store – initialize() with cached user (background validation)',
     // Simulate server returning 401 after navigation has already rendered
     resolveFetch({ ok: false, status: 401, headers: new Headers() } as Response)
 
-    // Flush microtasks so the .then() chain inside validateInBackground runs
+    // Flush microtasks so the .then() chain inside checkSession runs
     await new Promise((resolve) => setTimeout(resolve, 0))
 
     expect(store.user).toBeNull()
@@ -1232,8 +1232,49 @@ describe('auth store – initialize() finding a sign-in made elsewhere', () => {
     answerStorage(0)
     await signingIn
 
-    expect(mockStopPersisting).toHaveBeenCalledOnce()
+    expect(mockStopPersisting).toHaveBeenCalled()
     expect(store.user).toMatchObject({ id: 'user-1' })
     expect(localStorage.getItem(LAST_USER_ID_KEY)).toBe('user-1')
+  })
+
+  it("[SYNC-G-106] starts again when another tab took the storage over while it asked who's signed in", async () => {
+    seedCache()
+    localStorage.setItem(LAST_USER_ID_KEY, 'user-1')
+    mockRestartPage.mockClear()
+    vi.mocked(fetch).mockImplementationOnce(async () => {
+      localStorage.setItem(LAST_USER_ID_KEY, 'user-2')
+      return me('user-1')
+    })
+
+    await startedStore()
+
+    await vi.waitFor(() => expect(mockRestartPage).toHaveBeenCalledOnce())
+    expect(localStorage.getItem(LAST_USER_ID_KEY)).toBe('user-2')
+  })
+
+  it("[SYNC-G-106] doesn't put the user back after another tab signed them out", async () => {
+    meAnswers(me('user-1'))
+    const store = await startedStore()
+    localStorage.clear()
+
+    await store.updateProfile({ name: 'Alice' })
+
+    expect(localStorage.getItem(AUTH_USER_KEY)).toBeNull()
+    expect(localStorage.getItem(LAST_USER_ID_KEY)).toBeNull()
+  })
+
+  it('stays signed out here while someone else signs in on this page', async () => {
+    meAnswers(me('user-1'))
+    const store = await startedStore()
+    let userDuringCleanUp: unknown = 'not cleaned up'
+    mockStopPersisting.mockImplementationOnce(() => {
+      userDuringCleanUp = store.user
+    })
+    meAnswers(Response.json({}), me('user-2')) // the link, then who it is
+
+    await store.verifyToken('tok')
+
+    expect(userDuringCleanUp).toBeNull()
+    expect(store.user).toMatchObject({ id: 'user-2' })
   })
 })

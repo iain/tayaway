@@ -1,3 +1,4 @@
+import { STORAGE_NAMES } from '@/api/storageNames'
 import { teardownSession } from '@/api/teardownSession'
 import { useCommandQueueStore } from '@/stores/commandQueue'
 
@@ -13,12 +14,32 @@ export async function leavePreviousAccount(
   userId: string
 ): Promise<void> {
   if (previousUserId !== null && previousUserId !== userId) {
-    const queue = useCommandQueueStore()
-    const unsent = await queue.storedCount()
-    const unseen = await queue.storedRejectionCount()
-    await teardownSession()
-    await reportDiscardedChanges(unsent, unseen)
+    await oneTabAtATime(async () => {
+      // Clearing it again would take what another tab, first to get here,
+      // has stored for the new user since
+      if (localStorage.getItem(STORAGE_NAMES.queueOwnerKey) !== userId) {
+        await clearPreviousAccount()
+        localStorage.setItem(STORAGE_NAMES.queueOwnerKey, userId)
+      }
+    })
   }
+}
+
+async function oneTabAtATime(work: () => Promise<void>): Promise<void> {
+  // Every browser the build targets has Web Locks; see tabCoordinator.ts
+  if (navigator.locks) {
+    await navigator.locks.request(STORAGE_NAMES.accountLockName, work)
+  } else {
+    await work()
+  }
+}
+
+async function clearPreviousAccount(): Promise<void> {
+  const queue = useCommandQueueStore()
+  const unsent = await queue.storedCount()
+  const unseen = await queue.storedRejectionCount()
+  await teardownSession()
+  await reportDiscardedChanges(unsent, unseen)
 }
 
 // The previous account's owner isn't here to confirm, so the next best is

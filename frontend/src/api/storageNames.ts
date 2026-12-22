@@ -9,6 +9,7 @@ export const STORAGE_NAMES = {
   poolDb: `${APP}-pool-cache`,
   lockName: `${APP}-command-queue`,
   channelName: `${APP}-command-queue`,
+  accountLockName: `${APP}-account`,
   // Who the persisted queue and cache belong to; auth keeps it for the
   // signed-in user and across an expired session
   queueOwnerKey: `${APP}_last_user_id`,

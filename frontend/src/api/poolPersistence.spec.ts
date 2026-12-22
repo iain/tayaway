@@ -17,6 +17,7 @@ import {
   useObjectPoolStore,
   type PoolChange,
 } from '@/stores/objectPool'
+import { STORAGE_NAMES } from '@/api/storageNames'
 import { useWebSocketStore } from '@/stores/websocket'
 import type { PoolObject } from '@/types/pool'
 
@@ -1183,5 +1184,99 @@ describe('poolPersistence — pending overlays', () => {
     expect(structuredClone(saved).get('taskItem:item-1')![0]!.changes).toEqual({
       content: 'Milk',
     })
+  })
+})
+
+describe("poolPersistence — once the storage is another user's", () => {
+  const OWNER = STORAGE_NAMES.queueOwnerKey
+  let change: (change: PoolChange) => void
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    installIdlePolyfill()
+    vi.clearAllMocks()
+    vi.mocked(poolDb.writeObjects).mockReset().mockResolvedValue(undefined)
+    vi.mocked(poolDb.savePendingUpdates).mockReset().mockResolvedValue()
+    vi.mocked(poolDb.replaceScope).mockReset().mockResolvedValue(undefined)
+    vi.mocked(useObjectPoolStore).mockReturnValue({
+      pendingUpdates: new Map(),
+    } as unknown as ReturnType<typeof useObjectPoolStore>)
+    vi.mocked(useWebSocketStore).mockReturnValue({
+      getSyncedAt: () => '2026-01-01T00:00:00Z',
+      getFullSyncedAt: () => null,
+      serverScopeOf: () => 'workspace:ws-1',
+      getCursor: () => 'c1',
+    } as unknown as ReturnType<typeof useWebSocketStore>)
+    vi.mocked(onPoolChange).mockImplementation((handler) => {
+      change = handler
+    })
+    localStorage.setItem(OWNER, 'alice')
+    poolPersistence.startPersisting()
+  })
+
+  afterEach(() => {
+    poolPersistence.stopPersisting()
+    localStorage.removeItem(OWNER)
+    vi.useRealTimers()
+  })
+
+  function setItem(): void {
+    change({
+      type: 'set',
+      scope: Scope.workspace('ws-1'),
+      object: { id: 'item-1', objectType: 'taskItem' } as PoolObject,
+    })
+  }
+
+  async function flush(): Promise<void> {
+    await vi.advanceTimersByTimeAsync(500)
+    flushIdleCallbacks()
+    await vi.advanceTimersByTimeAsync(0)
+  }
+
+  it('writes while the user is the same', async () => {
+    setItem()
+    await flush()
+
+    expect(objectWrites()).toHaveLength(1)
+    expect(poolDb.savePendingUpdates).toHaveBeenCalledOnce()
+    expect(poolDb.saveCursor).toHaveBeenCalledOnce()
+  })
+
+  it('[SYNC-G-106] writes nothing more after another tab signs someone else in', async () => {
+    setItem()
+    localStorage.setItem(OWNER, 'bob')
+    await flush()
+    change({
+      type: 'replaceScope',
+      scope: Scope.workspace('ws-1'),
+      objects: [],
+    })
+
+    expect(objectWrites()).toEqual([])
+    expect(poolDb.savePendingUpdates).not.toHaveBeenCalled()
+    expect(poolDb.replaceScope).not.toHaveBeenCalled()
+  })
+
+  it('[SYNC-G-106] writes nothing more after another tab signs out', async () => {
+    setItem()
+    localStorage.removeItem(OWNER)
+    await flush()
+
+    expect(objectWrites()).toEqual([])
+    expect(poolDb.savePendingUpdates).not.toHaveBeenCalled()
+  })
+
+  // A cursor without its objects would skip them at the next start
+  it('stores no cursor when the storage changes hands during the write', async () => {
+    vi.mocked(poolDb.writeObjects).mockImplementationOnce(async () => {
+      localStorage.setItem(OWNER, 'bob')
+    })
+    setItem()
+    await flush()
+
+    expect(poolDb.writeObjects).toHaveBeenCalled()
+    expect(poolDb.saveCursor).not.toHaveBeenCalled()
+    expect(poolDb.saveSyncedAt).not.toHaveBeenCalled()
   })
 })

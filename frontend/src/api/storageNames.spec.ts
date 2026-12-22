@@ -11,6 +11,7 @@ describe('storage names', () => {
       poolDb: 'tayaway-pool-cache',
       lockName: 'tayaway-command-queue',
       channelName: 'tayaway-command-queue',
+      accountLockName: 'tayaway-account',
       queueOwnerKey: 'tayaway_last_user_id',
       syncReportsKey: 'tayaway_sync_reports',
       storageMarkerKey: 'tayaway_storage_marker',

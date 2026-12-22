@@ -8,6 +8,7 @@ import { useWorkspaceStore } from '@/stores/workspace'
 import * as poolDb from '@/api/poolDb'
 import { CACHE_VERSION } from '@/api/poolDb'
 import { Scope } from '@/api/scope'
+import { STORAGE_NAMES } from '@/api/storageNames'
 import type { PoolChange } from '@/stores/objectPool'
 import type { PoolObject, ObjectType, PendingUpdate } from '@/types/pool'
 import { OBJECT_TYPES, PRIORITY_TYPES } from '@/types/pool'
@@ -25,10 +26,23 @@ let flushTimer: ReturnType<typeof setTimeout> | undefined
 let pendingFlushTimer: ReturnType<typeof setTimeout> | undefined
 let pendingWrites: poolDb.ObjectWrite[] = []
 let stopListening: (() => void) | null = null
+let ownerAtStart: string | null = null
+
+function storageOwner(): string | null {
+  return localStorage.getItem(STORAGE_NAMES.queueOwnerKey)
+}
+
+// Tabs share the storage. Once another tab signed out or signed someone else
+// in, it isn't this page's any more (SYNC-G-106); accountWatch.ts starts the
+// page again.
+function storageIsOurs(): boolean {
+  return storageOwner() === ownerAtStart
+}
 
 async function flushWrites(): Promise<void> {
   const writes = pendingWrites
   pendingWrites = []
+  if (!storageIsOurs()) return
 
   try {
     // As of these objects: a message applied while they are written moves
@@ -41,6 +55,7 @@ async function flushWrites(): Promise<void> {
     }))
 
     await poolDb.writeObjects(writes)
+    if (!storageIsOurs()) return
 
     // Persist the sync cursor only after the objects it describes are
     // written: cold starts trust it for partial syncs, and a cursor that
@@ -69,6 +84,7 @@ function schedulePendingFlush(): void {
   if (pendingFlushTimer) return
   pendingFlushTimer = setTimeout(() => {
     pendingFlushTimer = undefined
+    if (!storageIsOurs()) return
     // Stryker disable next-line BlockStatement: logging only
     poolDb.savePendingUpdates(plainPendingUpdates()).catch((e) => {
       // Stryker disable next-line StringLiteral: logging only
@@ -234,6 +250,8 @@ async function loadFromCache(): Promise<void> {
 }
 
 function persistReplaceScope(scope: Scope, objects: PoolObject[]): void {
+  if (!storageIsOurs()) return
+
   // Drop any pending debounced writes for this scope — the replace is
   // authoritative and would race with stale buffered saves/removes. The
   // dropped saves are reconciled against the pool after the replace lands
@@ -300,6 +318,7 @@ function persistForgetScope(scope: Scope): void {
 
 function startPersisting(): void {
   if (stopListening) return
+  ownerAtStart = storageOwner()
 
   const onChange = (change: PoolChange) => {
     if (change.type === 'replaceScope') {
