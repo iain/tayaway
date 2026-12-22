@@ -141,12 +141,18 @@ export function useHydratedEvent(eventId: ComputedRef<string> | string): {
 type Pool = ReturnType<typeof useObjectPoolStore>
 
 /**
- * Build a member lookup by userId for O(1) access during hydration.
+ * Build a member lookup by userId for O(1) access during hydration. Someone
+ * has a member row in each of their workspaces, with a role of its own.
  */
-function buildMemberIndex(pool: Pool): Map<string, PoolMember> {
+export function buildMemberIndex(
+  workspaceId: string | undefined,
+  pool: Pool
+): Map<string, PoolMember> {
   const index = new Map<string, PoolMember>()
   for (const m of pool.getAll('member')) {
-    index.set(m.userId, m)
+    if (m.workspaceId === workspaceId) {
+      index.set(m.userId, m)
+    }
   }
   return index
 }
@@ -156,7 +162,7 @@ function buildMemberIndex(pool: Pool): Map<string, PoolMember> {
  * Builds indexes upfront to avoid repeated full-pool scans.
  */
 function hydrateEvent(poolEvent: PoolEvent, pool: Pool): HydratedEvent {
-  const memberIndex = buildMemberIndex(pool)
+  const memberIndex = buildMemberIndex(poolEvent.workspaceId, pool)
   const member = memberIndex.get(poolEvent.userId)
 
   const datePollObj = pool
@@ -335,6 +341,11 @@ export function useHydratedAttendances(
   eventId: ComputedRef<string> | string
 ): ComputedRef<HydratedAttendance[]> {
   const pool = useObjectPoolStore()
+  const id = computed(() =>
+    typeof eventId === 'string' ? eventId : eventId.value
+  )
+  // On its own, so another change to an event doesn't hydrate them again
+  const workspaceId = computed(() => pool.get('event', id.value)?.workspaceId)
 
   return computed(() => {
     const tv = pool.typeVersions
@@ -342,8 +353,11 @@ export function useHydratedAttendances(
     void tv.get('guest')
     void tv.get('member')
 
-    const id = typeof eventId === 'string' ? eventId : eventId.value
-    return hydrateAttendances(id, pool, buildMemberIndex(pool))
+    return hydrateAttendances(
+      id.value,
+      pool,
+      buildMemberIndex(workspaceId.value, pool)
+    )
   })
 }
 

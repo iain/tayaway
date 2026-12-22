@@ -57,14 +57,30 @@ whole.
    start-up and connection load with a user in ten workspaces before going
    on: if it's too much, hiding a workspace (step 5) also stops syncing it.
    From here pages can read their workspace from the address alone.
+
+   In two PRs:
+
+   1. **Read lists from the current workspace.** Lists that took everything
+      loaded filter by workspace first, or they'd show every workspace's
+      events once those are there. `otherWorkspaceLoaded.spec.ts` checks that
+      every page shows the same with a second workspace loaded.
+   2. **Follow and cache them all.** The current workspace loads first, so
+      having more of them doesn't slow down opening the app. Switching no
+      longer clears or unfollows anything, and "synced" is kept per workspace
+      instead of once for the app. Ends with the measurement above.
+
 4. **Tasks across workspaces.** Lists grouped under a workspace heading when
    more than one workspace has lists; Planned rows name the workspace next to
    the list; "Assigned to me" covers everything. A new list goes into the
    workspace used last, with a choice only when there is one. This is the
-   personal overview.
+   personal overview. A new task has to be filed under its list's workspace,
+   on the device and in the queue: without a workspace of its own it now goes
+   under the current one.
 5. **Hide workspaces.** A personal setting, like reminders. Tasks says when
    something is hidden, since a workspace that silently drops out of view is
    the way this design lets people down.
+   If hiding also stops syncing, data still on its way for a workspace the
+   app no longer follows has to be ignored.
 6. **Home and Events across workspaces,** with the same labels and filter.
 7. **Retire the switcher.** What's left of the current workspace is the
    default for new things; workspace pages are reached from labels and the

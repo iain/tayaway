@@ -3,6 +3,7 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import { ref, type Ref } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { useObjectPoolStore } from '@/stores/objectPool'
+import { useWorkspaceStore } from '@/stores/workspace'
 import { useAuthStore } from '@/stores/auth'
 import {
   makeAttendance,
@@ -91,6 +92,7 @@ function choreChain(opts: {
 describe('useUpcomingChores', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
+    useWorkspaceStore().currentWorkspaceId = 'ws-1'
     signIn()
   })
 

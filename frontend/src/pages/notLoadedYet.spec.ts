@@ -1,7 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import type { Component } from 'vue'
 import type { RouteRecordNormalized } from 'vue-router'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useWebSocketStore } from '@/stores/websocket'
@@ -25,7 +24,7 @@ import {
   seedPool,
 } from '@/test/factories'
 import EmptyState from '@/components/common/EmptyState.vue'
-import router from '@/router'
+import { daysFromNow, mountPage, signedInPages } from '@/test/pages'
 
 const params = { id: 'evt-1' }
 vi.mock('vue-router', async (importOriginal) => ({
@@ -40,18 +39,6 @@ vi.mock('@/api/client', async (importOriginal) => ({
 
 // The first part of a first load: the core collections, nothing else yet
 const CORE_TYPES = ['workspace', 'member', 'event', 'notification']
-
-// Every page the app routes to inside the signed-in layout
-const pages = router
-  .getRoutes()
-  .filter((route) => route.components?.default && route.children.length === 0)
-  .filter((route) =>
-    router.resolve(route.path).matched.some((match) => match.meta.requiresAuth)
-  )
-
-function daysFromNow(days: number): string {
-  return new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10)
-}
 
 type Dates = { startDate?: string; endDate?: string }
 
@@ -102,28 +89,9 @@ function setUp(dates: Dates, arrived: boolean): void {
   vi.spyOn(socket, 'isEventComplete').mockReturnValue(arrived)
 }
 
-// What the router itself passes the page
-function propsOf(route: RouteRecordNormalized): Record<string, unknown> {
-  const props = route.props.default
-  if (typeof props === 'object') {
-    return props
-  } else {
-    return {}
-  }
-}
-
 async function headingsOn(route: RouteRecordNormalized): Promise<string[]> {
   params.id = route.path.includes('workspaces') ? 'ws-1' : 'evt-1'
-  const load = route.components!.default as () => Promise<{
-    default: Component
-  }>
-  const page = mount((await load()).default, {
-    props: propsOf(route),
-    attachTo: document.body,
-    global: {
-      stubs: { StaticMap: true, RouterLink: true, RouterView: true },
-    },
-  })
+  const page = await mountPage(route)
   await flushPromises()
   const headings = page
     .findAllComponents(EmptyState)
@@ -138,7 +106,7 @@ describe.each([
   ['still being planned', {}],
   ['happening now', { startDate: daysFromNow(-1), endDate: daysFromNow(1) }],
 ])('[SYNC-G-205 property] every page, for an event %s', (_, dates) => {
-  it.each(pages.map((route) => [route.path, route] as const))(
+  it.each(signedInPages.map((route) => [route.path, route] as const))(
     '%s says nothing early that its collections then contradict',
     async (_path, route) => {
       setUp(dates, false)
@@ -151,18 +119,34 @@ describe.each([
   )
 })
 
+describe('Home without a current workspace', () => {
+  async function homeText(serverAnswered: boolean): Promise<string> {
+    setUp({}, true)
+    useWorkspaceStore().currentWorkspaceId = null
+    useWebSocketStore().hasSynced = serverAnswered
+    const home = signedInPages.find((route) => route.name === 'home')!
+    const page = await mountPage(home)
+    await flushPromises()
+    const text = page.text()
+    page.unmount()
+    return text
+  }
+
+  it('[SYNC-G-205] welcomes nobody as new while it is still being chosen', async () => {
+    const text = await homeText(false)
+
+    expect(text).toContain('Dashboard')
+    expect(text).not.toContain('Welcome')
+  })
+
+  it('welcomes someone who turns out to have none', async () => {
+    expect(await homeText(true)).toContain('Welcome')
+  })
+})
+
 async function busyOn(route: RouteRecordNormalized): Promise<number> {
   params.id = route.path.includes('workspaces') ? 'ws-1' : 'evt-1'
-  const load = route.components!.default as () => Promise<{
-    default: Component
-  }>
-  const page = mount((await load()).default, {
-    props: propsOf(route),
-    attachTo: document.body,
-    global: {
-      stubs: { StaticMap: true, RouterLink: true, RouterView: true },
-    },
-  })
+  const page = await mountPage(route)
   await flushPromises()
   let busy = page.findAll('[aria-busy="true"]').length
   if (page.text().includes('Loading')) {
@@ -174,7 +158,7 @@ async function busyOn(route: RouteRecordNormalized): Promise<number> {
 
 // With everything local and the network silent, no page waits on it
 describe('[SYNC-G-201 property] every page, with its data local and no answer from the network', () => {
-  it.each(pages.map((route) => [route.path, route] as const))(
+  it.each(signedInPages.map((route) => [route.path, route] as const))(
     '%s shows its data without waiting',
     async (_path, route) => {
       setUp({}, true)
