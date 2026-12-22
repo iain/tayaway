@@ -347,6 +347,11 @@ export const useWebSocketStore = defineStore('websocket', () => {
   let pongTimeout: ReturnType<typeof setTimeout> | undefined
   const PING_INTERVAL_MS = 10_000
   const PONG_TIMEOUT_MS = 5_000
+  // Armed when the socket opens; cleared once the server has authenticated
+  // it. The ping watchdog only starts then, so without this a handshake or
+  // an answer lost without a close would leave the store connecting.
+  let authenticationTimeout: ReturnType<typeof setTimeout> | undefined
+  const AUTHENTICATION_TIMEOUT_MS = 15_000
   let reconnectAttempts = 0
   let timesStopped = 0
   const MIN_RECONNECT_DELAY_MS = 500
@@ -468,6 +473,23 @@ export const useWebSocketStore = defineStore('websocket', () => {
       state.value = 'disconnected'
       recordConnection('disconnected', 'error')
     }
+
+    authenticationTimeout = setTimeout(
+      giveUpAuthenticating,
+      AUTHENTICATION_TIMEOUT_MS
+    )
+  }
+
+  // Tries again after the backoff, not at once: a server that accepts
+  // sockets but authenticates none would otherwise have every client
+  // retrying at a steady pace (SYNC-G-1108)
+  function giveUpAuthenticating(): void {
+    // Stryker disable next-line CallExpression,StringLiteral: logging only
+    console.warn('[WebSocket] Not authenticated in time, trying again')
+    recordConnection('stalled', 'not authenticated')
+    closeQuietly()
+    cleanup()
+    scheduleReconnect()
   }
 
   function handleFailedTicket(e: unknown): void {
@@ -589,6 +611,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
   }
 
   function handleAuthenticated(message: AuthenticatedMessage): void {
+    clearTimeout(authenticationTimeout)
     state.value = 'authenticated'
     recordConnection('connected', 'authenticated')
     reconnectAttempts = 0
@@ -936,7 +959,8 @@ export const useWebSocketStore = defineStore('websocket', () => {
     }, PONG_TIMEOUT_MS)
   }
 
-  function stopHeartbeat(): void {
+  function stopWatching(): void {
+    clearTimeout(authenticationTimeout)
     clearInterval(pingInterval)
     pingInterval = undefined
     clearTimeout(pongTimeout)
@@ -963,7 +987,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
   }
 
   function cleanup(): void {
-    stopHeartbeat()
+    stopWatching()
     socket = null
     state.value = 'disconnected'
   }
@@ -986,7 +1010,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
 
   function reconnect(): void {
     stopConnecting()
-    stopHeartbeat()
+    stopWatching()
     closeQuietly()
     state.value = 'disconnected'
 
@@ -1063,7 +1087,8 @@ export const useWebSocketStore = defineStore('websocket', () => {
   // If the close was already noticed while backgrounded, don't sit out the
   // rest of the reconnect backoff — the user is looking at the app again,
   // reconnect now. A 'connecting' attempt is left alone: it is already on
-  // its way, and starting over would only ask for a second ticket.
+  // its way, or its own timeouts end it, and starting over would only ask
+  // for a second ticket.
   const onVisibilityChange = (): void => {
     if (document.visibilityState !== 'visible') return
     if (state.value === 'authenticated') {
@@ -1080,7 +1105,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     document.removeEventListener('visibilitychange', onVisibilityChange)
 
     stopConnecting()
-    stopHeartbeat()
+    stopWatching()
     closeQuietly()
 
     workspaceIds.value = []
