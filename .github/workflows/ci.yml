@@ -8,19 +8,45 @@ on:
       - "doc/**"
       - ".claude/**"
       - "LICENSE"
+  # No paths-ignore here: the ruleset on main requires the `ci` check, and a
+  # workflow that never starts leaves that check pending forever. Docs-only PRs
+  # skip the `ci` job instead, which GitHub counts as a pass.
   pull_request:
-    paths-ignore:
-      - "*.md"
-      - "doc/**"
-      - ".claude/**"
-      - "LICENSE"
 
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      # `every` means a file counts as code only when it matches all of the
+      # patterns, so it has to fall outside each of the docs paths. Keep the
+      # list in step with paths-ignore above.
+      - uses: dorny/paths-filter@v4
+        if: github.event_name == 'pull_request'
+        id: filter
+        with:
+          predicate-quantifier: every
+          filters: |
+            code:
+              - '**'
+              - '!*.md'
+              - '!doc/**'
+              - '!.claude/**'
+              - '!LICENSE'
+
   ci:
+    needs: changes
+    # Skip only on an explicit "no code changed". If the changes job fails, the
+    # tests still run, because a skipped job would satisfy the required check.
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
