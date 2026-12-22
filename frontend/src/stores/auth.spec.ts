@@ -12,6 +12,9 @@ vi.mock('@/api/poolPersistence', () => ({
   },
 }))
 
+const mockRestartPage = vi.hoisted(() => vi.fn())
+vi.mock('@/api/restartPage', () => ({ restartPage: mockRestartPage }))
+
 const queueMocks = vi.hoisted(() => ({
   clientId: vi.fn(async (): Promise<string | undefined> => undefined),
   initialize: vi.fn(),
@@ -980,5 +983,138 @@ describe('auth store – initialize() without a usable cached user', () => {
     expect(fetch).toHaveBeenCalledTimes(3)
     expect(store.user).toMatchObject({ id: 'user-1' })
     expect(store.initialized).toBe(true)
+  })
+})
+
+// Someone can sign in outside this page: from another tab, or in a sign-in
+// that set the cookie but got no further
+describe('auth store – initialize() finding a sign-in made elsewhere', () => {
+  const LAST_USER_ID_KEY = 'tayaway_last_user_id'
+
+  beforeEach(() => {
+    vi.resetModules()
+    setActivePinia(createPinia())
+    vi.stubGlobal('fetch', vi.fn())
+    localStorage.clear()
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  function meAnswers(...answers: (string | null)[]): void {
+    for (const userId of answers) {
+      const signedIn = userId !== null
+      vi.mocked(fetch).mockResolvedValueOnce({
+        ok: signedIn,
+        status: signedIn ? 200 : 401,
+        headers: new Headers(),
+        json: async () => ({
+          user_id: userId,
+          email: `${userId}@example.com`,
+          name: userId,
+        }),
+      } as Response)
+    }
+  }
+
+  async function startedStore() {
+    const { useAuthStore } = await import('./auth')
+    const store = useAuthStore()
+    await store.initialize()
+    return store
+  }
+
+  it('[SYNC-G-115] leaves a sign-in found after the page started to a fresh start', async () => {
+    localStorage.setItem(LAST_USER_ID_KEY, 'user-1')
+    meAnswers(null, 'user-2')
+    const store = await startedStore()
+    expect(store.signedInElsewhere).toBe(false)
+
+    await store.initialize()
+
+    expect(store.signedInElsewhere).toBe(true)
+    expect(store.user).toBeNull()
+    expect(localStorage.getItem(LAST_USER_ID_KEY)).toBe('user-1')
+  })
+
+  it('[SYNC-G-106] [SYNC-G-103] leaves the previous account before starting as someone else', async () => {
+    localStorage.setItem(LAST_USER_ID_KEY, 'user-1')
+    queueMocks.storedCount.mockResolvedValueOnce(3)
+    mockStopPersisting.mockClear()
+    meAnswers('user-2')
+
+    const store = await startedStore()
+
+    expect(mockStopPersisting).toHaveBeenCalledOnce()
+    expect(notificationMocks.showError).toHaveBeenCalledWith(
+      '3 unsent changes from the account previously signed in on this device were discarded.'
+    )
+    expect(store.user).toMatchObject({ id: 'user-2' })
+    expect(localStorage.getItem(LAST_USER_ID_KEY)).toBe('user-2')
+  })
+
+  it("[SYNC-G-106] starts again when the page shows another user's cached data", async () => {
+    seedCache()
+    localStorage.setItem(LAST_USER_ID_KEY, 'user-1')
+    meAnswers('user-2')
+
+    const store = await startedStore()
+    await vi.waitFor(() => expect(mockRestartPage).toHaveBeenCalledOnce())
+
+    // Without the cached user, that start leaves their account
+    expect(localStorage.getItem(AUTH_USER_KEY)).toBeNull()
+    expect(localStorage.getItem(LAST_USER_ID_KEY)).toBe('user-1')
+    expect(store.user).toMatchObject({ id: 'user-1' })
+  })
+
+  it("stays signed out, without starting again for ever, when it can't leave the previous account", async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    localStorage.setItem(LAST_USER_ID_KEY, 'user-1')
+    queueMocks.storedCount.mockRejectedValueOnce(new Error('no IndexedDB'))
+    meAnswers('user-2', 'user-2')
+
+    const store = await startedStore()
+    await store.initialize()
+
+    expect(store.user).toBeNull()
+    expect(store.initialized).toBe(true)
+    expect(store.signedInElsewhere).toBe(false)
+    expect(localStorage.getItem(LAST_USER_ID_KEY)).toBe('user-1')
+  })
+
+  it('finds a sign-in by the user another tab cached, also offline', async () => {
+    meAnswers(null)
+    const store = await startedStore()
+    seedCache()
+    vi.mocked(fetch).mockRejectedValue(new TypeError('Failed to fetch'))
+
+    await store.initialize()
+
+    expect(store.signedInElsewhere).toBe(true)
+  })
+
+  it("isn't a sign-in made elsewhere when the user signs in here meanwhile", async () => {
+    let answerQuestion!: (response: Response) => void
+    meAnswers(null)
+    const store = await startedStore()
+    vi.mocked(fetch).mockReturnValueOnce(
+      new Promise((resolve) => {
+        answerQuestion = resolve
+      })
+    )
+    const asking = store.initialize()
+
+    meAnswers('user-1', 'user-1') // the link's verification, then who it is
+    await store.verifyToken('tok')
+    answerQuestion({
+      ok: true,
+      status: 200,
+      json: async () => ({ user_id: 'user-1' }),
+    } as Response)
+    await asking
+
+    expect(store.signedInElsewhere).toBe(false)
+    expect(store.user).toMatchObject({ id: 'user-1' })
   })
 })

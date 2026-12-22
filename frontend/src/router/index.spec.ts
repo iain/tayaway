@@ -1,11 +1,27 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import router, { isChunkLoadError, pendingUpdateGuard } from './index'
-import { hasPendingUpdate, applyPendingUpdate } from '@/api/autoUpdate'
+import router, {
+  authGuard,
+  isChunkLoadError,
+  pendingUpdateGuard,
+} from './index'
+import {
+  hasPendingUpdate,
+  applyPendingUpdate,
+  reloadAt,
+} from '@/api/autoUpdate'
 
 vi.mock('@/api/autoUpdate', () => ({
   hasPendingUpdate: vi.fn(() => false),
   applyPendingUpdate: vi.fn(),
+  reloadAt: vi.fn(),
 }))
+
+const auth = vi.hoisted(() => ({
+  initialize: vi.fn(),
+  isAuthenticated: false,
+  signedInElsewhere: false,
+}))
+vi.mock('@/stores', () => ({ useAuthStore: () => auth }))
 
 describe('isChunkLoadError', () => {
   it('returns true for TypeError with a chunk-load message', () => {
@@ -77,6 +93,34 @@ describe('pendingUpdateGuard', () => {
     const from = router.resolve('/tasks')
     expect(pendingUpdateGuard(to, from)).toBeUndefined()
     expect(applyPendingUpdate).not.toHaveBeenCalled()
+  })
+})
+
+describe('authGuard', () => {
+  beforeEach(() => {
+    auth.isAuthenticated = false
+    auth.signedInElsewhere = false
+    vi.mocked(reloadAt).mockClear()
+  })
+
+  it('sends someone signed out to the login page', async () => {
+    expect(await authGuard(router.resolve('/tasks'))).toEqual({ name: 'login' })
+  })
+
+  it('sends someone signed in home from the login page', async () => {
+    auth.isAuthenticated = true
+
+    expect(await authGuard(router.resolve('/login'))).toEqual({ name: 'home' })
+  })
+
+  it('[SYNC-G-115] loads the page asked for afresh when someone signed in elsewhere', async () => {
+    auth.signedInElsewhere = true
+
+    void authGuard(router.resolve('/events/42'))
+
+    await vi.waitFor(() =>
+      expect(reloadAt).toHaveBeenCalledExactlyOnceWith('/events/42')
+    )
   })
 })
 
