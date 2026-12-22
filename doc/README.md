@@ -2,7 +2,7 @@
 
 Start here to find a doc. Each one is listed once, by the question it answers.
 
-At the root of the repo: [README](../README.md) (what Tayaway is, architecture in short), [GETTING_STARTED](../GETTING_STARTED.md) (local setup), [CLAUDE.md](../CLAUDE.md) (conventions, for people and agents alike), [PRODUCT](../PRODUCT.md) (who it's for, and what it refuses to be) and [DESIGN](../DESIGN.md) (the design system).
+At the root of the repo: [README](../README.md) (what Tayaway is, architecture in short), [GETTING_STARTED](../GETTING_STARTED.md) (local setup), [CLAUDE.md](../CLAUDE.md) (conventions, for people and agents alike), [PRODUCT](../PRODUCT.md) (who it's for, and what it refuses to be) and [DESIGN](../DESIGN.md) (the design system; tools read its companion `.impeccable/design.json`).
 
 ## Before you change…
 

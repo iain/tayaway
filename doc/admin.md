@@ -29,7 +29,7 @@ follow-up.
   light/dark with everything else. Reach for a `--pico-*` override before
   writing a new rule, and keep it that way — it is what makes the admin
   site cheap to maintain. It shares nothing with the main frontend's
-  Tailwind/DESIGN.json system, which would drag a build step in with it.
+  Tailwind design system (`DESIGN.md`), which would drag a build step in with it.
 - **Pages.** `/` is the dashboard and holds counters only — jobs by
   state, users, client versions, sync clients and what they reported in the
   last day (`Admin::SyncStats`) — with the listings on their own pages
