@@ -3,7 +3,9 @@ import { defineStore } from 'pinia'
 import { rawApi } from '@/api/client'
 import { useCommandQueueStore } from './commandQueue'
 import { useObjectPoolStore } from './objectPool'
+import { useNotificationsStore } from './notifications'
 import { useWebSocketStore } from './websocket'
+import { useWorkspaceStore } from './workspace'
 import { useMutation, type CommandEnqueuer } from '@/composables/useMutation'
 
 import { teardownSession } from '@/api/teardownSession'
@@ -53,6 +55,8 @@ type MeAnswer =
   | { kind: 'signed-in-since' | 'signed-out' | 'unreachable' | 'unknown' }
 const FIRST_RETRY_MS = 1_000
 const LONGEST_RETRY_MS = 30_000
+// A wedged IndexedDB must not keep the page from ever showing
+const LEAVE_ACCOUNT_LIMIT_MS = 5_000
 
 // Who the persisted client state (pool cache, cursors, command queue)
 // belongs to. Unlike AUTH_USER_KEY this has no TTL: IndexedDB survives the
@@ -288,14 +292,25 @@ export const useAuthStore = defineStore('auth', () => {
       await restartPage()
     } else {
       if (!user.value) {
-        await leavePreviousAccount(
-          localStorage.getItem(LAST_USER_ID_KEY),
-          found.id
-        )
+        await leaveLastAccount(found.id)
         countSignIn()
       }
       user.value = found
       cacheUser(found)
+    }
+  }
+
+  async function leaveLastAccount(userId: string): Promise<void> {
+    // The link this page was opened with is the new user's
+    const linkedWorkspaceId = useWorkspaceStore().linkedWorkspaceId
+    await Promise.race([
+      leavePreviousAccount(localStorage.getItem(LAST_USER_ID_KEY), userId),
+      new Promise((_, reject) =>
+        setTimeout(() => reject(new Error('Timed out')), LEAVE_ACCOUNT_LIMIT_MS)
+      ),
+    ])
+    if (linkedWorkspaceId) {
+      await useWorkspaceStore().openFromLink(linkedWorkspaceId)
     }
   }
 
@@ -327,14 +342,16 @@ export const useAuthStore = defineStore('auth', () => {
         // Signing in already set the user
       } else if (answer.kind === 'signed-out') {
         // Session truly invalid — clear cache and require re-login
-        user.value = null
-        clearCachedUser()
+        forgetUser()
       } else {
         user.value = null
       }
     } catch (e) {
       console.error('[auth] Failed to leave the previous account:', e)
       startFailed = true
+      useNotificationsStore().showError(
+        "Couldn't remove the data of the account previously signed in on this device. Reload the page to try again."
+      )
     } finally {
       loading.value = false
       initialized.value = true
@@ -416,6 +433,13 @@ export const useAuthStore = defineStore('auth', () => {
     return completeLogin()
   }
 
+  // Both at once: a cached user without a current one is taken for someone
+  // who signed in elsewhere
+  function forgetUser(): void {
+    user.value = null
+    clearCachedUser()
+  }
+
   // Signing out deletes the queue, so it first tries to send it; whatever
   // is left needs the user's say-so (SYNC-G-106).
   async function logout(options: LogoutOptions = {}): Promise<void> {
@@ -448,7 +472,7 @@ export const useAuthStore = defineStore('auth', () => {
       }
     }
     lostSignOut = null
-    user.value = null
+    forgetUser()
     await teardownSession()
   }
 
@@ -463,7 +487,7 @@ export const useAuthStore = defineStore('auth', () => {
 
     const stored = await useCommandQueueStore().storedCommandIds()
     if (stored.every((id) => agreed.has(id))) {
-      user.value = null
+      forgetUser()
       await teardownSession()
       return true
     } else {
@@ -579,8 +603,7 @@ export const useAuthStore = defineStore('auth', () => {
   async function leaveEndedSession(): Promise<void> {
     try {
       if (!(await finishLostSignOut())) {
-        user.value = null
-        clearCachedUser()
+        forgetUser()
         await teardownSession({ keepQueue: true })
       }
     } catch (e) {
@@ -597,16 +620,11 @@ export const useAuthStore = defineStore('auth', () => {
     // The change ends all sessions of its account, which may be another one
     // than is signed in here
     if (user.value) {
-      try {
-        const meResponse = await rawApi.get<MeResponse>('/auth/me', {
-          silent: true,
-        })
-        user.value = mapMeResponseToAuthUser(meResponse.data)
-        cacheUser(user.value)
-      } catch (e) {
-        if (sessionAlreadyGone(e)) {
-          await leaveEndedSession()
-        }
+      const answer = await fetchMe()
+      if (answer.kind === 'user') {
+        await adopt(answer.user)
+      } else if (answer.kind === 'signed-out') {
+        await leaveEndedSession()
       }
     }
 
@@ -687,8 +705,7 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   function $reset() {
-    clearCachedUser()
-    user.value = null
+    forgetUser()
     loading.value = false
     initialized.value = false
   }
