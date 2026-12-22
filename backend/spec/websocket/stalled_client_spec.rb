@@ -82,6 +82,18 @@ RSpec.describe "A WebSocket client that stops reading" do
     end
   end
 
+  it "doesn't keep stale clients connected while its ping waits" do
+    in_reactor do |task|
+      connect_stalled(task)
+      id, stale = connect
+      manager.instance_variable_get(:@connections)[id].last_pong_at = Time.now - 120
+
+      task.async { manager.ping_all(idle_timeout: 90) }
+
+      expect(received(stale)).to eq([Protocol::WebSocket::Error::GOING_AWAY, "idle timeout"])
+    end
+  end
+
   it "doesn't hold up revoking its session" do
     stub_const("Websocket::CLOSE_TIMEOUT", 0.2)
     in_reactor do |task|

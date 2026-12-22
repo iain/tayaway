@@ -4,9 +4,10 @@ require "async"
 
 # Namespace for WebSocket-related classes, and what they share.
 module Websocket
-  # How long a message may take to send. Well above what a slow connection
-  # needs: a client with its tab open reconnects by itself when a pong takes
-  # over 5 seconds, and its pong waits behind the message being sent.
+  # How long a whole message may take to send, even to a client that is
+  # still reading. Well above what a slow connection needs: a client with
+  # its tab open reconnects by itself when a pong takes over 5 seconds, and
+  # its pong waits behind the message being sent.
   WRITE_TIMEOUT = 30
 
   # How long saying goodbye may take. Short, because a worker is killed 10

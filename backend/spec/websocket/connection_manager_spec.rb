@@ -279,6 +279,22 @@ RSpec.describe Websocket::ConnectionManager do
         expect(slow.write_count).to eq(1)
       end
     end
+
+    it "pings the others however many clients are slow" do
+      release = Async::Notification.new
+      100.times { manager.register(BlockingWebsocket.new(release), "user-1", nil, protocol_version: 3) }
+      fast = FakeWebsocket.new
+      manager.register(fast, "user-2", nil, protocol_version: 3)
+
+      Sync do |task|
+        ping = task.async { manager.ping_all(idle_timeout: 90) }
+        sleep(0.05)
+        pinged = fast.written.dup
+        ping.stop
+
+        expect(pinged).to eq([{ type: "ping" }.to_json])
+      end
+    end
   end
 
   describe "#close_sessions" do
@@ -643,30 +659,6 @@ RSpec.describe Websocket::ConnectionManager do
       manager.ping_all(idle_timeout: 90)
 
       expect(logged).to include("[ConnectionManager] Pruning stale connection #{id}")
-    end
-
-    it "writes to at most 32 connections at once" do
-      release = Async::Notification.new
-      sockets = Array.new(33) { BlockingWebsocket.new(release) }
-      sockets.each_with_index { |socket, index| manager.register(socket, "user-#{index}", nil, protocol_version: 3) }
-      started = 0
-      sockets.each do |socket|
-        allow(socket).to receive(:write).and_wrap_original do |original, *args|
-          started += 1
-          original.call(*args)
-        end
-      end
-
-      Sync do |task|
-        pinging = task.async { manager.ping_all(idle_timeout: 90) }
-        50.times { task.yield }
-        expect(started).to eq(32)
-        while pinging.alive?
-          release.signal
-          task.yield
-        end
-        expect(started).to eq(33)
-      end
     end
 
     # Async::Stop is how the worker cancels a fiber on shutdown: a ping

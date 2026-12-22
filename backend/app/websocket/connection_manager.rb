@@ -2,7 +2,6 @@
 
 require "async"
 require "async/barrier"
-require "async/semaphore"
 require "json"
 require "singleton"
 
@@ -21,12 +20,6 @@ module Websocket
   class ConnectionManager
     # evilution:equivalent: a reloaded class keeps the modules it included
     include Singleton
-
-    # Cap on fan-out fibers. Each child writes to one connection, so a slow
-    # TCP receiver only stalls its own fiber — other clients are served in
-    # parallel. Well below the Sequel pool so writes never crowd request
-    # connections.
-    WRITE_CONCURRENCY = 32
 
     def initialize
       @mutex = Mutex.new
@@ -83,21 +76,19 @@ module Websocket
     def ping_all(idle_timeout:)
       deadline = Time.now - idle_timeout
       stale, fresh = @mutex.synchronize { @connections.values }.partition { |c| c.last_pong_at < deadline }
+      # First, because a ping can take until its deadline
+      prune(stale)
 
+      unreachable = []
       fan_out(fresh) do |connection|
         Websocket.send_message(connection.websocket, { type: "ping" }.to_json)
       rescue StandardError => e
         APP_LOGGER.error { "[ConnectionManager] Error pinging conn #{connection.id}: #{Websocket.describe_error(e)}" }
-        stale << connection
+        unreachable << connection
       end
+      prune(unreachable)
 
-      fan_out(stale) do |connection|
-        APP_LOGGER.info { "[ConnectionManager] Pruning stale connection #{connection.id}" }
-        Websocket.close_going_away(connection.websocket, "idle timeout")
-        unregister(connection.id)
-      end
-
-      stale.size
+      stale.size + unreachable.size
     end
 
     # The cursor last sent to a pulling connection for a scope, or nil.
@@ -207,8 +198,8 @@ module Websocket
     # worker hangs until falcon-host / podman SIGKILL it. Closing here lets
     # the read loops finish, the worker drain in milliseconds, and clients
     # reconnect immediately instead of discovering a dead TCP connection
-    # later. Many at a time, so clients that stopped reading don't use up
-    # the worker's time to stop. Returns the number of connections closed.
+    # later. All at once, so clients that stopped reading don't use up the
+    # worker's time to stop. Returns the number of connections closed.
     def close_all
       targets = @mutex.synchronize { @connections.values }
       fan_out(targets) do |connection|
@@ -230,17 +221,25 @@ module Websocket
 
     private
 
-    # Run `block` against each connection on its own fiber under a bounded
-    # semaphore, awaiting all of them before returning. `Sync` runs inline
-    # if a reactor is already current (the listener and keepalive fibers)
-    # and spins one up otherwise (specs, ad-hoc calls).
+    def prune(connections)
+      fan_out(connections) do |connection|
+        APP_LOGGER.info { "[ConnectionManager] Pruning stale connection #{connection.id}" }
+        Websocket.close_going_away(connection.websocket, "idle timeout")
+        unregister(connection.id)
+      end
+    end
+
+    # Run `block` against each connection on its own fiber, awaiting all of
+    # them before returning. Not capped, so slow clients never keep others
+    # waiting for their turn: use it for writes, not for database work.
+    # `Sync` runs inline if a reactor is already current (the listener and
+    # keepalive fibers) and spins one up otherwise (specs, ad-hoc calls).
     def fan_out(connections)
       Sync do
         barrier = Async::Barrier.new
-        semaphore = Async::Semaphore.new(WRITE_CONCURRENCY, parent: barrier)
         # evilution:equivalent: the fibers are awaited together, so the order they start in doesn't matter
         connections.each do |connection|
-          semaphore.async { yield(connection) }
+          barrier.async { yield(connection) }
         end
         barrier.wait
       end
