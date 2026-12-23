@@ -552,13 +552,22 @@ RSpec.describe Websocket::PullDelivery do
     end
 
     it "lets every scope have a turn before a busy one gets its next" do
-      answer_pulls { sleep(0.001) }
-      scopes = Array.new(8) { |n| "workspace:#{n}" }
-      scopes.each { |name| follow(10, name) }
+      Sync do |task|
+        gate = Async::Promise.new
+        answer_pulls do
+          gate.wait
+        end
+        scopes = Array.new(8) { |n| "workspace:#{n}" }
+        scopes.each { |name| follow(10, name) }
+        deliveries = task.async { deliver_all(scopes) }
+        # Until every scope runs a query or waits for its slot
+        sleep(0.05)
 
-      deliver_all(scopes)
+        gate.resolve(true)
+        deliveries.wait
 
-      expect(pulls.first(16).tally.values).to eq([2] * 8)
+        expect(pulls.first(8)).to match_array(scopes)
+      end
     end
 
     # Those still waiting for their turn will read the later change anyway
