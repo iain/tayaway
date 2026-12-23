@@ -159,8 +159,35 @@ describe('commandDb', () => {
   })
 
   describe('mutation numbers', () => {
-    it('has no client before the first command is numbered', async () => {
+    it('has no client before one is made', async () => {
       expect(await db.currentClientId()).toBeUndefined()
+    })
+
+    it('makes one client for all tabs that start at once', async () => {
+      const [a, b] = await Promise.all([
+        db.ensureClientId(),
+        db.ensureClientId(),
+      ])
+
+      expect(a).toEqual(expect.any(String))
+      expect(b).toBe(a)
+      expect(await db.currentClientId()).toBe(a)
+    })
+
+    it('numbers the first command 1 under the client made before it', async () => {
+      const clientId = await db.ensureClientId()
+
+      expect(await db.assignMutationId('first')).toEqual({
+        clientId,
+        mutationId: 1,
+      })
+    })
+
+    it('keeps the count when the client is asked for again', async () => {
+      await db.assignMutationId('first')
+      await db.ensureClientId()
+
+      expect((await db.assignMutationId('second')).mutationId).toBe(2)
     })
 
     it('numbers commands one after another under one client', async () => {

@@ -19,6 +19,7 @@ import {
   setNotBefore,
   assignMutationId,
   currentClientId,
+  ensureClientId,
   addRejection,
   removeRejection,
   getRejections,
@@ -865,13 +866,25 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   async function initialize(): Promise<void> {
     const sessionChangedSince = watchForSessionChange()
     const storedRejections = await getRejections()
-    const knownClientId = await currentClientId()
+    const knownClientId = await startingClientId()
     const stored = await getPendingCommands()
     // Else it isn't this user's to show any more, and a new sign-in reads it
     if (!sessionChangedSince()) {
       rejections.value = storedRejections
       if (knownClientId) useWebSocketStore().setClientId(knownClientId)
       await showAndSend(stored)
+    }
+  }
+
+  // Made before the first change, so that the server knows every tab, also
+  // one that never sends: a forced reset by version goes by client
+  // (SYNC-G-805). A full disk must not keep the app from starting.
+  async function startingClientId(): Promise<string | undefined> {
+    try {
+      return await ensureClientId()
+    } catch (error) {
+      console.error('Could not store a client ID:', error)
+      return currentClientId()
     }
   }
 
