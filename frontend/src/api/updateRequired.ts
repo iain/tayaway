@@ -34,8 +34,8 @@ export async function handleUpdateRequired(): Promise<void> {
   forceUpdateNow()
   void checkForServiceWorkerUpdate()
 
-  // The check or the download can fail, and the user can do nothing else
-  // until one succeeds. Never stopped: the update reloads the page.
+  // The check or the download can fail, and the app is covered until one
+  // succeeds. Never stopped: the update reloads the page.
   window.addEventListener('online', () => void checkForServiceWorkerUpdate())
   setInterval(() => void checkForServiceWorkerUpdate(), RETRY_INTERVAL_MS)
 }

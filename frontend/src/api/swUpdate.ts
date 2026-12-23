@@ -59,6 +59,28 @@ function downloadOutcome(
   }
 }
 
+/**
+ * Tells about every new version once it has downloaded. Workbox alone isn't
+ * enough: on a page open for over a minute it stops listening after the
+ * first version it sees, so when that download fails, it misses the next.
+ */
+export function onUpdateDownloaded(
+  registration: ServiceWorkerRegistration,
+  callback: () => void
+): void {
+  registration.addEventListener('updatefound', () => {
+    const worker = registration.installing
+    // Without an active worker this is the app's first install
+    if (worker && registration.active) {
+      void installed(worker).then((outcome) => {
+        if (outcome === 'downloaded') {
+          callback()
+        }
+      })
+    }
+  })
+}
+
 // A new version's worker ends its install installed, or redundant when the
 // download failed
 function installed(worker: ServiceWorker): Promise<UpdateCheck> {
