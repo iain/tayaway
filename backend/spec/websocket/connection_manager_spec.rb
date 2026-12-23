@@ -175,6 +175,14 @@ RSpec.describe Websocket::ConnectionManager do
   end
 
   describe "#ping_all" do
+    # Raises when it doesn't come. Generous, for a busy machine, but under
+    # WRITE_TIMEOUT, after which slow clients are dropped.
+    def wait_for_ping(task, websocket)
+      task.with_timeout(10) do
+        sleep(0.001) while websocket.written.empty?
+      end
+    end
+
     it "sends a ping to all active connections" do
       ws1 = FakeWebsocket.new
       ws2 = FakeWebsocket.new
@@ -270,13 +278,14 @@ RSpec.describe Websocket::ConnectionManager do
       Sync do |task|
         ping = task.async { manager.ping_all(idle_timeout: 90) }
 
-        sleep(0.01)
-        expect(fast.written).not_to be_empty
+        wait_for_ping(task, fast)
         expect(slow.write_count).to eq(0)
 
         release.signal
         ping.wait
         expect(slow.write_count).to eq(1)
+      ensure
+        ping&.stop
       end
     end
 
@@ -288,11 +297,11 @@ RSpec.describe Websocket::ConnectionManager do
 
       Sync do |task|
         ping = task.async { manager.ping_all(idle_timeout: 90) }
-        sleep(0.05)
-        pinged = fast.written.dup
-        ping.stop
+        wait_for_ping(task, fast)
 
-        expect(pinged).to eq([{ type: "ping" }.to_json])
+        expect(fast.written).to eq([{ type: "ping" }.to_json])
+      ensure
+        ping&.stop
       end
     end
   end

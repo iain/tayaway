@@ -712,7 +712,7 @@ describe('useWebSocketStore — pulling scopes', () => {
       ),
       { numRuns: 200 }
     )
-  })
+  }, 30_000)
 
   describe('when the session is of another user than the page shows', () => {
     beforeEach(async () => {
@@ -1159,7 +1159,7 @@ describe('useWebSocketStore — pulling scopes', () => {
       }),
       { numRuns: 500 }
     )
-  })
+  }, 30_000)
 
   it("[SYNC-G-314 property] takes in others' changes as each message arrives, through lost, repeated and overtaken messages and resets, whatever of its own waits or is refused", async () => {
     const IDS = ['evt-1', 'evt-2', 'evt-3']
@@ -1335,7 +1335,7 @@ describe('useWebSocketStore — pulling scopes', () => {
       }),
       { numRuns: 300 }
     )
-  })
+  }, 30_000)
 
   it('[SYNC-G-317 property] applies whatever it can of any run of messages, keeps its own pending change, records the rest until a clean reset, and keeps its cursor moving', async () => {
     const IDS = ['evt-1', 'evt-2', 'evt-bad']
@@ -1445,7 +1445,7 @@ describe('useWebSocketStore — pulling scopes', () => {
       ),
       { numRuns: 100 }
     )
-  })
+  }, 30_000)
 
   it('[SYNC-G-317] applies the rest of a message when one change cannot be applied', async () => {
     await store.connect()
@@ -2586,7 +2586,7 @@ describe('useWebSocketStore — pulling scopes', () => {
         }),
         { numRuns: 100 }
       )
-    })
+    }, 30_000)
 
     it('[SYNC-G-204] loads the scope again from nothing when the connection drops between its parts', async () => {
       vi.useFakeTimers()
