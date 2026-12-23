@@ -96,27 +96,22 @@ namespace :db do
     puts "Seeding complete"
   end
 
-  desc "Report encryption format versions across all encrypted fields"
+  desc "Report which key each encrypted user field needs"
   task :encryption_report do
     require_relative "config/environment"
 
-    encrypted_columns = %i[iban phone_number birthday]
-    totals = Hash.new(0)
+    puts UserDataEncryption.report
+  end
 
-    DB[:users].select(*encrypted_columns).each do |row|
-      encrypted_columns.each do |col|
-        value = row[col]
-        totals["#{col}:#{value.nil? ? "null" : Encryption.encrypted?(value) ? "v2" : "other"}"] += 1
-      end
-    end
+  desc "Re-encrypt users' personal data with USER_DATA_KEY"
+  task :reencrypt_user_data do
+    require_relative "config/environment"
 
-    versions = %w[v2 other null]
-    encrypted_columns.each do |col|
-      puts "#{col}:"
-      versions.each do |version|
-        count = totals["#{col}:#{version}"]
-        puts "  #{version}: #{count}" if count > 0
-      end
+    if APP_CONFIG.user_data_key
+      UserDataEncryption.reencrypt
+      puts UserDataEncryption.report
+    else
+      abort "USER_DATA_KEY is not set, so there is no key to move to."
     end
   end
 
