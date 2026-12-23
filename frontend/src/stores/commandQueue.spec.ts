@@ -3293,6 +3293,10 @@ describe('commandQueue store — client identity', () => {
 })
 
 describe('commandQueue store — issuer', () => {
+  function sentAs(): unknown {
+    return mockedApi.put.mock.calls[0]![2].syncMutation.userId
+  }
+
   beforeEach(() => {
     vi.useRealTimers()
     setActivePinia(createPinia())
@@ -3334,6 +3338,40 @@ describe('commandQueue store — issuer', () => {
       expect.objectContaining({ issuerUserId: 'user-1' })
     )
   })
+
+  // So the server can refuse it when the session is another user's by now
+  it('[SYNC-G-106] tells the server who made a change', async () => {
+    mockedApi.put.mockResolvedValue(okResponse(null))
+
+    await useCommandQueueStore().enqueue('PUT', '/api/events/1', {})
+
+    expect(sentAs()).toBe('user-1')
+  })
+
+  it.each([
+    ['its maker', { issuerUserId: 'user-1' }],
+    ['the owner of the queue when it was stored without one', {}],
+  ])(
+    '[SYNC-G-106] sends a stored change in the name of %s',
+    async (_whose, command) => {
+      vi.mocked(getPendingCommands).mockResolvedValueOnce([
+        {
+          id: 'cmd-1',
+          method: 'PUT' as const,
+          path: '/api/events/1',
+          body: {},
+          createdAt: 1,
+          protocolVersion: 3,
+          ...command,
+        },
+      ])
+      mockedApi.put.mockResolvedValue(okResponse(null))
+
+      await useCommandQueueStore().processQueue()
+
+      expect(sentAs()).toBe('user-1')
+    }
+  )
 
   it("[SYNC-G-106] never sends another user's command", async () => {
     vi.mocked(getPendingCommands).mockResolvedValueOnce([

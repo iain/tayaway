@@ -1052,6 +1052,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       options = await sendOptionsFor({
         id: commandId,
         optimistic,
+        issuerUserId: command.issuerUserId,
       })
       const response = await executeRequest<T>(
         method,
@@ -1136,6 +1137,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     clientId?: string
     mutationId?: number
     optimistic?: OptimisticRef | OptimisticRef[]
+    issuerUserId?: string | null
   }): Promise<SendOptions> {
     const numbers =
       command.clientId && command.mutationId
@@ -1150,6 +1152,10 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     }
     const options: SendOptions = {
       syncMutation: { ...numbers, ackedMutationId: lastOutcomeMutationId },
+    }
+    const madeBy = command.issuerUserId ?? queueOwner()
+    if (madeBy) {
+      options.syncMutation.userId = madeBy
     }
     const seen = optimisticRefs(command.optimistic).find(
       // Stryker disable next-line ConditionalExpression: only an update has a base

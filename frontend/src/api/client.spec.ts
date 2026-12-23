@@ -488,6 +488,18 @@ describe('rawApi requests and failures', () => {
     expect(sentHeaders()).not.toHaveProperty('Sync-Acked-Mutation-ID')
   })
 
+  it('[SYNC-G-106] names who made a queued change', async () => {
+    mockFetchResponse(200, {})
+
+    await rawApi.post(
+      '/x',
+      {},
+      { syncMutation: { clientId: 'c-1', mutationId: 3, userId: 'user-1' } }
+    )
+
+    expect(sentHeaders()['Sync-User-ID']).toBe('user-1')
+  })
+
   it('names the client on sign-out', async () => {
     mockFetchResponse(200, {})
 

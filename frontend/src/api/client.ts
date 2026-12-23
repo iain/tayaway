@@ -64,6 +64,9 @@ export interface SyncMutationHeaders {
   // The latest mutation whose outcome this client has, so the server can
   // forget the outcomes up to it
   ackedMutationId?: number
+  // Who made the change, so the server can refuse it when the session has
+  // become another user's (SYNC-G-106)
+  userId?: string
 }
 
 function getErrorMessage(status: number): string {
@@ -176,6 +179,9 @@ class RawApiClient {
       headers['Sync-Mutation-ID'] = String(sync.mutationId)
       if (sync.ackedMutationId !== undefined) {
         headers['Sync-Acked-Mutation-ID'] = String(sync.ackedMutationId)
+      }
+      if (sync.userId !== undefined) {
+        headers['Sync-User-ID'] = sync.userId
       }
     }
 

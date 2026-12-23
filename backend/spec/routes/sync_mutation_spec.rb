@@ -247,6 +247,39 @@ RSpec.describe "Sync mutation numbers" do
     expect(event_name).to eq("Mine")
   end
 
+  describe "a change that names who made it" do
+    def rename_as(user_id)
+      put "/api/events/#{event[:id]}", { name: "Renamed" }.to_json,
+          headers.merge("HTTP_SYNC_CLIENT_ID" => client_id, "HTTP_SYNC_MUTATION_ID" => "1", "HTTP_SYNC_USER_ID" => user_id)
+    end
+
+    it "is applied in their own session" do
+      rename_as(user[:id])
+
+      expect(last_response.status).to eq(200)
+      expect(event_name).to eq("Renamed")
+    end
+
+    # The browser's session can become another user's before the page that
+    # sends the change finds out. The change is still its maker's, so the
+    # client keeps it instead of taking this for a rejection.
+    it "[SYNC-G-106] [SYNC-G-103] is refused for now in another user's session" do
+      name_before = event_name
+
+      rename_as(SecureRandom.uuid)
+
+      expect([last_response.status, last_response.headers["Retry-After"]]).to eq([409, "5"])
+      expect(JSON.parse(last_response.body)).to eq("error" => "This change was made by another user")
+      expect(event_name).to eq(name_before)
+    end
+
+    it "[SYNC-G-106] doesn't give its client to the user of that session" do
+      rename_as(SecureRandom.uuid)
+
+      expect(DB[:sync_clients].where(client_id: client_id).count).to eq(0)
+    end
+  end
+
   it "tags the changes it makes with the mutation" do
     rename("Renamed", mutation_id: 4)
 

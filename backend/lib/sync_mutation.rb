@@ -17,10 +17,15 @@
 # A client belongs to the user who first used it; another user's request
 # with it is refused (SYNC-G-106). Requests without the headers run as
 # they are.
+#
+# Sync-User-ID names who made the change. A browser's session can become
+# another user's before the page sending the change finds out, so it is then
+# refused with a Retry-After: the client keeps it until it knows.
 module SyncMutation
   CLIENT_HEADER = "HTTP_SYNC_CLIENT_ID"
   MUTATION_HEADER = "HTTP_SYNC_MUTATION_ID"
   ACKED_HEADER = "HTTP_SYNC_ACKED_MUTATION_ID"
+  USER_HEADER = "HTTP_SYNC_USER_ID"
   OUTCOME_HEADER = "sync-mutation-outcome"
   SCOPES_HEADER = "sync-mutation-scopes"
   # On a rejection: who changed what the mutation touched since its user
@@ -39,7 +44,11 @@ module SyncMutation
       client_id, mutation_id = mutation
       started = Process.clock_gettime(Process::CLOCK_MONOTONIC, :millisecond)
       response = RequestContext.with(sync_mutation: "#{client_id}:#{mutation_id}") do
-        locked_transaction(client_id, mutation_id, request, user, &)
+        if made_by?(user, request)
+          locked_transaction(client_id, mutation_id, request, user, &)
+        else
+          [409, JSON_HEADERS.merge("retry-after" => "5"), [JSON.dump({ error: "This change was made by another user" })]]
+        end
       end
       protocol = ClientProtocol.parse(request.env["HTTP_X_CLIENT_VERSION"])
       log_metrics(response, protocol, Process.clock_gettime(Process::CLOCK_MONOTONIC, :millisecond) - started)
@@ -49,6 +58,12 @@ module SyncMutation
 
     # evilution:equivalent: visibility only
     private
+
+    # Clients from before the header don't say
+    def made_by?(user, request)
+      maker_id = request.env[USER_HEADER]
+      maker_id.nil? || maker_id == user.id.to_s
+    end
 
     def locked_transaction(client_id, mutation_id, request, user, &)
       DB.transaction do
