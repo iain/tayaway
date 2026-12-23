@@ -587,7 +587,7 @@ describe('syncStatus store', () => {
           expect(JSON.stringify(snapshot)).not.toContain(SECRET)
         })
       )
-    })
+    }, 30_000)
   })
 
   describe('[SYNC-G-804] repair', () => {

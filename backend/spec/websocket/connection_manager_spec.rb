@@ -178,7 +178,7 @@ RSpec.describe Websocket::ConnectionManager do
     # Raises when it doesn't come. Generous, for a busy machine, but under
     # WRITE_TIMEOUT, after which slow clients are dropped.
     def wait_for_ping(task, websocket)
-      task.with_timeout(10) do
+      task.with_timeout(10, Async::TimeoutError, "no ping within 10 seconds") do
         sleep(0.001) while websocket.written.empty?
       end
     end

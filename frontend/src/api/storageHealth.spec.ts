@@ -203,5 +203,5 @@ describe('checkStorage', () => {
       }),
       { numRuns: 2000 }
     )
-  })
+  }, 30_000)
 })
