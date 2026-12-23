@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useRoute, type RouteLocationRaw } from 'vue-router'
+import type { ApiError } from '@/api/client'
 import { useAuthStore } from '@/stores/auth'
 import AppButton from '@/components/common/AppButton.vue'
 
@@ -12,11 +13,31 @@ const verifying = ref(false)
 const success = ref(false)
 const loginPage = ref<RouteLocationRaw>({ name: 'login' })
 const error = ref(token ? '' : 'Invalid verification link. Missing token.')
+const unanswered = ref(false)
+
+// The server says this about the link itself, so trying again won't help.
+// Anything else says nothing about the link.
+function refusalOf(e: unknown): string | null {
+  const { status, message } = (e ?? {}) as Partial<ApiError>
+  if (status === 400 && message) {
+    return message
+  } else {
+    return null
+  }
+}
+
+function explain(refusal: string): string {
+  if (unanswered.value) {
+    // The earlier try can have used up the link
+    return `${refusal.replace(/\.$/, '')}. Your address may already have been changed by your first try: log in with the new one to find out.`
+  } else {
+    return refusal
+  }
+}
 
 async function handleVerify() {
   if (!token) return
   verifying.value = true
-  error.value = ''
 
   const wasSignedIn = authStore.isAuthenticated
   try {
@@ -26,9 +47,13 @@ async function handleVerify() {
       loginPage.value = { name: 'login', query: { reason: 'session_revoked' } }
     }
     success.value = true
-  } catch {
-    error.value =
-      'Invalid or expired verification link. Please request a new one from your profile.'
+  } catch (e) {
+    const refusal = refusalOf(e)
+    if (refusal) {
+      error.value = explain(refusal)
+    } else {
+      unanswered.value = true
+    }
     verifying.value = false
   }
 }
@@ -52,6 +77,15 @@ async function handleVerify() {
         <p class="text-ink-muted mb-8 text-sm/6">
           Click the button below to confirm your new email address.
         </p>
+        <p
+          v-if="unanswered && !verifying"
+          role="alert"
+          data-testid="email-change-unanswered"
+          class="mb-6 text-sm text-red-400"
+        >
+          Couldn't confirm your new address. Check your connection and try
+          again.
+        </p>
         <AppButton
           data-testid="confirm-email-change"
           :loading="verifying"
@@ -67,6 +101,9 @@ async function handleVerify() {
         <h1 class="text-ink mb-4 text-2xl font-bold">Verification Failed</h1>
         <p data-testid="error-message" class="mb-6 text-sm text-red-400">
           {{ error }}
+        </p>
+        <p class="text-ink-muted mb-6 text-sm">
+          You can request a new link in your login settings.
         </p>
         <AppButton v-if="authStore.isAuthenticated" to="/settings/login">
           Go to login settings

@@ -726,7 +726,9 @@ export const useAuthStore = defineStore('auth', () => {
   async function verifyEmailChange(token: string): Promise<string> {
     const response = await rawApi.post<EmailChangeVerifyResponse>(
       '/users/email-change/verify',
-      { token }
+      { token },
+      // The page says what went wrong
+      { silent: true }
     )
 
     // The change ends all sessions of its account, which may be another one
