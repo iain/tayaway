@@ -37,13 +37,14 @@ if File.exist?(path)
   exit 0
 end
 
-# Fill the required-but-defaultless vars: a per-env DATABASE_URL, a signing
-# secret, and a web-push VAPID keypair (generated as a matched pair). Anything
-# else keeps its schema default.
+# Fill the vars without a usable default: a per-env DATABASE_URL, a signing
+# secret, a key for user data, and a web-push VAPID keypair (generated as a
+# matched pair). Anything else keeps its schema default.
 vapid = WebPush.generate_key
 overrides = {
   database_url: "postgres://tayaway@localhost:5432/#{ENV_DATABASES.fetch(target)}",
   app_secret: SecureRandom.base64(32),
+  user_data_key: SecureRandom.base64(32),
   vapid_public_key: vapid.public_key,
   vapid_private_key: vapid.private_key
 }
