@@ -8,10 +8,10 @@ version gate that makes that safe.
 
 ## The two numbers
 
-| Constant | Lives in | Moves when |
-| --- | --- | --- |
-| `PROTOCOL_VERSION` | `frontend/src/api/protocolVersion.ts` | a change ships that older clients can't survive |
-| `ClientProtocol::MIN_SUPPORTED_VERSION` | `backend/app/client_protocol.rb` | the old behavior is actually removed |
+| Constant                                | Lives in                              | Moves when                                      |
+| --------------------------------------- | ------------------------------------- | ----------------------------------------------- |
+| `PROTOCOL_VERSION`                      | `frontend/src/api/protocolVersion.ts` | a change ships that older clients can't survive |
+| `ClientProtocol::MIN_SUPPORTED_VERSION` | `backend/app/client_protocol.rb`      | the old behavior is actually removed            |
 
 The gap between them is the compatibility window. Both files carry a bump
 log — keep it current, it's what tells you which bumps were real breaks.
@@ -48,7 +48,7 @@ comparison note in `protocolVersion.ts`).
 
 ## Shipping a breaking change
 
-1. **Deploy N** — ship the new behavior *alongside* the old (the same
+1. **Deploy N** — ship the new behavior _alongside_ the old (the same
    additive discipline as `doc/database-migrations.md`), and bump
    `PROTOCOL_VERSION` in the same deploy.
 2. **Wait** — until the fleet has updated past N. Every authenticated
@@ -64,6 +64,7 @@ comparison note in `protocolVersion.ts`).
    ```
 
    Rejected requests also show up in server logs tagged `[Protocol]`.
+
 3. **Deploy M** — remove the old behavior and raise
    `MIN_SUPPORTED_VERSION` to N in the same deploy. Stragglers get the
    update-required flow instead of broken requests.
@@ -76,7 +77,7 @@ ones.
 
 The gate protects the request/sync surface, but a breaking change to a
 **mutation endpoint** has one more consumer: old-format rows in the offline
-command queue, replayed *by the new build* after the forced update. Either
+command queue, replayed _by the new build_ after the forced update. Either
 keep the server accepting the old mutation shape for the window, or add a
 client-side migration keyed off the row's `protocolVersion` stamp
 (`StoredCommand` in `api/commandDb.ts`).

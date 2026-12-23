@@ -1,6 +1,6 @@
 # Attendances
 
-Attendance answers "who is at this event, on which days". RSVP is the *action* of answering that question: it creates and updates attendance rows, and isn't itself a stored thing.
+Attendance answers "who is at this event, on which days". RSVP is the _action_ of answering that question: it creates and updates attendance rows, and isn't itself a stored thing.
 
 ## Model
 
@@ -32,7 +32,7 @@ attendances       -- one row per person per event
 - `days` means something only when `status = going`; on `pending` and `declined` rows it is `NULL` (a CHECK enforces it). Counting, settlement and chore availability look at `going` rows only. If a day ever needs data of its own (meals, overnight stays), `days` can become a child table.
 - `host_user_id` is per event on purpose: the same guest can be brought, and paid for, by different members on different trips.
 - Guests belong to the workspace because plus-ones are mostly recurring partners and kids. Adding a guest to an event offers known guests before making a new one. `placeholder` guests come from the time plus-ones were a number per day; they stay out of that picker until renamed.
-- The statuses are the same for members and guests; what differs is *who* changes them. A guest files nothing: members add them as `going`, a date reset parks them at `pending` until their host confirms again, and removing them makes them `declined`.
+- The statuses are the same for members and guests; what differs is _who_ changes them. A guest files nothing: members add them as `going`, a date reset parks them at `pending` until their host confirms again, and removing them makes them `declined`.
 - `attendances.guest_id` is `NO ACTION`, not `RESTRICT`: `NO ACTION` checks at the end of the statement, so deleting a workspace, which cascades to both tables at once, succeeds, while deleting a guest who is still referenced fails. The app allows deleting a guest only when no attendance references them (`:has_attendances`); otherwise, rename them.
 
 ## The attendee union: containment contract
@@ -53,15 +53,15 @@ Deliberately **not** chosen: one `people` table for members and guests. Auth, se
 
 **Presence references `attendances`; money and identity reference `users`.** The attendance row is where presence resolves into someone who pays.
 
-| Table | References | Why |
-|---|---|---|
-| `chore_assignments` | `attendance_id`; `user_id` still mirrors it | Doing a chore is presence, so guests can do chores |
-| `expense_participants` | `user_id`; `attendance_id` when guests need to be participants | Taking part is presence |
-| `expenses` (payer) | `user_id` | Paying is money; guests have no account or IBAN |
-| `settlement_transfers` | `user_id` | Money between account holders |
-| `votes` | `user_id` | A member's decision, made before attendances exist |
-| `task_items` (assignee, completed by) | `user_id` | Tasks belong to a workspace, not an event |
-| audit, notifications, push, `created_by_*` | `user_id` | Actors are signed-in users |
+| Table                                      | References                                                     | Why                                                |
+| ------------------------------------------ | -------------------------------------------------------------- | -------------------------------------------------- |
+| `chore_assignments`                        | `attendance_id`; `user_id` still mirrors it                    | Doing a chore is presence, so guests can do chores |
+| `expense_participants`                     | `user_id`; `attendance_id` when guests need to be participants | Taking part is presence                            |
+| `expenses` (payer)                         | `user_id`                                                      | Paying is money; guests have no account or IBAN    |
+| `settlement_transfers`                     | `user_id`                                                      | Money between account holders                      |
+| `votes`                                    | `user_id`                                                      | A member's decision, made before attendances exist |
+| `task_items` (assignee, completed by)      | `user_id`                                                      | Tasks belong to a workspace, not an event          |
+| audit, notifications, push, `created_by_*` | `user_id`                                                      | Actors are signed-in users                         |
 
 Settlement sits on the seam. Shares accrue per attendance (each attended day is one head), then `BalanceMath` resolves each attendance to who pays for it: the member, or a guest's host. Everything after that is about users. Two things to know before changing it:
 
@@ -75,7 +75,7 @@ Presence-side tables reference `attendances`, so deleting a row would rewrite ch
 - **No response yet** has two forms: no row, or a row back at `pending`. Code that asks "has this person answered?" has to handle both.
 - **Declining** makes a member's row `declined`. A member can't decline while they have `going` guests (`:has_going_guests`), or their guests would keep billing a host who isn't coming, nor while they have expenses on the event (`:has_expenses`). A guest can't be `going` while their host has declined. Upserts hold the event's row lock, since these checks read each other's rows.
 - **Removing a guest** makes their row `declined`. Adding them again brings the same row back to `going`.
-- **Changing the event's dates or reopening the poll** keeps the people and clears the answers: every row reverts to `pending` with `days = NULL`, in the owning service's transaction (`Events::Update`, `DatePolls::Reopen`). Ordering rule: notification recipients come from the *going* rows, so resolve them before the reset.
+- **Changing the event's dates or reopening the poll** keeps the people and clears the answers: every row reverts to `pending` with `days = NULL`, in the owning service's transaction (`Events::Update`, `DatePolls::Reopen`). Ordering rule: notification recipients come from the _going_ rows, so resolve them before the reset.
 - **Hard deletes** happen only when the event, user or workspace goes.
 
 ## Sync

@@ -54,13 +54,13 @@ follow-up.
 
 ## Security layers
 
-| Layer | Stops |
-| --- | --- |
-| mTLS at the edge | Everyone without the operator client cert — the TLS handshake fails before HTTP, so scanners see nothing |
-| Separate process/vhost | Main-app vulnerabilities leaking into admin surfaces |
-| Admin-local passkey login | A stolen or borrowed device that has the client cert installed |
+| Layer                                                                           | Stops                                                                                                      |
+| ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| mTLS at the edge                                                                | Everyone without the operator client cert — the TLS handshake fails before HTTP, so scanners see nothing   |
+| Separate process/vhost                                                          | Main-app vulnerabilities leaking into admin surfaces                                                       |
+| Admin-local passkey login                                                       | A stolen or borrowed device that has the client cert installed                                             |
 | `admin_sessions` (12 h TTL, digested tokens, `__Host-` cookie, SameSite=Strict) | Session theft/fixation, cross-site request forgery (plus the `X-CSRF-Protection` header on every mutation) |
-| Read-only DB role (`ADMIN_DATABASE_URL`) | Injection or logic bugs in dashboard queries — the role physically cannot write |
+| Read-only DB role (`ADMIN_DATABASE_URL`)                                        | Injection or logic bugs in dashboard queries — the role physically cannot write                            |
 
 Admin auth is fully self-contained: passkeys and sessions live in the
 admin's own SQLite store (`Admin::State`, `ADMIN_STATE_PATH`), never in
@@ -143,12 +143,12 @@ stayed quiet for a week or two. `script-src` has never had an
 
 ## Configuration
 
-| Var | Where | Purpose |
-| --- | --- | --- |
-| `ADMIN_ORIGIN` | quadlet | Origin the operator's browser uses (`https://admin.tayaway.nl`) — WebAuthn RP ID is its host |
-| `ADMIN_STATE_PATH` | quadlet | SQLite file for admin credentials/sessions, on the `tayaway-admin` volume |
-| `ADMIN_DATABASE_URL` | `.env.production.yaml` (sops) | Read-only role for dashboard queries; falls back to `DATABASE_URL` when unset |
-| `ADMIN_FALCON_URL` | quadlet | Bind URL; `http://0.0.0.0:9393` in the container |
+| Var                  | Where                         | Purpose                                                                                      |
+| -------------------- | ----------------------------- | -------------------------------------------------------------------------------------------- |
+| `ADMIN_ORIGIN`       | quadlet                       | Origin the operator's browser uses (`https://admin.tayaway.nl`) — WebAuthn RP ID is its host |
+| `ADMIN_STATE_PATH`   | quadlet                       | SQLite file for admin credentials/sessions, on the `tayaway-admin` volume                    |
+| `ADMIN_DATABASE_URL` | `.env.production.yaml` (sops) | Read-only role for dashboard queries; falls back to `DATABASE_URL` when unset                |
+| `ADMIN_FALCON_URL`   | quadlet                       | Bind URL; `http://0.0.0.0:9393` in the container                                             |
 
 ## Operator CA and client cert
 

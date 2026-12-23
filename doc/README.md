@@ -6,13 +6,13 @@ At the root of the repo: [README](../README.md) (what Tayaway is, architecture i
 
 ## Before you change…
 
-| …this | Read |
-| --- | --- |
-| The database schema | [database-migrations.md](database-migrations.md): old code keeps running while a migration does |
-| An endpoint or payload clients use | [protocol-versioning.md](protocol-versioning.md): installed clients run old bundles for days |
-| Who may do what | [authorization.md](authorization.md): policies, and how the interface reads them |
-| Anything that fetches, stores or waits | [sync/connectivity-guidelines.md](sync/connectivity-guidelines.md): do's and don'ts for slow and absent networks |
-| A synced type, or a service that writes one | [sync/backend.md](sync/backend.md): includes the checklist for adding a type |
+| …this                                       | Read                                                                                                             |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| The database schema                         | [database-migrations.md](database-migrations.md): old code keeps running while a migration does                  |
+| An endpoint or payload clients use          | [protocol-versioning.md](protocol-versioning.md): installed clients run old bundles for days                     |
+| Who may do what                             | [authorization.md](authorization.md): policies, and how the interface reads them                                 |
+| Anything that fetches, stores or waits      | [sync/connectivity-guidelines.md](sync/connectivity-guidelines.md): do's and don'ts for slow and absent networks |
+| A synced type, or a service that writes one | [sync/backend.md](sync/backend.md): includes the checklist for adding a type                                     |
 
 ## How the system works
 

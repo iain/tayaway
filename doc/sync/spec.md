@@ -14,12 +14,12 @@ This is the normative description of the sync engine: what it promises, to whom,
 
 Every principle, guarantee and scenario has a stable ID:
 
-| Kind | Format | Example |
-|---|---|---|
-| Principle | `SYNC-P-<n>` | `SYNC-P-1` |
-| Guarantee | `SYNC-G-<area><nn>` | `SYNC-G-302` |
-| Scenario | `SYNC-S-<nnn>` | `SYNC-S-004` |
-| Open question | `OQ-<n>` | `OQ-3` |
+| Kind          | Format              | Example      |
+| ------------- | ------------------- | ------------ |
+| Principle     | `SYNC-P-<n>`        | `SYNC-P-1`   |
+| Guarantee     | `SYNC-G-<area><nn>` | `SYNC-G-302` |
+| Scenario      | `SYNC-S-<nnn>`      | `SYNC-S-004` |
+| Open question | `OQ-<n>`            | `OQ-3`       |
 
 Rules:
 
@@ -30,22 +30,22 @@ Rules:
 
 ## Terminology
 
-| Term | Meaning |
-|---|---|
-| **Server** | The authoritative backend. Its database state is the truth. |
-| **Client** | One running instance of the app: a browser tab or an installed PWA. A user can have several clients. |
-| **Object** | A syncable record with a type and an ID. The engine knows nothing about what types mean. |
-| **Mutation** | A user's intent to change objects, issued by a client. Called a *command* once it is queued. |
-| **Local state** | What the client shows: server state as last received, with the client's own unconfirmed mutations applied. |
-| **Pending** | A mutation that is applied locally but not yet confirmed by the server. |
-| **Confirmed** | The server has applied the mutation, and the client has received server state that includes it. |
-| **Rejected** | The server has refused the mutation permanently (validation, permissions, missing object). Not the same as a network failure, an overload response or an expired session, which are retried. |
-| **Live update** | A change pushed by the server to connected clients as it happens. |
-| **Catch-up sync** | The exchange that brings a (re)connecting client up to date with everything it missed. |
-| **Cursor** | The server-issued token that marks how far a client has caught up. Opaque to the client (`SYNC-G-318`). |
-| **Quiescent** | No client is issuing mutations and all queues are empty. Used to state convergence. |
-| **Reset** | Discarding local server state and rebuilding it from scratch. Causes include: an incompatible cache or schema version, a client behind the server's retention window, a cursor the server doesn't recognise or that is ahead of it (server restored from a backup, rebuilt database), detected divergence, lost local storage, a server instruction, and the user's own request. |
-| **Operator** | A maintainer of the app, as opposed to a user. |
+| Term              | Meaning                                                                                                                                                                                                                                                                                                                                                                          |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Server**        | The authoritative backend. Its database state is the truth.                                                                                                                                                                                                                                                                                                                      |
+| **Client**        | One running instance of the app: a browser tab or an installed PWA. A user can have several clients.                                                                                                                                                                                                                                                                             |
+| **Object**        | A syncable record with a type and an ID. The engine knows nothing about what types mean.                                                                                                                                                                                                                                                                                         |
+| **Mutation**      | A user's intent to change objects, issued by a client. Called a _command_ once it is queued.                                                                                                                                                                                                                                                                                     |
+| **Local state**   | What the client shows: server state as last received, with the client's own unconfirmed mutations applied.                                                                                                                                                                                                                                                                       |
+| **Pending**       | A mutation that is applied locally but not yet confirmed by the server.                                                                                                                                                                                                                                                                                                          |
+| **Confirmed**     | The server has applied the mutation, and the client has received server state that includes it.                                                                                                                                                                                                                                                                                  |
+| **Rejected**      | The server has refused the mutation permanently (validation, permissions, missing object). Not the same as a network failure, an overload response or an expired session, which are retried.                                                                                                                                                                                     |
+| **Live update**   | A change pushed by the server to connected clients as it happens.                                                                                                                                                                                                                                                                                                                |
+| **Catch-up sync** | The exchange that brings a (re)connecting client up to date with everything it missed.                                                                                                                                                                                                                                                                                           |
+| **Cursor**        | The server-issued token that marks how far a client has caught up. Opaque to the client (`SYNC-G-318`).                                                                                                                                                                                                                                                                          |
+| **Quiescent**     | No client is issuing mutations and all queues are empty. Used to state convergence.                                                                                                                                                                                                                                                                                              |
+| **Reset**         | Discarding local server state and rebuilding it from scratch. Causes include: an incompatible cache or schema version, a client behind the server's retention window, a cursor the server doesn't recognise or that is ahead of it (server restored from a backup, rebuilt database), detected divergence, lost local storage, a server instruction, and the user's own request. |
+| **Operator**      | A maintainer of the app, as opposed to a user.                                                                                                                                                                                                                                                                                                                                   |
 
 ## Principles
 
@@ -55,7 +55,7 @@ Status: agreed (2026-11-28; `SYNC-P-8` and the online-only exception to `SYNC-P-
 
 #### SYNC-P-1: The network is optional
 
-The app is fully usable without a connection, for everything a user is allowed to do, except actions explicitly declared online-only (`SYNC-G-706`). Connectivity only affects *when* other people see changes, never *whether* the user can work.
+The app is fully usable without a connection, for everything a user is allowed to do, except actions explicitly declared online-only (`SYNC-G-706`). Connectivity only affects _when_ other people see changes, never _whether_ the user can work.
 
 #### SYNC-P-2: Local first, server authoritative
 
@@ -181,7 +181,7 @@ Whether data has fully arrived is known per collection or sync scope, not as one
 
 #### SYNC-G-301: Clients converge when quiescent
 
-When all clients are connected and the system is quiescent, every client's local state equals the server state visible to it, within the bound from `OQ-6`. *(Convergence.)*
+When all clients are connected and the system is quiescent, every client's local state equals the server state visible to it, within the bound from `OQ-6`. _(Convergence.)_
 
 #### SYNC-G-302: Catch-up sync misses nothing
 
@@ -193,7 +193,7 @@ An object deleted on the server disappears from every client, whether the client
 
 #### SYNC-G-304: Live updates and catch-up sync agree
 
-For the same set of server changes, a client that received them live and a client that received them via catch-up sync end up with the same local state. Live updates are applied in server commit order. *(Path independence.)*
+For the same set of server changes, a client that received them live and a client that received them via catch-up sync end up with the same local state. Live updates are applied in server commit order. _(Path independence.)_
 
 #### SYNC-G-305: Reload changes nothing
 
@@ -205,11 +205,11 @@ The client never presents an object whose required parent or referenced object i
 
 #### SYNC-G-307: Server transactions apply atomically
 
-Changes the server committed together reach the client together and are applied in one step, also when catch-up arrives in pages. The client never shows a state where part of a server transaction is applied and part isn't (for example an object updated without its children). *(Atomic visibility.)*
+Changes the server committed together reach the client together and are applied in one step, also when catch-up arrives in pages. The client never shows a state where part of a server transaction is applied and part isn't (for example an object updated without its children). _(Atomic visibility.)_
 
 #### SYNC-G-308: Server state never moves backwards
 
-Once a client has shown server state that includes a change, it never again shows server state from before that change, whatever order live updates, catch-up responses, prioritized fetches and reloads arrive in. Live updates arriving during catch-up are neither lost nor overwritten by older catch-up data. Decided without comparing clocks. *(Monotonic reads.)*
+Once a client has shown server state that includes a change, it never again shows server state from before that change, whatever order live updates, catch-up responses, prioritized fetches and reloads arrive in. Live updates arriving during catch-up are neither lost nor overwritten by older catch-up data. Decided without comparing clocks. _(Monotonic reads.)_
 
 #### SYNC-G-309: A cursor the server can't serve leads to a reset
 
@@ -221,7 +221,7 @@ A change to synced data reaches every client that may see it, by live update and
 
 #### SYNC-G-311: Local server state is a consistent prefix
 
-The server state a client holds always equals the server's state at a single point in its commit order, across all objects. It never includes a change without every change committed before it in the same scope. *(Consistent prefix; gives causal visibility: no reply without the change it replies to.)*
+The server state a client holds always equals the server's state at a single point in its commit order, across all objects. It never includes a change without every change committed before it in the same scope. _(Consistent prefix; gives causal visibility: no reply without the change it replies to.)_
 
 #### SYNC-G-312: Redelivery is harmless and gaps are detected
 
@@ -263,11 +263,11 @@ A client may have several pulls, flushes or sends in flight at once, from reconn
 
 #### SYNC-G-401: A client's mutations apply in the order it issued them
 
-The server applies one client's commands in the order the client issued them. Ordering *across* clients is the server's choice. Re-issuing a rejected mutation creates a new mutation, ordered after the existing ones. *(Monotonic writes.)*
+The server applies one client's commands in the order the client issued them. Ordering _across_ clients is the server's choice. Re-issuing a rejected mutation creates a new mutation, ordered after the existing ones. _(Monotonic writes.)_
 
 #### SYNC-G-402: Own pending changes never flicker back
 
-A client never shows a server state that doesn't yet include its own pending mutations. No flicker back to an older value while a change is in flight. The guarantee is per client; across a user's devices see `SYNC-G-902`. *(Read your writes.)*
+A client never shows a server state that doesn't yet include its own pending mutations. No flicker back to an older value while a change is in flight. The guarantee is per client; across a user's devices see `SYNC-G-902`. _(Read your writes.)_
 
 #### SYNC-G-403: Pending state ends only on confirmation
 
@@ -313,11 +313,11 @@ When a user's change is overwritten by a concurrent change, the client can tell 
 
 #### SYNC-G-505: Mutations are validated against current server state
 
-The server validates each mutation against server state at the moment it applies it, not against the state the issuing client saw. A mutation that a concurrent change has made invalid is rejected (`SYNC-G-601`), not applied. A mutation issued after the client saw a change is ordered after that change. The server never authorizes reads against unconfirmed state. *(Writes follow reads.)*
+The server validates each mutation against server state at the moment it applies it, not against the state the issuing client saw. A mutation that a concurrent change has made invalid is rejected (`SYNC-G-601`), not applied. A mutation issued after the client saw a change is ordered after that change. The server never authorizes reads against unconfirmed state. _(Writes follow reads.)_
 
 #### SYNC-G-506: Invariants hold under concurrency
 
-Rules that span several objects (a limit, a uniqueness, "at most one") hold after any interleaving of concurrent mutations from any number of clients. Two mutations that are each valid alone but invalid together never both apply. *(No write skew.)*
+Rules that span several objects (a limit, a uniqueness, "at most one") hold after any interleaving of concurrent mutations from any number of clients. Two mutations that are each valid alone but invalid together never both apply. _(No write skew.)_
 
 #### SYNC-G-507: An object is always in exactly one place
 
@@ -431,7 +431,7 @@ A user's changes reach their other devices the same way they reach other users. 
 
 ### 10xx: Transparency
 
-The guarantees behind [Never surprised](#never-surprised). They are about what state the engine *exposes*; how the UI presents it is product design.
+The guarantees behind [Never surprised](#never-surprised). They are about what state the engine _exposes_; how the UI presents it is product design.
 
 #### SYNC-G-1001: Sync state is queryable per object
 
@@ -439,7 +439,7 @@ For any object, the client can ask: does it have pending mutations, did a mutati
 
 #### SYNC-G-1002: Connection state reflects measured reachability
 
-Connection state is based on actual contact with the server, not on what the device reports (`navigator.onLine` says nothing about whether anything gets through). Besides connected and offline, it distinguishes *degraded*: technically connected, but messages are slow or mostly not getting through (`OQ-12`). The client always knows when it last heard from the server. When reachability returns, or the user asks to retry, the client tries to reconnect immediately rather than waiting out its backoff.
+Connection state is based on actual contact with the server, not on what the device reports (`navigator.onLine` says nothing about whether anything gets through). Besides connected and offline, it distinguishes _degraded_: technically connected, but messages are slow or mostly not getting through (`OQ-12`). The client always knows when it last heard from the server. When reachability returns, or the user asks to retry, the client tries to reconnect immediately rather than waiting out its backoff.
 
 #### SYNC-G-1003: Unsynced work is always listable
 
@@ -463,7 +463,7 @@ When mutations are being sent or catch-up sync is running, the client can show t
 
 #### SYNC-G-1008: Mutation outcome is observable
 
-For any mutation it issued, the client can ask its state and be notified when it changes: *queued* (not sent yet), *sent* (sent, outcome unknown), *confirmed* or *rejected*. A mutation that touches several objects (an object and its children) has one state for the whole. Confirmed means the same as in `SYNC-G-403`: the client has server state that includes it, not just a successful response.
+For any mutation it issued, the client can ask its state and be notified when it changes: _queued_ (not sent yet), _sent_ (sent, outcome unknown), _confirmed_ or _rejected_. A mutation that touches several objects (an object and its children) has one state for the whole. Confirmed means the same as in `SYNC-G-403`: the client has server state that includes it, not just a successful response.
 
 #### SYNC-G-1009: "Everything is saved" is observable
 
@@ -525,29 +525,29 @@ When many clients lose their connection at the same moment (a deploy, a server r
 
 What the user should be able to see, independent of screen design. Every row must be supported by the guarantees above. Corrections (an overwrite, a rejection, a reset) are shown quickly and clearly, never hidden behind a long animation.
 
-| Situation | The user can see | Backed by |
-|---|---|---|
-| I made a change, online | It applied immediately; briefly marked as unconfirmed if the server is slow | `SYNC-G-202`, `SYNC-G-1001`, `SYNC-G-1008` |
-| I made a change, offline | It applied; it is marked as not yet shared with others | `SYNC-G-202`, `SYNC-G-1001`, `SYNC-G-1003` |
-| I claimed something limited (the last spot) | That it isn't certain until the server confirms | `SYNC-G-508` |
-| I want to put the phone away or go offline | That everything is saved and downloaded, or exactly what isn't | `SYNC-G-1003`, `SYNC-G-1009` |
-| I'm offline | That I'm offline, since when, and that what I see may be out of date | `SYNC-G-1002`, `SYNC-G-1005` |
-| My connection is poor but not gone | That the connection is poor, when the server was last reached, and that my changes are still being sent | `SYNC-G-1002`, `SYNC-G-1006`, `SYNC-G-1007` |
-| I try something that needs a connection, while offline | That it needs a connection, before I start | `SYNC-G-706` |
-| My device can't store changes safely | That offline changes are at risk (private browsing, storage full) | `SYNC-G-105` |
-| I open the app on a new device | What I'm looking at first, with anything still loading marked as loading, not as empty | `SYNC-G-204`, `SYNC-G-205` |
-| I reconnect | My changes being sent; then confirmation, or which ones failed and why | `SYNC-G-403`, `SYNC-G-601` |
-| Someone else changes what I'm looking at | That it changed, and who changed it | `SYNC-G-1004` |
-| My offline change was overwritten | That it was overwritten, by whom, what my value was, and a way to restore it | `SYNC-G-504`, `SYNC-G-1004` |
-| My change was rejected | Which change, why, and what happened to changes that built on it, until I've seen it | `SYNC-G-601`, `SYNC-G-602` |
-| My change was rejected because of someone else | That another user's change caused it, and which one | `SYNC-G-604` |
-| A change keeps failing to send | That it's stuck, and that it is still kept | `SYNC-G-110` |
-| My session expired | That I need to sign in again, and that my changes are kept meanwhile | `SYNC-G-108` |
-| I sign out with unsynced changes | That they haven't been sent, before anything is discarded | `SYNC-G-106` |
-| Something seems wrong | A way to repair the app myself, and what happens to my unsynced changes if I do | `SYNC-G-804` |
-| I lost access to something | That it's gone and why, not that it just vanished | `SYNC-G-701`, `SYNC-G-703` |
-| I was given access to something | All of it, not just what changed recently | `SYNC-G-704` |
-| The app needs to update | That it must update, and that my unsynced changes are safe | `SYNC-G-802`, `SYNC-G-807` |
+| Situation                                              | The user can see                                                                                        | Backed by                                   |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| I made a change, online                                | It applied immediately; briefly marked as unconfirmed if the server is slow                             | `SYNC-G-202`, `SYNC-G-1001`, `SYNC-G-1008`  |
+| I made a change, offline                               | It applied; it is marked as not yet shared with others                                                  | `SYNC-G-202`, `SYNC-G-1001`, `SYNC-G-1003`  |
+| I claimed something limited (the last spot)            | That it isn't certain until the server confirms                                                         | `SYNC-G-508`                                |
+| I want to put the phone away or go offline             | That everything is saved and downloaded, or exactly what isn't                                          | `SYNC-G-1003`, `SYNC-G-1009`                |
+| I'm offline                                            | That I'm offline, since when, and that what I see may be out of date                                    | `SYNC-G-1002`, `SYNC-G-1005`                |
+| My connection is poor but not gone                     | That the connection is poor, when the server was last reached, and that my changes are still being sent | `SYNC-G-1002`, `SYNC-G-1006`, `SYNC-G-1007` |
+| I try something that needs a connection, while offline | That it needs a connection, before I start                                                              | `SYNC-G-706`                                |
+| My device can't store changes safely                   | That offline changes are at risk (private browsing, storage full)                                       | `SYNC-G-105`                                |
+| I open the app on a new device                         | What I'm looking at first, with anything still loading marked as loading, not as empty                  | `SYNC-G-204`, `SYNC-G-205`                  |
+| I reconnect                                            | My changes being sent; then confirmation, or which ones failed and why                                  | `SYNC-G-403`, `SYNC-G-601`                  |
+| Someone else changes what I'm looking at               | That it changed, and who changed it                                                                     | `SYNC-G-1004`                               |
+| My offline change was overwritten                      | That it was overwritten, by whom, what my value was, and a way to restore it                            | `SYNC-G-504`, `SYNC-G-1004`                 |
+| My change was rejected                                 | Which change, why, and what happened to changes that built on it, until I've seen it                    | `SYNC-G-601`, `SYNC-G-602`                  |
+| My change was rejected because of someone else         | That another user's change caused it, and which one                                                     | `SYNC-G-604`                                |
+| A change keeps failing to send                         | That it's stuck, and that it is still kept                                                              | `SYNC-G-110`                                |
+| My session expired                                     | That I need to sign in again, and that my changes are kept meanwhile                                    | `SYNC-G-108`                                |
+| I sign out with unsynced changes                       | That they haven't been sent, before anything is discarded                                               | `SYNC-G-106`                                |
+| Something seems wrong                                  | A way to repair the app myself, and what happens to my unsynced changes if I do                         | `SYNC-G-804`                                |
+| I lost access to something                             | That it's gone and why, not that it just vanished                                                       | `SYNC-G-701`, `SYNC-G-703`                  |
+| I was given access to something                        | All of it, not just what changed recently                                                               | `SYNC-G-704`                                |
+| The app needs to update                                | That it must update, and that my unsynced changes are safe                                              | `SYNC-G-802`, `SYNC-G-807`                  |
 
 ## Scenarios
 
@@ -758,7 +758,7 @@ One-way doors already taken, deliberately. Adding any of these would mean revisi
 Not needed now, and kept possible by the guarantee in brackets.
 
 - **Character-level collaborative text editing.** Concurrent edits to a text field merge by the field's rule (`OQ-5`), not character by character. If a rich-text field ever needs it, that field gets a dedicated CRDT merge rule, outside the engine core (as Linear and Notion did). (`SYNC-G-510`, `SYNC-G-408`)
-- **Partial offline availability.** A client eventually holds everything it may see in the current workspace. Choosing what to keep offline (Notion-style) is not needed at Tayaway's scale. Prioritizing *what arrives first* (`SYNC-G-204`) is in scope; it changes the order, not the end result. (`SYNC-G-206`, `SYNC-G-318`)
+- **Partial offline availability.** A client eventually holds everything it may see in the current workspace. Choosing what to keep offline (Notion-style) is not needed at Tayaway's scale. Prioritizing _what arrives first_ (`SYNC-G-204`) is in scope; it changes the order, not the end result. (`SYNC-G-206`, `SYNC-G-318`)
 - **First use offline.** Signing in, accepting an invite, or opening a workspace for the first time on a device needs a connection. Creating a new workspace offline is not ruled out. (`SYNC-G-203`, `SYNC-G-706`)
 - **Data export.** Exporting a user's data in a standard format. (Objects are already self-describing.)
 - **Undo history.** The engine doesn't provide undo/redo. A feature can build it from mutations, because each mutation records the values it replaced; an undo is then a new mutation, validated like any other. (`SYNC-G-408`)
@@ -782,6 +782,7 @@ Decisions the spec needs before the guarantees above can be final. Each lists th
   - a client-view-record diff (Replicache row-version; also handles deletions and visibility changes, `SYNC-G-705`).
 
   NOTIFY delivers in commit order, so the live path should carry the cursor in each message. Also to decide: compaction instead of tombstone expiry (PowerSync), and how the cursor is scoped (per workspace, per client group). Sync IDs may have gaps that are not missing data (Linear). Affects `SYNC-G-302`, `SYNC-G-307`, `SYNC-G-309`, `SYNC-G-311`.
+
 - **OQ-2: How a client knows its mutation is confirmed.** `SYNC-P-7` rules out timestamp comparison. Options: the server returns the cursor position that includes the mutation, confirmed when the client's cursor reaches it (Linear); per-client mutation ID acknowledged by the server (Replicache `lastMutationID`, game netcode); the write's transaction ID, confirmed with `pg_visible_in_snapshot` (TanStack DB `awaitTxId`; must be read inside the write's own transaction); write checkpoints (PowerSync). Likely decided together with `OQ-1`. Affects `SYNC-G-402`, `SYNC-G-403`, `SYNC-G-407`.
 - **OQ-3: Overlay or replay.** Keep pending changes as diffs merged over server state (current; Linear rebases the original value) vs re-run pending mutations against each new server state (Replicache, game netcode; requires mutations recorded as intent, `SYNC-G-408`) vs hold server state back until pending writes are confirmed (PowerSync; costs `SYNC-G-314`, since a stuck queue withholds everyone else's changes) vs discard incoming values that conflict with pending ones (Figma). Affects `SYNC-G-404`, `SYNC-G-405`.
 - **OQ-4: What happens to mutations after a rejected one.** Skip and continue (current; PowerSync and Replicache for permanent errors) vs lose later edits to the same object only (Realm) vs reject dependants too (Jazz; needs knowing what depends on what) vs flag dependants for review (Electric's guide). Wiping all local state is the documented anti-pattern. Affects `SYNC-G-602`, `SYNC-G-603`.
@@ -796,32 +797,32 @@ Decisions the spec needs before the guarantees above can be final. Each lists th
 - **OQ-13: What a manual repair does with unsynced work.** Replay it against the fresh state, keep it aside for the user to review (keeping the pre-reset pending set until the user has seen the report, as Realm's reset hooks allow), offer to copy or export it (Todoist), or offer to discard it after confirmation. Whether the repair is offered only when something looks wrong or always. Affects `SYNC-G-804`.
 - **OQ-14: Retention windows.** How long deletion records and duplicate checks are kept, and what happens to a client beyond them. Before the redesign: 7 days for deletions, effectively 24–48 hours for idempotency keys, which conflicted with `SYNC-G-102` and `SYNC-G-803`. Shortening a window is irreversible for clients already beyond it (Realm). Affects `SYNC-G-102`, `SYNC-G-303`, `SYNC-G-309`.
 - **OQ-15: Losing access through your own change.** When a user's own valid mutation removes their access to an object, is that reported as a rejection, as a reported disappearance, or as normal confirmation? Affects `SYNC-S-028`, `SYNC-G-701`.
-- **OQ-16: How slow may a first load be on a bad network?** *Still open.* On the e2e `impaired` profile a first load once took just over 10 s: two lost requests retried quickly, then two 3 s stalls on a socket that stayed open. `SYNC-G-1006` calls a connection stalled only after two missed heartbeats, so the client was right to wait, but nothing bounds how long a first load may take on one bar of signal. Measure first loads under the profile (median and worst over many seeds) before choosing a bound, and consider retrying a stalled first pull on a fresh socket sooner than the heartbeat rule allows. Affects `SYNC-S-015`, `SYNC-S-016`.
+- **OQ-16: How slow may a first load be on a bad network?** _Still open._ On the e2e `impaired` profile a first load once took just over 10 s: two lost requests retried quickly, then two 3 s stalls on a socket that stayed open. `SYNC-G-1006` calls a connection stalled only after two missed heartbeats, so the client was right to wait, but nothing bounds how long a first load may take on one bar of signal. Measure first loads under the profile (median and worst over many seeds) before choosing a bound, and consider retrying a stalled first pull on a fresh socket sooner than the heartbeat rule allows. Affects `SYNC-S-015`, `SYNC-S-016`.
 
 ### Answers
 
-*Decided 2026-11-28.* Each answer is the obvious or most common one in the prior art. "Reversibility" says how hard it would be to change the answer later.
+_Decided 2026-11-28._ Each answer is the obvious or most common one in the prior art. "Reversibility" says how hard it would be to change the answer later.
 
 - **Decided (default):** adopted and revisitable. Change it by editing this table; no other sign-off needed.
 - **Decided (protocol redesign):** the connected one-way doors, designed and signed off in [protocol-redesign.md](protocol-redesign.md). Changing one means revisiting that document.
 
-| OQ | Answer | Status | Reversibility |
-|---|---|---|---|
-| OQ-1 Cursor | A per-scope change log in Postgres, numbered under a per-scope lock taken at commit, written by triggers so changes from any writer are captured (`SYNC-G-310`). Live updates and catch-up are the same read of that log. | Decided (protocol redesign) | **One-way (medium).** The opaque cursor (`SYNC-G-318`) lets the server switch strategy behind a forced reset (`SYNC-G-309`), but the log's shape and retention are harder to change. |
-| OQ-2 Confirmation | Each client numbers its mutations; the server records the last one it processed per client (Replicache). Changes in the log are tagged with the mutation that caused them, and a mutation is confirmed when the client receives them, or an outcome saying it changed nothing or was rejected. Comparing cursor positions (Linear) is ruled out by `SYNC-G-318`. | Decided (protocol redesign) | **One-way (medium).** A protocol change behind the version gate. |
-| OQ-3 Overlay or replay | Replay (Replicache, game netcode, LiveStore). Commands are stored as named intents with absolute arguments; "set these fields" is the most common intent and replays exactly like today's overlay. | Decided (protocol redesign) | **One-way (hardest).** Replay depends on the stored command format (`SYNC-G-408`), which deployed clients keep across updates (`SYNC-G-101`, `SYNC-G-807`). |
-| OQ-4 After a rejection | Skip and continue (PowerSync, Replicache, current). Dependent mutations then fail on their own through `SYNC-G-505`; their reports are grouped. | Decided (default) | Easy: client policy. |
-| OQ-5 Merge rules | Last-writer-wins per field, server-ordered, as default; delete wins, and the losing edit is reported (`SYNC-S-004`). Collection additions already survive because members are separate objects. Counters and fractional indexing only when a feature needs them. | Decided (default) | Adding rules: easy (`SYNC-G-510`). Changing the rule of a field in use: medium, it changes behaviour for users. |
-| OQ-6 Convergence bound | Live update p95 under 2 s; catch-up of a typical workspace under 5 s. Tuned with the `SYNC-G-1101` metrics. | Decided (default) | Trivial. |
-| OQ-7 Multiple tabs | One shared IndexedDB queue; one tab, elected via Web Locks, flushes it; BroadcastChannel notifies the others; a lock-free fallback for one tab only, as every supported browser has Web Locks (`SYNC-G-901`). | Decided (default) | Easy: client-only. |
-| OQ-8 "Changed since I last looked" | The engine exposes who changed what and when; each device keeps its own "last viewed" record, not synced. | Decided (default) | Easy. |
-| OQ-9 Rejection reporting | A persistent list of failed mutations until acknowledged, keeping the payload so the user can retry or copy it. | Decided (default) | Easy. |
-| OQ-10 Overwritten values | Keep the user's value locally until acknowledged (Automerge-like). | Decided (default) | Easy, provided base values are recorded from the start (`SYNC-G-408`). |
-| OQ-11 Initial sync priority | What is on screen first, together with what it depends on, then the rest (Linear's partial bootstrap). | Decided (default) | Medium: needs a scoped-fetch protocol. |
-| OQ-12 Connection quality | Heartbeat every 10–15 s; stalled after two missed heartbeats; degraded when acknowledgements are slow. Hold period of 10 s, doubling on each flap up to 60 s (Fiedler). | Decided (default) | Trivial. |
-| OQ-13 Manual repair | Replay pending work against the fresh state (Realm's default), report what fails, and keep the pre-reset pending set until the user has seen the report. | Decided (default) | Easy. |
-| OQ-14 Retention | Duplicates are recognised by the per-client mutation number from OQ-2, kept for as long as the client is signed in, so no offline duration makes a retry apply twice (`SYNC-G-803`). The change log keeps the latest entry per object; deletion entries are kept 30 days, after which a client is reset with its pending work kept. | Decided (protocol redesign) | **One-way for shortening**: clients already beyond a shortened window can't be helped. Lengthening is easy, so start short. |
-| OQ-15 Own change hides something | Treat it as a normal confirmation; the client knows it issued the change and explains the disappearance itself. | Decided (default) | Easy. |
+| OQ                                 | Answer                                                                                                                                                                                                                                                                                                                                                           | Status                      | Reversibility                                                                                                                                                                        |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| OQ-1 Cursor                        | A per-scope change log in Postgres, numbered under a per-scope lock taken at commit, written by triggers so changes from any writer are captured (`SYNC-G-310`). Live updates and catch-up are the same read of that log.                                                                                                                                        | Decided (protocol redesign) | **One-way (medium).** The opaque cursor (`SYNC-G-318`) lets the server switch strategy behind a forced reset (`SYNC-G-309`), but the log's shape and retention are harder to change. |
+| OQ-2 Confirmation                  | Each client numbers its mutations; the server records the last one it processed per client (Replicache). Changes in the log are tagged with the mutation that caused them, and a mutation is confirmed when the client receives them, or an outcome saying it changed nothing or was rejected. Comparing cursor positions (Linear) is ruled out by `SYNC-G-318`. | Decided (protocol redesign) | **One-way (medium).** A protocol change behind the version gate.                                                                                                                     |
+| OQ-3 Overlay or replay             | Replay (Replicache, game netcode, LiveStore). Commands are stored as named intents with absolute arguments; "set these fields" is the most common intent and replays exactly like today's overlay.                                                                                                                                                               | Decided (protocol redesign) | **One-way (hardest).** Replay depends on the stored command format (`SYNC-G-408`), which deployed clients keep across updates (`SYNC-G-101`, `SYNC-G-807`).                          |
+| OQ-4 After a rejection             | Skip and continue (PowerSync, Replicache, current). Dependent mutations then fail on their own through `SYNC-G-505`; their reports are grouped.                                                                                                                                                                                                                  | Decided (default)           | Easy: client policy.                                                                                                                                                                 |
+| OQ-5 Merge rules                   | Last-writer-wins per field, server-ordered, as default; delete wins, and the losing edit is reported (`SYNC-S-004`). Collection additions already survive because members are separate objects. Counters and fractional indexing only when a feature needs them.                                                                                                 | Decided (default)           | Adding rules: easy (`SYNC-G-510`). Changing the rule of a field in use: medium, it changes behaviour for users.                                                                      |
+| OQ-6 Convergence bound             | Live update p95 under 2 s; catch-up of a typical workspace under 5 s. Tuned with the `SYNC-G-1101` metrics.                                                                                                                                                                                                                                                      | Decided (default)           | Trivial.                                                                                                                                                                             |
+| OQ-7 Multiple tabs                 | One shared IndexedDB queue; one tab, elected via Web Locks, flushes it; BroadcastChannel notifies the others; a lock-free fallback for one tab only, as every supported browser has Web Locks (`SYNC-G-901`).                                                                                                                                                    | Decided (default)           | Easy: client-only.                                                                                                                                                                   |
+| OQ-8 "Changed since I last looked" | The engine exposes who changed what and when; each device keeps its own "last viewed" record, not synced.                                                                                                                                                                                                                                                        | Decided (default)           | Easy.                                                                                                                                                                                |
+| OQ-9 Rejection reporting           | A persistent list of failed mutations until acknowledged, keeping the payload so the user can retry or copy it.                                                                                                                                                                                                                                                  | Decided (default)           | Easy.                                                                                                                                                                                |
+| OQ-10 Overwritten values           | Keep the user's value locally until acknowledged (Automerge-like).                                                                                                                                                                                                                                                                                               | Decided (default)           | Easy, provided base values are recorded from the start (`SYNC-G-408`).                                                                                                               |
+| OQ-11 Initial sync priority        | What is on screen first, together with what it depends on, then the rest (Linear's partial bootstrap).                                                                                                                                                                                                                                                           | Decided (default)           | Medium: needs a scoped-fetch protocol.                                                                                                                                               |
+| OQ-12 Connection quality           | Heartbeat every 10–15 s; stalled after two missed heartbeats; degraded when acknowledgements are slow. Hold period of 10 s, doubling on each flap up to 60 s (Fiedler).                                                                                                                                                                                          | Decided (default)           | Trivial.                                                                                                                                                                             |
+| OQ-13 Manual repair                | Replay pending work against the fresh state (Realm's default), report what fails, and keep the pre-reset pending set until the user has seen the report.                                                                                                                                                                                                         | Decided (default)           | Easy.                                                                                                                                                                                |
+| OQ-14 Retention                    | Duplicates are recognised by the per-client mutation number from OQ-2, kept for as long as the client is signed in, so no offline duration makes a retry apply twice (`SYNC-G-803`). The change log keeps the latest entry per object; deletion entries are kept 30 days, after which a client is reset with its pending work kept.                              | Decided (protocol redesign) | **One-way for shortening**: clients already beyond a shortened window can't be helped. Lengthening is easy, so start short.                                                          |
+| OQ-15 Own change hides something   | Treat it as a normal confirmation; the client knows it issued the change and explains the disappearance itself.                                                                                                                                                                                                                                                  | Decided (default)           | Easy.                                                                                                                                                                                |
 
 ## Coverage
 
@@ -845,11 +846,11 @@ A guarantee is a claim about every history, not one. A test that checks one exam
 
 Not every ID needs all five. The bar depends on what a miss costs:
 
-| Bar | IDs | Points | Why |
-|---|---|---|---|
-| Data safety | Guarantees in areas 1xx–9xx | 1–5 | A miss loses or corrupts data, or shows the wrong state without saying so |
-| Reporting | Transparency (10xx) and operations (11xx) | 1, 4, 5 | A miss makes the engine harder to see into, not wrong; these mostly report what the data-safety guarantees already ensure, so generated histories and injected failures add little |
-| Scenario | `SYNC-S-nnn` | 1, 3, 4 | Point 3 is passing under the standing impairment profile as well as normally; generated histories (2) don't fit a user flow, and an end-to-end test crosses the boundary by definition (5) |
+| Bar         | IDs                                       | Points  | Why                                                                                                                                                                                        |
+| ----------- | ----------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Data safety | Guarantees in areas 1xx–9xx               | 1–5     | A miss loses or corrupts data, or shows the wrong state without saying so                                                                                                                  |
+| Reporting   | Transparency (10xx) and operations (11xx) | 1, 4, 5 | A miss makes the engine harder to see into, not wrong; these mostly report what the data-safety guarantees already ensure, so generated histories and injected failures add little         |
+| Scenario    | `SYNC-S-nnn`                              | 1, 3, 4 | Point 3 is passing under the standing impairment profile as well as normally; generated histories (2) don't fit a user flow, and an end-to-end test crosses the boundary by definition (5) |
 
 The report works out each ID's bar from its area, so a new guarantee joins the right one without being listed anywhere.
 
@@ -887,7 +888,7 @@ The run fails when a test or an inventory entry points at an ID it may not use: 
 
 A scenario counts as covered only by an end-to-end test; tagging a scenario in another runner is an error. A guarantee needs its own tagged test; being listed under a covered scenario is not enough.
 
-A tag only shows that a test *claims* to cover an ID. Whether it does is a review question; the report lists test names next to each ID to make that review quick.
+A tag only shows that a test _claims_ to cover an ID. Whether it does is a review question; the report lists test names next to each ID to make that review quick.
 
 ### Testing methods
 

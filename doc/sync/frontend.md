@@ -18,12 +18,12 @@ How the client works offline and catches up: changes go into a queue stored in I
 4. The response's objects are imported into the pool.
 5. The change counts as confirmed once a sync message for each scope it touched includes it, not on the response alone (`SYNC-G-407`).
 
-| Method | Shown as | Undone on refusal by |
-| --- | --- | --- |
-| `create` | A temporary object | Removing it |
-| `update` | A pending change on top of the server's copy | Dropping the pending change |
-| `destroy` | The object and its children gone | Putting them all back |
-| `mutate` | Whatever the caller shows in `onStored` | The refs the caller passed |
+| Method    | Shown as                                     | Undone on refusal by        |
+| --------- | -------------------------------------------- | --------------------------- |
+| `create`  | A temporary object                           | Removing it                 |
+| `update`  | A pending change on top of the server's copy | Dropping the pending change |
+| `destroy` | The object and its children gone             | Putting them all back       |
+| `mutate`  | Whatever the caller shows in `onStored`      | The refs the caller passed  |
 
 Components read the pool as usual: `pool.get()` returns the server's copy with pending changes merged in.
 
@@ -37,13 +37,13 @@ Components read the pool as usual: `pool.get()` returns the server's copy with p
 
 **What an answer means:**
 
-| Answer | Then |
-| --- | --- |
-| Success | Remove the command; await confirmation |
-| Network error, timeout, 429, 502, 503, 504, or anything with `Retry-After` | Keep it, stop draining, retry with backoff (5 s doubling to 60 s, with jitter, or as the server asks) |
-| 401 | Keep everything and ask `/auth/me`: if the session ended, stop until the user signs in again; if the 401 was about an earlier session, retry with backoff |
-| 426 | Keep everything; the app updates and reloads ([protocol-versioning.md](../protocol-versioning.md)) |
-| Any other error | Undo the change and store the rejection with its reason; the user can retry or dismiss it |
+| Answer                                                                     | Then                                                                                                                                                      |
+| -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Success                                                                    | Remove the command; await confirmation                                                                                                                    |
+| Network error, timeout, 429, 502, 503, 504, or anything with `Retry-After` | Keep it, stop draining, retry with backoff (5 s doubling to 60 s, with jitter, or as the server asks)                                                     |
+| 401                                                                        | Keep everything and ask `/auth/me`: if the session ended, stop until the user signs in again; if the 401 was about an earlier session, retry with backoff |
+| 426                                                                        | Keep everything; the app updates and reloads ([protocol-versioning.md](../protocol-versioning.md))                                                        |
+| Any other error                                                            | Undo the change and store the rejection with its reason; the user can retry or dismiss it                                                                 |
 
 A delete answered 404 or 410 counts as a success: the object is gone.
 
@@ -59,11 +59,11 @@ A delete answered 404 or 410 counts as a success: the object is gone.
 
 `api/poolDb.ts`, `api/poolPersistence.ts`; IndexedDB database `tayaway-pool-cache`
 
-| Store | Contents |
-| --- | --- |
-| `objects` | Pool objects, per scope (the personal scope, or a workspace) |
-| `meta` | `cacheVersion`, and per scope the pull cursor and the time of the last sync |
-| `pendingUpdates` | Pending changes not yet confirmed |
+| Store            | Contents                                                                    |
+| ---------------- | --------------------------------------------------------------------------- |
+| `objects`        | Pool objects, per scope (the personal scope, or a workspace)                |
+| `meta`           | `cacheVersion`, and per scope the pull cursor and the time of the last sync |
+| `pendingUpdates` | Pending changes not yet confirmed                                           |
 
 **Starting up** (`api/startSync.ts`): load the cache, start persisting, initialise the queue, then connect. The order matters: the queue rolls back changes the cache restored, and the cursors must describe objects that are in the pool. The cache is shown however old it is; the server resets a cursor it can no longer serve. Loading gives up after 5 seconds, so a stuck IndexedDB can't keep the app from connecting.
 
@@ -107,12 +107,12 @@ Workbox precaches the built app, and every navigation is answered with the cache
 
 `layouts/AuthenticatedLayout.vue`, `stores/syncStatus.ts`, `components/sync/SyncStatusPanel.vue`
 
-| When | Shown |
-| --- | --- |
-| Nothing synced and nothing cached | Loading screen, with a time limit |
-| Cached data, not synced yet | The app, from the cache |
-| Cached data over a day old | A banner: "You've been offline for N days" |
-| No working connection | "Offline" badge; click to reconnect |
+| When                              | Shown                                                                |
+| --------------------------------- | -------------------------------------------------------------------- |
+| Nothing synced and nothing cached | Loading screen, with a time limit                                    |
+| Cached data, not synced yet       | The app, from the cache                                              |
+| Cached data over a day old        | A banner: "You've been offline for N days"                           |
+| No working connection             | "Offline" badge; click to reconnect                                  |
 | Changes waiting, stuck or refused | A pill at the bottom that says which and opens the sync status panel |
 
 `syncStatus` is the one place screens ask about sync. The panel, also in the user menu as "Sync status", lists waiting and refused changes, reloads everything from the server and copies diagnostics.

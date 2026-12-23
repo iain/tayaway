@@ -77,7 +77,7 @@ For big new features, drive development with a failing Playwright test that capt
 
 ## Code conventions
 
-- **`if/elsif/else` over guard clauses**: Express branching with regular `if/elsif/else` blocks. Reserve early-return guard clauses for actual input-invariant guards at the top of a method (e.g. a nil-check on a required argument). Don't reach for guard clauses just to flatten a method — explicit branches read better and keep all outcomes visible together. When a method grows into a *longer run of fallible steps* (a sequence of lookups, a check, then the work), that's no longer a guard situation — express it as a `Result` chain (backend; see **`Result` chains** below) rather than a stack of `return unless`/`return if`.
+- **`if/elsif/else` over guard clauses**: Express branching with regular `if/elsif/else` blocks. Reserve early-return guard clauses for actual input-invariant guards at the top of a method (e.g. a nil-check on a required argument). Don't reach for guard clauses just to flatten a method — explicit branches read better and keep all outcomes visible together. When a method grows into a _longer run of fallible steps_ (a sequence of lookups, a check, then the work), that's no longer a guard situation — express it as a `Result` chain (backend; see **`Result` chains** below) rather than a stack of `return unless`/`return if`.
 
 ### Backend
 
@@ -92,7 +92,7 @@ For big new features, drive development with a failing Playwright test that capt
     .bind { |foo| do_thing(foo) }
   ```
 
-  **When to reach for one** (the long-form counterpart to the guard-clause rule above): any method that threads through several fallible steps. A growing stack of `return unless`/`return if` over required lookups is the smell — lift it into a chain, one `Model.find_result(id)` per lookup and a `.bind` returning `Success`/`Failure` per predicate. Carry state forward in the bound value (a small hash when a later step needs more than one earlier result). This holds even for fire-and-forget flows whose result is discarded — a background job that only needs to no-op — since the discarded `Failure` *is* the early-out (see `ChoreRosters::SendReminder`).
+  **When to reach for one** (the long-form counterpart to the guard-clause rule above): any method that threads through several fallible steps. A growing stack of `return unless`/`return if` over required lookups is the smell — lift it into a chain, one `Model.find_result(id)` per lookup and a `.bind` returning `Success`/`Failure` per predicate. Carry state forward in the bound value (a small hash when a later step needs more than one earlier result). This holds even for fire-and-forget flows whose result is discarded — a background job that only needs to no-op — since the discarded `Failure` _is_ the early-out (see `ChoreRosters::SendReminder`).
 
 ## Migration Safety
 
@@ -104,7 +104,7 @@ The same additive discipline applies to the client↔server API: deployed PWA cl
 
 We squash-merge to `main`, so only the PR's title and body survive as a commit. The **PR title** must be a valid **Conventional Commit**: a type (`feat:`, `fix:`, `docs:`, `perf:`, `refactor:`, `test:`, `chore:`, `ci:`), optionally scoped (`feat(dashboard): …`), with a trailing `!` for breaking changes. git-cliff builds `CHANGELOG.md` from those subjects (`mise run changelog`, rules in `cliff.toml`). The PR body should read as that commit's body: why, not what.
 
-Commits inside a PR don't use Conventional Commits, since the squash drops them. Write a plain imperative subject, with a body only to explain *why*.
+Commits inside a PR don't use Conventional Commits, since the squash drops them. Write a plain imperative subject, with a body only to explain _why_.
 
 Don't push to `main` without asking first.
 
