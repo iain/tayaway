@@ -47,9 +47,9 @@ RSpec.describe Sync::ForceReset do
       Sync::ClientVersion.record(client_id: new_client, user_id: user[:id], protocol_version: 4)
     end
 
-    def pull(scope, cursor, client)
+    def pull(scope, cursor, client, now: Time.now)
       Sync::Pull.call(scope: scope, cursor: cursor, user_id: user[:id], client_id: client, verify: false,
-                      now: Time.now
+                      now: now
       ).value!
     end
 
@@ -90,6 +90,18 @@ RSpec.describe Sync::ForceReset do
       end
 
       expect(rounds).to eq([[true, true], [false, false], [false, false]])
+    end
+
+    it "[SYNC-G-805] resets a client once that comes back when the full sync of its lost answer is due" do
+      cursor = pull(shared, nil, old_client)[:to]
+      described_class.protocol(3)
+      lost = pull(shared, cursor, old_client)
+      back = Sync::Cursor.decode(lost[:to]).full_due_at
+
+      again = pull(shared, cursor, old_client, now: back)
+
+      expect(again[:reset]).to be(true)
+      expect(pull(shared, again[:to], old_client, now: back)[:reset]).to be(false)
     end
 
     it "[SYNC-G-805] counts a reset for another reason as the due one" do

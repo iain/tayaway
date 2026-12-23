@@ -82,6 +82,9 @@ spec_mappings:
     - spec/websocket/sync_poker_spec.rb
     - spec/websocket/listener_spec.rb
     - spec/websocket/pull_delivery_spec.rb
+  app/websocket/poke_turns.rb:
+    - spec/websocket/poke_turns_spec.rb
+    - spec/websocket/pull_delivery_spec.rb
   app/websocket/listener.rb:
     - spec/websocket/listener_spec.rb
   app/websocket/message_handler.rb:

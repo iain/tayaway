@@ -204,7 +204,8 @@ module Sync
       # for the others.
       def next_full_due_at(due, now)
         served_due_at = due&.fetch(:served_due_at)
-        if served_due_at && served_due_at > now.to_i
+        if served_due_at && Time.at(served_due_at) > now
+          # evilution:equivalent: the cursor stores it in seconds anyway
           Time.at(served_due_at)
         else
           now + FULL_SYNC_INTERVAL - (rand * FULL_SYNC_JITTER)
