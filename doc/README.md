@@ -17,7 +17,7 @@ At the root of the repo: [README](../README.md) (what Tayaway is, architecture i
 ## How the system works
 
 - [falcon-architecture.md](falcon-architecture.md): the backend process: fibers, jobs, the connection budget, deploys.
-- [user-data-encryption.md](user-data-encryption.md): which personal data is encrypted, with which key, and how to move to another.
+- [user-data-encryption.md](user-data-encryption.md): which personal data is encrypted, with which key, and how to move off `APP_SECRET`.
 - [admin.md](admin.md): the operator-only admin site: security layers, CSP reports, certificates, setup.
 
 ## Sync

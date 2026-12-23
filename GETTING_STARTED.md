@@ -24,7 +24,7 @@ createuser --createdb tayaway
 mise run setup
 ```
 
-This installs frontend (aube) and backend (bundler) dependencies, generates `backend/.env.development` (and `.env.test`) from `backend/.env.example` with a fresh `APP_SECRET`, then creates and migrates all three databases (development, test, e2e). Edit `backend/.env.development` afterwards if you need non-default settings (custom DB URL, SMTP for outgoing email, etc.) — uncommented lines are required, commented lines show optional overrides with their defaults.
+This installs frontend (aube) and backend (bundler) dependencies, generates `backend/.env.development` (and `.env.test`) from `backend/.env.example` with a fresh `APP_SECRET` and `USER_DATA_KEY`, then creates and migrates all three databases (development, test, e2e). Edit `backend/.env.development` afterwards if you need non-default settings (custom DB URL, SMTP for outgoing email, etc.) — uncommented lines are required, commented lines show optional overrides with their defaults.
 
 If the `mmdb` gem fails to build with `'maxminddb.h' file not found`, Homebrew's `libmaxminddb` is keg-installed and isn't on mkmf's default search path. Point bundler at it once:
 
