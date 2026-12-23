@@ -7,8 +7,8 @@ import { watchForSessionChange } from '@/api/signIns'
 
 // A wedged IndexedDB (e.g. a version-change open blocked forever by an old
 // tab) must not keep the app from ever connecting — proceed without the
-// cache after this long. Cursors won't be restored then, so the connect
-// falls back to a full sync: slower, but correct.
+// cache after this long. Cursors won't be restored then, so every scope
+// loads whole: slower, but correct.
 const CACHE_HYDRATION_TIMEOUT_MS = 5_000
 
 // Starts sync for a signed-in user, in the order the stores depend on. The
@@ -49,8 +49,7 @@ async function startWithCache(): Promise<void> {
   await useCommandQueueStore().initialize()
   // Ask for durable storage and notice if it was deleted (SYNC-G-105)
   void useSyncStatusStore().checkStorage()
-  // Connect last: loadFromCache restored the sync cursors, so the
-  // partial-vs-full decision on the connect URL describes a cached
-  // baseline that is actually in the pool.
+  // Connect last: it pulls from the cursors loadFromCache restored, which
+  // must describe what is actually in the pool.
   void useWebSocketStore().connect()
 }

@@ -56,15 +56,25 @@ interface AuthenticatedMessage {
   initialWorkspaceId?: string
 }
 
-interface ServerMessage {
-  type: string
-  workspaceId?: string
-  action?: string
-  data?: unknown
-  userId?: string
-  workspaceIds?: string[]
-  message?: string
+// The server refuses a scope the user may not follow
+interface SyncErrorMessage {
+  type: 'sync_error'
+  scope?: string
 }
+
+interface PongMessage {
+  type: 'pong'
+  gitSha?: string
+}
+
+type ServerMessage =
+  | AuthenticatedMessage
+  | PullMessage
+  | SyncErrorMessage
+  | PongMessage
+  | { type: 'session_revoked' }
+  | { type: 'update_required' }
+  | { type: 'error'; message?: string }
 
 export interface ConnectionEvent {
   at: number
@@ -115,14 +125,13 @@ export const useWebSocketStore = defineStore('websocket', () => {
   // Per server scope ("user:<id>", "workspace:<id>"): the cursor of the
   // last message applied. Only the server reads it (SYNC-G-318).
   const cursors = new Map<string, string>()
-  let userId: string | null = null
+  const userId = ref<string | null>(null)
   // Whose page this was when it connected
   let connectingAs: string | null = null
   // How long another tab's sign-in gets before this page looks into it
   const SIGN_IN_LIMIT_MS = 30_000
   // Since when the server has said the session is another user's
   let anothersSince: number | null = null
-  const currentUserId = ref<string | null>(null)
   // When a sync message last arrived, for the lost-poke check below
   let lastSyncMessageAt = 0
 
@@ -282,7 +291,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
 
   function followedScopes(): string[] {
     const scopes: string[] = []
-    if (userId) scopes.push(`user:${userId}`)
+    if (userId.value) scopes.push(`user:${userId.value}`)
     const wsId = useWorkspaceStore().currentWorkspaceId
     if (wsId) scopes.push(`workspace:${wsId}`)
     return scopes
@@ -317,7 +326,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
   function serverScopeOf(poolScope: Scope): string | null {
     const wsId = Scope.workspaceId(poolScope)
     if (wsId) return `workspace:${wsId}`
-    if (userId) return `user:${userId}`
+    if (userId.value) return `user:${userId.value}`
     return null
   }
 
@@ -528,10 +537,14 @@ export const useWebSocketStore = defineStore('websocket', () => {
       console.error('[WebSocket] Failed to handle a message', error)
       reportSyncEvent('unhandled', { messageType: message.type })
       if (message.type === 'sync') {
-        const { scope } = message as unknown as { scope: string }
         syncProblems.value = [
           ...syncProblems.value,
-          { scope, objectType: 'message', id: '', error: String(error) },
+          {
+            scope: message.scope,
+            objectType: 'message',
+            id: '',
+            error: String(error),
+          },
         ]
       }
     }
@@ -540,16 +553,16 @@ export const useWebSocketStore = defineStore('websocket', () => {
   function dispatch(message: ServerMessage): void {
     switch (message.type) {
       case 'authenticated':
-        authenticateAs(message as unknown as AuthenticatedMessage)
+        authenticateAs(message)
         break
       case 'sync':
-        handlePull(message as unknown as PullMessage)
+        handlePull(message)
         break
       case 'sync_error':
-        handleSyncError(message as unknown as { scope?: string })
+        handleSyncError(message)
         break
       case 'pong':
-        handlePong(message as unknown as { type: 'pong'; gitSha?: string })
+        handlePong(message)
         break
       case 'session_revoked':
         void handleSessionRevoked()
@@ -563,9 +576,8 @@ export const useWebSocketStore = defineStore('websocket', () => {
     }
   }
 
-  // The server refuses a scope the user may not follow; for a workspace
-  // that means access was lost
-  function handleSyncError(message: { scope?: string }): void {
+  // For a workspace, a refusal means access was lost
+  function handleSyncError(message: SyncErrorMessage): void {
     // Stryker disable next-line CallExpression,StringLiteral: logging only
     console.warn('[WebSocket] Sync refused:', message.scope)
     // Stryker disable next-line StringLiteral: an unknown scope names no workspace
@@ -577,7 +589,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     }
   }
 
-  function handlePong(message: { type: 'pong'; gitSha?: string }): void {
+  function handlePong(message: PongMessage): void {
     // Server is alive — clear any armed pong timeout before doing anything
     // else, so a slow gitSha handler can't accidentally let the timeout fire.
     clearTimeout(pongTimeout)
@@ -661,8 +673,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     if (after !== null && before !== after) {
       hasSynced.value = false
     }
-    userId = message.userId
-    currentUserId.value = message.userId
+    userId.value = message.userId
     lastSyncMessageAt = Date.now()
     lastReportFlushAt = Date.now()
     if (lastVerifyAt === 0) lastVerifyAt = Date.now()
@@ -790,7 +801,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
       hasSynced.value = true
     }
     for (const [lostId, name] of lostNames) {
-      loseAccess(lostId, name, message.changedBy?.[lostId] === userId)
+      loseAccess(lostId, name, message.changedBy?.[lostId] === userId.value)
     }
     // Left in no workspace, so no workspace sync is coming to wait for
     if (!wsId && useWorkspaceStore().currentWorkspaceId === null) {
@@ -837,7 +848,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
       if (o.objectType === 'member') {
         const member = o as PoolMember
         if (
-          member.userId === userId &&
+          member.userId === userId.value &&
           pool.get('member', member.id)?.role !== member.role
         ) {
           changed.push(`workspace:${member.workspaceId}`)
@@ -1144,8 +1155,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     incomplete.value = {}
     // Stryker disable next-line ArrayDeclaration: no scope has that name
     loadedScopes.value = []
-    userId = null
-    currentUserId.value = null
+    userId.value = null
     clientId = null
     lastVisibilityPullAt = 0
     lastVerifyAt = 0
@@ -1172,7 +1182,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     lastContactAt,
     roundTripMs,
     changedBy,
-    userId: computed(() => currentUserId.value),
+    userId: computed(() => userId.value),
     getCursor,
     cursorEntries,
     restoreCursor,

@@ -4,6 +4,13 @@ import type { ObjectType, PoolObject } from '@/types/pool'
 import type { Scope } from '@/api/scope'
 import { STORAGE_NAMES } from '@/api/storageNames'
 
+// What `objectPool.addPending` was given: the changes, and the intent they
+// are recomputed from against the latest server state (SYNC-G-404)
+export type PendingOverlay = {
+  changes: Record<string, unknown>
+  intent?: { name: string; args: unknown }
+}
+
 // What to undo in the object pool if this command permanently fails on
 // replay. Threaded into enqueue by useMutation and written atomically with
 // the command row (a linkage registered after the fact leaves a window
@@ -12,13 +19,6 @@ import { STORAGE_NAMES } from '@/api/storageNames'
 // the replay happens after an app restart — pending overlays keep their
 // ids across restarts via poolDb. Must be structured-cloneable: no Vue
 // reactive proxies.
-// What `objectPool.addPending` was given: the changes, and the intent they
-// are recomputed from against the latest server state (SYNC-G-404)
-export type PendingOverlay = {
-  changes: Record<string, unknown>
-  intent?: { name: string; args: unknown }
-}
-
 export type OptimisticRef =
   | {
       kind: 'create'

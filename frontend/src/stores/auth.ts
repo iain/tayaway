@@ -402,9 +402,8 @@ export const useAuthStore = defineStore('auth', () => {
       const answer = await askUntilAnswered()
 
       if (answer.kind === 'user') {
-        // The WebSocket connect happens in App.vue after cache hydration —
-        // the connect URL's partial-vs-full sync decision needs the restored
-        // cursors.
+        // The WebSocket connects after cache hydration (startSync), since
+        // it pulls from the restored cursors.
         await adopt(answer.user)
       } else if (answer.kind === 'signed-in-since') {
         // Signing in already set the user
@@ -430,10 +429,9 @@ export const useAuthStore = defineStore('auth', () => {
    * Re-validate the cached session against /api/auth/me in the background.
    * Called after a cache-hit in initialize() so the UI renders immediately
    * while we confirm the session is still live, and by the socket when the
-   * session turns out to be another user's. The WebSocket connect
-   * happens in App.vue after cache hydration (the connect URL's
-   * partial-vs-full sync decision needs the restored cursors); the server
-   * rejects the ticket there if the session is invalid.
+   * session turns out to be another user's. The WebSocket connects
+   * after cache hydration (startSync); the server rejects the ticket there
+   * if the session is invalid.
    *
    * - 200: refresh user data
    * - 401/403: clear state and redirect to /login

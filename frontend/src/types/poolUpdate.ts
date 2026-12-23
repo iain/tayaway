@@ -7,15 +7,11 @@ export interface DeletedObject {
 }
 
 /**
- * Neutral shape passed to `pool.applyUpdate()`. Consumers (the WebSocket
- * sync/broadcast handlers, anything else that wants to merge a batch of
- * server changes into the local pool) produce this from their incoming
- * message and hand it over, instead of reaching into the pool store's
- * individual methods (importObjects, cascadeRemove, replaceObjects). That
- * way the WebSocket protocol and the pool API evolve independently.
+ * What `pool.applyUpdate()` takes, whatever the server's message looked
+ * like, so the WebSocket protocol and the pool can change independently.
  *
- * - `replace`: authoritative full sync from the server. The pool clears
- *   everything except temp/pending state and re-fills from `objects`.
+ * - `replace`: the server's whole state of a scope. The pool replaces what
+ *   it holds of that scope, except for local changes still on their way.
  * - `merge`: incremental update. New or updated objects in `objects` are
  *   imported; refs in `deleted` are cascade-removed.
  */

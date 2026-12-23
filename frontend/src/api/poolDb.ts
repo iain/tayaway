@@ -79,12 +79,11 @@ interface PoolCacheDB {
 // Bumped to 26 when task items gained `assigneeUserId` and `completedByUserId`.
 // Bumped to 27 when task items gained `recurrenceRules` and `repeatFrom`.
 // Bumped to 28 when task items gained `description`, their note.
-const CACHE_VERSION = 28
+// Bumped to 29 when the `fullSyncedAt` meta was dropped.
+const CACHE_VERSION = 29
 
 const CACHE_VERSION_META_KEY = 'cacheVersion'
 const SYNCED_AT_META_PREFIX = 'syncedAt:'
-// Rows older builds wrote: never read, but a lost scope leaves none behind
-const FULL_SYNCED_AT_META_PREFIX = 'fullSyncedAt:'
 const CURSOR_META_PREFIX = 'cursor:'
 
 let dbPromise: Promise<IDBPDatabase<PoolCacheDB>> | null = null
@@ -105,6 +104,7 @@ function getDb(): Promise<IDBPDatabase<PoolCacheDB>> {
           // Multi-workspace cache: old entries lack `scope` and use a
           // non-scoped key format. Wipe them and create the new index.
           void objectsStore.clear()
+          // Unused since; removing it takes a new database version
           objectsStore.createIndex('scope', 'scope')
           void tx.objectStore('meta').clear()
           void tx.objectStore('pendingUpdates').clear()
@@ -125,6 +125,11 @@ function getDb(): Promise<IDBPDatabase<PoolCacheDB>> {
 
 function toKey(scope: Scope, objectType: string, id: string): string {
   return `${scope}::${objectType}:${id}`
+}
+
+// Every key toKey makes for a scope: `;` is the character after `:`
+function keysIn(scope: Scope): IDBKeyRange {
+  return IDBKeyRange.bound(`${scope}::`, `${scope}:;`, false, true)
 }
 
 export type ObjectWrite =
@@ -183,13 +188,7 @@ export async function replaceScope(
   const tx = db.transaction(['objects', 'meta'], 'readwrite')
 
   const objectStore = tx.objectStore('objects')
-  const scopeIndex = objectStore.index('scope')
-  let cursor = await scopeIndex.openCursor(IDBKeyRange.only(scope))
-  while (cursor) {
-    void cursor.delete()
-    cursor = await cursor.continue()
-  }
-
+  void objectStore.delete(keysIn(scope))
   for (const obj of objects) {
     void objectStore.put(stored(scope, obj))
   }
@@ -221,14 +220,8 @@ export async function replaceScope(
 export async function clearScope(scope: Scope): Promise<void> {
   const db = await getDb()
   const tx = db.transaction(['objects', 'meta'], 'readwrite')
-  const scopeIndex = tx.objectStore('objects').index('scope')
-  let cursor = await scopeIndex.openCursor(IDBKeyRange.only(scope))
-  while (cursor) {
-    void cursor.delete()
-    cursor = await cursor.continue()
-  }
+  void tx.objectStore('objects').delete(keysIn(scope))
   void tx.objectStore('meta').delete(`${SYNCED_AT_META_PREFIX}${scope}`)
-  void tx.objectStore('meta').delete(`${FULL_SYNCED_AT_META_PREFIX}${scope}`)
   void tx.objectStore('meta').delete(`${CURSOR_META_PREFIX}${scope}`)
   await tx.done
 }
@@ -284,10 +277,10 @@ export async function loadObjectsByType(
   objectType: ObjectType
 ): Promise<PoolObject[]> {
   const db = await getDb()
-  const tx = db.transaction('objects', 'readonly')
-  const stored = await tx.store
-    .index('scopeAndType')
-    .getAll(IDBKeyRange.only([scope, objectType]))
+  const stored = await db.getAllFromIndex('objects', 'scopeAndType', [
+    scope,
+    objectType,
+  ])
   return stored.map((s) => s.data)
 }
 

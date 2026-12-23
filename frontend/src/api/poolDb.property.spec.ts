@@ -5,7 +5,12 @@ import * as poolDb from './poolDb'
 import { Scope } from './scope'
 import type { ObjectType, PendingUpdate, PoolObject } from '@/types/pool'
 
-const SCOPES = [Scope.personal(), Scope.workspace('a'), Scope.workspace('b')]
+const SCOPES = [
+  Scope.personal(),
+  Scope.workspace('a'),
+  Scope.workspace('ab'),
+  Scope.workspace('b'),
+]
 const TYPES: ObjectType[] = ['taskList', 'event']
 
 interface Model {

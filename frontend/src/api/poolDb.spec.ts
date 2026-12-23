@@ -197,20 +197,20 @@ describe('poolDb', () => {
   })
 
   describe('clearScope', () => {
-    it('[SYNC-G-701] leaves no row of a lost scope, also none an older build wrote', async () => {
+    it('[SYNC-G-701] leaves no row of a lost scope', async () => {
       const lost = Scope.workspace('ws-1')
-      const kept = Scope.workspace('ws-2')
-      await poolDb.saveSyncedAt(lost, 't1')
-      await poolDb.saveSyncedAt(kept, 't1')
-      await poolDb.saveCursor(lost, 'workspace:ws-1', 'c1')
-      const db = await openAt(4)
-      await putRows(db, 'meta', [
-        { key: 'fullSyncedAt:workspace:ws-1', syncedAt: 't0' },
-      ])
+      await poolDb.replaceScope(lost, [makeEvent()], 't1', {
+        serverScope: 'workspace:ws-1',
+        cursor: 'c1',
+      })
+      await poolDb.saveSyncedAt(Scope.workspace('ws-2'), 't1')
 
       await poolDb.clearScope(lost)
 
+      const db = await openAt(4)
+      expect(await rowsIn(db, 'objects')).toEqual([])
       expect(await rowsIn(db, 'meta')).toEqual([
+        { key: 'cacheVersion', cacheVersion: poolDb.CACHE_VERSION },
         { key: 'syncedAt:workspace:ws-2', syncedAt: 't1' },
       ])
       db.close()
@@ -225,7 +225,6 @@ describe('poolDb', () => {
       await putRows(db, 'meta', [
         { key: 'cacheVersion', cacheVersion: poolDb.CACHE_VERSION },
         { key: 'syncedAt:workspace:ws-1', syncedAt: 't1' },
-        { key: 'fullSyncedAt:workspace:ws-1', syncedAt: 't2' },
         {
           key: 'cursor:workspace:ws-1',
           serverScope: 'workspace:ws-1',
@@ -251,8 +250,6 @@ describe('poolDb', () => {
         { key: 'cacheVersion' },
         { key: 'syncedAt:bogus', syncedAt: 't' },
         { key: 'syncedAt:workspace:ws-1' },
-        { key: 'fullSyncedAt:bogus', syncedAt: 't' },
-        { key: 'fullSyncedAt:workspace:ws-1' },
         { key: 'cursor:bogus', serverScope: 's', cursor: 'c' },
         { key: 'cursor:workspace:ws-1', serverScope: 's' },
         { key: 'cursor:workspace:ws-2', cursor: 'c' },
