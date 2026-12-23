@@ -1,5 +1,5 @@
 import { STORAGE_NAMES } from '@/api/storageNames'
-import { storageOwner } from '@/api/storageOwner'
+import { claimStorage, storageOwner } from '@/api/storageOwner'
 import { teardownSession } from '@/api/teardownSession'
 import { useCommandQueueStore } from '@/stores/commandQueue'
 
@@ -21,7 +21,7 @@ export async function leavePreviousAccount(
         await teardownSession({ keepStorage: true })
       } else {
         await clearPreviousAccount()
-        localStorage.setItem(STORAGE_NAMES.queueOwnerKey, userId)
+        claimStorage(userId)
       }
     })
   }

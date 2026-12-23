@@ -38,8 +38,7 @@ import type {
   PasskeyDeleteResponse,
 } from '@/types'
 import type { PoolApiResponse } from '@/types/pool'
-import { BEING_CLEARED, STORAGE_NAMES } from '@/api/storageNames'
-import { storageOwner } from '@/api/storageOwner'
+import { claimStorage, storageIsKept, storageOwner } from '@/api/storageOwner'
 
 /** Mask an IBAN for display: "NL02 •••• •••• 5678" */
 function maskIban(iban: string): string {
@@ -65,23 +64,6 @@ const LEAVE_ACCOUNT_LIMIT_MS = 5_000
 // Longer: cutting off a slow clean-up also loses its report of what it
 // discarded (SYNC-G-103)
 const SIGN_IN_CLEAR_LIMIT_MS = 15_000
-
-// Signing out leaves the storage nobody's, or being cleared while another tab
-// is still at it. An expired session keeps the unsent changes in it.
-function storageIsKept(): boolean {
-  const owner = storageOwner()
-  return owner !== null && owner !== BEING_CLEARED
-}
-
-// Only for whoever signs in: writing it for a user another tab signed out or
-// replaced would take the storage back from the current one. Unlike the
-// cached user this has no TTL: IndexedDB survives the auth cache expiring,
-// so the marker must too — it's how completeLogin detects that a new login
-// would inherit another user's state. Cleared by teardownSession's
-// localStorage.clear() together with the state itself.
-function claimStorage(u: AuthUser): void {
-  localStorage.setItem(STORAGE_NAMES.queueOwnerKey, u.id)
-}
 
 function cacheUser(u: AuthUser): void {
   // Omit iban + iban_holder_name before caching — sensitive payment data
@@ -335,7 +317,7 @@ export const useAuthStore = defineStore('auth', () => {
       if (!user.value) {
         await leaveLastAccount(found.id)
         countSignIn()
-        claimStorage(found)
+        claimStorage(found.id)
       }
       user.value = found
       cacheUser(found)
@@ -539,7 +521,7 @@ export const useAuthStore = defineStore('auth', () => {
     countSignIn()
     startFailed = false
     user.value = verifiedUser
-    claimStorage(verifiedUser)
+    claimStorage(verifiedUser.id)
     cacheUser(verifiedUser)
 
     // No-op when already persisting. Covers the cold login (App.vue's boot

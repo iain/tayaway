@@ -1,6 +1,7 @@
 import { ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { rawApi } from '@/api/client'
+import { statusOf } from '@/api/networkError'
 import { Scope } from '@/api/scope'
 import { useObjectPoolStore } from './objectPool'
 import { useWebSocketStore } from './websocket'
@@ -106,7 +107,7 @@ export const useEventLinkStore = defineStore('eventLink', () => {
         return 'not there'
       }
     } catch (error) {
-      const status = (error as { status?: number }).status
+      const status = statusOf(error)
       if (status !== undefined && NOT_THERE.includes(status)) {
         return 'not there'
       } else {

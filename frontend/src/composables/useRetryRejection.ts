@@ -2,9 +2,9 @@ import { useMutation } from '@/composables/useMutation'
 import { useCommandQueueStore } from '@/stores/commandQueue'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useNotificationsStore } from '@/stores/notifications'
-import { canonical } from '@/api/checksum'
 import { nowIso } from '@/utils/date'
 import { plainCopy } from '@/utils/plainCopy'
+import { sameJson } from '@/utils/sameJson'
 import type { Rejection } from '@/api/commandDb'
 import type { ObjectType } from '@/types/pool'
 
@@ -110,6 +110,6 @@ export function isSuperseded(rejection: Rejection): boolean {
   if (!current) return false
   const base = rejection.base
   return Object.keys(base).some(
-    (field) => canonical(current[field]) !== canonical(base[field])
+    (field) => !sameJson(current[field], base[field])
   )
 }

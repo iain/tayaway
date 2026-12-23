@@ -61,7 +61,7 @@ async function write(writes: poolDb.ObjectWrite[]): Promise<void> {
     await poolDb.writeObjects(writes)
 
     // Persist the sync cursor only after the objects it describes are
-    // written: cold starts trust it for partial syncs, and a cursor that
+    // written: the next start pulls only what came after it, and a cursor that
     // ran ahead of the object flush (crash in the debounce window) would
     // leave a cache claiming sync N while missing sync N's objects.
     if (storageIsOurs()) {
@@ -236,9 +236,9 @@ async function loadFromCache(): Promise<void> {
 
     wsStore.hasCachedData = true
 
-    // Restore the cursors so the next sync can be partial. Only after a
-    // successful hydration: a partial sync is only sound against the cached
-    // baseline these cursors were saved with.
+    // Restore the cursors, so the next pull brings only what came after them.
+    // Only after a successful hydration: they describe the cached objects
+    // they were saved with.
     const workspaceSyncedAt = syncedAt.get(workspaceScope)
     if (workspaceSyncedAt) {
       wsStore.restoreSyncTimestamp(workspaceId, workspaceSyncedAt)

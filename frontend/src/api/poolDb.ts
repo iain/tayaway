@@ -104,7 +104,8 @@ function getDb(): Promise<IDBPDatabase<PoolCacheDB>> {
           // Multi-workspace cache: old entries lack `scope` and use a
           // non-scoped key format. Wipe them and create the new index.
           void objectsStore.clear()
-          // Unused since; removing it takes a new database version
+          // Nothing reads it any more, now that a scope goes by key range;
+          // dropping it takes a new database version
           objectsStore.createIndex('scope', 'scope')
           void tx.objectStore('meta').clear()
           void tx.objectStore('pendingUpdates').clear()

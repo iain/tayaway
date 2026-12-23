@@ -84,6 +84,9 @@ export interface StoredCommand {
   contested?: boolean
 }
 
+// As the queue handles it; the database adds what orders the rows
+export type QueuedCommand = Omit<StoredCommand, 'createdAt' | 'seq'>
+
 // A command the server rejected, kept until the user acknowledges it, with
 // its request so it can be retried or copied (OQ-9, SYNC-G-601)
 export interface Rejection {
@@ -176,7 +179,7 @@ function getDb(): Promise<IDBPDatabase<CommandQueueDB>> {
 let seqCounter = 0
 
 export async function addCommand(
-  command: Omit<StoredCommand, 'id' | 'createdAt' | 'seq'>
+  command: Omit<QueuedCommand, 'id'>
 ): Promise<string> {
   const db = await getDb()
   const id = crypto.randomUUID()

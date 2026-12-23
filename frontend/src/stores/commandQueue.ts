@@ -28,6 +28,7 @@ import {
   count as dbCount,
   clearAll,
   type OptimisticRef,
+  type QueuedCommand,
   type StoredCommand,
 } from '@/api/commandDb'
 import { PROTOCOL_VERSION } from '@/api/protocolVersion'
@@ -56,7 +57,8 @@ function isRetryableError(e: unknown): boolean {
   // Gateway errors are what a deploy window looks like from the client —
   // the backend is restarting behind the proxy and will be back shortly.
   // 429 is overload, never a verdict on the command (SYNC-G-104).
-  if ([429, 502, 503, 504].includes(statusOf(e) as number)) {
+  const status = statusOf(e)
+  if (status !== undefined && [429, 502, 503, 504].includes(status)) {
     return true
   }
   // The session before this one was refused; this one hasn't been asked yet
@@ -408,9 +410,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   function showPending(rows: StoredCommand[]): void {
     pendingList.value = rows.map(summaryOf)
   }
-  function summaryOf(
-    row: Omit<StoredCommand, 'createdAt' | 'seq'>
-  ): PendingSummary {
+  function summaryOf(row: QueuedCommand): PendingSummary {
     const state = states.value[row.id] ?? unsentState(row)
     setState(row.id, state)
     const target = targetOf(optimisticRefs(row.optimistic))
@@ -432,7 +432,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
 
   // A command is listed as soon as it is stored and unlisted as soon as it
   // is removed, so the list always shows what the queue holds (SYNC-G-806)
-  function listQueued(command: Omit<StoredCommand, 'createdAt' | 'seq'>): void {
+  function listQueued(command: QueuedCommand): void {
     pendingList.value = [...pendingList.value, summaryOf(command)]
   }
   async function removeQueued(id: string): Promise<void> {
@@ -453,7 +453,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   const rejections = ref<Rejection[]>([])
 
   async function recordRejection(
-    command: Omit<StoredCommand, 'createdAt' | 'seq'>,
+    command: QueuedCommand,
     error: unknown
   ): Promise<void> {
     const refs = optimisticRefs(command.optimistic)
@@ -488,7 +488,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     // For operators: codes only, never the reason or the request
     const details: Record<string, string | number> = { method: command.method }
     const status = statusOf(error)
-    if (typeof status === 'number') details.status = status
+    if (status !== undefined) details.status = status
     if (target) details.objectType = target.objectType
     reportSyncEvent('rejection', details)
     try {
@@ -796,10 +796,26 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     return heldUntil.size
   }
 
+  // What every command is stored with, whichever way it goes out
+  function stamped(
+    request: Omit<
+      QueuedCommand,
+      'id' | 'protocolVersion' | 'issuerUserId' | 'clientId' | 'mutationId'
+    >
+  ): Omit<QueuedCommand, 'id'> {
+    return {
+      ...request,
+      // So a future build replaying this row after a forced update knows
+      // which protocol version wrote it (see StoredCommand).
+      protocolVersion: PROTOCOL_VERSION,
+      issuerUserId: issuer(),
+    }
+  }
+
   // Right after a command is stored, and in one go: whatever counts or lists
   // the queue must find it complete
   function showQueued(
-    command: Omit<StoredCommand, 'createdAt' | 'seq'>,
+    command: QueuedCommand,
     onStored: (() => void) | undefined
   ): void {
     listQueued(command)
@@ -826,16 +842,14 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     optimistic?: OptimisticRef | OptimisticRef[],
     queueOptions: { onStored?: () => void } = {}
   ): Promise<string> {
-    const command = {
+    const command = stamped({
       method,
       path,
       body,
       workspaceId: activeScopeId(),
       optimistic,
-      protocolVersion: PROTOCOL_VERSION,
-      issuerUserId: issuer(),
       notBefore: Date.now() + delayMs,
-    }
+    })
     const commandId = await addCommand(command)
     showQueued({ ...command, id: commandId }, queueOptions.onStored)
     scheduleRelease(await getPendingCommands())
@@ -1017,20 +1031,17 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     // The rollback linkage is written atomically with the row — a linkage
     // registered after the fact leaves a window where a raced replay can
     // permanently fail with nothing to roll back.
-    const command = {
+    const command = stamped({
       method,
       path,
       body,
       workspaceId,
       optimistic,
-      // Stamped so a future build replaying this row after a forced update
-      // knows which protocol version wrote it (see StoredCommand).
-      protocolVersion: PROTOCOL_VERSION,
-      issuerUserId: issuer(),
       ...(queueOptions.contested ? { contested: true } : {}),
-    }
+    })
     const commandId = await addCommand(command)
-    showQueued({ ...command, id: commandId }, queueOptions.onStored)
+    const queued = { ...command, id: commandId }
+    showQueued(queued, queueOptions.onStored)
 
     if (!tabs.isSender()) {
       tabs.post({ type: 'enqueued' })
@@ -1113,18 +1124,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       // Stryker disable next-line CallExpression: attempts are read only for rows still queued
       attempts.delete(commandId)
       setState(commandId, 'rejected')
-      await recordRejection(
-        {
-          id: commandId,
-          method,
-          path,
-          body,
-          optimistic,
-          workspaceId,
-          contested: queueOptions.contested,
-        },
-        e
-      )
+      await recordRejection(queued, e)
       clearPendingDestroysFor(optimistic)
       try {
         await removeQueued(commandId)

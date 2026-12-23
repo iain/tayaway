@@ -1,5 +1,6 @@
 import { countSessionEnd } from '@/api/signIns'
-import { BEING_CLEARED, STORAGE_NAMES } from '@/api/storageNames'
+import { STORAGE_NAMES } from '@/api/storageNames'
+import { markStorageBeingCleared } from '@/api/storageOwner'
 
 export interface TeardownOptions {
   // Session expiry keeps the queue for the same user's next sign-in
@@ -73,7 +74,7 @@ async function clearDatabases(options: TeardownOptions): Promise<void> {
   if (options.keepQueue) {
     localStorage.setItem(STORAGE_NAMES.sessionEndedKey, String(Date.now()))
   } else {
-    localStorage.setItem(STORAGE_NAMES.queueOwnerKey, BEING_CLEARED)
+    markStorageBeingCleared()
     const { useCommandQueueStore } = await import('@/stores/commandQueue')
     await useCommandQueueStore().reset()
   }

@@ -405,7 +405,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
   >()
 
   function bumpVersion(...types: ObjectType[]): void {
-    for (const type of types) {
+    for (const type of new Set(types)) {
       typeVersions.value.set(type, (typeVersions.value.get(type) ?? 0) + 1)
     }
   }
@@ -513,7 +513,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
       }
     }
     for (const [scope, objs] of importedByScope) {
-      bumpVersion(...new Set(objs.map((obj) => obj.objectType)))
+      bumpVersion(...objs.map((obj) => obj.objectType))
       // The cache already holds what came from it
       if (!opts?.fromCache) {
         notifyChange({ type: 'import', scope, objects: objs })
@@ -544,12 +544,16 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     type: T,
     server: ObjectTypeMap[T]
   ): ObjectTypeMap[T] {
-    const pending = pendingUpdates.value.get(`${type}:${server.id}`) ?? []
-    const merged = pending.reduce(
-      (acc, update) => ({ ...acc, ...changesOf(update, acc) }),
-      server
-    )
-    return applyTransform(type, merged)
+    const pending = pendingUpdates.value.get(`${type}:${server.id}`)
+    if (pending) {
+      const merged = pending.reduce(
+        (acc, update) => ({ ...acc, ...changesOf(update, acc) }),
+        server
+      )
+      return applyTransform(type, merged)
+    } else {
+      return applyTransform(type, server)
+    }
   }
 
   // Get raw server object without pending updates.
@@ -670,9 +674,9 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     const separator = key.indexOf(':')
     const type = key.slice(0, separator) as ObjectType
     const id = key.slice(separator + 1)
-    const shown = JSON.stringify(get(type, id))
+    const before = JSON.stringify(get(type, id))
     removePending(pendingId)
-    if (JSON.stringify(get(type, id)) !== shown) {
+    if (JSON.stringify(get(type, id)) !== before) {
       corrections.value++
     }
   }
@@ -921,7 +925,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     for (const { object } of removed) {
       forget(object.objectType, object.id)
     }
-    bumpVersion(...new Set(removed.map(({ object }) => object.objectType)))
+    bumpVersion(...removed.map(({ object }) => object.objectType))
     for (const { object, scopes } of removed) {
       notifyChange({
         type: 'remove',
