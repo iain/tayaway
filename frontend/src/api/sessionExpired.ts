@@ -1,36 +1,42 @@
-let handling = false
+let handling: Promise<boolean> | null = null
 
-export interface SessionExpiredOptions {
-  // /auth/me itself said so, so there is no need to ask it
-  confirmed?: boolean
+/**
+ * Ends the session after the server refused it, unless it turns out to be
+ * valid. Tells whether the user is signed out now. Requests refused at the
+ * same time share one answer.
+ *
+ * `confirmed`: /auth/me itself said so, so there is no need to ask it.
+ */
+export function handleSessionExpired(
+  options: { confirmed?: boolean } = {}
+): Promise<boolean> {
+  handling ??= endSession(options.confirmed ?? false).finally(() => {
+    handling = null
+  })
+  return handling
 }
 
-export async function handleSessionExpired(
-  options: SessionExpiredOptions = {}
-): Promise<void> {
-  // Prevent multiple concurrent redirects
-  if (handling) return
-  handling = true
+async function endSession(confirmed: boolean): Promise<boolean> {
+  const { useAuthStore } = await import('@/stores/auth')
+  const authStore = useAuthStore()
 
-  try {
-    const { useAuthStore } = await import('@/stores/auth')
-    const authStore = useAuthStore()
+  // Already logged out — nothing to do
+  if (!authStore.isAuthenticated) return true
 
-    // Already logged out — nothing to do
-    if (!authStore.isAuthenticated) return
-
-    const { default: router } = await import('@/router')
-    if (!options.confirmed && !(await authStore.sessionHasEnded())) return
-
+  const { default: router } = await import('@/router')
+  if (confirmed || (await authStore.sessionHasEnded())) {
+    // Leaving for the login page can wait for the server, so nothing here
+    // waits for that
     if (await authStore.finishLostSignOut()) {
-      await router.push({ name: 'login' })
+      void router.push({ name: 'login' })
     } else {
       const { teardownSession } = await import('@/api/teardownSession')
       authStore.$reset()
       await teardownSession({ keepQueue: true })
-      await router.push({ name: 'login', query: { reason: 'session_revoked' } })
+      void router.push({ name: 'login', query: { reason: 'session_revoked' } })
     }
-  } finally {
-    handling = false
+    return true
+  } else {
+    return false
   }
 }

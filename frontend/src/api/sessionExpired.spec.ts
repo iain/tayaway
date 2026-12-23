@@ -200,29 +200,31 @@ describe('handleSessionExpired', () => {
     expect(mockRouterPush).not.toHaveBeenCalled()
   })
 
-  it('prevents concurrent calls', async () => {
-    // Make router.push block so the first call stays in "handling" state
-    let resolveRouter!: () => void
-    mockRouterPush.mockImplementationOnce(
-      () =>
-        new Promise<void>((r) => {
-          resolveRouter = r
-        })
-    )
+  // Such as the client and the queue, for the same refused change
+  it.each([true, false])(
+    'gives calls at the same time one answer: %s',
+    async (ended) => {
+      let answer!: (ended: boolean) => void
+      mockSessionHasEnded.mockReturnValueOnce(
+        new Promise((resolve) => (answer = resolve))
+      )
+      const { handleSessionExpired } = await import('./sessionExpired')
 
-    const mod = await import('./sessionExpired')
-    const first = mod.handleSessionExpired()
+      const calls = [handleSessionExpired(), handleSessionExpired()]
+      await vi.waitFor(() => expect(mockSessionHasEnded).toHaveBeenCalled())
+      answer(ended)
 
-    // The first call is past $reset, at the blocked router.push
-    await vi.waitFor(() => expect(mockRouterPush).toHaveBeenCalled())
-    expect(mockReset).toHaveBeenCalledTimes(1)
+      expect(await Promise.all(calls)).toEqual([ended, ended])
+      expect(mockSessionHasEnded).toHaveBeenCalledOnce()
+    }
+  )
 
-    // Second call while first is in progress — should be a no-op
-    await mod.handleSessionExpired()
-    expect(mockReset).toHaveBeenCalledTimes(1) // still 1, not 2
+  // The login page can wait for the server, and the queue waits for this
+  it("doesn't wait for the login page to show", async () => {
+    mockRouterPush.mockReturnValueOnce(new Promise(() => {}))
+    const { handleSessionExpired } = await import('./sessionExpired')
 
-    resolveRouter()
-    await first
+    expect(await handleSessionExpired()).toBe(true)
   })
 
   it('resets handling flag after completion', async () => {

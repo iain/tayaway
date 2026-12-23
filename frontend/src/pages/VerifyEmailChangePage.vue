@@ -26,15 +26,6 @@ function refusalOf(e: unknown): string | null {
   }
 }
 
-function explain(refusal: string): string {
-  if (unanswered.value) {
-    // The earlier try can have used up the link
-    return `${refusal.replace(/\.$/, '')}. Your address may already have been changed by your first try: log in with the new one to find out.`
-  } else {
-    return refusal
-  }
-}
-
 async function handleVerify() {
   if (!token) return
   verifying.value = true
@@ -50,7 +41,7 @@ async function handleVerify() {
   } catch (e) {
     const refusal = refusalOf(e)
     if (refusal) {
-      error.value = explain(refusal)
+      error.value = refusal
     } else {
       unanswered.value = true
     }
@@ -101,6 +92,10 @@ async function handleVerify() {
         <h1 class="text-ink mb-4 text-2xl font-bold">Verification Failed</h1>
         <p data-testid="error-message" class="mb-6 text-sm text-red-400">
           {{ error }}
+        </p>
+        <p v-if="unanswered" class="text-ink-muted mb-6 text-sm">
+          Your address may already have been changed by your first try. Log in
+          with the new one to find out.
         </p>
         <p class="text-ink-muted mb-6 text-sm">
           You can request a new link in your login settings.

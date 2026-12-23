@@ -7,6 +7,7 @@ import {
   type SyncMutationHeaders,
 } from '@/api/client'
 import { deletesSomethingGone } from '@/api/deletesSomethingGone'
+import { isNetworkError } from '@/api/networkError'
 import { processPoolResponse } from '@/api/processPoolResponse'
 import { Scope } from '@/api/scope'
 import {
@@ -48,20 +49,7 @@ export class CommandQueuedError extends Error {
 // carries the same mutation number, so retrying is safe even when the
 // original request reached the server (SYNC-G-102).
 function isRetryableError(e: unknown): boolean {
-  // fetch() rejects with TypeError only for network failures per the fetch
-  // spec, so instanceof alone is a complete and robust check. The previous
-  // substring match on browser-specific wordings ("Failed to fetch", "Load
-  // failed", "NetworkError…") would silently regress on any wording change.
-  if (e instanceof TypeError) return true
-  // Timeouts surface as DOMExceptions ('TimeoutError' from the client's
-  // AbortSignal.timeout, 'AbortError' from a plain abort), not TypeErrors.
-  // Whether the request reached the server is unknown — don't drop it.
-  if (
-    e instanceof DOMException &&
-    (e.name === 'TimeoutError' || e.name === 'AbortError')
-  ) {
-    return true
-  }
+  if (isNetworkError(e)) return true
   // Gateway errors are what a deploy window looks like from the client —
   // the backend is restarting behind the proxy and will be back shortly.
   // 429 is overload, never a verdict on the command (SYNC-G-104).
@@ -1159,11 +1147,11 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       }
     }
     const options: SendOptions = {
-      syncMutation: { ...numbers, ackedMutationId: lastOutcomeMutationId },
-    }
-    const madeBy = command.issuerUserId ?? queueOwner()
-    if (madeBy) {
-      options.syncMutation.userId = madeBy
+      syncMutation: {
+        ...numbers,
+        ackedMutationId: lastOutcomeMutationId,
+        userId: command.issuerUserId ?? queueOwner() ?? undefined,
+      },
     }
     const seen = optimisticRefs(command.optimistic).find(
       // Stryker disable next-line ConditionalExpression: only an update has a base
@@ -1187,8 +1175,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   // for the current one
   async function sessionEndedAfter401(): Promise<boolean> {
     const { handleSessionExpired } = await import('@/api/sessionExpired')
-    await handleSessionExpired()
-    return useAuthStore().currentUserId === null
+    return handleSessionExpired()
   }
 
   // Signing out deletes the queue, so everything goes now: commands still

@@ -1,12 +1,4 @@
-import {
-  describe,
-  it,
-  expect,
-  beforeEach,
-  afterEach,
-  onTestFinished,
-  vi,
-} from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { nextTick, watch } from 'vue'
 import {
@@ -127,7 +119,9 @@ vi.mock('./auth', () => ({
   }),
 }))
 
-const sessionExpired = vi.hoisted(() => ({ handleSessionExpired: vi.fn() }))
+const sessionExpired = vi.hoisted(() => ({
+  handleSessionExpired: vi.fn(async () => true),
+}))
 vi.mock('@/api/sessionExpired', () => sessionExpired)
 
 vi.mock('@/router', () => ({
@@ -1628,13 +1622,8 @@ describe('commandQueue store', () => {
       beforeEach(() => {
         vi.useFakeTimers()
         websocketMocks.state = 'authenticated'
-        shown.userId = 'user-1'
-        localStorage.setItem('tayaway_last_user_id', 'user-1')
+        sessionExpired.handleSessionExpired.mockResolvedValueOnce(false)
         mockedApi.post.mockRejectedValueOnce({ status: 401 })
-        onTestFinished(() => {
-          shown.userId = null
-          localStorage.removeItem('tayaway_last_user_id')
-        })
       })
 
       it('[SYNC-G-115] retries a new change later', async () => {

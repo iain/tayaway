@@ -10,6 +10,7 @@ import { useMutation, type CommandEnqueuer } from '@/composables/useMutation'
 
 import { teardownSession, untilTornDown } from '@/api/teardownSession'
 import { leavePreviousAccount } from '@/api/accountSwitch'
+import { isNetworkError } from '@/api/networkError'
 import { poolPersistence } from '@/api/poolPersistence'
 import { restartPage } from '@/api/restartPage'
 import {
@@ -142,18 +143,6 @@ function mapMeResponseToAuthUser(data: MeResponse): AuthUser {
     iban: data.iban ?? null,
     ibanHolderName: data.ibanHolderName ?? null,
     timezone: data.timezone ?? null,
-  }
-}
-
-// Browsers word it differently; "Load failed" is Safari's
-function isNetworkError(e: unknown): boolean {
-  if (e instanceof DOMException) {
-    return ['AbortError', 'TimeoutError'].includes(e.name)
-  } else {
-    return (
-      e instanceof TypeError &&
-      /fetch|network|connection|load failed/i.test(e.message)
-    )
   }
 }
 
