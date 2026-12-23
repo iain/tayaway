@@ -43,8 +43,10 @@ module Websocket
       end
     end
 
+    # Giving back the slot runs the next scope at once, which can stop this fiber
     def release
       @slots.release
+    ensure
       @turn.release
     end
 
