@@ -63,19 +63,6 @@ function resetsPermissions(
   )
 }
 
-/**
- * A scope is the delivery channel an object came from. Every object in the
- * pool belongs to one or more scopes; clearing a scope removes that scope
- * from each object's set, and only removes the object when its set is empty.
- *
- * This is how cross-scope objects (the user's own member row, which arrives
- * via both the personal channel and a workspace channel) naturally survive
- * a workspace switch: clearing `workspace:A` leaves them in `personal`.
- *
- * Scope is the branded string from `@/api/scope` — kept stringly-equal so
- * it slots into Map/Set keys, but the compiler refuses raw strings at
- * callsites that take a Scope.
- */
 /** A removed object plus the set of scopes it was in, so callers can
  *  restore it correctly on rollback. */
 export interface RemovedEntry {
@@ -156,7 +143,6 @@ function notifyChange(change: PoolChange): void {
   }
 }
 
-// Create empty storage maps from OBJECT_TYPES
 // A pending update's effect on `current`: recomputed from its intent when
 // it has one this build knows (SYNC-G-404), else the recorded changes
 function changesOf(
@@ -458,6 +444,14 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     return Scope.workspace(wsId)
   }
 
+  // Stores an object in place of the copy there was, and indexes its parents
+  function put(typeMap: Map<string, PoolObject>, obj: PoolObject): void {
+    const existing = typeMap.get(obj.id)
+    if (existing) reverseIndexRemove(cascadeIndex, existing)
+    reverseIndexAdd(cascadeIndex, obj)
+    typeMap.set(obj.id, obj)
+  }
+
   // Merge a batch of objects from a delivery channel into the pool. Each
   // object is tagged with a scope — if it's already in the pool from
   // another scope, the scope is added to its set without replacing the
@@ -512,18 +506,18 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
         upgradesPermissions(obj, existing) ||
         confirmsTemp
       ) {
-        // Update reverse index: remove old FK entry (if any), add new one
-        if (existing) reverseIndexRemove(cascadeIndex, existing)
-        reverseIndexAdd(cascadeIndex, obj)
-        typeMap.set(obj.id, obj)
+        put(typeMap, obj)
         const bucket = importedByScope.get(scope) ?? []
         bucket.push(obj)
         importedByScope.set(scope, bucket)
       }
     }
     for (const [scope, objs] of importedByScope) {
-      bumpVersion(...objs.map((obj) => obj.objectType))
-      notifyChange({ type: 'import', scope, objects: objs })
+      bumpVersion(...new Set(objs.map((obj) => obj.objectType)))
+      // The cache already holds what came from it
+      if (!opts?.fromCache) {
+        notifyChange({ type: 'import', scope, objects: objs })
+      }
     }
   }
 
@@ -541,14 +535,19 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     const server = typeMap.get(id) as ObjectTypeMap[T] | undefined
     if (!server) return undefined
 
-    const pendingKey = `${type}:${id}`
-    const pending = pendingUpdates.value.get(pendingKey)
-    if (!pending?.length) return applyTransform(type, server)
+    return shown(type, server)
+  }
 
-    // Replay the pending changes on the server data, in order
+  // An object as the user sees it: the server's copy with the pending
+  // changes replayed on it, in order
+  function shown<T extends ObjectType>(
+    type: T,
+    server: ObjectTypeMap[T]
+  ): ObjectTypeMap[T] {
+    const pending = pendingUpdates.value.get(`${type}:${server.id}`) ?? []
     const merged = pending.reduce(
       (acc, update) => ({ ...acc, ...changesOf(update, acc) }),
-      { ...server }
+      server
     )
     return applyTransform(type, merged)
   }
@@ -583,17 +582,9 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     const typeMap = objects.value.get(type)
     if (!typeMap) return []
 
-    const result = Array.from(typeMap.values()).map((obj) => {
-      const pendingKey = `${type}:${obj.id}`
-      const pending = pendingUpdates.value.get(pendingKey)
-      if (!pending?.length) return applyTransform(type, obj as ObjectTypeMap[T])
-
-      const merged = pending.reduce<PoolObject>(
-        (acc, update) => ({ ...acc, ...changesOf(update, acc) }) as PoolObject,
-        { ...obj }
-      ) as unknown as ObjectTypeMap[T]
-      return applyTransform(type, merged)
-    })
+    const result = Array.from(typeMap.values()).map((obj) =>
+      shown(type, obj as ObjectTypeMap[T])
+    )
 
     getAllCache.set(type, {
       typeVersion: currentTypeVersion,
@@ -758,10 +749,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
   ): void {
     const typeMap = objects.value.get(object.objectType)
     if (!typeMap) return
-    const existing = typeMap.get(object.id)
-    if (existing) reverseIndexRemove(cascadeIndex, existing)
-    reverseIndexAdd(cascadeIndex, object)
-    typeMap.set(object.id, object)
+    put(typeMap, object)
     if (opts?.isTemp) tempObjectIds.set(object.id, null)
 
     // Resolve target scopes: explicit beats existing beats derivation.
@@ -887,10 +875,6 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     })
   }
 
-  // Cascade-remove an object and all its children, returning every removed
-  // entry (object + its prior scope set). Rollback callers thread those
-  // scopes back into pool.set() so the restored objects re-enter the same
-  // channels they came from.
   // What cascadeRemove would remove, leaving the pool as it is
   function cascadeOf(objectType: ObjectType, objectId: string): RemovedEntry[] {
     const found: RemovedEntry[] = []
@@ -898,6 +882,8 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     function collect(type: ObjectType, id: string): void {
       const obj = objects.value.get(type)!.get(id)
       if (obj) {
+        // Unwrapped, since the queue stores the entries in IndexedDB, which
+        // can't clone a reactive proxy
         found.push({ object: toRaw(obj), scopes: scopesOf(id) })
       }
       for (const rule of CASCADE_RULES[type] ?? []) {
@@ -917,67 +903,33 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     return found
   }
 
+  // Removes an object and all its children, and returns what it removed with
+  // the scopes each was in, for `restore` to undo it
   function cascadeRemove(
     objectType: ObjectType,
     objectId: string
   ): RemovedEntry[] {
-    const removed: RemovedEntry[] = []
-    const typesChanged = new Set<ObjectType>()
-
-    function removeRecursive(type: ObjectType, id: string): void {
-      const typeMap = objects.value.get(type)
-      if (!typeMap) {
-        // Storage pre-creates a map per known type, so a missing map means
-        // the server sent a type the pool can't resolve. Dropping such a
-        // deletion silently is how snake_case sync tombstones went unnoticed.
-        // Stryker disable next-line CallExpression,StringLiteral: logging only
-        console.warn(`[pool] dropping deletion for unknown type "${type}"`)
-        return
-      }
-
-      const obj = typeMap.get(id)
-      if (obj) {
-        // toRaw because removed entries are persisted (rollback linkage in
-        // commandDb) and IDB structured-clones them — reactive proxies
-        // aren't cloneable.
-        removed.push({ object: toRaw(obj), scopes: scopesOf(id) })
-        reverseIndexRemove(cascadeIndex, obj)
-        typeMap.delete(id)
-        dropObjectFromAllScopes(id)
-        clearPendingFor(type, id)
-        tempObjectIds.delete(id)
-        typesChanged.add(type)
-      }
-
-      // Find and remove children using the reverse index for O(1) lookups
-      for (const rule of CASCADE_RULES[type] ?? []) {
-        // Snapshot child IDs before iterating — removeRecursive modifies the index
-        const childIds = Array.from(
-          reverseIndexChildren(
-            cascadeIndex,
-            rule.childType,
-            rule.foreignKey,
-            id
-          )
-        )
-        for (const childId of childIds) {
-          removeRecursive(rule.childType, childId)
-        }
-      }
+    if (!isKnownType(objectType)) {
+      // Dropping such a deletion silently is how snake_case sync tombstones
+      // went unnoticed.
+      // Stryker disable next-line CallExpression,StringLiteral: logging only
+      console.warn(`[pool] dropping deletion for unknown type "${objectType}"`)
+      return []
     }
 
-    removeRecursive(objectType, objectId)
-
-    bumpVersion(...typesChanged)
-    for (const entry of removed) {
+    const removed = cascadeOf(objectType, objectId)
+    for (const { object } of removed) {
+      forget(object.objectType, object.id)
+    }
+    bumpVersion(...new Set(removed.map(({ object }) => object.objectType)))
+    for (const { object, scopes } of removed) {
       notifyChange({
         type: 'remove',
-        objectType: entry.object.objectType,
-        id: entry.object.id,
-        scopes: entry.scopes,
+        objectType: object.objectType,
+        id: object.id,
+        scopes,
       })
     }
-
     return removed
   }
 
@@ -1047,9 +999,9 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
   }
 
   // Replace one scope's objects with the server's authoritative set.
-  // Preserves pending updates that are newer than the server data (queued
-  // commands), and temp objects in this scope that aren't yet in the server
-  // payload (their create commands are still queued).
+  // Preserves the pending updates of objects that come back, and temp
+  // objects in this scope that aren't yet in the server payload (their
+  // create commands are still queued).
   //
   // All in one synchronous step, however large: the app must never see part
   // of a reset (SYNC-G-307, SYNC-G-311), as of a merge.
@@ -1092,9 +1044,8 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
       if (dropped) {
         changedTypes.add(dropped)
         // Only drop pending overlays for objects that aren't coming back
-        // in this replay: server objects and preserved temps are
-        // re-inserted below and keep their (newer-than-server) pending
-        // updates from the reconcile pass above.
+        // in this replace: server objects and preserved temps are
+        // re-inserted below and keep theirs.
         if (!returningIds.has(id)) clearPendingFor(dropped, id)
       }
     }
@@ -1119,9 +1070,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
         isNewer(obj.updatedAt, existing.updatedAt) ||
         resetsPermissions(obj, existing)
       ) {
-        if (existing) reverseIndexRemove(cascadeIndex, existing)
-        reverseIndexAdd(cascadeIndex, obj)
-        typeMap.set(obj.id, obj)
+        put(typeMap, obj)
         changedTypes.add(obj.objectType)
       }
       addObjectScope(obj.id, scope)

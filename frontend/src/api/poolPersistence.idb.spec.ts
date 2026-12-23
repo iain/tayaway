@@ -96,6 +96,15 @@ describe('poolPersistence against IndexedDB', () => {
     vi.unstubAllGlobals()
   })
 
+  // Loading tells the pool's listeners nothing, so this follows the pool itself
+  function afterEachImport(listener: (objects: PoolObject[]) => void): void {
+    objectPool.useObjectPoolStore().$onAction(({ name, args, after }) => {
+      if (name === 'importObjects') {
+        after(() => listener(args[0]))
+      }
+    })
+  }
+
   describe('loading the cache', () => {
     it('keeps what the server sent when it lands during the later types', async () => {
       await poolDb.replaceScope(
@@ -104,8 +113,8 @@ describe('poolPersistence against IndexedDB', () => {
         OLD,
         { serverScope: 'workspace:ws-1', cursor: 'old-cursor' }
       )
-      objectPool.onPoolChange((change) => {
-        if (change.type === 'import' && change.objects[0]?.id === 'dp-1') {
+      afterEachImport((objects) => {
+        if (objects[0]?.id === 'dp-1') {
           ws.hasSynced = true
           ws.cursors.set('workspace:ws-1', 'new-cursor')
           ws.syncedAt.set('ws-1', NEW)
@@ -223,9 +232,7 @@ describe('poolPersistence against IndexedDB', () => {
         makeEvent({ id: 'e-1' }),
       ])
       const order: string[] = []
-      objectPool.onPoolChange((change) => {
-        if (change.type === 'import') order.push(change.objects[0]!.objectType)
-      })
+      afterEachImport((objects) => order.push(objects[0]!.objectType))
 
       await poolPersistence.loadFromCache()
 
@@ -234,8 +241,8 @@ describe('poolPersistence against IndexedDB', () => {
 
     it('stops when the server has synced during the shell types', async () => {
       await seed()
-      objectPool.onPoolChange((change) => {
-        if (change.type === 'import') ws.hasSynced = true
+      afterEachImport(() => {
+        ws.hasSynced = true
       })
 
       await poolPersistence.loadFromCache()
