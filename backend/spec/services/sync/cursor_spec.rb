@@ -66,6 +66,7 @@ RSpec.describe Sync::Cursor do
       "version 2 with a position that is no integer" => [2, "user:u", "e", "1", 5, "d"],
       "version 2 with a due time that is no integer" => [2, "user:u", "e", 1, "5", "d"],
       "version 2 with a field short" => [2, "user:u", "e", 1, 5],
+      "version 2 with a field over" => [2, "user:u", "e", 1, 5, "d", "x"],
       "an object" => { "version" => 3 }
     }.each do |what, payload|
       it "gives nil for #{what}" do

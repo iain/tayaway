@@ -115,19 +115,18 @@ module Sync
           "policies"
         elsif now >= fields.full_due_at
           "due"
-        elsif forced_reset_since?(fields.full_at, scope, client_id)
+        elsif forced_reset_since?(fields.full_at, client_id)
           "client"
         end
       end
 
-      # Whether ForceReset.protocol selected this client after its last full
-      # sync. That stays so for any older cursor: one whose reset answer was
-      # lost, or another tab's, as the tabs of a browser share a client id.
-      def forced_reset_since?(full_at, scope, client_id)
+      # Whether ForceReset.protocol selected this client, for all its scopes,
+      # after its last full sync. That stays so for any older cursor: one whose
+      # reset answer was lost, or another tab's, as the tabs of a browser share
+      # a client id.
+      def forced_reset_since?(full_at, client_id)
         UUID::REGEX.match?(client_id) &&
-          DB[:sync_client_resets].where(client_id: client_id, scope: scope)
-                                 .where { created_at > full_at }
-                                 .any?
+          DB[:sync_client_resets].where(client_id: client_id).where { created_at > full_at }.any?
       end
 
       def partial(scope, cursor, fields, to, membership, client_id, now)

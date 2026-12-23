@@ -140,6 +140,15 @@ RSpec.describe Sync::ForceReset do
       expect(pull(shared, caught_up[:to], old_client)).to include(reset: true, resetCause: "client")
     end
 
+    it "[SYNC-G-805] counts a full sync at the very moment of the reset as the due one" do
+      described_class.protocol(3)
+      marked_at = DB[:sync_client_resets].where(scope: shared).get(:created_at)
+
+      first = pull(shared, nil, old_client, now: marked_at)
+
+      expect(pull(shared, first[:to], old_client, now: marked_at)[:reset]).to be(false)
+    end
+
     it "[SYNC-G-805] counts a reset for another reason as the due one" do
       described_class.protocol(3)
 

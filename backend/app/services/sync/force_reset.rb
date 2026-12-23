@@ -45,6 +45,7 @@ module Sync
         # Clients that had an earlier reset are due again
         DB[:sync_client_resets].where(client_id: clients.keys).delete
         DB[:sync_client_resets].import(%i[scope client_id created_at], due)
+        # evilution:equivalent: scopes are Strings, and due isn't used again
         poke(due.map(&:first).uniq)
         clients.keys
       end

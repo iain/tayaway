@@ -28,6 +28,7 @@ module Sync
       def encode(scope:, epoch:, seq:, full_at:, full_due_at:)
         # In microseconds: whole seconds could put a full sync before the
         # forced reset that caused it
+        # evilution:equivalent: to_int truncates a Rational too
         full_at_usec = (full_at.to_r * 1_000_000).to_i
         # evilution:equivalent: Integer() converts a Time through to_i too
         payload = [VERSION, scope, epoch, seq, full_at_usec, full_due_at.to_i, POLICY_DIGEST]
