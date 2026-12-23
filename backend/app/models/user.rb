@@ -57,7 +57,7 @@ class User < Data.define(:id, :email, :name, :phone_number, :birthday, :location
       user_id = row[:id]
 
       decrypted = ENCRYPTED_COLUMNS.to_h { |column| [column, decrypt_field(row[column], user_id: user_id)] }
-      birthday = decrypted[:birthday] ? Date.parse(decrypted[:birthday]) : nil
+      birthday = decrypted[:birthday]&.then { |date| Date.parse(date) }
 
       new(
         id: UUID.new(user_id),

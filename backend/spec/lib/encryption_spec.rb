@@ -12,6 +12,17 @@ RSpec.describe Encryption do
       expect(described_class.decrypt(encrypted, user_id: user_id)).to eq(iban)
     end
 
+    it "returns text that can be sent as JSON" do
+      encrypted = described_class.encrypt("José", user_id: user_id)
+      expect(described_class.decrypt(encrypted, user_id: user_id).to_json).to eq('"José"')
+    end
+
+    it "refuses a value of an unknown version" do
+      unknown = Base64.strict_encode64("\x09" + ("x" * 60))
+      expect { described_class.decrypt(unknown, user_id: user_id) }
+        .to raise_error(Encryption::Error, "Unknown encryption version 9")
+    end
+
     it "produces different ciphertext on each call (random nonce)" do
       iban = "DE89370400440532013000"
       first = described_class.encrypt(iban, user_id: user_id)
@@ -50,6 +61,17 @@ RSpec.describe Encryption do
       APP_CONFIG.with(user_data_key: user_data_key) do
         expect(described_class.decrypt(encrypted, user_id: user_id)).to eq("NL91ABNA0417164300")
       end
+    end
+  end
+
+  it "names the missing variable when a value needs a user data key that isn't set" do
+    encrypted = APP_CONFIG.with(user_data_key: SecureRandom.bytes(32)) do
+      described_class.encrypt("NL91ABNA0417164300", user_id: user_id)
+    end
+
+    APP_CONFIG.with(user_data_key: nil) do
+      expect { described_class.decrypt(encrypted, user_id: user_id) }
+        .to raise_error(Encryption::Error, /USER_DATA_KEY is not set/)
     end
   end
 

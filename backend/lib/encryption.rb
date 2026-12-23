@@ -14,6 +14,8 @@ require "base64"
 # USER_DATA_KEY. New values use USER_DATA_KEY once it is set, and version 2
 # stays readable. doc/user-data-encryption.md explains how to move between them.
 module Encryption
+  Error = Class.new(StandardError)
+
   APP_SECRET_VERSION = 2
   USER_DATA_KEY_VERSION = 3
 
@@ -32,7 +34,9 @@ module Encryption
       raw = Base64.strict_decode64(encoded)
       nonce = raw.byteslice(1, NONCE_BYTES)
       ct    = raw.byteslice((1 + NONCE_BYTES)..)
-      aead(raw.getbyte(0)).decrypt(nonce, ct, aad_for(user_id))
+      plaintext = aead(raw.getbyte(0)).decrypt(nonce, ct, aad_for(user_id))
+      # RbNaCl returns binary strings, which JSON refuses beyond ASCII
+      plaintext.force_encoding(Encoding::UTF_8)
     end
 
     # The version of an encrypted value, or nil for anything else.
@@ -71,10 +75,16 @@ module Encryption
 
     def encryption_key(version)
       if version == USER_DATA_KEY_VERSION
-        derive_key(APP_CONFIG.user_data_key, salt: "tayaway-user-data", info: "xchacha20-poly1305")
-      else
+        derive_key(user_data_key, salt: "tayaway-user-data", info: "xchacha20-poly1305")
+      elsif version == APP_SECRET_VERSION
         derive_key(APP_CONFIG.app_secret, salt: "tayaway-iban-encryption", info: "iban-nacl-secretbox")
+      else
+        raise Error, "Unknown encryption version #{version.inspect}"
       end
+    end
+
+    def user_data_key
+      APP_CONFIG.user_data_key || raise(Error, "USER_DATA_KEY is not set, but this value was encrypted with it")
     end
 
     def derive_key(secret, salt:, info:)
