@@ -11,16 +11,19 @@ export async function checksumOf(objects: Identified[]): Promise<string> {
     (object) => `${object.objectType}:${object.id}\t${canonical(object)}`
   )
   lines.sort()
-  const digest = await crypto.subtle.digest(
-    'SHA-256',
-    new TextEncoder().encode(lines.join('\n'))
-  )
-  return Array.from(new Uint8Array(digest))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('')
+  return sha256Hex(lines.join('\n'))
 }
 
-function canonical(value: unknown): string {
+export async function sha256Hex(text: string): Promise<string> {
+  const bytes = new TextEncoder().encode(text)
+  const digest = await crypto.subtle.digest('SHA-256', bytes)
+  return Array.from(new Uint8Array(digest), (byte) =>
+    byte.toString(16).padStart(2, '0')
+  ).join('')
+}
+
+// The same text for the same JSON data, whatever order its keys are in
+export function canonical(value: unknown): string {
   if (value === null || value === undefined) {
     return 'null'
   } else if (typeof value === 'string') {

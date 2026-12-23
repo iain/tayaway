@@ -10,7 +10,8 @@ import { useNotificationsStore } from './notifications'
 import { Scope } from '@/api/scope'
 import { emitSyncApplied } from '@/api/syncEvents'
 import { restartPage } from '@/api/restartPage'
-import { STORAGE_NAMES } from '@/api/storageNames'
+import { statusOf } from '@/api/networkError'
+import { storageOwner } from '@/api/storageOwner'
 import { checksumOf } from '@/api/checksum'
 import { reportSyncEvent, flushSyncReports } from '@/api/syncReporter'
 import type { PoolMember, PoolObject } from '@/types/pool'
@@ -499,7 +500,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     recordConnection('disconnected', 'no ticket')
     // After a 401 the API client finds out whether the session ended. If so,
     // the reset that follows cancels the reconnect; if not, it is needed.
-    if ((e as { status?: unknown } | null | undefined)?.status !== 401) {
+    if (statusOf(e) !== 401) {
       // Surface the failure: exit the loading screen so the connection badge
       // is visible even when hasSynced and hasCachedData are both false.
       console.warn('[WebSocket] Ticket fetch failed', e)
@@ -617,9 +618,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
   function authenticateAs(message: AuthenticatedMessage): void {
     if (connectingAs === null || connectingAs === message.userId) {
       handleAuthenticated(message)
-    } else if (
-      localStorage.getItem(STORAGE_NAMES.queueOwnerKey) === message.userId
-    ) {
+    } else if (storageOwner() === message.userId) {
       disconnect()
       void restartPage()
     } else {

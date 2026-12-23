@@ -1,4 +1,5 @@
 import { STORAGE_NAMES } from '@/api/storageNames'
+import { storageOwner } from '@/api/storageOwner'
 import { restartPage } from '@/api/restartPage'
 import { useAuthStore } from '@/stores/auth'
 
@@ -7,8 +8,7 @@ function showsUser(): boolean {
 }
 
 function storageIsTheirs(): boolean {
-  const owner = localStorage.getItem(STORAGE_NAMES.queueOwnerKey)
-  return owner === useAuthStore().currentUserId
+  return storageOwner() === useAuthStore().currentUserId
 }
 
 /**

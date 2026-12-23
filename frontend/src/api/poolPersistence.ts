@@ -10,10 +10,11 @@ import * as poolDb from '@/api/poolDb'
 import { CACHE_VERSION } from '@/api/poolDb'
 import { Scope } from '@/api/scope'
 import { watchForSessionChange } from '@/api/signIns'
-import { STORAGE_NAMES } from '@/api/storageNames'
+import { storageOwner } from '@/api/storageOwner'
 import type { PoolChange } from '@/stores/objectPool'
 import type { PoolObject, ObjectType, PendingUpdate } from '@/types/pool'
 import { OBJECT_TYPES, PRIORITY_TYPES } from '@/types/pool'
+import { plainCopy } from '@/utils/plainCopy'
 
 // Remaining types, in a sensible dependency order so parent objects always
 // arrive in the pool before their children.
@@ -35,7 +36,7 @@ let writingFor: string | null = null
 // in, it isn't this page's any more (SYNC-G-106); accountWatch.ts starts the
 // page again.
 function storageIsOurs(): boolean {
-  return localStorage.getItem(STORAGE_NAMES.queueOwnerKey) === writingFor
+  return storageOwner() === writingFor
 }
 
 async function flushWrites(): Promise<void> {
@@ -75,11 +76,10 @@ async function write(writes: poolDb.ObjectWrite[]): Promise<void> {
   }
 }
 
-// The store's Map hands out Vue proxies, which IndexedDB refuses to clone
 function plainPendingUpdates(): Map<string, PendingUpdate[]> {
   const plain = new Map<string, PendingUpdate[]>()
   for (const [key, updates] of useObjectPoolStore().pendingUpdates) {
-    plain.set(key, JSON.parse(JSON.stringify(updates)) as PendingUpdate[])
+    plain.set(key, plainCopy(updates))
   }
   return plain
 }

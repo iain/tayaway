@@ -1,4 +1,5 @@
 import { STORAGE_NAMES } from '@/api/storageNames'
+import { storageOwner } from '@/api/storageOwner'
 import { teardownSession } from '@/api/teardownSession'
 import { useCommandQueueStore } from '@/stores/commandQueue'
 
@@ -15,7 +16,7 @@ export async function leavePreviousAccount(
 ): Promise<void> {
   if (previousUserId !== null && previousUserId !== userId) {
     await oneTabAtATime(async () => {
-      if (localStorage.getItem(STORAGE_NAMES.queueOwnerKey) === userId) {
+      if (storageOwner() === userId) {
         // Another tab was first, and may have stored things for the new user
         await teardownSession({ keepStorage: true })
       } else {

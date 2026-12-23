@@ -7,8 +7,9 @@ import {
   type MutationOptions,
   type SyncMutationHeaders,
 } from '@/api/client'
+import { sha256Hex } from '@/api/checksum'
 import { deletesSomethingGone } from '@/api/deletesSomethingGone'
-import { isNetworkError } from '@/api/networkError'
+import { isNetworkError, statusOf } from '@/api/networkError'
 import { processPoolResponse } from '@/api/processPoolResponse'
 import { Scope } from '@/api/scope'
 import {
@@ -30,7 +31,7 @@ import {
   type StoredCommand,
 } from '@/api/commandDb'
 import { PROTOCOL_VERSION } from '@/api/protocolVersion'
-import { STORAGE_NAMES } from '@/api/storageNames'
+import { storageOwner } from '@/api/storageOwner'
 import { onSyncApplied, type SyncApplied } from '@/api/syncEvents'
 import { tabCoordinator, type TabMessage } from '@/api/tabCoordinator'
 import { reportSyncEvent } from '@/api/syncReporter'
@@ -71,11 +72,6 @@ function retryAfterMsOf(e: unknown): number | undefined {
   return (e as { retryAfterMs?: number } | null | undefined)?.retryAfterMs
 }
 
-// The HTTP status a failed request was answered with, if it got an answer
-function statusOf(e: unknown): unknown {
-  return (e as { status?: unknown } | null | undefined)?.status
-}
-
 function isAuthError(e: unknown): boolean {
   return statusOf(e) === 401
 }
@@ -91,8 +87,7 @@ function isUpdateRequiredError(e: unknown): boolean {
 
 // Undo the optimistic state a permanently-failed replay left in the pool.
 // Without this the UI keeps showing a change the server rejected: temp
-// creates survive every full sync (tempObjectIds preserves them) and
-// "newer than server" overlays survive replaceScope and restarts.
+// creates and pending overlays survive every full sync and restart.
 function rollbackOptimistic(ref: OptimisticRef): void {
   const pool = useObjectPoolStore()
   if (ref.kind === 'create') {
@@ -172,6 +167,13 @@ function optimisticRefs(
 ): OptimisticRef[] {
   if (optimistic === undefined) return []
   return Array.isArray(optimistic) ? optimistic : [optimistic]
+}
+
+// The object a command changes or creates, if any
+function targetOf(
+  refs: OptimisticRef[]
+): Exclude<OptimisticRef, { kind: 'destroy' }> | undefined {
+  return refs.find((ref) => ref.kind !== 'destroy')
 }
 
 // Human label for a failed command: the first labelable of its refs.
@@ -411,9 +413,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   ): PendingSummary {
     const state = states.value[row.id] ?? unsentState(row)
     setState(row.id, state)
-    const target = optimisticRefs(row.optimistic).find(
-      (ref) => ref.kind !== 'destroy'
-    ) as { objectType: string; objectId: string } | undefined
+    const target = targetOf(optimisticRefs(row.optimistic))
     return {
       contested: row.contested === true,
       objectType: target?.objectType,
@@ -453,21 +453,11 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   const rejections = ref<Rejection[]>([])
 
   async function recordRejection(
-    command: {
-      id: string
-      method: StoredCommand['method']
-      path: string
-      body?: unknown
-      optimistic?: OptimisticRef | OptimisticRef[]
-      mutationId?: number
-      workspaceId?: string | null
-      contested?: boolean
-    },
+    command: Omit<StoredCommand, 'createdAt' | 'seq'>,
     error: unknown
   ): Promise<void> {
     const refs = optimisticRefs(command.optimistic)
-    const target = refs.find((r) => r.kind !== 'destroy') as
-      { objectType: string; objectId: string } | undefined
+    const target = targetOf(refs)
     // Only a single, certain update can be retried as the change it was;
     // anything else goes again as the request it was
     let update: Extract<OptimisticRef, { kind: 'update' }> | undefined
@@ -806,6 +796,26 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     return heldUntil.size
   }
 
+  // Right after a command is stored, and in one go: whatever counts or lists
+  // the queue must find it complete
+  function showQueued(
+    command: Omit<StoredCommand, 'createdAt' | 'seq'>,
+    onStored: (() => void) | undefined
+  ): void {
+    listQueued(command)
+    if (command.notBefore !== undefined) {
+      heldUntil.set(command.id, command.notBefore)
+    }
+    pendingCount.value++
+    setState(command.id, 'queued')
+    onStored?.()
+    // While a destroy is unresolved, suppress its objects in the pool so a
+    // full sync can't resurrect them; cleared once its outcome is known.
+    useObjectPoolStore().markPendingDestroy(
+      destroyedIdsOf(optimisticRefs(command.optimistic))
+    )
+  }
+
   // Store a command now and send it after `delayMs`, unless cancelHeld
   // takes it back first. onStored works as in enqueue.
   async function hold(
@@ -827,14 +837,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       notBefore: Date.now() + delayMs,
     }
     const commandId = await addCommand(command)
-    listQueued({ ...command, id: commandId })
-    heldUntil.set(commandId, Date.now() + delayMs)
-    pendingCount.value++
-    setState(commandId, 'queued')
-    queueOptions.onStored?.()
-    useObjectPoolStore().markPendingDestroy(
-      destroyedIdsOf(optimisticRefs(optimistic))
-    )
+    showQueued({ ...command, id: commandId }, queueOptions.onStored)
     scheduleRelease(await getPendingCommands())
     if (!tabs.isSender()) tabs.post({ type: 'enqueued' })
     return commandId
@@ -1027,17 +1030,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       ...(queueOptions.contested ? { contested: true } : {}),
     }
     const commandId = await addCommand(command)
-    listQueued({ ...command, id: commandId })
-    pendingCount.value++
-    setState(commandId, 'queued')
-    queueOptions.onStored?.()
-
-    // While a destroy is unresolved, suppress its objects in the pool so a
-    // full sync can't resurrect them; cleared on success or permanent
-    // failure below (and by the drain for queued outcomes).
-    useObjectPoolStore().markPendingDestroy(
-      destroyedIdsOf(optimisticRefs(optimistic))
-    )
+    showQueued({ ...command, id: commandId }, queueOptions.onStored)
 
     if (!tabs.isSender()) {
       tabs.post({ type: 'enqueued' })
@@ -1176,7 +1169,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       syncMutation: {
         ...numbers,
         ackedMutationId: lastOutcomeMutationId,
-        userId: command.issuerUserId ?? queueOwner() ?? undefined,
+        userId: command.issuerUserId ?? storageOwner() ?? undefined,
       },
     }
     const seen = optimisticRefs(command.optimistic).find(
@@ -1254,12 +1247,10 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     // drain so the user gets one honest toast, not one per failure.
     const failedRollbacks: (string | null)[] = []
     let unlinkedFailures = 0
-    // After a 401 the session is being torn down — arming a retry would
-    // just hammer the API with commands that keep 401ing.
-    let authFailed = false
-    // After a 426 the app is about to reload into the new version — a retry
-    // would keep 426ing until then.
-    let updateRequiredFailed = false
+    // After a 401 the session is being torn down, and after a 426 the app is
+    // about to reload into the new version: until then a retry would only
+    // get the same answer.
+    let stopped = false
     // Only arm the self-retry when this drain actually hit a retryable
     // failure; rows left behind for other reasons (in-flight direct
     // requests) don't need one.
@@ -1273,7 +1264,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
         retryRequested.value = false
         const stored = await getPendingCommands()
         scheduleRelease(stored)
-        const owner = queueOwner()
+        const owner = storageOwner()
         const commands = stored.filter(
           (c) =>
             !inFlightCommandIds.has(c.id) &&
@@ -1317,7 +1308,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
             if (isAuthError(e)) {
               // Session expired — keep commands, redirect to login
               if (await sessionEndedAfter401()) {
-                authFailed = true
+                stopped = true
               } else {
                 sawRetryableFailure = true
               }
@@ -1326,7 +1317,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
             if (isUpdateRequiredError(e)) {
               // Client too old — keep every row untouched; the forced
               // update reloads the app and re-drains on the new version
-              updateRequiredFailed = true
+              stopped = true
               break
             }
             if (isRetryableError(e)) {
@@ -1374,8 +1365,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
         drainedIn === session &&
         // A pass asked for meanwhile waits out the backoff (SYNC-G-1108)
         !sawRetryableFailure &&
-        !authFailed &&
-        !updateRequiredFailed
+        !stopped
       )
     } catch {
       // Unexpected error escaped the inner loop — resync to avoid drift
@@ -1483,19 +1473,11 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   }
 })
 
-// Who the queue belongs to: auth.ts keeps this marker for the signed-in
-// user, and keeps it across an expired session with the queue
-const QUEUE_OWNER_KEY = STORAGE_NAMES.queueOwnerKey
-
-function queueOwner(): string | null {
-  return localStorage.getItem(QUEUE_OWNER_KEY)
-}
-
 // The queue is the browser's, so another tab may have signed the user this
 // page shows out, or someone else in. A change of theirs would then be sent
 // as someone else's, or never. accountWatch.ts starts the page again.
 function issuer(): string | null {
-  const owner = queueOwner()
+  const owner = storageOwner()
   const shownUserId = useAuthStore().currentUserId
   if (shownUserId && owner !== shownUserId) {
     throw new Error('Someone signed in or out in another tab')
@@ -1537,14 +1519,6 @@ function digestedText(value: unknown): string {
   } else {
     return JSON.stringify(value)
   }
-}
-
-async function sha256Hex(text: string): Promise<string> {
-  const bytes = new TextEncoder().encode(text)
-  const digest = await crypto.subtle.digest('SHA-256', bytes)
-  return Array.from(new Uint8Array(digest), (byte) =>
-    byte.toString(16).padStart(2, '0')
-  ).join('')
 }
 
 async function executeRequest<T>(

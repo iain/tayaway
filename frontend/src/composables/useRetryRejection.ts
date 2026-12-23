@@ -2,7 +2,9 @@ import { useMutation } from '@/composables/useMutation'
 import { useCommandQueueStore } from '@/stores/commandQueue'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useNotificationsStore } from '@/stores/notifications'
+import { canonical } from '@/api/checksum'
 import { nowIso } from '@/utils/date'
+import { plainCopy } from '@/utils/plainCopy'
 import type { Rejection } from '@/api/commandDb'
 import type { ObjectType } from '@/types/pool'
 
@@ -108,33 +110,6 @@ export function isSuperseded(rejection: Rejection): boolean {
   if (!current) return false
   const base = rejection.base
   return Object.keys(base).some(
-    (field) => !sameValue(current[field] ?? null, base[field] ?? null)
+    (field) => canonical(current[field]) !== canonical(base[field])
   )
-}
-
-// Out of the store's reactive state, which IndexedDB can't store
-function plainCopy(value: unknown): unknown {
-  if (value === undefined) {
-    return undefined
-  } else {
-    return JSON.parse(JSON.stringify(value)) as unknown
-  }
-}
-
-function sameValue(a: unknown, b: unknown): boolean {
-  return JSON.stringify(sorted(a)) === JSON.stringify(sorted(b))
-}
-
-// Objects with their keys in one order, at every level
-function sorted(value: unknown): unknown {
-  if (Array.isArray(value)) {
-    return value.map(sorted)
-  } else if (value !== null && typeof value === 'object') {
-    const entries = Object.entries(value).sort(([a], [b]) => a.localeCompare(b))
-    return Object.fromEntries(
-      entries.map(([key, inner]) => [key, sorted(inner)])
-    )
-  } else {
-    return value
-  }
 }

@@ -1,9 +1,6 @@
 import { countSessionEnd } from '@/api/signIns'
 import { BEING_CLEARED, STORAGE_NAMES } from '@/api/storageNames'
 
-// Who the persisted client state belongs to; see auth.ts.
-const LAST_USER_ID_KEY = STORAGE_NAMES.queueOwnerKey
-
 export interface TeardownOptions {
   // Session expiry keeps the queue for the same user's next sign-in
   // (SYNC-G-108), together with the marker that says whose it is.
@@ -76,7 +73,7 @@ async function clearDatabases(options: TeardownOptions): Promise<void> {
   if (options.keepQueue) {
     localStorage.setItem(STORAGE_NAMES.sessionEndedKey, String(Date.now()))
   } else {
-    localStorage.setItem(LAST_USER_ID_KEY, BEING_CLEARED)
+    localStorage.setItem(STORAGE_NAMES.queueOwnerKey, BEING_CLEARED)
     const { useCommandQueueStore } = await import('@/stores/commandQueue')
     await useCommandQueueStore().reset()
   }
@@ -95,7 +92,7 @@ function clearLocalStorage(options: TeardownOptions): void {
   if (options.keepQueue) {
     // Never without whose it is: another tab would take that for a sign-out
     for (const key of storedKeys()) {
-      if (key !== LAST_USER_ID_KEY) {
+      if (key !== STORAGE_NAMES.queueOwnerKey) {
         localStorage.removeItem(key)
       }
     }

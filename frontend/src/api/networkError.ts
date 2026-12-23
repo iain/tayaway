@@ -8,3 +8,8 @@ export function isNetworkError(e: unknown): boolean {
     return e instanceof TypeError
   }
 }
+
+// The HTTP status a failed request was answered with, if it got an answer
+export function statusOf(e: unknown): unknown {
+  return (e as { status?: unknown } | null | undefined)?.status
+}

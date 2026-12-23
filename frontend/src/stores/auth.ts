@@ -10,7 +10,7 @@ import { useMutation, type CommandEnqueuer } from '@/composables/useMutation'
 
 import { teardownSession, untilTornDown } from '@/api/teardownSession'
 import { leavePreviousAccount } from '@/api/accountSwitch'
-import { isNetworkError } from '@/api/networkError'
+import { isNetworkError, statusOf } from '@/api/networkError'
 import { poolPersistence } from '@/api/poolPersistence'
 import { reloadAt } from '@/api/autoUpdate'
 import { restartPage } from '@/api/restartPage'
@@ -39,6 +39,7 @@ import type {
 } from '@/types'
 import type { PoolApiResponse } from '@/types/pool'
 import { BEING_CLEARED, STORAGE_NAMES } from '@/api/storageNames'
+import { storageOwner } from '@/api/storageOwner'
 
 /** Mask an IBAN for display: "NL02 •••• •••• 5678" */
 function maskIban(iban: string): string {
@@ -65,17 +66,6 @@ const LEAVE_ACCOUNT_LIMIT_MS = 5_000
 // discarded (SYNC-G-103)
 const SIGN_IN_CLEAR_LIMIT_MS = 15_000
 
-// Who the persisted client state (pool cache, cursors, command queue)
-// belongs to. Unlike AUTH_USER_KEY this has no TTL: IndexedDB survives the
-// auth cache expiring, so the marker must too — it's how completeLogin
-// detects that a new login would inherit another user's state. Cleared by
-// teardownSession's localStorage.clear() together with the state itself.
-const LAST_USER_ID_KEY = STORAGE_NAMES.queueOwnerKey
-
-function storageOwner(): string | null {
-  return localStorage.getItem(LAST_USER_ID_KEY)
-}
-
 // Signing out leaves the storage nobody's, or being cleared while another tab
 // is still at it. An expired session keeps the unsent changes in it.
 function storageIsKept(): boolean {
@@ -84,9 +74,13 @@ function storageIsKept(): boolean {
 }
 
 // Only for whoever signs in: writing it for a user another tab signed out or
-// replaced would take the storage back from the current one
+// replaced would take the storage back from the current one. Unlike the
+// cached user this has no TTL: IndexedDB survives the auth cache expiring,
+// so the marker must too — it's how completeLogin detects that a new login
+// would inherit another user's state. Cleared by teardownSession's
+// localStorage.clear() together with the state itself.
 function claimStorage(u: AuthUser): void {
-  localStorage.setItem(LAST_USER_ID_KEY, u.id)
+  localStorage.setItem(STORAGE_NAMES.queueOwnerKey, u.id)
 }
 
 function cacheUser(u: AuthUser): void {
@@ -162,12 +156,7 @@ export class SignOutFailedError extends Error {
 }
 
 function sessionAlreadyGone(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    'status' in error &&
-    error.status === 401
-  )
+  return statusOf(error) === 401
 }
 
 export class UnsentChangesError extends Error {
