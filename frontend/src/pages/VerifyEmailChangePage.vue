@@ -74,8 +74,7 @@ async function handleVerify() {
           data-testid="email-change-unanswered"
           class="mb-6 text-sm text-red-400"
         >
-          Couldn't confirm your new address. Check your connection and try
-          again.
+          Couldn't confirm your new address. Try again in a moment.
         </p>
         <AppButton
           data-testid="confirm-email-change"
@@ -90,7 +89,11 @@ async function handleVerify() {
 
       <div v-else data-testid="email-change-error">
         <h1 class="text-ink mb-4 text-2xl font-bold">Verification Failed</h1>
-        <p data-testid="error-message" class="mb-6 text-sm text-red-400">
+        <p
+          role="alert"
+          data-testid="error-message"
+          class="mb-6 text-sm text-red-400"
+        >
           {{ error }}
         </p>
         <p v-if="unanswered" class="text-ink-muted mb-6 text-sm">

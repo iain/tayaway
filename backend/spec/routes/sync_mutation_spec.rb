@@ -269,6 +269,7 @@ RSpec.describe "Sync mutation numbers" do
       rename_as(SecureRandom.uuid)
 
       expect([last_response.status, last_response.headers["Retry-After"]]).to eq([409, "5"])
+      expect(last_response.headers["Sync-Refused"]).to eq("another-user")
       expect(JSON.parse(last_response.body)).to eq("error" => "This change was made by another user")
       expect(event_name).to eq(name_before)
     end

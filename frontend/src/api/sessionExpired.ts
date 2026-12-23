@@ -1,3 +1,5 @@
+import { watchForSignIn } from '@/api/signIns'
+
 let handling: Promise<boolean> | null = null
 
 /**
@@ -23,14 +25,16 @@ async function endSession(confirmed: boolean): Promise<boolean> {
   // Already logged out — nothing to do
   if (!authStore.isAuthenticated) return true
 
+  const signedInSince = watchForSignIn()
   const { default: router } = await import('@/router')
-  if (confirmed || (await authStore.sessionHasEnded())) {
+  const { teardownSession } = await import('@/api/teardownSession')
+  const ended = confirmed || (await authStore.sessionHasEnded())
+  if (ended && !signedInSince()) {
     // Leaving for the login page can wait for the server, so nothing here
     // waits for that
     if (await authStore.finishLostSignOut()) {
       void router.push({ name: 'login' })
     } else {
-      const { teardownSession } = await import('@/api/teardownSession')
       authStore.$reset()
       await teardownSession({ keepQueue: true })
       void router.push({ name: 'login', query: { reason: 'session_revoked' } })

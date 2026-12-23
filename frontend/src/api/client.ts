@@ -30,6 +30,8 @@ export interface ApiError {
   retryAfterMs?: number
   // On a rejection: who changed what the request touched first (SYNC-G-604)
   conflictBy?: string
+  // The session isn't of the user who made the change (SYNC-G-106)
+  refusedAsAnothers?: boolean
 }
 
 // Retry-After is either a number of seconds or an HTTP date.
@@ -207,10 +209,9 @@ class RawApiClient {
 
       // Redirect to login on 401 for non-auth endpoints
       const AUTH_PATHS = ['/auth/login-link', '/auth/verify', '/auth/me']
-      if (
-        response.status === 401 &&
-        !AUTH_PATHS.some((p) => path.startsWith(p))
-      ) {
+      const refusedSession =
+        response.status === 401 && !AUTH_PATHS.some((p) => path.startsWith(p))
+      if (refusedSession) {
         if (signedInSince()) {
           const error = new EarlierSessionError()
           if (lost && !options?.silent) {
@@ -251,6 +252,10 @@ class RawApiClient {
         error.conflictBy = decodeURIComponent(conflictBy)
       }
 
+      if (response.headers.get('Sync-Refused') === 'another-user') {
+        error.refusedAsAnothers = true
+      }
+
       console.error(
         `API ${method} ${url} failed: ${response.status} ${error.message}`
       )
@@ -260,14 +265,15 @@ class RawApiClient {
       // the user sees. A 426 stays quiet too: the update-required overlay
       // is the messaging. A queued command the server asked to retry stays
       // queued, so a failure toast would be wrong too. What was asked in a
-      // session that ended isn't the business of whoever is there now.
+      // session that ended isn't the business of whoever is there now, and
+      // after a 401 the login page says so if this one ended.
       const alreadyDeleted = deletesSomethingGone(method, response.status)
       const queuedForRetry = queued && retryAfterMs !== undefined
       if (
         !options?.silent &&
         !alreadyDeleted &&
         !queuedForRetry &&
-        (lost || !sessionChangedSince()) &&
+        (lost || !(refusedSession || sessionChangedSince())) &&
         response.status !== 426
       ) {
         const notificationsStore = useNotificationsStore()

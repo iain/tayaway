@@ -343,6 +343,26 @@ describe('a refusal that arrives after signing in again', () => {
     expect(mocks.teardownSession).not.toHaveBeenCalled()
   })
 
+  it('[SYNC-G-115] lets a sign-in finish when the check at startup is refused meanwhile', async () => {
+    setActivePinia(createPinia())
+    server.holdNext('/auth/me')
+    await useAuthStore().initialize()
+    const refuse = server.refusalOfHeld('/auth/me')
+    server.holdNext('/auth/me')
+    const signingIn = useAuthStore().authenticateWithPasskey()
+    await settle()
+
+    refuse()
+    await settle()
+    server.acceptHeld('/auth/me', ME)
+    await signingIn
+    await settle()
+
+    expect(useAuthStore().isAuthenticated).toBe(true)
+    expect(mocks.teardownSession).not.toHaveBeenCalled()
+    expect(mocks.routerPush).not.toHaveBeenCalled()
+  })
+
   // What the server says when a session is ended from another device
   it('[SYNC-G-115] ignores the end of a session that was replaced since', async () => {
     await handleSessionExpired()

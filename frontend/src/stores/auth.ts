@@ -203,15 +203,12 @@ export const useAuthStore = defineStore('auth', () => {
     const signedInSince = watchForSignIn()
     const sessionChangedSince = watchForSessionChange()
     try {
-      const response = await fetch('/api/auth/me', {
-        signal: AbortSignal.timeout(limitMs),
-        // This probe deliberately bypasses rawApi (custom timeout, tri-state
-        // result), so it must carry the protocol version header itself.
-        headers: { 'X-Client-Version': String(PROTOCOL_VERSION) },
-      })
-
-      if (response.ok) {
-        const data = (await response.json()) as MeResponse
+      const response = await requestMe(limitMs)
+      if (response === null) {
+        // Expected when offline or on slow connections
+        return { kind: 'unreachable' }
+      } else if (response.status === 200) {
+        const data = response.body as MeResponse
         if (signedInSince()) {
           // Whoever signed in since is the current user, not this one
           return { kind: 'signed-in-since' }
@@ -238,14 +235,33 @@ export const useAuthStore = defineStore('auth', () => {
         return { kind: 'unreachable' }
       }
     } catch (e) {
-      // Genuine network/abort errors are expected when offline or on slow
-      // connections. Any other error (programming bug, unexpected
-      // exception) is logged so it doesn't disappear unnoticed.
-      if (isNetworkError(e)) {
-        return { kind: 'unreachable' }
+      // A programming bug, logged so it doesn't disappear unnoticed
+      console.error('[auth] initialize() caught unexpected error:', e)
+      return { kind: 'unknown' }
+    }
+  }
+
+  // Null without an answer
+  async function requestMe(
+    limitMs: number
+  ): Promise<{ status: number; body?: unknown } | null> {
+    try {
+      const response = await fetch('/api/auth/me', {
+        signal: AbortSignal.timeout(limitMs),
+        // This probe deliberately bypasses rawApi (custom timeout, tri-state
+        // result), so it must carry the protocol version header itself.
+        headers: { 'X-Client-Version': String(PROTOCOL_VERSION) },
+      })
+      if (response.status === 200) {
+        return { status: 200, body: await response.json() }
       } else {
-        console.error('[auth] initialize() caught unexpected error:', e)
-        return { kind: 'unknown' }
+        return { status: response.status }
+      }
+    } catch (e) {
+      if (isNetworkError(e)) {
+        return null
+      } else {
+        throw e
       }
     }
   }
@@ -431,9 +447,13 @@ export const useAuthStore = defineStore('auth', () => {
    * - Network error / 5xx: keep the cached state optimistically
    */
   function checkSession(): void {
+    const signedInSince = watchForSignIn()
     fetchMe()
       .then(async (answer) => {
-        if (answer.kind === 'user') {
+        await signingIn?.catch(() => {})
+        if (signedInSince()) {
+          // The answer is about whoever was here before
+        } else if (answer.kind === 'user') {
           await adopt(answer.user)
         } else if (answer.kind === 'signed-out') {
           // Session expired — full cleanup and redirect to login
@@ -480,6 +500,15 @@ export const useAuthStore = defineStore('auth', () => {
     return response.data
   }
 
+  async function clearedInTime(): Promise<boolean> {
+    return Promise.race([
+      Promise.all([leavingLastAccount, untilTornDown()]).then(() => true),
+      new Promise<boolean>((resolve) =>
+        setTimeout(() => resolve(false), LEAVE_ACCOUNT_LIMIT_MS)
+      ),
+    ])
+  }
+
   // The cookie is the new session's before the page knows its user
   let signingIn: Promise<AuthUser> | null = null
 
@@ -496,8 +525,12 @@ export const useAuthStore = defineStore('auth', () => {
     const meResponse = await rawApi.get<MeResponse>('/auth/me')
     const verifiedUser = mapMeResponseToAuthUser(meResponse.data)
 
-    await leavingLastAccount
-    await untilTornDown()
+    if (!(await clearedInTime())) {
+      // Going on would let it clear the new session's data later. The browser
+      // has that session already, so a fresh start signs in.
+      await restartPage()
+      throw new Error("Couldn't clear the previous session in time")
+    }
     const previousUserId = user.value?.id ?? storageOwner()
     if (user.value && user.value.id !== verifiedUser.id) {
       // Or accountWatch.ts could take this for another tab's sign-in and

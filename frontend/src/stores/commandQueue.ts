@@ -2,6 +2,7 @@ import { ref, toRaw } from 'vue'
 import { defineStore } from 'pinia'
 import {
   rawApi,
+  type ApiError,
   type ApiResponse,
   type MutationOptions,
   type SyncMutationHeaders,
@@ -866,11 +867,15 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     const storedRejections = await getRejections()
     const knownClientId = await currentClientId()
     const stored = await getPendingCommands()
-    // Not this user's to show any more, and a new sign-in reads it again
-    if (sessionChangedSince()) return
+    // Else it isn't this user's to show any more, and a new sign-in reads it
+    if (!sessionChangedSince()) {
+      rejections.value = storedRejections
+      if (knownClientId) useWebSocketStore().setClientId(knownClientId)
+      await showAndSend(stored)
+    }
+  }
 
-    rejections.value = storedRejections
-    if (knownClientId) useWebSocketStore().setClientId(knownClientId)
+  async function showAndSend(stored: StoredCommand[]): Promise<void> {
     const commands = await sendableCommands(stored)
     pendingCount.value = commands.length
     for (const command of commands) {
@@ -1070,6 +1075,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     } catch (e) {
       if (sentIn !== session) throw e
       if (isRetryableError(e)) {
+        checkWhoseSession(e)
         failedAttempt(commandId)
         scheduleRetry(retryAfterMsOf(e))
         void refreshPending()
@@ -1175,7 +1181,20 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   // for the current one
   async function sessionEndedAfter401(): Promise<boolean> {
     const { handleSessionExpired } = await import('@/api/sessionExpired')
-    return handleSessionExpired()
+    try {
+      return await handleSessionExpired()
+    } catch (e) {
+      // The change is still queued, whatever became of the rest
+      console.error("[CommandQueue] Couldn't end the session:", e)
+      return true
+    }
+  }
+
+  // The page then starts again as whoever is signed in
+  function checkWhoseSession(e: unknown): void {
+    if ((e as Partial<ApiError> | null)?.refusedAsAnothers) {
+      useAuthStore().checkSession()
+    }
   }
 
   // Signing out deletes the queue, so everything goes now: commands still
@@ -1293,6 +1312,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
             if (isRetryableError(e)) {
               // Still offline (or the backend is mid-deploy) — stop
               // processing; the queue replays on the next trigger.
+              checkWhoseSession(e)
               sawRetryableFailure = true
               retryAfterMs = retryAfterMsOf(e)
               failedAttempt(command.id)

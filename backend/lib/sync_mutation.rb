@@ -31,6 +31,7 @@ module SyncMutation
   # On a rejection: who changed what the mutation touched since its user
   # saw it (SYNC-G-604)
   CONFLICT_HEADER = "sync-conflict-by"
+  REFUSED_HEADER = "sync-refused"
   # evilution:equivalent: nothing mutates it
   MUTATING_METHODS = %w[POST PUT PATCH DELETE].freeze
   # evilution:equivalent: nothing mutates it
@@ -47,7 +48,8 @@ module SyncMutation
         if made_by?(user, request)
           locked_transaction(client_id, mutation_id, request, user, &)
         else
-          [409, JSON_HEADERS.merge("retry-after" => "5"), [JSON.dump({ error: "This change was made by another user" })]]
+          headers = JSON_HEADERS.merge("retry-after" => "5", REFUSED_HEADER => "another-user")
+          [409, headers, [JSON.dump({ error: "This change was made by another user" })]]
         end
       end
       protocol = ClientProtocol.parse(request.env["HTTP_X_CLIENT_VERSION"])

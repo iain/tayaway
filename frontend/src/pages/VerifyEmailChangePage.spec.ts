@@ -66,7 +66,9 @@ describe('VerifyEmailChangePage', () => {
 
     await clickConfirm(page)
 
-    expect(page.text()).toContain('already in use by another account')
+    expect(page.get('[role="alert"]').text()).toContain(
+      'already in use by another account'
+    )
     expect(page.find(CONFIRM).exists()).toBe(false)
   })
 

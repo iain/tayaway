@@ -1041,6 +1041,24 @@ describe('auth store – initialize() without a usable cached user', () => {
     expect(store.user).toMatchObject({ id: 'user-1' })
   })
 
+  // A bug, not the network: asking again would never end
+  it("stops asking, and logs it, when it can't use the answer", async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.mocked(fetch).mockResolvedValue(Response.json(null))
+
+    const { useAuthStore } = await import('./auth')
+    const store = useAuthStore()
+    await store.initialize()
+
+    expect(fetch).toHaveBeenCalledOnce()
+    expect(store.user).toBeNull()
+    expect(logged).toHaveBeenCalledWith(
+      expect.stringContaining('unexpected error'),
+      expect.any(TypeError)
+    )
+    logged.mockRestore()
+  })
+
   // With the same limit every time, a slow connection would never get through
   it('gives a slow server longer each time, up to 30 seconds', async () => {
     vi.useFakeTimers()
@@ -1342,6 +1360,30 @@ describe('auth store – initialize() finding a sign-in made elsewhere', () => {
     expect(mockStopPersisting).toHaveBeenCalled()
     expect(store.user).toMatchObject({ id: 'user-1' })
     expect(localStorage.getItem(LAST_USER_ID_KEY)).toBe('user-1')
+  })
+
+  // The browser has the new session by then, so a fresh start signs in
+  it('starts again when that clean-up never ends', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    mockRestartPage.mockClear()
+    localStorage.setItem(LAST_USER_ID_KEY, 'user-1')
+    queueMocks.storedCount.mockReturnValueOnce(new Promise(() => {}))
+    meAnswers(me('user-2'))
+    const { useAuthStore } = await import('./auth')
+    const store = useAuthStore()
+    void store.initialize()
+    await vi.advanceTimersByTimeAsync(5_000)
+
+    meAnswers(Response.json({}), me('user-1')) // the link, then who it is
+    const signingIn = expect(store.verifyToken('tok')).rejects.toThrow(
+      'in time'
+    )
+    await vi.advanceTimersByTimeAsync(5_000)
+    await signingIn
+
+    expect(mockRestartPage).toHaveBeenCalledOnce()
+    expect(store.user).toBeNull()
   })
 
   it("[SYNC-G-106] starts again when another tab took the storage over while it asked who's signed in", async () => {

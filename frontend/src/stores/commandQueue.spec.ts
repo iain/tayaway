@@ -111,10 +111,14 @@ vi.mock('./websocket', () => ({
   }),
 }))
 
-const shown = vi.hoisted(() => ({ userId: null as string | null }))
+const shown = vi.hoisted(() => ({
+  userId: null as string | null,
+  checkSession: vi.fn(),
+}))
 vi.mock('./auth', () => ({
   useAuthStore: () => ({
     currentUserId: shown.userId,
+    checkSession: shown.checkSession,
     $reset: vi.fn(),
   }),
 }))
@@ -422,6 +426,22 @@ describe('commandQueue store', () => {
 
       // Command stays in db — preserved for replay after re-auth
       expect(removeCommand).not.toHaveBeenCalled()
+      expect(store.pendingCount).toBe(1)
+    })
+
+    // Or the caller would undo a change that is still going to be sent
+    it("[SYNC-G-108] says it is queued also when the ended session can't be cleared", async () => {
+      vi.spyOn(console, 'error').mockImplementationOnce(() => {})
+      const store = useCommandQueueStore()
+      mockedApi.post.mockRejectedValueOnce({ status: 401 })
+      sessionExpired.handleSessionExpired.mockRejectedValueOnce(
+        new Error('No storage')
+      )
+
+      await expect(store.enqueue('POST', '/api/events', {})).rejects.toThrow(
+        CommandQueuedError
+      )
+
       expect(store.pendingCount).toBe(1)
     })
 
@@ -3444,6 +3464,43 @@ describe('commandQueue store — issuer', () => {
       expect(sentAs()).toBe('user-1')
     }
   )
+
+  describe("when the server refuses a change as another user's", () => {
+    beforeEach(() => {
+      mockedApi.put.mockRejectedValueOnce({
+        status: 409,
+        retryAfterMs: 5_000,
+        refusedAsAnothers: true,
+      })
+    })
+
+    it('[SYNC-G-106] finds out who is signed in, keeping a new change', async () => {
+      await expect(
+        useCommandQueueStore().enqueue('PUT', '/api/events/1', {})
+      ).rejects.toThrow(CommandQueuedError)
+
+      expect(shown.checkSession).toHaveBeenCalledOnce()
+      expect(removeCommand).not.toHaveBeenCalled()
+    })
+
+    it('[SYNC-G-106] finds out who is signed in, keeping a stored change', async () => {
+      vi.mocked(getPendingCommands).mockResolvedValueOnce([
+        {
+          id: 'cmd-1',
+          method: 'PUT' as const,
+          path: '/api/events/1',
+          body: {},
+          createdAt: 1,
+          protocolVersion: 3,
+        },
+      ])
+
+      await useCommandQueueStore().processQueue()
+
+      expect(shown.checkSession).toHaveBeenCalledOnce()
+      expect(removeCommand).not.toHaveBeenCalled()
+    })
+  })
 
   it("[SYNC-G-106] never sends another user's command", async () => {
     vi.mocked(getPendingCommands).mockResolvedValueOnce([
