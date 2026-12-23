@@ -15,24 +15,22 @@ module Websocket
       @waiting = Set.new
     end
 
-    # Runs the block for a connection, with a proc to call right before it
-    # reads. Does nothing for a connection that has yet to read for an earlier
-    # poke: it will read the change of this one too.
+    # Runs the block with a connection's Turn. Does nothing for a connection
+    # that has yet to read for an earlier poke: it will read the change of
+    # this one too.
     def join(connection_id)
       if @waiting.add?(connection_id)
-        waiting = true
-        stop_waiting = proc do
-          if waiting
-            waiting = false
-            @waiting.delete(connection_id)
-          end
-        end
+        turn = Turn.new(self, connection_id)
         begin
-          yield(stop_waiting)
+          yield(turn)
         ensure
-          stop_waiting.call
+          turn.stop_waiting
         end
       end
+    end
+
+    def stop_waiting(connection_id)
+      @waiting.delete(connection_id)
     end
 
     def acquire
@@ -52,6 +50,37 @@ module Websocket
 
     def idle?
       @waiting.empty? && @turn.empty?
+    end
+
+    # One connection's turn, for one poke. Releasing it and no longer waiting
+    # can happen early, so doing either again changes nothing.
+    class Turn
+      def initialize(turns, connection_id)
+        @turns = turns
+        @connection_id = connection_id
+        @waiting = true
+        @held = false
+      end
+
+      def acquire
+        @turns.acquire
+        @held = true
+      end
+
+      def release
+        if @held
+          @held = false
+          @turns.release
+        end
+      end
+
+      # For right before it reads: the read misses the change of a later poke
+      def stop_waiting
+        if @waiting
+          @waiting = false
+          @turns.stop_waiting(@connection_id)
+        end
+      end
     end
   end
 end

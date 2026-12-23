@@ -26,6 +26,13 @@ RSpec.describe Websocket::PullDelivery do
     )
   end
 
+  # On its own, without the debounce and rescue of a delivery
+  def poke_connection
+    Websocket::PokeTurns.new(Async::Semaphore.new(1)).join(connection_id) do |turn|
+      described_class.poke(manager, connection_id, scope, turn)
+    end
+  end
+
   def flushable_socket
     Class.new do
       attr_reader :written
@@ -142,7 +149,7 @@ RSpec.describe Websocket::PullDelivery do
       DB[:task_lists].where(id: deleted[:id]).delete
       DB[:sync_changes].where(scope: scope).update(changed_at: Time.now - 2)
 
-      described_class.poke(manager, connection_id, scope, Async::Semaphore.new(1))
+      poke_connection
 
       expect(lines.size).to eq(1)
       line = /\A\[SyncMetrics\] pull scope=workspace protocol=3 trigger=poke reset=false objects=1 deleted=1 lag_ms=(\d+) ms=250\z/
@@ -169,7 +176,7 @@ RSpec.describe Websocket::PullDelivery do
       end
 
       def lag
-        described_class.poke(manager, connection_id, scope, Async::Semaphore.new(1))
+        poke_connection
         lines.last[/lag_ms=(\d+)/, 1]&.to_i
       end
 
@@ -252,7 +259,7 @@ RSpec.describe Websocket::PullDelivery do
       manager.set_cursor(connection_id, scope, "not a cursor")
       TestFactories.task_list(workspace: workspace, user: user)
 
-      described_class.poke(manager, connection_id, scope, Async::Semaphore.new(1))
+      poke_connection
 
       expect(lines.last).to include("trigger=poke reset=true")
       expect(lines.last).not_to include("lag_ms")
@@ -315,7 +322,7 @@ RSpec.describe Websocket::PullDelivery do
       held.clear
       TestFactories.task_list(workspace: workspace, user: user)
 
-      described_class.poke(manager, connection_id, scope, Async::Semaphore.new(1))
+      poke_connection
 
       expect(held).to eq([true])
     end
@@ -364,7 +371,7 @@ RSpec.describe Websocket::PullDelivery do
     pull(scope)
     manager.unfollow(connection_id, scope)
 
-    expect { described_class.poke(manager, connection_id, scope, Async::Semaphore.new(1)) }.not_to(change { socket.written.size })
+    expect { poke_connection }.not_to(change { socket.written.size })
     expect(manager.pullers_for(scope)).to be_empty
   end
 
@@ -372,7 +379,7 @@ RSpec.describe Websocket::PullDelivery do
     pull(scope)
     Sync::ForceReset.workspace(workspace[:id])
 
-    expect { described_class.poke(manager, connection_id, scope, Async::Semaphore.new(1)) }.to change { socket.written.size }.by(1)
+    expect { poke_connection }.to change { socket.written.size }.by(1)
     expect(socket.written.last).to include(reset: true, to: be_a(String))
   end
 
@@ -472,6 +479,20 @@ RSpec.describe Websocket::PullDelivery do
       end
     end
 
+    # The most queries that ran at once during the block
+    def most_queries_at_once
+      running = 0
+      most = 0
+      answer_pulls do
+        running += 1
+        most = [most, running].max
+        sleep(0.001)
+        running -= 1
+      end
+      yield
+      most
+    end
+
     # The first query waits for the gate, the others go through
     def hold_first_query(gate)
       queries = 0
@@ -486,20 +507,10 @@ RSpec.describe Websocket::PullDelivery do
     # As many as there are connections would use up the database pool, and
     # the tabs of one browser would update the same rows at once
     it "queries for one at a time" do
-      running = 0
-      most_at_once = 0
-      answer_pulls do
-        running += 1
-        most_at_once = [most_at_once, running].max
-        sleep(0.001)
-        running -= 1
-      end
       ids = follow(20, scope)
 
-      Websocket::SyncPoker.deliver(scope, manager)
-
+      expect(most_queries_at_once { Websocket::SyncPoker.deliver(scope, manager) }).to eq(1)
       expect(ids.map { |id| manager.cursor_for(id, scope) }).to all(eq(newer))
-      expect(most_at_once).to eq(1)
     end
 
     it "still sends the answer when the lag for the log can't be read" do
@@ -534,21 +545,11 @@ RSpec.describe Websocket::PullDelivery do
 
     # A forced reset pokes every scope at once
     it "queries for a few scopes at a time, however many are poked" do
-      running = 0
-      most_at_once = 0
-      answer_pulls do
-        running += 1
-        most_at_once = [most_at_once, running].max
-        sleep(0.001)
-        running -= 1
-      end
       scopes = Array.new(20) { |n| "workspace:#{n}" }
       ids = scopes.to_h { |name| [name, follow(2, name)] }
 
-      deliver_all(scopes)
-
+      expect(most_queries_at_once { deliver_all(scopes) }).to eq(4)
       expect(ids.flat_map { |name, followers| followers.map { |id| manager.cursor_for(id, name) } }).to all(eq(newer))
-      expect(most_at_once).to eq(4)
     end
 
     it "lets every scope have a turn before a busy one gets its next" do
@@ -589,19 +590,9 @@ RSpec.describe Websocket::PullDelivery do
     end
 
     it "queries for one at a time when it is poked again meanwhile" do
-      running = 0
-      most_at_once = 0
-      answer_pulls do
-        running += 1
-        most_at_once = [most_at_once, running].max
-        sleep(0.001)
-        running -= 1
-      end
       follow(3, scope)
 
-      deliver_all([scope, scope, scope])
-
-      expect(most_at_once).to eq(1)
+      expect(most_queries_at_once { deliver_all([scope, scope, scope]) }).to eq(1)
     end
 
     # The first two are done querying and only send when the third starts
@@ -612,16 +603,16 @@ RSpec.describe Websocket::PullDelivery do
         sends = Array.new(2) { Async::Promise.new }
         query = Async::Promise.new
         sending = sends.dup
-        allow(described_class).to receive(:poke) do |_connections, _id, _scope, turns, &before_read|
-          turns.acquire
-          before_read.call
+        allow(described_class).to receive(:poke) do |_connections, _id, _scope, turn|
+          turn.acquire
+          turn.stop_waiting
           if sending.any?
-            turns.release
+            turn.release
             sending.shift.wait
           else
             pulls << scope
             query.wait
-            turns.release
+            turn.release
           end
         end
         deliver = -> { task.async { Websocket::SyncPoker.deliver(scope, manager) } }
