@@ -29,9 +29,20 @@ export interface TeardownOptions {
  * Uses dynamic imports to mirror the pattern in sessionExpired.ts and
  * avoid bringing the full store graph into any file that needs teardown.
  */
-export async function teardownSession(
-  options: TeardownOptions = {}
-): Promise<void> {
+export function teardownSession(options: TeardownOptions = {}): Promise<void> {
+  const teardown = clearSession(options)
+  latestTeardown = teardown.catch(() => {})
+  return teardown
+}
+
+let latestTeardown: Promise<void> = Promise.resolve()
+
+// A sign-in waits for it, or it would clear what the new session stores
+export function untilTornDown(): Promise<void> {
+  return latestTeardown
+}
+
+async function clearSession(options: TeardownOptions): Promise<void> {
   // First, so an answer that arrives meanwhile isn't kept
   countSessionEnd()
 

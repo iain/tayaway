@@ -7,13 +7,14 @@ import { Scope } from '@/api/scope'
 import { makeEvent, makeMember, makeNotification } from '@/test/factories'
 
 const mocks = vi.hoisted(() => ({
+  clearPool: vi.fn(async () => {}),
   clearUserCaches: vi.fn(async () => {}),
   enqueue: vi.fn(),
   routerPush: vi.fn(),
 }))
 
 vi.mock('@/router', () => ({ default: { push: mocks.routerPush } }))
-vi.mock('@/api/poolDb', () => ({ clearAll: vi.fn() }))
+vi.mock('@/api/poolDb', () => ({ clearAll: mocks.clearPool }))
 vi.mock('@/api/clearUserCaches', () => ({
   clearUserCaches: mocks.clearUserCaches,
 }))
@@ -149,12 +150,30 @@ describe('an answer that arrives after its session ended', () => {
 
   it('[SYNC-G-115] leaves nothing behind when the session expired', async () => {
     const asked = askForEvent()
-    await handleSessionExpired()
+    await handleSessionExpired({ confirmed: true })
 
     answerWithEvent()
     await asked
 
     expect(holdsEvent()).toBe(false)
+  })
+
+  it('[SYNC-G-115] lets a sign-in wait until the session before is cleared', async () => {
+    let finishClearing = () => {}
+    mocks.clearPool.mockImplementationOnce(
+      () => new Promise<void>((resolve) => (finishClearing = resolve))
+    )
+    const expiring = handleSessionExpired({ confirmed: true })
+    await vi.waitFor(() => expect(mocks.clearPool).toHaveBeenCalled())
+
+    const signingIn = server.signIn('alice')
+    await flushPromises()
+    finishClearing()
+    await Promise.all([expiring, signingIn])
+
+    expect(useAuthStore().currentUserId).toBe('alice')
+    // Where the next start finds her
+    expect(localStorage.getItem('tayaway_auth_user')).toContain('alice')
   })
 
   it('[SYNC-G-106] leaves nothing behind while another user is signing in', async () => {

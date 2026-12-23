@@ -8,7 +8,7 @@ import { useWebSocketStore } from './websocket'
 import { useWorkspaceStore } from './workspace'
 import { useMutation, type CommandEnqueuer } from '@/composables/useMutation'
 
-import { teardownSession } from '@/api/teardownSession'
+import { teardownSession, untilTornDown } from '@/api/teardownSession'
 import { leavePreviousAccount } from '@/api/accountSwitch'
 import { poolPersistence } from '@/api/poolPersistence'
 import { restartPage } from '@/api/restartPage'
@@ -416,7 +416,7 @@ export const useAuthStore = defineStore('auth', () => {
         } else if (answer.kind === 'signed-out') {
           // Session expired — full cleanup and redirect to login
           const { handleSessionExpired } = await import('@/api/sessionExpired')
-          await handleSessionExpired()
+          await handleSessionExpired({ confirmed: true })
         }
         // Unreachable or unknown: keep the cached state, stay connected
       })
@@ -426,6 +426,31 @@ export const useAuthStore = defineStore('auth', () => {
       })
   }
 
+  /**
+   * Whether the current user's session really ended. A refusal can be about an
+   * earlier one: a request answered late, or a socket opened before signing in
+   * again. When the browser now has another user's, the page starts again.
+   */
+  async function sessionHasEnded(): Promise<boolean> {
+    const signedInSince = watchForSignIn()
+    await signingIn?.catch(() => {})
+    if (signedInSince()) {
+      return false
+    }
+
+    const answer = await fetchMe()
+    if (signingIn) {
+      // Its cookie may be newer than the answer
+      return sessionHasEnded()
+    } else if (answer.kind === 'user') {
+      await adopt(answer.user)
+      return false
+    } else {
+      // Without an answer the refusal is all there is to go by
+      return answer.kind === 'signed-out' || answer.kind === 'unreachable'
+    }
+  }
+
   async function requestLoginLink(email: string): Promise<LoginLinkResponse> {
     const response = await rawApi.post<LoginLinkResponse>('/auth/login-link', {
       email,
@@ -433,11 +458,24 @@ export const useAuthStore = defineStore('auth', () => {
     return response.data
   }
 
+  // The cookie is the new session's before the page knows its user
+  let signingIn: Promise<AuthUser> | null = null
+
   async function completeLogin(): Promise<AuthUser> {
+    signingIn = adoptNewSession()
+    try {
+      return await signingIn
+    } finally {
+      signingIn = null
+    }
+  }
+
+  async function adoptNewSession(): Promise<AuthUser> {
     const meResponse = await rawApi.get<MeResponse>('/auth/me')
     const verifiedUser = mapMeResponseToAuthUser(meResponse.data)
 
     await leavingLastAccount
+    await untilTornDown()
     const previousUserId = user.value?.id ?? storageOwner()
     if (user.value && user.value.id !== verifiedUser.id) {
       // Or accountWatch.ts could take this for another tab's sign-in and
@@ -773,6 +811,7 @@ export const useAuthStore = defineStore('auth', () => {
     currentUserId,
     initialize,
     checkSession,
+    sessionHasEnded,
     requestLoginLink,
     verifyToken,
     logout,

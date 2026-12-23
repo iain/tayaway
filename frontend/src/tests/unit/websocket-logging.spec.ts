@@ -205,7 +205,8 @@ describe('WebSocket store — connection logging', () => {
       )
     })
 
-    it('silently returns on 401 without scheduling a reconnect', async () => {
+    // Whether the session ended is found out, and reported, elsewhere
+    it("doesn't log a 401 as a failed ticket fetch", async () => {
       vi.spyOn(globalThis, 'fetch').mockResolvedValue(
         new Response(JSON.stringify({ error: 'Unauthorized' }), {
           status: 401,
@@ -216,9 +217,11 @@ describe('WebSocket store — connection logging', () => {
       const store = useWebSocketStore()
       await store.connect()
 
-      // Should not log a reconnect attempt
-      const infoCalls = vi.mocked(console.info).mock.calls.flat().join(' ')
-      expect(infoCalls).not.toContain('Reconnect attempt')
+      expect(console.warn).not.toHaveBeenCalledWith(
+        '[WebSocket] Ticket fetch failed',
+        expect.anything()
+      )
+      store.disconnect()
     })
   })
 

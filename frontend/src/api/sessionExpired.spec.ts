@@ -10,6 +10,7 @@ const mockPoolReset = vi.fn()
 const mockWorkspaceReset = vi.fn()
 const mockStopPersisting = vi.fn()
 const mockFinishLostSignOut = vi.fn(async () => false)
+const mockSessionHasEnded = vi.fn(async () => true)
 
 let mockIsAuthenticated = true
 
@@ -20,6 +21,7 @@ vi.mock('@/stores/auth', () => ({
     },
     $reset: mockReset,
     finishLostSignOut: mockFinishLostSignOut,
+    sessionHasEnded: mockSessionHasEnded,
   }),
 }))
 
@@ -175,6 +177,20 @@ describe('handleSessionExpired', () => {
     await callHandler()
     expect(mockRouterPush).toHaveBeenCalledWith({ name: 'login' })
     expect(mockStopPersisting).not.toHaveBeenCalled()
+  })
+
+  it("[SYNC-G-115] does nothing when the session didn't end", async () => {
+    mockSessionHasEnded.mockResolvedValueOnce(false)
+    await callHandler()
+    expect(mockReset).not.toHaveBeenCalled()
+    expect(mockRouterPush).not.toHaveBeenCalled()
+  })
+
+  it("doesn't ask the server again when that is where it was heard", async () => {
+    const mod = await import('./sessionExpired')
+    await mod.handleSessionExpired({ confirmed: true })
+    expect(mockSessionHasEnded).not.toHaveBeenCalled()
+    expect(mockReset).toHaveBeenCalledOnce()
   })
 
   it('does nothing when already logged out', async () => {

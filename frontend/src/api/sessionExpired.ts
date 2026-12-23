@@ -1,6 +1,13 @@
 let handling = false
 
-export async function handleSessionExpired(): Promise<void> {
+export interface SessionExpiredOptions {
+  // /auth/me itself said so, so there is no need to ask it
+  confirmed?: boolean
+}
+
+export async function handleSessionExpired(
+  options: SessionExpiredOptions = {}
+): Promise<void> {
   // Prevent multiple concurrent redirects
   if (handling) return
   handling = true
@@ -13,6 +20,8 @@ export async function handleSessionExpired(): Promise<void> {
     if (!authStore.isAuthenticated) return
 
     const { default: router } = await import('@/router')
+    if (!options.confirmed && !(await authStore.sessionHasEnded())) return
+
     if (await authStore.finishLostSignOut()) {
       await router.push({ name: 'login' })
     } else {

@@ -3599,7 +3599,7 @@ describe('useWebSocketStore — connection lifecycle', () => {
     expect(sockets).toHaveLength(2)
   })
 
-  it('[SYNC-G-1002] tries again after a failed ticket request, but not after a 401', async () => {
+  it('[SYNC-G-1002] tries again after a failed ticket request, but not once the session ended', async () => {
     const { rawApi } = await import('@/api/client')
     vi.spyOn(Math, 'random').mockReturnValue(0)
     vi.mocked(rawApi.post).mockRejectedValueOnce('offline')
@@ -3612,9 +3612,22 @@ describe('useWebSocketStore — connection lifecycle', () => {
     vi.mocked(rawApi.post).mockClear()
     vi.mocked(rawApi.post).mockRejectedValueOnce({ status: 401 })
     await store.connect()
+    store.$reset()
     await vi.advanceTimersByTimeAsync(60_000)
     expect(rawApi.post).toHaveBeenCalledTimes(1)
     expect(store.state).toBe('disconnected')
+  })
+
+  // A refusal can be about the session before this one
+  it('[SYNC-G-115] tries again after a 401 that left the user signed in', async () => {
+    const { rawApi } = await import('@/api/client')
+    vi.spyOn(Math, 'random').mockReturnValue(0)
+    vi.mocked(rawApi.post).mockRejectedValueOnce({ status: 401 })
+    await store.connect()
+
+    await vi.advanceTimersByTimeAsync(500)
+
+    expect(rawApi.post).toHaveBeenCalledTimes(2)
   })
 
   it('[SYNC-G-1002] stops pinging once the socket closes', async () => {

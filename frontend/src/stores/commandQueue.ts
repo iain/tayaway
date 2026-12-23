@@ -1084,7 +1084,9 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       if (isAuthError(e)) {
         // Session expired — keep command in queue for replay after re-auth
         stopped = true
-        await handleAuthError()
+        if (!(await sessionEndedAfter401())) {
+          scheduleRetry()
+        }
         throw new CommandQueuedError()
       }
       if (isUpdateRequiredError(e)) {
@@ -1175,9 +1177,12 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     lastOutcomeMutationId = options.syncMutation.mutationId
   }
 
-  async function handleAuthError(): Promise<void> {
+  // The refusal can also be about an earlier session, which changes nothing
+  // for the current one
+  async function sessionEndedAfter401(): Promise<boolean> {
     const { handleSessionExpired } = await import('@/api/sessionExpired')
     await handleSessionExpired()
+    return useAuthStore().currentUserId === null
   }
 
   // Signing out deletes the queue, so everything goes now: commands still
@@ -1279,8 +1284,11 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
             if (drainedIn !== session) break
             if (isAuthError(e)) {
               // Session expired — keep commands, redirect to login
-              authFailed = true
-              await handleAuthError()
+              if (await sessionEndedAfter401()) {
+                authFailed = true
+              } else {
+                sawRetryableFailure = true
+              }
               break
             }
             if (isUpdateRequiredError(e)) {

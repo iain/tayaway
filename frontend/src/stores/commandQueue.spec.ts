@@ -1,4 +1,12 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import {
+  describe,
+  it,
+  expect,
+  beforeEach,
+  afterEach,
+  onTestFinished,
+  vi,
+} from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { nextTick, watch } from 'vue'
 import {
@@ -1613,6 +1621,52 @@ describe('commandQueue store', () => {
 
       expect(store.retryScheduled).toBe(false)
       expect(vi.getTimerCount()).toBe(0)
+    })
+
+    // A refusal can be about the session before this one
+    describe('after a 401 that left the user signed in', () => {
+      beforeEach(() => {
+        vi.useFakeTimers()
+        websocketMocks.state = 'authenticated'
+        shown.userId = 'user-1'
+        localStorage.setItem('tayaway_last_user_id', 'user-1')
+        mockedApi.post.mockRejectedValueOnce({ status: 401 })
+        onTestFinished(() => {
+          shown.userId = null
+          localStorage.removeItem('tayaway_last_user_id')
+        })
+      })
+
+      it('[SYNC-G-115] retries a new change later', async () => {
+        const store = useCommandQueueStore()
+
+        await expect(store.enqueue('POST', '/api/events', {})).rejects.toThrow(
+          CommandQueuedError
+        )
+
+        expect(store.retryScheduled).toBe(true)
+      })
+
+      it('[SYNC-G-115] retries a stored change later', async () => {
+        const store = useCommandQueueStore()
+        vi.mocked(getPendingCommands).mockResolvedValue([
+          {
+            id: 'cmd-1',
+            method: 'POST' as const,
+            path: '/api/events',
+            body: {},
+            createdAt: 1,
+            protocolVersion: 3,
+          },
+        ])
+        vi.mocked(dbCount).mockResolvedValue(1)
+
+        void store.processQueue()
+        await vi.advanceTimersByTimeAsync(10)
+
+        expect(mockedApi.post).toHaveBeenCalledOnce()
+        expect(store.retryScheduled).toBe(true)
+      })
     })
 
     it('does not schedule a retry after a 426 — the forced update reload replays', async () => {
