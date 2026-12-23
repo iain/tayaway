@@ -140,7 +140,7 @@ If the app freezes for more than 200ms or shows a spinner for more than 1 second
 
 | Operation | Timeout | Yield? | Cache? |
 |-----------|---------|--------|--------|
-| `/api/auth/me` at start | 5s | N/A | The signed-in user is cached and rechecked in the background |
+| `/api/auth/me` at start | 5s; without a cached user it retries with twice as long, up to 30s | N/A | The signed-in user is cached and rechecked in the background |
 | `/auth/ws-ticket` | 5s | N/A | No |
 | WebSocket handshake and authentication | 15s, then retry with backoff | N/A | No |
 | Regular API reads | 15s | N/A | Object pool |

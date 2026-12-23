@@ -53,6 +53,8 @@ const AUTH_USER_TTL_MS = 24 * 60 * 60 * 1000 // 24 hours
 type MeAnswer =
   | { kind: 'user'; user: AuthUser }
   | { kind: 'signed-in-since' | 'signed-out' | 'unreachable' | 'unknown' }
+const FIRST_ANSWER_LIMIT_MS = 5_000
+const LONGEST_ANSWER_LIMIT_MS = 30_000
 const FIRST_RETRY_MS = 1_000
 const LONGEST_RETRY_MS = 30_000
 // A wedged IndexedDB must not keep the page from ever showing
@@ -143,6 +145,18 @@ function mapMeResponseToAuthUser(data: MeResponse): AuthUser {
   }
 }
 
+// Browsers word it differently; "Load failed" is Safari's
+function isNetworkError(e: unknown): boolean {
+  if (e instanceof DOMException) {
+    return ['AbortError', 'TimeoutError'].includes(e.name)
+  } else {
+    return (
+      e instanceof TypeError &&
+      /fetch|network|connection|load failed/i.test(e.message)
+    )
+  }
+}
+
 export interface LogoutOptions {
   discardUnsent?: boolean
 }
@@ -193,15 +207,15 @@ export const useAuthStore = defineStore('auth', () => {
   const currentUserId = computed(() => user.value?.id ?? null)
 
   /**
-   * Asks /api/auth/me, with a 5s timeout, whose session the browser has.
-   * Changes nothing here: that's up to the caller.
+   * Asks /api/auth/me whose session the browser has. Changes nothing here:
+   * that's up to the caller.
    */
-  async function fetchMe(): Promise<MeAnswer> {
+  async function fetchMe(limitMs = FIRST_ANSWER_LIMIT_MS): Promise<MeAnswer> {
     const signedInSince = watchForSignIn()
     const sessionChangedSince = watchForSessionChange()
     try {
       const response = await fetch('/api/auth/me', {
-        signal: AbortSignal.timeout(5000),
+        signal: AbortSignal.timeout(limitMs),
         // This probe deliberately bypasses rawApi (custom timeout, tri-state
         // result), so it must carry the protocol version header itself.
         headers: { 'X-Client-Version': String(PROTOCOL_VERSION) },
@@ -238,12 +252,7 @@ export const useAuthStore = defineStore('auth', () => {
       // Genuine network/abort errors are expected when offline or on slow
       // connections. Any other error (programming bug, unexpected
       // exception) is logged so it doesn't disappear unnoticed.
-      const isNetworkError =
-        e instanceof DOMException && e.name === 'AbortError'
-          ? true
-          : e instanceof TypeError &&
-            /fetch|network|failed to fetch/i.test(e.message)
-      if (isNetworkError) {
+      if (isNetworkError(e)) {
         return { kind: 'unreachable' }
       } else {
         console.error('[auth] initialize() caught unexpected error:', e)
@@ -253,19 +262,23 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   // Asks /me again, backing off, for as long as the server can't be reached or
-  // another tab changes the account before the answer, which is then outdated
+  // another tab changes the account before the answer, which is then outdated.
+  // Each time it waits longer for the answer, or a slow connection would never
+  // get one.
   async function askUntilAnswered(): Promise<MeAnswer> {
     let delayMs = FIRST_RETRY_MS
+    let limitMs = FIRST_ANSWER_LIMIT_MS
     let ownerWhenAsked = storageOwner()
-    let answer = await fetchMe()
+    let answer = await fetchMe(limitMs)
     while (
       answer.kind === 'unreachable' ||
       (answer.kind === 'user' && storageOwner() !== ownerWhenAsked)
     ) {
       await new Promise((resolve) => setTimeout(resolve, delayMs))
       delayMs = Math.min(delayMs * 2, LONGEST_RETRY_MS)
+      limitMs = Math.min(limitMs * 2, LONGEST_ANSWER_LIMIT_MS)
       ownerWhenAsked = storageOwner()
-      answer = await fetchMe()
+      answer = await fetchMe(limitMs)
     }
     return answer
   }

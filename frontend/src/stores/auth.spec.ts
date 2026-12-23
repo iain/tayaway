@@ -1045,6 +1045,44 @@ describe('auth store – initialize() without a usable cached user', () => {
     expect(store.user).toMatchObject({ id: 'user-1' })
     expect(store.initialized).toBe(true)
   })
+
+  it.each([
+    ['the answer takes too long', new DOMException('', 'TimeoutError')],
+    ['Safari is offline', new TypeError('Load failed')],
+  ])('keeps asking when %s', async (_when, failure) => {
+    vi.useFakeTimers()
+    vi.mocked(fetch).mockRejectedValueOnce(failure).mockResolvedValueOnce(ME)
+
+    const { useAuthStore } = await import('./auth')
+    const store = useAuthStore()
+    const initializing = store.initialize()
+    await vi.runAllTimersAsync()
+    await initializing
+
+    expect(store.user).toMatchObject({ id: 'user-1' })
+  })
+
+  // With the same limit every time, a slow connection would never get through
+  it('gives a slow server longer each time, up to 30 seconds', async () => {
+    vi.useFakeTimers()
+    const limits = vi.spyOn(AbortSignal, 'timeout')
+    for (let i = 0; i < 4; i++) {
+      vi.mocked(fetch).mockRejectedValueOnce(
+        new DOMException('', 'TimeoutError')
+      )
+    }
+    vi.mocked(fetch).mockResolvedValueOnce(ME)
+
+    const { useAuthStore } = await import('./auth')
+    const initializing = useAuthStore().initialize()
+    await vi.runAllTimersAsync()
+    await initializing
+
+    expect(limits.mock.calls.flat()).toEqual([
+      5_000, 10_000, 20_000, 30_000, 30_000,
+    ])
+    limits.mockRestore()
+  })
 })
 
 // The session ended while the app was closed, for longer than the user is cached
