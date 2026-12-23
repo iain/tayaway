@@ -11,10 +11,5 @@ export function isNetworkError(e: unknown): boolean {
 
 // The HTTP status a failed request was answered with, if it got an answer
 export function statusOf(e: unknown): number | undefined {
-  const status = (e as { status?: unknown } | null | undefined)?.status
-  if (typeof status === 'number') {
-    return status
-  } else {
-    return undefined
-  }
+  return (e as { status?: number } | null | undefined)?.status
 }

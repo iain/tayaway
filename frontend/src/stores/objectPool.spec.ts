@@ -2016,18 +2016,6 @@ describe('objectPool store — what it tells and keeps', () => {
     return changes.map((c) => c.type)
   }
 
-  it('tells nobody of what came from the cache, which would only write it back', () => {
-    const pool = useObjectPoolStore()
-
-    pool.importObjects([makeEvent({ id: 'e-1' })], {
-      scope: ws1,
-      fromCache: true,
-    })
-
-    expect(pool.get('event', 'e-1')).toBeDefined()
-    expect(changes).toEqual([])
-  })
-
   it('tells listeners of an import once per scope, and nothing after they stop listening', () => {
     const pool = useObjectPoolStore()
 

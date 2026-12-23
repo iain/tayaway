@@ -514,10 +514,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     }
     for (const [scope, objs] of importedByScope) {
       bumpVersion(...objs.map((obj) => obj.objectType))
-      // The cache already holds what came from it
-      if (!opts?.fromCache) {
-        notifyChange({ type: 'import', scope, objects: objs })
-      }
+      notifyChange({ type: 'import', scope, objects: objs })
     }
   }
 

@@ -96,15 +96,6 @@ describe('poolPersistence against IndexedDB', () => {
     vi.unstubAllGlobals()
   })
 
-  // Loading tells the pool's listeners nothing, so this follows the pool itself
-  function afterEachImport(listener: (objects: PoolObject[]) => void): void {
-    objectPool.useObjectPoolStore().$onAction(({ name, args, after }) => {
-      if (name === 'importObjects') {
-        after(() => listener(args[0]))
-      }
-    })
-  }
-
   describe('loading the cache', () => {
     it('keeps what the server sent when it lands during the later types', async () => {
       await poolDb.replaceScope(
@@ -113,8 +104,8 @@ describe('poolPersistence against IndexedDB', () => {
         OLD,
         { serverScope: 'workspace:ws-1', cursor: 'old-cursor' }
       )
-      afterEachImport((objects) => {
-        if (objects[0]?.id === 'dp-1') {
+      objectPool.onPoolChange((change) => {
+        if (change.type === 'import' && change.objects[0]?.id === 'dp-1') {
           ws.hasSynced = true
           ws.cursors.set('workspace:ws-1', 'new-cursor')
           ws.syncedAt.set('ws-1', NEW)
@@ -232,7 +223,9 @@ describe('poolPersistence against IndexedDB', () => {
         makeEvent({ id: 'e-1' }),
       ])
       const order: string[] = []
-      afterEachImport((objects) => order.push(objects[0]!.objectType))
+      objectPool.onPoolChange((change) => {
+        if (change.type === 'import') order.push(change.objects[0]!.objectType)
+      })
 
       await poolPersistence.loadFromCache()
 
@@ -241,8 +234,8 @@ describe('poolPersistence against IndexedDB', () => {
 
     it('stops when the server has synced during the shell types', async () => {
       await seed()
-      afterEachImport(() => {
-        ws.hasSynced = true
+      objectPool.onPoolChange((change) => {
+        if (change.type === 'import') ws.hasSynced = true
       })
 
       await poolPersistence.loadFromCache()
@@ -499,6 +492,24 @@ describe('poolPersistence against IndexedDB', () => {
       expect(await poolDb.loadObjectsByType(WORKSPACE, 'event')).toEqual([
         event,
       ])
+    })
+
+    // A quiet workspace gets no other write, and an old time would have the
+    // app call its data out of date
+    it('stores when a workspace last synced as it is loaded from the cache again', async () => {
+      const event = makeEvent({ id: 'e-1' })
+      await store(WORKSPACE, [event])
+      await poolDb.saveSyncedAt(WORKSPACE, OLD)
+      poolPersistence.startPersisting()
+      ws.syncedAt.set('ws-1', NEW)
+      ws.cursors.set('workspace:ws-1', 'new-cursor')
+
+      pool().importObjects([event], { scope: WORKSPACE, fromCache: true })
+      await settle()
+
+      const meta = await poolDb.loadMeta()
+      expect(meta.syncedAt.get(WORKSPACE)).toBe(NEW)
+      expect(meta.cursors.get(WORKSPACE)?.cursor).toBe('new-cursor')
     })
 
     it('replaces a scope with its sync times and cursor, dropping what was buffered for it', async () => {

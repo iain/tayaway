@@ -53,6 +53,22 @@ describe('checkStorage', () => {
     expect(navigator.storage.persist).toHaveBeenCalled()
   })
 
+  it.each([
+    ['is still being asked of the user', () => new Promise<boolean>(() => {})],
+    ['fails', () => Promise.reject(new TypeError('not allowed'))],
+  ])(
+    '[SYNC-G-105] notices a deleted database while persistent storage %s',
+    async (_name, persist) => {
+      stubStorage({})
+      await checkStorage()
+      db.marker = undefined
+      vi.stubGlobal('navigator', { storage: { persist } })
+
+      expect((await checkStorage()).lost).toBe(true)
+    },
+    1000
+  )
+
   it('[SYNC-G-105] still watches for a deleted database in a browser without the storage API', async () => {
     vi.stubGlobal('navigator', {})
     await checkStorage()

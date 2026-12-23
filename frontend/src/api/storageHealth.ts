@@ -25,9 +25,7 @@ const MARKER_KEY = STORAGE_NAMES.storageMarkerKey
 export async function checkStorage(): Promise<StorageHealth> {
   // Missing outside secure contexts and in older browsers
   const storage = navigator.storage as StorageManager | undefined
-  if (storage?.persist && !(await storage.persisted?.())) {
-    await storage.persist()
-  }
+  void askToPersist(storage)
 
   let atRisk = false
   if (storage?.estimate) {
@@ -56,6 +54,17 @@ export async function checkStorage(): Promise<StorageHealth> {
   }
 
   return { atRisk, lost }
+}
+
+// Not waited for: Firefox answers once the user has, and the checks can't
+async function askToPersist(storage: StorageManager | undefined) {
+  try {
+    if (storage?.persist && !(await storage.persisted?.())) {
+      await storage.persist()
+    }
+  } catch (error) {
+    console.warn('Could not ask for persistent storage:', error)
+  }
 }
 
 // Stores the marker in both places, or in neither: remembering one the
