@@ -343,11 +343,17 @@ class Config
 
     validate_constraints(spec, parsed) || parsed
   rescue ArgumentError, URI::InvalidURIError => e
-    ParseFailure.new("#{spec.env}=#{raw.inspect} is invalid: #{e.message}")
+    if spec.secret
+      ParseFailure.new("#{spec.env} is invalid: #{e.message}")
+    else
+      ParseFailure.new("#{spec.env}=#{raw.inspect} is invalid: #{e.message}")
+    end
   end
 
   def validate_constraints(spec, value)
-    if spec.type == :int
+    if spec.type == :base64 && spec.min && value.bytesize < spec.min
+      return ParseFailure.new("#{spec.env} is shorter than #{spec.min} bytes")
+    elsif spec.type == :int
       return ParseFailure.new("#{spec.env}=#{value} is below min #{spec.min}") if spec.min && value < spec.min
       return ParseFailure.new("#{spec.env}=#{value} is above max #{spec.max}") if spec.max && value > spec.max
     end

@@ -29,6 +29,19 @@ RSpec.describe Config do
   end
 
   describe "#load!" do
+    it "keeps a malformed secret out of the error" do
+      expect { config.load!(env: base_env.merge("USER_DATA_KEY" => "almost_a_key")) }
+        .to raise_error(Config::Error) { |e|
+          expect(e.message).to include("USER_DATA_KEY is invalid")
+          expect(e.message).not_to include("almost_a_key")
+        }
+    end
+
+    it "refuses a USER_DATA_KEY shorter than 32 bytes" do
+      expect { config.load!(env: base_env.merge("USER_DATA_KEY" => Base64.strict_encode64("x" * 31))) }
+        .to raise_error(Config::Error, /USER_DATA_KEY is shorter than 32 bytes/)
+    end
+
     it "decodes APP_SECRET from base64" do
       secret_bytes = "x" * 32
       config.load!(env: base_env.merge("APP_SECRET" => Base64.strict_encode64(secret_bytes)))

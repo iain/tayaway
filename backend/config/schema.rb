@@ -11,6 +11,9 @@ APP_CONFIG = Config.define do |c|
              description: "Postgres connection URL"
   c.required :app_secret, type: :base64, secret: true,
              description: "Session/cookie signing key (base64-encoded raw bytes)"
+  c.optional :user_data_key, type: :base64, min: 32, secret: true,
+             description: "Key that encrypts users' personal data (base64-encoded raw bytes). " \
+                          "Until it is set, APP_SECRET does; once used, it can't be removed"
   c.required :frontend_url, production_only: true, type: :url, dev_default: "http://localhost:5173",
              description: "Public URL of the SPA — used in email links and WebAuthn config"
 
