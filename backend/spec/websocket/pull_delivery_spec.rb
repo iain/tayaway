@@ -466,6 +466,12 @@ RSpec.describe Websocket::PullDelivery do
       ids.each { |id| manager.set_cursor(id, scope, cursor) }
     end
 
+    def deliver_all(scopes)
+      Sync do |task|
+        scopes.map { |name| task.async { Websocket::SyncPoker.deliver(name, manager) } }.each(&:wait)
+      end
+    end
+
     # The first query waits for the gate, the others go through
     def hold_first_query(gate)
       queries = 0
@@ -524,6 +530,121 @@ RSpec.describe Websocket::PullDelivery do
         gate.resolve(true)
         slow&.wait
       end
+    end
+
+    # A forced reset pokes every scope at once
+    it "queries for a few scopes at a time, however many are poked" do
+      running = 0
+      most_at_once = 0
+      answer_pulls do
+        running += 1
+        most_at_once = [most_at_once, running].max
+        sleep(0.001)
+        running -= 1
+      end
+      scopes = Array.new(20) { |n| "workspace:#{n}" }
+      ids = scopes.to_h { |name| [name, follow(2, name)] }
+
+      deliver_all(scopes)
+
+      expect(ids.flat_map { |name, followers| followers.map { |id| manager.cursor_for(id, name) } }).to all(eq(newer))
+      expect(most_at_once).to eq(4)
+    end
+
+    it "lets every scope have a turn before a busy one gets its next" do
+      answer_pulls { sleep(0.001) }
+      scopes = Array.new(8) { |n| "workspace:#{n}" }
+      scopes.each { |name| follow(10, name) }
+
+      deliver_all(scopes)
+
+      expect(pulls.first(16).tally.values).to eq([2] * 8)
+    end
+
+    # Those still waiting for their turn will read the later change anyway
+    it "pulls again only for the connections that had their turn when it is poked again" do
+      Sync do |task|
+        gate = Async::Promise.new
+        hold_first_query(gate)
+        manager.unregister(connection_id)
+        follow(3, scope)
+        pokes = Array.new(3) { task.async { Websocket::SyncPoker.deliver(scope, manager) } }
+        # Until every connection waits
+        sleep(0.01)
+
+        gate.resolve(true)
+        pokes.each(&:wait)
+
+        expect(pulls.size).to eq(4)
+      end
+    end
+
+    it "queries for one at a time when it is poked again meanwhile" do
+      running = 0
+      most_at_once = 0
+      answer_pulls do
+        running += 1
+        most_at_once = [most_at_once, running].max
+        sleep(0.001)
+        running -= 1
+      end
+      follow(3, scope)
+
+      deliver_all([scope, scope, scope])
+
+      expect(most_at_once).to eq(1)
+    end
+
+    # The first two are done querying and only send when the third starts
+    it "queries for one at a time after earlier pokes finish sending" do
+      Sync do |task|
+        manager.unregister(connection_id)
+        follow(1, scope)
+        sends = Array.new(2) { Async::Promise.new }
+        query = Async::Promise.new
+        sending = sends.dup
+        allow(described_class).to receive(:poke) do |_connections, _id, _scope, turns, &before_read|
+          turns.acquire
+          before_read.call
+          if sending.any?
+            turns.release
+            sending.shift.wait
+          else
+            pulls << scope
+            query.wait
+            turns.release
+          end
+        end
+        deliver = -> { task.async { Websocket::SyncPoker.deliver(scope, manager) } }
+
+        first = deliver.call
+        second = deliver.call
+        sends[0].resolve(true)
+        first.wait
+        third = deliver.call
+        sends[1].resolve(true)
+        second.wait
+        fourth = deliver.call
+        sleep(0.01)
+
+        expect(pulls.size).to eq(1)
+      ensure
+        query.resolve(true)
+        [third, fourth].compact.each(&:wait)
+      end
+    end
+
+    it "pulls for a connection again after its pull failed" do
+      manager.unregister(connection_id)
+      id, = follow(1, scope)
+      allow(APP_LOGGER).to receive(:error)
+      allow(manager).to receive(:try_pull_lock?).and_raise("boom")
+      Websocket::SyncPoker.deliver(scope, manager)
+      allow(manager).to receive(:try_pull_lock?).and_call_original
+
+      Websocket::SyncPoker.deliver(scope, manager)
+
+      expect(manager.cursor_for(id, scope)).to eq(newer)
     end
 
     it "doesn't keep a client that asks waiting for its turn" do

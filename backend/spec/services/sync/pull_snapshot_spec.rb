@@ -12,8 +12,8 @@ RSpec.describe Sync::Pull, :committed do
 
   before { TestFactories.workspace_membership(workspace: workspace, user: user, role: "admin") }
 
-  def pull(cursor)
-    described_class.call(scope: scope, cursor: cursor, user_id: user[:id], client_id: nil, verify: false, now: Time.now).value!
+  def pull(cursor, client_id: nil)
+    described_class.call(scope: scope, cursor: cursor, user_id: user[:id], client_id: client_id, verify: false, now: Time.now).value!
   end
 
   def ids(message)
@@ -60,6 +60,35 @@ RSpec.describe Sync::Pull, :committed do
     expect(caught_up[:to]).to eq(cursor)
 
     expect(ids(pull(caught_up[:to]))).to include(made[:list][:id].to_s, made[:item][:id].to_s)
+  end
+
+  # Two tabs of one browser, whose connections can be on different workers
+  it "[SYNC-G-805] answers both tabs of a client that take the same due reset at once" do
+    client_id = SecureRandom.uuid
+    Sync::ClientVersion.record(client_id: client_id, user_id: user[:id], protocol_version: 3)
+    cursor = pull(nil)[:to]
+    Sync::ForceReset.protocol(3)
+    first_read = ObjectRegistry::TYPES.find(&:workspace_audience?).model_class
+    allow(first_read).to receive(:changed_since).and_wrap_original do |original, *args, **kwargs|
+      Thread.current[:tab]&.pause
+      original.call(*args, **kwargs)
+    end
+    answers = {}
+    tab = lambda do |name|
+      lambda do |writer|
+        Thread.current[:tab] = writer
+        answers[name] = pull(cursor, client_id: client_id)
+      end
+    end
+    tabs = SyncInterleaving.new(first: tab.call(:first), second: tab.call(:second))
+
+    # Both have read the due reset before either settles it
+    tabs.advance(:first)
+    tabs.advance(:second)
+    tabs.finish
+
+    expect(answers.transform_values { |answer| answer[:reset] }).to eq(first: true, second: true)
+    expect(answers[:first][:to]).to eq(answers[:second][:to])
   end
 
   describe "across generated histories" do

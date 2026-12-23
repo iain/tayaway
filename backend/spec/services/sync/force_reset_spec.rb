@@ -47,9 +47,9 @@ RSpec.describe Sync::ForceReset do
       Sync::ClientVersion.record(client_id: new_client, user_id: user[:id], protocol_version: 4)
     end
 
-    def pull(scope, cursor, client)
+    def pull(scope, cursor, client, now: Time.now)
       Sync::Pull.call(scope: scope, cursor: cursor, user_id: user[:id], client_id: client, verify: false,
-                      now: Time.now
+                      now: now
       ).value!
     end
 
@@ -76,6 +76,44 @@ RSpec.describe Sync::ForceReset do
       expect([lost[:reset], lost[:resetCause], again[:reset], after[:reset]]).to eq([true, "client", true, false])
       expect(pull(shared, after[:to], old_client)[:reset]).to be(false)
       expect(DB[:sync_client_resets].count).to eq(1)
+    end
+
+    # They share a client id, and are poked one after the other
+    it "[SYNC-G-805] resets each tab of a client once" do
+      tabs = Array.new(2) { pull(shared, nil, old_client)[:to] }
+      described_class.protocol(3)
+
+      rounds = Array.new(3) do
+        answers = tabs.map { |cursor| pull(shared, cursor, old_client) }
+        tabs = answers.map { |answer| answer[:to] }
+        answers.map { |answer| answer[:reset] }
+      end
+
+      expect(rounds).to eq([[true, true], [false, false], [false, false]])
+    end
+
+    # Writing the row again would abort the pulls of its other tabs
+    it "[SYNC-G-805] writes nothing for a tab that gets the same reset as an earlier one" do
+      cursor = pull(shared, nil, old_client)[:to]
+      described_class.protocol(3)
+      pull(shared, cursor, old_client)
+      version = DB[:sync_client_resets].where(scope: shared).get(Sequel.lit("ctid::text"))
+
+      expect(pull(shared, cursor, old_client)[:reset]).to be(true)
+
+      expect(DB[:sync_client_resets].where(scope: shared).get(Sequel.lit("ctid::text"))).to eq(version)
+    end
+
+    it "[SYNC-G-805] resets a client once that comes back when the full sync of its lost answer is due" do
+      cursor = pull(shared, nil, old_client)[:to]
+      described_class.protocol(3)
+      lost = pull(shared, cursor, old_client)
+      back = Sync::Cursor.decode(lost[:to]).full_due_at
+
+      again = pull(shared, cursor, old_client, now: back)
+
+      expect(again[:reset]).to be(true)
+      expect(pull(shared, again[:to], old_client, now: back)[:reset]).to be(false)
     end
 
     it "[SYNC-G-805] counts a reset for another reason as the due one" do
