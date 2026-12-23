@@ -54,8 +54,10 @@ module Websocket
       @waiting.empty? && @turn.empty?
     end
 
-    # One connection's turn, for one poke. Releasing it and no longer waiting
-    # can happen early, so doing either again changes nothing.
+    # One connection's turn, for one poke. It can release and stop waiting
+    # early, and does both again when the poke ends. Another connection may
+    # have the turn by then, or a later poke of this one may be waiting, so
+    # the second time must do nothing.
     class Turn
       def initialize(turns, connection_id)
         @turns = turns
