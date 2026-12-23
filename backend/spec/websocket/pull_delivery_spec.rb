@@ -496,6 +496,19 @@ RSpec.describe Websocket::PullDelivery do
       expect(most_at_once).to eq(1)
     end
 
+    it "still sends the answer when the lag for the log can't be read" do
+      allow(Sync::ChangeLog).to receive(:entries).and_raise(Sequel::PoolTimeout, "busy")
+      allow(APP_LOGGER).to receive(:error)
+      id, = follow(1, scope)
+
+      Websocket::SyncPoker.deliver(scope, manager)
+
+      expect(manager.cursor_for(id, scope)).to eq(newer)
+      expect(APP_LOGGER).to have_received(:error) do |&block|
+        expect(block.call).to eq("[PullDelivery] Can't read the lag of #{scope}: Sequel::PoolTimeout: busy")
+      end
+    end
+
     it "doesn't keep another scope waiting" do
       Sync do |task|
         gate = Async::Promise.new

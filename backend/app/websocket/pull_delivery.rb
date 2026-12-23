@@ -138,6 +138,7 @@ module Websocket
       # When the oldest change a poke sends was made; nil for a reset. A poke
       # that sends something else resumed a valid cursor, so both decode; the
       # range is empty only if compaction removed its entries meanwhile.
+      # Only for the log, so a failure must not keep the answer from being sent.
       def oldest_change(scope, cursor, result)
         message = result.value_or(nil)
         if message && !message.fetch(:reset) && message.fetch(:to) != cursor
@@ -145,6 +146,9 @@ module Websocket
           upto = Sync::Cursor.decode(message.fetch(:to)).seq
           Sync::ChangeLog.entries(scope: scope, after: after, to: upto).min(:changed_at)
         end
+      rescue Sequel::Error => e
+        APP_LOGGER.error { "[PullDelivery] Can't read the lag of #{scope}: #{e.class}: #{e.message}" }
+        nil
       end
 
       def trigger_of(poke)

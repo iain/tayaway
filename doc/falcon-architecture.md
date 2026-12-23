@@ -88,8 +88,9 @@ and properly escapes the channel identifier. Each poke is handed to
 `SyncPoker`, so the listener returns to `wait_for_notify` immediately.
 It pulls for each of the scope's connections on a fiber of its own, so a
 slow TCP receiver doesn't delay the others following that scope. These
-fibers take turns querying the database, one at a time per poke, so a busy
-scope can't use up the pool. A turn ends before the answer is sent.
+fibers take turns querying the database, one at a time per poke, so the
+number of connections following a scope doesn't matter to the pool. Pokes
+themselves aren't limited together. A turn ends before the answer is sent.
 
 The Keepalive fiber is the same shape: a `loop { task.sleep; tick }` that
 prunes idle WebSockets, and closes those whose session was deleted or has
