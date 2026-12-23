@@ -2,6 +2,10 @@
 
 # Read-only user model.
 class User < Data.define(:id, :email, :name, :phone_number, :birthday, :location_name, :location_coordinates, :iban, :iban_holder_name, :timezone, :created_at, :updated_at)
+  # Decrypted by from_row and moved to a new key by UserDataEncryption, so a
+  # column that is encrypted on write has to be listed here.
+  ENCRYPTED_COLUMNS = %i[iban iban_holder_name phone_number birthday].freeze
+
   # Serializes the user for API responses. IBAN is deliberately excluded —
   # it must only appear (masked) in the authenticated /api/auth/me response.
   # The sender of an unpaid transfer can fetch the recipient's full IBAN via
@@ -52,19 +56,19 @@ class User < Data.define(:id, :email, :name, :phone_number, :birthday, :location
     def from_row(row)
       user_id = row[:id]
 
-      raw_birthday = row[:birthday]
-      birthday = raw_birthday ? Date.parse(decrypt_field(raw_birthday, user_id: user_id)) : nil
+      decrypted = ENCRYPTED_COLUMNS.to_h { |column| [column, decrypt_field(row[column], user_id: user_id)] }
+      birthday = decrypted[:birthday] ? Date.parse(decrypted[:birthday]) : nil
 
       new(
         id: UUID.new(user_id),
         email: EmailAddress.new(row[:email]),
         name: row[:name],
-        phone_number: decrypt_field(row[:phone_number], user_id: user_id),
+        phone_number: decrypted[:phone_number],
         birthday: birthday,
         location_name: row[:location_name],
         location_coordinates: PointParser.parse(row[:location_coordinates]),
-        iban: decrypt_field(row[:iban], user_id: user_id),
-        iban_holder_name: decrypt_field(row[:iban_holder_name], user_id: user_id),
+        iban: decrypted[:iban],
+        iban_holder_name: decrypted[:iban_holder_name],
         timezone: row[:timezone],
         created_at: row[:created_at],
         updated_at: row[:updated_at]

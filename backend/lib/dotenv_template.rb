@@ -46,7 +46,7 @@ module DotenvTemplate
       if overrides.key?(spec.key)
         lines << "#{spec.env}=#{overrides[spec.key]}"
       else
-        lines << "# Generate with: ruby -e \"require 'securerandom'; puts SecureRandom.base64(32)\"" if %i[app_secret user_data_key].include?(spec.key)
+        lines << "# Generate with: ruby -e \"require 'securerandom'; puts SecureRandom.base64(32)\"" if spec.type == :base64
         prefix = required?(spec) ? "" : "# "
         lines << "#{prefix}#{spec.env}=#{default_value(spec)}"
       end

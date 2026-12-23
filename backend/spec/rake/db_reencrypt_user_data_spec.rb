@@ -1,24 +1,12 @@
 # frozen_string_literal: true
 
 require "spec_helper"
-require "rake"
 
 RSpec.describe "rake db:reencrypt_user_data", :silence_stdout do
-  # Loaded before each example, since the Rakefile reloads APP_CONFIG, which
-  # would undo an APP_CONFIG.with around it.
-  let!(:rake) do
-    app = Rake::Application.new
-    Rake.application = app
-    load File.expand_path("../../Rakefile", __dir__)
-    app
-  end
+  include_context "with rake tasks"
 
   let(:user_data_key) { SecureRandom.bytes(32) }
   let(:user_id) { TestFactories.user[:id] }
-
-  after do
-    Rake.application = Rake::Application.new
-  end
 
   def store_encrypted(values)
     encrypted = values.transform_values { |value| Encryption.encrypt(value, user_id: user_id) }

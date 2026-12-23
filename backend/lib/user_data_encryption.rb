@@ -3,22 +3,26 @@
 # Moves the encrypted columns of the users table to the key that new values are
 # encrypted with. doc/user-data-encryption.md has the steps around it.
 module UserDataEncryption
-  COLUMNS = %i[iban iban_holder_name phone_number birthday].freeze
-
   class << self
     def reencrypt
       DB[:users].select_order_map(:id).each { |user_id| reencrypt_user(user_id) }
     end
 
     def report
-      versions = COLUMNS.to_h { |column| [column, versions_in(column)] }
+      lines = []
+      remaining = 0
 
-      lines = versions.map do |column, found|
-        "#{column}: #{found.count(Encryption::USER_DATA_KEY_VERSION)} USER_DATA_KEY, " \
-          "#{found.count(Encryption::APP_SECRET_VERSION)} APP_SECRET, #{found.count(nil)} not encrypted"
+      User::ENCRYPTED_COLUMNS.each do |column|
+        versions = versions_in(column)
+        with_user_data_key = versions.count(Encryption::USER_DATA_KEY_VERSION)
+        with_app_secret = versions.count(Encryption::APP_SECRET_VERSION)
+        not_encrypted = versions.count(nil)
+
+        lines << "#{column}: #{with_user_data_key} USER_DATA_KEY, #{with_app_secret} APP_SECRET, #{not_encrypted} not encrypted"
+        remaining += with_app_secret
       end
-      remaining = versions.values.flatten.count(Encryption::APP_SECRET_VERSION)
-      [*lines, "Values that still need APP_SECRET: #{remaining}"].join("\n")
+
+      lines << "Values that still need APP_SECRET: #{remaining}"
     end
 
     private
@@ -32,7 +36,7 @@ module UserDataEncryption
     def reencrypt_user(user_id)
       DB.transaction do
         user = DB[:users].where(id: user_id)
-        values = user.for_update.select(*COLUMNS).first.to_h.compact
+        values = user.for_update.select(*User::ENCRYPTED_COLUMNS).first.to_h.compact
         outdated = values.select { |_column, value| Encryption.version(value) == Encryption::APP_SECRET_VERSION }
 
         if outdated.any?

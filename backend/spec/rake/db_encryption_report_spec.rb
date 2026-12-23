@@ -1,21 +1,9 @@
 # frozen_string_literal: true
 
 require "spec_helper"
-require "rake"
 
 RSpec.describe "rake db:encryption_report" do
-  # Loaded before each example, since the Rakefile reloads APP_CONFIG, which
-  # would undo an APP_CONFIG.with around it.
-  let!(:rake) do
-    app = Rake::Application.new
-    Rake.application = app
-    load File.expand_path("../../Rakefile", __dir__)
-    app
-  end
-
-  after do
-    Rake.application = Rake::Application.new
-  end
+  include_context "with rake tasks"
 
   def store_encrypted(user_id, column)
     DB[:users].where(id: user_id).update(column => Encryption.encrypt("value", user_id: user_id))
