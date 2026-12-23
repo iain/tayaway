@@ -200,6 +200,11 @@ class RawApiClient {
     })
 
     if (!response.ok) {
+      const queued = options?.syncMutation !== undefined
+      // The queue sends its changes again or reports them itself, and a read
+      // is no loss
+      const lost = method !== 'GET' && !queued
+
       // Redirect to login on 401 for non-auth endpoints
       const AUTH_PATHS = ['/auth/login-link', '/auth/verify', '/auth/me']
       if (
@@ -208,8 +213,6 @@ class RawApiClient {
       ) {
         if (signedInSince()) {
           const error = new EarlierSessionError()
-          // A queued change is sent again, and a read is no loss
-          const lost = method !== 'GET' && options?.syncMutation === undefined
           if (lost && !options?.silent) {
             useNotificationsStore().showError(error.message)
           }
@@ -256,14 +259,15 @@ class RawApiClient {
       // success, so a "not found" toast here would contradict the outcome
       // the user sees. A 426 stays quiet too: the update-required overlay
       // is the messaging. A queued command the server asked to retry stays
-      // queued, so a failure toast would be wrong too.
+      // queued, so a failure toast would be wrong too. What was asked in a
+      // session that ended isn't the business of whoever is there now.
       const alreadyDeleted = deletesSomethingGone(method, response.status)
-      const queued = options?.syncMutation !== undefined
       const queuedForRetry = queued && retryAfterMs !== undefined
       if (
         !options?.silent &&
         !alreadyDeleted &&
         !queuedForRetry &&
+        (lost || !sessionChangedSince()) &&
         response.status !== 426
       ) {
         const notificationsStore = useNotificationsStore()
