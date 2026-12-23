@@ -1,11 +1,20 @@
 # frozen_string_literal: true
 
+require "async/semaphore"
+
 module Websocket
   # Runs a Sync::Pull for one connection and sends the answer: for a `pull`
   # message (with the client's cursor) and for a poke (with the cursor last
   # sent). Holding the connection's pull lock keeps the stored cursor equal
   # to the last one sent, so messages chain by from/to (SYNC-G-312).
   module PullDelivery
+    # How many pokes may query the database at once in this worker, to leave
+    # connections in the pool for requests and for clients that ask. Only the
+    # queries take a slot, never the sending: a client that stopped reading
+    # would keep its slot until WRITE_TIMEOUT.
+    POKE_QUERIES = 4
+    @poke_queries = Async::Semaphore.new(POKE_QUERIES)
+
     class << self
       # first_load: the client holds nothing for this scope, so a full
       # answer is sent core first (Sync::Prioritize)
@@ -44,10 +53,12 @@ module Websocket
 
       def deliver(connections, connection_id, scope, cursor:, poke:, verify:, first_load:, focus_event_id:, request_id:)
         started = Process.clock_gettime(Process::CLOCK_MONOTONIC, :millisecond)
-        result = Sync::Pull.call(scope: scope, cursor: cursor, user_id: connections.user_id_for(connection_id),
-                                 client_id: connections.client_id_for(connection_id), verify: verify,
-                                 now: Time.now
-        )
+        result = querying(poke) do
+          Sync::Pull.call(scope: scope, cursor: cursor, user_id: connections.user_id_for(connection_id),
+                          client_id: connections.client_id_for(connection_id), verify: verify,
+                          now: Time.now
+          )
+        end
         if result.success?
           message = result.value!
           # A poke for changes this connection can't see, or already has
@@ -61,6 +72,14 @@ module Websocket
         else
           connections.unfollow(connection_id, scope)
           connections.write_to(connection_id, { type: "sync_error", scope: scope, message: result.failure.message })
+        end
+      end
+
+      def querying(poke, &)
+        if poke
+          @poke_queries.acquire(&)
+        else
+          yield
         end
       end
 
@@ -109,7 +128,10 @@ module Websocket
       def convergence_lag_ms(scope, from, to)
         after = Sync::Cursor.decode(from).seq
         upto = Sync::Cursor.decode(to).seq
-        oldest = Sync::ChangeLog.entries(scope: scope, after: after, to: upto).min(:changed_at)
+        # Only pokes have a lag
+        oldest = querying(true) do
+          Sync::ChangeLog.entries(scope: scope, after: after, to: upto).min(:changed_at)
+        end
         if oldest
           ((Time.now - oldest) * 1000).round
         end

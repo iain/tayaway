@@ -437,4 +437,60 @@ RSpec.describe Websocket::PullDelivery do
       expect(socket.written.last).to include(type: "sync", scope: scope)
     end
   end
+
+  describe "database work for pokes" do
+    let(:most_at_once) { [] }
+    let(:cursor) { cursor_at(1) }
+    let(:newer) { cursor_at(2) }
+
+    # Stand-ins, because the fibers of an example share one database
+    # connection, which can't run queries at once
+    before do
+      running = 0
+      query = lambda do |answer|
+        running += 1
+        most_at_once << running
+        sleep(0.01)
+        running -= 1
+        answer
+      end
+      message = { type: "sync", scope: scope, to: newer, reset: false, objects: [], deleted: [] }
+      allow(Sync::Pull).to receive(:call) { query.call(Dry::Monads::Success(message)) }
+      allow(Sync::ChangeLog).to receive(:entries) { query.call([]) }
+    end
+
+    def cursor_at(seq)
+      Sync::Cursor.encode(scope: scope, epoch: "e", seq: seq, full_due_at: Time.now)
+    end
+
+    def follow_with(count)
+      ids = Array.new(count) { manager.register(flushable_socket, user[:id], nil, protocol_version: 3) }
+      ids.each { |id| manager.set_cursor(id, scope, cursor) }
+    end
+
+    it "is limited, so that it leaves database connections for requests" do
+      ids = follow_with(20)
+
+      Websocket::SyncPoker.deliver(scope, manager)
+
+      expect(ids.map { |id| manager.cursor_for(id, scope) }).to all(eq(newer))
+      expect(most_at_once.max).to eq(4)
+    ensure
+      ids&.each { |id| manager.unregister(id) }
+    end
+
+    it "doesn't keep a client that asks waiting" do
+      ids = follow_with(20)
+      Sync do |task|
+        pokes = task.async { Websocket::SyncPoker.deliver(scope, manager) }
+        pull(scope)
+
+        expect(socket.written.last).to include(to: newer)
+        expect(ids.map { |id| manager.cursor_for(id, scope) }).to all(eq(cursor))
+        pokes.wait
+      end
+    ensure
+      ids&.each { |id| manager.unregister(id) }
+    end
+  end
 end

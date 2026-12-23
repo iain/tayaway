@@ -85,10 +85,12 @@ fan-out.
 The listener fiber parks on a single pooled connection via Sequel's
 `DB.listen(channel, loop: true)`, which handles `LISTEN`/`UNLISTEN`
 and properly escapes the channel identifier. Each poke is handed to
-`SyncPoker`, which pulls for the scope's connections on a fiber of its
-own, so the listener returns to `wait_for_notify` immediately. It pulls
-for them one after another, so a slow TCP receiver delays the others
-following that scope.
+`SyncPoker`, so the listener returns to `wait_for_notify` immediately.
+It pulls for each of the scope's connections on a fiber of its own, so a
+slow TCP receiver doesn't delay the others following that scope. At most
+`PullDelivery::POKE_QUERIES` of them query the database at once in a
+worker, which leaves the rest of the pool for requests. Sending doesn't
+count towards that limit.
 
 The Keepalive fiber is the same shape: a `loop { task.sleep; tick }` that
 prunes idle WebSockets, and closes those whose session was deleted or has
