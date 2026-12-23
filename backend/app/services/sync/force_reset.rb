@@ -13,8 +13,8 @@ module Sync
   #   Sync::ForceReset.protocol(3)    # the clients that last connected
   #                                   # with protocol version 3
   #
-  # A version reset is per client, not per scope (Sync::Pull): it stays due
-  # for a day, for every tab whose cursor isn't from the reset.
+  # A version reset is per client, not per scope (Sync::Pull): it is due for
+  # every tab whose last full sync was before it.
   #
   # Run from the console; each returns the scopes it reset, except
   # protocol, which returns the clients.
@@ -37,13 +37,16 @@ module Sync
       # users are left alone
       def protocol(version)
         clients = DB[:sync_clients].where(protocol_version: version).as_hash(:client_id, :user_id)
+        # By the clock that times the full syncs it is compared with
+        now = Time.now
         due = clients.flat_map do |client_id, user_id|
-          scopes_of(user_id).product([client_id])
+          scopes_of(user_id).product([client_id], [now])
         end
         # Clients that had an earlier reset are due again
         DB[:sync_client_resets].where(client_id: clients.keys).delete
-        DB[:sync_client_resets].import(%i[scope client_id], due)
-        poke(due.to_h.keys)
+        DB[:sync_client_resets].import(%i[scope client_id created_at], due)
+        # evilution:equivalent: scopes are Strings, and due isn't used again
+        poke(due.map(&:first).uniq)
         clients.keys
       end
 

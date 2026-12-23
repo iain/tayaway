@@ -181,7 +181,7 @@ RSpec.describe Sync::Pull do
     it "ahead of the scope's counter" do
       fields = Sync::Cursor.decode(pull(nil)[:to])
       ahead = Sync::Cursor.encode(scope: scope, epoch: fields.epoch, seq: fields.seq + 5,
-                                  full_due_at: fields.full_due_at
+                                  full_at: fields.full_at, full_due_at: fields.full_due_at
       )
 
       expect(pull(ahead)).to include(reset: true, resetCause: "ahead")
@@ -205,18 +205,23 @@ RSpec.describe Sync::Pull do
     it "naming another scope, even with this scope's epoch and number" do
       fields = Sync::Cursor.decode(pull(nil)[:to])
       elsewhere = Sync::Cursor.encode(scope: "workspace:#{SecureRandom.uuid}", epoch: fields.epoch, seq: fields.seq,
-                                      full_due_at: fields.full_due_at
+                                      full_at: fields.full_at, full_due_at: fields.full_due_at
       )
 
       expect(pull(elsewhere)).to include(reset: true, resetCause: "scope")
     end
   end
 
-  it "keeps the full-sync due time across partial pulls" do
-    cursor = pull(nil)[:to]
+  it "keeps the times of the last and next full sync across partial pulls" do
+    now = Time.at(1_800_000_000, 123_456)
+    cursor = pull(nil, now: now)[:to]
     TestFactories.task_list(workspace: workspace, user: user)
 
-    expect(Sync::Cursor.decode(pull(cursor)[:to]).full_due_at).to eq(Sync::Cursor.decode(cursor).full_due_at)
+    before = Sync::Cursor.decode(cursor)
+    after = Sync::Cursor.decode(pull(cursor, now: now + 60)[:to])
+
+    expect(after.seq).to be > before.seq
+    expect(after).to have_attributes(full_at: now, full_due_at: before.full_due_at)
   end
 
   # Protocol 3: the membership reaches the user's own scope, and the client
@@ -295,7 +300,7 @@ RSpec.describe Sync::Pull do
 
   it "sends a reset with the client's cursor as `from`, confirming nothing by name and naming nobody" do
     stale = Sync::Cursor.encode(scope: "workspace:#{SecureRandom.uuid}", epoch: SecureRandom.uuid, seq: 1,
-                                full_due_at: Time.now + 3600
+                                full_at: Time.now, full_due_at: Time.now + 3600
     )
     now = Time.at(1_800_000_000.123456r).utc
 

@@ -55,9 +55,9 @@ RSpec.describe Sync::Pull do
       nil,
       "not a cursor",
       other_cursor,
-      Sync::Cursor.encode(scope: scope, epoch: state[:epoch], seq: state[:seq] + 1 + ahead_by, full_due_at: due),
-      Sync::Cursor.encode(scope: scope, epoch: SecureRandom.uuid, seq: state[:seq], full_due_at: due),
-      Base64.urlsafe_encode64([Sync::Cursor::VERSION, scope, state[:epoch], state[:seq], due.to_i, "0" * 16].to_json, padding: false)
+      Sync::Cursor.encode(scope: scope, epoch: state[:epoch], seq: state[:seq] + 1 + ahead_by, full_at: now, full_due_at: due),
+      Sync::Cursor.encode(scope: scope, epoch: SecureRandom.uuid, seq: state[:seq], full_at: now, full_due_at: due),
+      Base64.urlsafe_encode64([Sync::Cursor::VERSION, scope, state[:epoch], state[:seq], 0, due.to_i, "0" * 16].to_json, padding: false)
     ]
   end
 

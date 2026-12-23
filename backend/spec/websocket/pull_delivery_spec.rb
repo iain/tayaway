@@ -450,7 +450,7 @@ RSpec.describe Websocket::PullDelivery do
     before { answer_pulls }
 
     def cursor_at(seq)
-      Sync::Cursor.encode(scope: scope, epoch: "e", seq: seq, full_due_at: Time.now)
+      Sync::Cursor.encode(scope: scope, epoch: "e", seq: seq, full_at: Time.now, full_due_at: Time.now)
     end
 
     # Stand-ins, because the fibers of an example share one database
@@ -504,8 +504,7 @@ RSpec.describe Websocket::PullDelivery do
 
     after { manager.instance_variable_get(:@connections).clear }
 
-    # As many as there are connections would use up the database pool, and
-    # the tabs of one browser would update the same rows at once
+    # As many as there are connections would use up the database pool
     it "queries for one at a time" do
       ids = follow(20, scope)
 
