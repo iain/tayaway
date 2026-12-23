@@ -104,38 +104,48 @@ RSpec.describe Sync::ForceReset do
       expect([late, other_tab].map { |answer| pull(shared, answer[:to], old_client)[:reset] }).to eq([false, false])
     end
 
-    it "[SYNC-G-805] serves the reset only for the client and scope that pulls" do
-      Sync::ClientVersion.record(client_id: SecureRandom.uuid, user_id: user[:id], protocol_version: 3)
+    # The time is spread at random, so two tabs can get the same one
+    it "[SYNC-G-805] resets a tab whose next full sync is due when that of another tab's reset is" do
+      allow(Sync::Pull).to receive(:rand).and_return(0.5)
+      now = Time.now
+      cursor = pull(shared, nil, old_client, now: now)[:to]
+      described_class.protocol(3)
+      pull(shared, nil, old_client, now: now)
+
+      expect(pull(shared, cursor, old_client)[:reset]).to be(true)
+    end
+
+    it "[SYNC-G-805] resets a client in one scope while its reset of another is still due" do
+      cursor = pull(own, nil, old_client)[:to]
       described_class.protocol(3)
 
       pull(shared, nil, old_client)
 
-      served = DB[:sync_client_resets].exclude(served_due_at: nil)
-      expect(served.select_map(%i[client_id scope])).to eq([[old_client, shared]])
+      expect(pull(own, cursor, old_client)[:reset]).to be(true)
     end
 
-    # The daily full sync of every cursor from before the reset is due by then
-    it "[SYNC-G-805] no longer needs the reset after a day" do
-      fields = Sync::Cursor.decode(pull(shared, nil, old_client)[:to])
-      described_class.protocol(3)
-      marked_at = DB[:sync_client_resets].where(scope: shared).get(:created_at)
-      day = 24 * 60 * 60
-      newer = Sync::Cursor.encode(scope: shared, epoch: fields.epoch, seq: fields.seq, full_due_at: marked_at + (2 * day))
-
-      expect(pull(shared, newer, old_client, now: marked_at + day)[:reset]).to be(false)
-      expect(pull(shared, newer, old_client, now: marked_at + day - 1)[:reset]).to be(true)
-    end
-
-    # Writing the row again would abort the pulls of its other tabs
-    it "[SYNC-G-805] writes nothing for a tab that gets the same reset as an earlier one" do
+    # The daily full sync covers those from before a reset, so pruning the
+    # reset after a day loses nothing
+    it "[SYNC-G-805] resets every cursor from before the reset once it is a day old" do
+      allow(Sync::Pull).to receive(:rand).and_return(0)
       cursor = pull(shared, nil, old_client)[:to]
       described_class.protocol(3)
-      pull(shared, cursor, old_client)
-      version = DB[:sync_client_resets].where(scope: shared).get(Sequel.lit("ctid::text"))
+      marked_at = DB[:sync_client_resets].where(scope: shared).get(:created_at)
+      DB[:sync_client_resets].delete
 
-      expect(pull(shared, cursor, old_client)[:reset]).to be(true)
+      expect(pull(shared, cursor, old_client, now: marked_at + (24 * 60 * 60))[:reset]).to be(true)
+    end
 
-      expect(DB[:sync_client_resets].where(scope: shared).get(Sequel.lit("ctid::text"))).to eq(version)
+    # They have no time of their last full sync
+    it "[SYNC-G-805] resets a cursor of version 2 when a reset is due, and only then" do
+      fields = Sync::Cursor.decode(pull(shared, nil, old_client)[:to])
+      payload = [2, shared, fields.epoch, fields.seq, fields.full_due_at.to_i, fields.policies]
+      cursor = Base64.urlsafe_encode64(payload.to_json, padding: false)
+      caught_up = pull(shared, cursor, old_client)
+      described_class.protocol(3)
+
+      expect(caught_up[:reset]).to be(false)
+      expect(pull(shared, caught_up[:to], old_client)).to include(reset: true, resetCause: "client")
     end
 
     it "[SYNC-G-805] resets a client once that comes back when the full sync of its lost answer is due" do

@@ -82,13 +82,14 @@ RSpec.describe Sync::Pull, :committed do
     end
     tabs = SyncInterleaving.new(first: tab.call(:first), second: tab.call(:second))
 
-    # Both have read the due reset before either settles it
+    # Both have found the reset due before either has its answer
     tabs.advance(:first)
     tabs.advance(:second)
     tabs.finish
 
     expect(answers.transform_values { |answer| answer[:reset] }).to eq(first: true, second: true)
-    expect(answers[:first][:to]).to eq(answers[:second][:to])
+    again = answers.values.map { |answer| pull(answer[:to], client_id: client_id)[:reset] }
+    expect(again).to eq([false, false])
   end
 
   describe "across generated histories" do

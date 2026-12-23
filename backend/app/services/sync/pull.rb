@@ -14,7 +14,6 @@ module Sync
     FULL_SYNC_INTERVAL = 24 * 60 * 60
     # Spreads the periodic full syncs of clients that synced together
     FULL_SYNC_JITTER = 2 * 60 * 60
-    ATTEMPTS = 5
 
     class << self
       # client_id: the requesting client's, to list which of its mutations
@@ -28,7 +27,7 @@ module Sync
           .bind { authorize(scope, user_id) }
           .bind do |membership|
             requester = { client_id: client_id, user_id: user_id }
-            Success(retrying { read(scope, cursor, membership, requester, now, verify) })
+            Success(read(scope, cursor, membership, requester, now, verify))
           end
       end
 
@@ -56,39 +55,20 @@ module Sync
         WorkspaceMembership.find_by_workspace_and_user(workspace_id, user_id)
       end
 
-      # Two tabs of one browser that settle the same due reset at once: the
-      # database aborts one, and reading again sees what the other did.
-      # Sequel's own retry_on doesn't work inside the specs' transactions.
-      def retrying
-        attempts = 0
-        begin
-          attempts += 1
-          yield
-        rescue Sequel::SerializationFailure
-          if attempts < ATTEMPTS
-            retry
-          else
-            raise
-          end
-        end
-      end
-
       def read(scope, cursor, membership, requester, now, verify)
         DB[:sync_scopes].insert_conflict.insert(scope: scope)
         DB.transaction(isolation: :repeatable) do
           state = DB[:sync_scopes].where(scope: scope).first
           fields = Cursor.decode(cursor)
-          due = due_reset(requester.fetch(:client_id), scope, now)
-          cause = reset_cause(fields, scope, state, now) || due_reset_cause(due, fields)
+          cause = reset_cause(fields, scope, state, now) || forced_reset_cause(fields, scope, requester.fetch(:client_id))
           message = if cause.nil?
                       partial(scope, cursor, fields, state.fetch(:seq), membership, requester.fetch(:client_id), now)
                     else
                       # evilution:equivalent: the message is a fresh hash
-                      full(scope, cursor, state, membership, now, next_full_due_at(due, now))
+                      full(scope, cursor, state, membership, now)
                         .merge(resetCause: cause, confirmedUpTo: processed_up_to(**requester))
                     end
           message[:checksum] = checksum(scope, message, membership) if verify
-          settle(due, message) if due
           message
         end
       end
@@ -138,36 +118,14 @@ module Sync
         end
       end
 
-      # A reset ForceReset.protocol made due for this client and scope, if any.
-      # After FULL_SYNC_INTERVAL it is no longer needed: the full sync of every
-      # cursor from before it is due by then.
-      def due_reset(client_id, scope, now)
+      # ForceReset.protocol made a reset due for this client and scope since the
+      # cursor's last full sync. A lost answer leaves the client with its old
+      # cursor, so it stays due, and so it does for each tab that hasn't pulled:
+      # the tabs of a browser share a client id.
+      def forced_reset_cause(fields, scope, client_id)
         if UUID::REGEX.match?(client_id)
-          DB[:sync_client_resets].where(client_id: client_id, scope: scope)
-                                 .where { created_at > now - FULL_SYNC_INTERVAL }
-                                 .first
-        end
-      end
-
-      # A cursor that a reset answer gave carries the time it was served with.
-      # Any other cursor still needs the reset: the answer was lost, or it is
-      # from another tab, which shares the client id.
-      def due_reset_cause(due, fields)
-        if due.nil?
-          nil
-        # evilution:equivalent: both are nil or Integers small enough to be immediates
-        elsif due.fetch(:served_due_at) != fields.full_due_at.to_i
-          "client"
-        end
-      end
-
-      def settle(due, message)
-        # evilution:equivalent: Integer() falls back to to_i, as Time has no to_int
-        served_due_at = Cursor.decode(message.fetch(:to)).full_due_at.to_i
-        # Writing it again would abort the pulls of the client's other tabs
-        if served_due_at != due.fetch(:served_due_at)
-          DB[:sync_client_resets].where(client_id: due.fetch(:client_id), scope: due.fetch(:scope))
-                                 .update(served_due_at: served_due_at)
+          resets = DB[:sync_client_resets].where(client_id: client_id, scope: scope)
+          "client" if resets.where { created_at > fields.full_at }.any?
         end
       end
 
@@ -175,7 +133,9 @@ module Sync
         changes = ChangeLog.catch_up(scope: scope, after: fields.seq, to: to, membership: membership)
         message(
           scope: scope, from: cursor, reset: false, now: now,
-          to: Cursor.encode(scope: scope, epoch: fields.epoch, seq: to, full_due_at: fields.full_due_at),
+          to: Cursor.encode(scope: scope, epoch: fields.epoch, seq: to,
+                            full_at: fields.full_at, full_due_at: fields.full_due_at
+          ),
           objects: changes.fetch(:objects), deleted: changes.fetch(:deleted),
           confirmed: confirmed_mutations(scope, client_id, fields.seq, to), changed_by: changes.fetch(:changed_by)
         )
@@ -207,23 +167,13 @@ module Sync
         DB[:sync_clients].where(client_id: client_id, user_id: user_id).get(:last_mutation_id) || 0
       end
 
-      # The tabs of a browser share a client id. They get the same time from a
-      # due reset, so that one tab's answer doesn't make the reset due again
-      # for the others.
-      def next_full_due_at(due, now)
-        served_due_at = due&.fetch(:served_due_at)
-        if served_due_at && Time.at(served_due_at) > now
-          # evilution:equivalent: the cursor stores it in seconds anyway
-          Time.at(served_due_at)
-        else
-          now + FULL_SYNC_INTERVAL - (rand * FULL_SYNC_JITTER)
-        end
-      end
-
-      def full(scope, cursor, state, membership, now, full_due_at)
+      def full(scope, cursor, state, membership, now)
+        full_due_at = now + FULL_SYNC_INTERVAL - (rand * FULL_SYNC_JITTER)
         message(
           scope: scope, from: cursor, reset: true, now: now,
-          to: Cursor.encode(scope: scope, epoch: state.fetch(:epoch), seq: state.fetch(:seq), full_due_at: full_due_at),
+          to: Cursor.encode(scope: scope, epoch: state.fetch(:epoch), seq: state.fetch(:seq),
+                            full_at: now, full_due_at: full_due_at
+          ),
           objects: snapshot(scope, membership), deleted: [], confirmed: [], changed_by: {}
         )
       end

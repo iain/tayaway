@@ -450,7 +450,7 @@ RSpec.describe Websocket::PullDelivery do
     before { answer_pulls }
 
     def cursor_at(seq)
-      Sync::Cursor.encode(scope: scope, epoch: "e", seq: seq, full_due_at: Time.now)
+      Sync::Cursor.encode(scope: scope, epoch: "e", seq: seq, full_at: Time.now, full_due_at: Time.now)
     end
 
     # Stand-ins, because the fibers of an example share one database
