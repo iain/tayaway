@@ -2,11 +2,13 @@ import { ref, toRaw } from 'vue'
 import { defineStore } from 'pinia'
 import {
   rawApi,
+  type ApiError,
   type ApiResponse,
   type MutationOptions,
   type SyncMutationHeaders,
 } from '@/api/client'
 import { deletesSomethingGone } from '@/api/deletesSomethingGone'
+import { isNetworkError } from '@/api/networkError'
 import { processPoolResponse } from '@/api/processPoolResponse'
 import { Scope } from '@/api/scope'
 import {
@@ -48,20 +50,7 @@ export class CommandQueuedError extends Error {
 // carries the same mutation number, so retrying is safe even when the
 // original request reached the server (SYNC-G-102).
 function isRetryableError(e: unknown): boolean {
-  // fetch() rejects with TypeError only for network failures per the fetch
-  // spec, so instanceof alone is a complete and robust check. The previous
-  // substring match on browser-specific wordings ("Failed to fetch", "Load
-  // failed", "NetworkError…") would silently regress on any wording change.
-  if (e instanceof TypeError) return true
-  // Timeouts surface as DOMExceptions ('TimeoutError' from the client's
-  // AbortSignal.timeout, 'AbortError' from a plain abort), not TypeErrors.
-  // Whether the request reached the server is unknown — don't drop it.
-  if (
-    e instanceof DOMException &&
-    (e.name === 'TimeoutError' || e.name === 'AbortError')
-  ) {
-    return true
-  }
+  if (isNetworkError(e)) return true
   // Gateway errors are what a deploy window looks like from the client —
   // the backend is restarting behind the proxy and will be back shortly.
   // 429 is overload, never a verdict on the command (SYNC-G-104).
@@ -874,10 +863,20 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   }
 
   async function initialize(): Promise<void> {
-    rejections.value = await getRejections()
+    const sessionChangedSince = watchForSessionChange()
+    const storedRejections = await getRejections()
     const knownClientId = await currentClientId()
-    if (knownClientId) useWebSocketStore().setClientId(knownClientId)
-    const commands = await sendableCommands(await getPendingCommands())
+    const stored = await getPendingCommands()
+    // Else it isn't this user's to show any more, and a new sign-in reads it
+    if (!sessionChangedSince()) {
+      rejections.value = storedRejections
+      if (knownClientId) useWebSocketStore().setClientId(knownClientId)
+      await showAndSend(stored)
+    }
+  }
+
+  async function showAndSend(stored: StoredCommand[]): Promise<void> {
+    const commands = await sendableCommands(stored)
     pendingCount.value = commands.length
     for (const command of commands) {
       heldUntil.set(command.id, command.notBefore ?? 0)
@@ -1052,6 +1051,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       options = await sendOptionsFor({
         id: commandId,
         optimistic,
+        issuerUserId: command.issuerUserId,
       })
       const response = await executeRequest<T>(
         method,
@@ -1075,6 +1075,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     } catch (e) {
       if (sentIn !== session) throw e
       if (isRetryableError(e)) {
+        checkWhoseSession(e)
         failedAttempt(commandId)
         scheduleRetry(retryAfterMsOf(e))
         void refreshPending()
@@ -1083,7 +1084,9 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       if (isAuthError(e)) {
         // Session expired — keep command in queue for replay after re-auth
         stopped = true
-        await handleAuthError()
+        if (!(await sessionEndedAfter401())) {
+          scheduleRetry()
+        }
         throw new CommandQueuedError()
       }
       if (isUpdateRequiredError(e)) {
@@ -1136,6 +1139,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     clientId?: string
     mutationId?: number
     optimistic?: OptimisticRef | OptimisticRef[]
+    issuerUserId?: string | null
   }): Promise<SendOptions> {
     const numbers =
       command.clientId && command.mutationId
@@ -1149,7 +1153,11 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       }
     }
     const options: SendOptions = {
-      syncMutation: { ...numbers, ackedMutationId: lastOutcomeMutationId },
+      syncMutation: {
+        ...numbers,
+        ackedMutationId: lastOutcomeMutationId,
+        userId: command.issuerUserId ?? queueOwner() ?? undefined,
+      },
     }
     const seen = optimisticRefs(command.optimistic).find(
       // Stryker disable next-line ConditionalExpression: only an update has a base
@@ -1169,9 +1177,24 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     lastOutcomeMutationId = options.syncMutation.mutationId
   }
 
-  async function handleAuthError(): Promise<void> {
+  // The refusal can also be about an earlier session, which changes nothing
+  // for the current one
+  async function sessionEndedAfter401(): Promise<boolean> {
     const { handleSessionExpired } = await import('@/api/sessionExpired')
-    await handleSessionExpired()
+    try {
+      return await handleSessionExpired()
+    } catch (e) {
+      // The change is still queued, whatever became of the rest
+      console.error("[CommandQueue] Couldn't end the session:", e)
+      return true
+    }
+  }
+
+  // The page then starts again as whoever is signed in
+  function checkWhoseSession(e: unknown): void {
+    if ((e as Partial<ApiError> | null)?.refusedAsAnothers) {
+      useAuthStore().checkSession()
+    }
   }
 
   // Signing out deletes the queue, so everything goes now: commands still
@@ -1273,8 +1296,11 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
             if (drainedIn !== session) break
             if (isAuthError(e)) {
               // Session expired — keep commands, redirect to login
-              authFailed = true
-              await handleAuthError()
+              if (await sessionEndedAfter401()) {
+                authFailed = true
+              } else {
+                sawRetryableFailure = true
+              }
               break
             }
             if (isUpdateRequiredError(e)) {
@@ -1286,6 +1312,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
             if (isRetryableError(e)) {
               // Still offline (or the backend is mid-deploy) — stop
               // processing; the queue replays on the next trigger.
+              checkWhoseSession(e)
               sawRetryableFailure = true
               retryAfterMs = retryAfterMsOf(e)
               failedAttempt(command.id)

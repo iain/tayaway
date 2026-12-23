@@ -9,12 +9,15 @@ const mocks = vi.hoisted(() => ({
   routerPush: vi.fn(),
   showError: vi.fn(),
   teardownSession: vi.fn(async () => {}),
+  restartPage: vi.fn(async () => {}),
 }))
 
 vi.mock('@/router', () => ({ default: { push: mocks.routerPush } }))
 vi.mock('@/api/teardownSession', () => ({
   teardownSession: mocks.teardownSession,
+  untilTornDown: async () => {},
 }))
+vi.mock('@/api/restartPage', () => ({ restartPage: mocks.restartPage }))
 vi.mock('@/api/poolPersistence', () => ({
   poolPersistence: { startPersisting: vi.fn(), stopPersisting: vi.fn() },
 }))
@@ -40,6 +43,7 @@ vi.mock('@simplewebauthn/browser', () => ({
 
 const { rawApi } = await import('./client')
 const { EarlierSessionError } = await import('./signIns')
+const { handleSessionExpired } = await import('./sessionExpired')
 const { useAuthStore, SignOutFailedError } = await import('@/stores/auth')
 
 const ME = { user_id: 'user-1', email: 'user@example.com', name: 'Test User' }
@@ -53,6 +57,8 @@ function stubServer() {
   const waiting = new Map<string, (response: Response) => void>()
   const slow = new Set<string>()
   let signedIn = true
+  let me = ME
+  let reachable = true
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string) => {
@@ -60,6 +66,8 @@ function stubServer() {
       if (slow.has(path)) {
         slow.delete(path)
         return new Promise<Response>((resolve) => waiting.set(path, resolve))
+      } else if (!reachable) {
+        throw new TypeError('Failed to fetch')
       } else if (path === '/auth/passkeys/authenticate/begin') {
         return answer(200, { options: {}, challengeToken: 'challenge' })
       } else if (path === '/auth/passkeys/authenticate/complete') {
@@ -68,7 +76,7 @@ function stubServer() {
       } else if (!signedIn) {
         return answer(401, { error: 'Unauthorized' })
       } else {
-        return answer(200, ME)
+        return answer(200, me)
       }
     })
   )
@@ -76,11 +84,24 @@ function stubServer() {
     holdNext: (path: string) => slow.add(path),
     refuseHeld: (path: string) =>
       waiting.get(path)!(answer(401, { error: 'Unauthorized' })),
+    // For when a later request to the same path is held too
+    answerOfHeld: (path: string, body: unknown) => {
+      const respond = waiting.get(path)!
+      return () => respond(answer(200, body))
+    },
+    refusalOfHeld: (path: string) => {
+      const respond = waiting.get(path)!
+      return () => respond(answer(401, { error: 'Unauthorized' }))
+    },
     acceptHeld: (path: string, body: unknown) =>
       waiting.get(path)!(answer(200, body)),
     endSession: () => (signedIn = false),
     // Signed in somewhere the page can't see, such as another tab
-    startSession: () => (signedIn = true),
+    startSession: (userId = ME.user_id) => {
+      signedIn = true
+      me = { ...ME, user_id: userId }
+    },
+    goOffline: () => (reachable = false),
   }
 }
 
@@ -262,5 +283,129 @@ describe('a refusal that arrives after signing in again', () => {
     await expect(late).rejects.toThrow(EarlierSessionError)
 
     expect(mocks.showError).not.toHaveBeenCalled()
+  })
+
+  describe('while the browser has a session again', () => {
+    // A request of a session that ended, refused only now
+    async function refuseLate(meanwhile: () => unknown): Promise<void> {
+      server.holdNext('/events/1')
+      const late = rawApi.get('/events/1').catch(() => undefined)
+      await meanwhile()
+      server.refuseHeld('/events/1')
+      await late
+      await settle()
+    }
+
+    it('[SYNC-G-115] stays signed in when that is the same user', async () => {
+      await refuseLate(() => server.startSession())
+
+      expect(useAuthStore().isAuthenticated).toBe(true)
+      expect(mocks.teardownSession).not.toHaveBeenCalled()
+      expect(mocks.routerPush).not.toHaveBeenCalled()
+    })
+
+    it("[SYNC-G-106] starts again as another user, leaving that user's storage alone", async () => {
+      await refuseLate(() => server.startSession('user-2'))
+
+      expect(mocks.restartPage).toHaveBeenCalledOnce()
+      expect(mocks.teardownSession).not.toHaveBeenCalled()
+    })
+
+    it('[SYNC-G-115] lets a sign-in on this page finish', async () => {
+      let signingIn: Promise<unknown> | undefined
+      await refuseLate(async () => {
+        server.holdNext('/auth/me')
+        signingIn = useAuthStore().authenticateWithPasskey()
+        await settle()
+      })
+      server.acceptHeld('/auth/me', { ...ME, user_id: 'user-2' })
+      await signingIn
+      await settle()
+
+      expect(useAuthStore().currentUserId).toBe('user-2')
+      expect(mocks.restartPage).not.toHaveBeenCalled()
+      expect(mocks.teardownSession).toHaveBeenCalledOnce()
+      expect(mocks.routerPush).not.toHaveBeenCalled()
+    })
+  })
+
+  it('[SYNC-G-115] lets a sign-in finish that started while it asked', async () => {
+    server.endSession()
+    server.holdNext('/auth/me')
+    const expiring = handleSessionExpired()
+    await settle()
+    const refuse = server.refusalOfHeld('/auth/me')
+    server.holdNext('/auth/me')
+    const signingIn = useAuthStore().authenticateWithPasskey()
+    await settle()
+    refuse()
+    await settle()
+    server.acceptHeld('/auth/me', ME)
+    await Promise.all([expiring, signingIn])
+
+    expect(useAuthStore().isAuthenticated).toBe(true)
+    expect(mocks.teardownSession).not.toHaveBeenCalled()
+  })
+
+  it('[SYNC-G-115] lets a sign-in finish when the check at startup is refused meanwhile', async () => {
+    setActivePinia(createPinia())
+    server.holdNext('/auth/me')
+    await useAuthStore().initialize()
+    const refuse = server.refusalOfHeld('/auth/me')
+    server.holdNext('/auth/me')
+    const signingIn = useAuthStore().authenticateWithPasskey()
+    await settle()
+
+    refuse()
+    await settle()
+    server.acceptHeld('/auth/me', ME)
+    await signingIn
+    await settle()
+
+    expect(useAuthStore().isAuthenticated).toBe(true)
+    expect(mocks.teardownSession).not.toHaveBeenCalled()
+    expect(mocks.routerPush).not.toHaveBeenCalled()
+  })
+
+  // Showing a user without starting the rest would leave the app unconnected
+  it.each([
+    ['at startup', () => useAuthStore().initialize()],
+    ['after a refusal', () => handleSessionExpired()],
+  ])(
+    '[SYNC-G-115] shows nobody when the check %s ends after a failed sign-in',
+    async (when, check) => {
+      if (when === 'at startup') setActivePinia(createPinia())
+      server.holdNext('/auth/me')
+      void check()
+      await settle()
+      const answerCheck = server.answerOfHeld('/auth/me', ME)
+      server.startSession('user-2')
+      mocks.teardownSession.mockRejectedValueOnce(new Error('No storage'))
+      await expect(useAuthStore().authenticateWithPasskey()).rejects.toThrow(
+        'No storage'
+      )
+
+      answerCheck()
+      await settle()
+
+      expect(useAuthStore().user).toBeNull()
+    }
+  )
+
+  // What the server says when a session is ended from another device
+  it('[SYNC-G-115] ignores the end of a session that was replaced since', async () => {
+    await handleSessionExpired()
+
+    expect(useAuthStore().isAuthenticated).toBe(true)
+    expect(mocks.teardownSession).not.toHaveBeenCalled()
+  })
+
+  it('[SYNC-G-108] believes a refusal it has no answer about', async () => {
+    server.goOffline()
+
+    await handleSessionExpired()
+
+    expect(useAuthStore().isAuthenticated).toBe(false)
+    expect(mocks.teardownSession).toHaveBeenCalledWith({ keepQueue: true })
   })
 })

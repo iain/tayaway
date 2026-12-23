@@ -67,6 +67,7 @@ vi.mock('./websocket', () => ({
 vi.mock('@/api/sessionExpired', () => ({
   handleSessionExpired: async () => {
     app.socket = 'disconnected'
+    return true
   },
 }))
 // What a switch of users tears down that this test watches: the queue

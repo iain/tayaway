@@ -316,6 +316,28 @@ describe('ApiClient 401 interceptor', () => {
     }
   )
 
+  // Whether the session really ended isn't known yet. If it did, the login
+  // page says so; if not, the queue sends the change again.
+  it.each([
+    ['a read', () => rawApi.get('/events')],
+    [
+      'a queued change',
+      () =>
+        rawApi.put(
+          '/events/1',
+          {},
+          { syncMutation: { clientId: 'c-1', mutationId: 1 } }
+        ),
+    ],
+  ])('shows no error for a 401 on %s', async (_what, send) => {
+    mockShowError.mockClear()
+    mockFetchResponse(401, { error: 'Unauthorized' }, false)
+
+    await expect(send()).rejects.toMatchObject({ status: 401 })
+
+    expect(mockShowError).not.toHaveBeenCalled()
+  })
+
   it('calls handleSessionExpired on 401 from /auth/ws-ticket', async () => {
     mockFetchResponse(401, { error: 'Unauthorized' }, false)
 
@@ -486,6 +508,29 @@ describe('rawApi requests and failures', () => {
     )
 
     expect(sentHeaders()).not.toHaveProperty('Sync-Acked-Mutation-ID')
+  })
+
+  it('[SYNC-G-106] names who made a queued change', async () => {
+    mockFetchResponse(200, {})
+
+    await rawApi.post(
+      '/x',
+      {},
+      { syncMutation: { clientId: 'c-1', mutationId: 3, userId: 'user-1' } }
+    )
+
+    expect(sentHeaders()['Sync-User-ID']).toBe('user-1')
+  })
+
+  it("tells when a change was refused as another user's", async () => {
+    mockFetchResponse(409, { error: 'No' }, false, {
+      'Retry-After': '5',
+      'Sync-Refused': 'another-user',
+    })
+
+    await expect(rawApi.post('/x', {})).rejects.toMatchObject({
+      refusedAsAnothers: true,
+    })
   })
 
   it('names the client on sign-out', async () => {

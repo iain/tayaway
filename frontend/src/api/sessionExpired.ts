@@ -1,27 +1,49 @@
-let handling = false
+import { watchForSignIn } from '@/api/signIns'
 
-export async function handleSessionExpired(): Promise<void> {
-  // Prevent multiple concurrent redirects
-  if (handling) return
-  handling = true
+let handling: Promise<boolean> | null = null
 
-  try {
-    const { useAuthStore } = await import('@/stores/auth')
-    const authStore = useAuthStore()
+/**
+ * Ends the session after the server refused it, unless it turns out to be
+ * valid. Tells whether the user is signed out now. Requests refused at the
+ * same time share one answer.
+ *
+ * `confirmed`: /auth/me itself said so, so there is no need to ask it.
+ */
+export function handleSessionExpired(
+  options: { confirmed?: boolean } = {}
+): Promise<boolean> {
+  handling ??= endSession(options.confirmed ?? false).finally(() => {
+    handling = null
+  })
+  return handling
+}
 
-    // Already logged out — nothing to do
-    if (!authStore.isAuthenticated) return
+async function endSession(confirmed: boolean): Promise<boolean> {
+  const { useAuthStore } = await import('@/stores/auth')
+  const authStore = useAuthStore()
 
-    const { default: router } = await import('@/router')
+  // Already logged out — nothing to do
+  if (!authStore.isAuthenticated) return true
+
+  const signedInSince = watchForSignIn()
+  const { default: router } = await import('@/router')
+  const { teardownSession } = await import('@/api/teardownSession')
+  const ended = confirmed || (await authStore.sessionHasEnded())
+  if (!authStore.isAuthenticated) {
+    // Signed out meanwhile, which cleans up after itself
+    return true
+  } else if (ended && !signedInSince()) {
+    // Leaving for the login page can wait for the server, so nothing here
+    // waits for that
     if (await authStore.finishLostSignOut()) {
-      await router.push({ name: 'login' })
+      void router.push({ name: 'login' })
     } else {
-      const { teardownSession } = await import('@/api/teardownSession')
       authStore.$reset()
       await teardownSession({ keepQueue: true })
-      await router.push({ name: 'login', query: { reason: 'session_revoked' } })
+      void router.push({ name: 'login', query: { reason: 'session_revoked' } })
     }
-  } finally {
-    handling = false
+    return true
+  } else {
+    return false
   }
 }

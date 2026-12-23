@@ -15,6 +15,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useCommandQueueStore } from '@/stores/commandQueue'
 import { useSyncStatusStore } from '@/stores/syncStatus'
 import { useWebSocketStore } from '@/stores/websocket'
+import { countSessionEnd } from '@/api/signIns'
 import { startSync } from '@/api/startSync'
 
 describe('startSync', () => {
@@ -87,5 +88,22 @@ describe('startSync', () => {
     await vi.advanceTimersByTimeAsync(60_000)
 
     expect(post).not.toHaveBeenCalled()
+  })
+
+  it('[SYNC-G-106] stops when the session ends while the cache loads', async () => {
+    let finishLoading!: () => void
+    vi.spyOn(poolPersistence, 'loadFromCache').mockReturnValue(
+      new Promise((resolve) => (finishLoading = resolve))
+    )
+    const connect = vi.spyOn(useWebSocketStore(), 'connect').mockResolvedValue()
+
+    void startSync()
+    countSessionEnd()
+    finishLoading()
+    await vi.advanceTimersByTimeAsync(5_000)
+
+    expect(poolPersistence.startPersisting).not.toHaveBeenCalled()
+    expect(useCommandQueueStore().initialize).not.toHaveBeenCalled()
+    expect(connect).not.toHaveBeenCalled()
   })
 })

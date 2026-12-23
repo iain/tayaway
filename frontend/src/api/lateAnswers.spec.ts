@@ -7,13 +7,18 @@ import { Scope } from '@/api/scope'
 import { makeEvent, makeMember, makeNotification } from '@/test/factories'
 
 const mocks = vi.hoisted(() => ({
+  clearPool: vi.fn(async () => {}),
   clearUserCaches: vi.fn(async () => {}),
   enqueue: vi.fn(),
   routerPush: vi.fn(),
+  showError: vi.fn(),
 }))
 
 vi.mock('@/router', () => ({ default: { push: mocks.routerPush } }))
-vi.mock('@/api/poolDb', () => ({ clearAll: vi.fn() }))
+vi.mock('@/stores/notifications', () => ({
+  useNotificationsStore: () => ({ showError: mocks.showError }),
+}))
+vi.mock('@/api/poolDb', () => ({ clearAll: mocks.clearPool }))
 vi.mock('@/api/clearUserCaches', () => ({
   clearUserCaches: mocks.clearUserCaches,
 }))
@@ -40,7 +45,7 @@ vi.mock('@simplewebauthn/browser', () => ({
   startRegistration: vi.fn(),
 }))
 
-const { api } = await import('./client')
+const { api, rawApi } = await import('./client')
 const { handleSessionExpired } = await import('./sessionExpired')
 const { useAuthStore } = await import('@/stores/auth')
 const { useInboxStore } = await import('@/stores/inbox')
@@ -77,7 +82,8 @@ function stubServer() {
     holdNext: (path: string) => held.add(path),
     answerHeld: (path: string, body: unknown) =>
       waiting.get(path)!(answer(body)),
-    refuseHeld: (path: string) => waiting.get(path)!(answer({}, 401)),
+    refuseHeld: (path: string, status = 401) =>
+      waiting.get(path)!(answer({}, status)),
     signIn: async (id: string) => {
       userId = id
       await useAuthStore().authenticateWithPasskey()
@@ -149,12 +155,78 @@ describe('an answer that arrives after its session ended', () => {
 
   it('[SYNC-G-115] leaves nothing behind when the session expired', async () => {
     const asked = askForEvent()
-    await handleSessionExpired()
+    await handleSessionExpired({ confirmed: true })
 
     answerWithEvent()
     await asked
 
     expect(holdsEvent()).toBe(false)
+  })
+
+  describe('when it is a refusal', () => {
+    it.each([401, 403, 404])(
+      "doesn't show the %s of a read to whoever is there now",
+      async (status) => {
+        const asked = askForEvent()
+        await useAuthStore().logout()
+
+        server.refuseHeld('/events/1', status)
+
+        await expect(asked).rejects.toMatchObject({ status })
+        expect(mocks.showError).not.toHaveBeenCalled()
+      }
+    )
+
+    it('shows it while the session lasts', async () => {
+      const asked = askForEvent()
+
+      server.refuseHeld('/events/1', 404)
+
+      await expect(asked).rejects.toMatchObject({ status: 404 })
+      expect(mocks.showError).toHaveBeenCalledOnce()
+    })
+
+    it("doesn't show that of a queued change, which the queue reports", async () => {
+      const path = '/events/1'
+      server.holdNext(path)
+      const syncMutation = { clientId: 'client-1', mutationId: 1 }
+      const sent = rawApi.put(path, {}, { syncMutation })
+      await handleSessionExpired({ confirmed: true })
+
+      server.refuseHeld(path, 403)
+
+      await expect(sent).rejects.toMatchObject({ status: 403 })
+      expect(mocks.showError).not.toHaveBeenCalled()
+    })
+
+    it('shows that of a change that is lost with it', async () => {
+      server.holdNext('/invites/1')
+      const sent = rawApi.delete('/invites/1')
+      await useAuthStore().logout()
+
+      server.refuseHeld('/invites/1', 403)
+
+      await expect(sent).rejects.toMatchObject({ status: 403 })
+      expect(mocks.showError).toHaveBeenCalledOnce()
+    })
+  })
+
+  it('[SYNC-G-115] lets a sign-in wait until the session before is cleared', async () => {
+    let finishClearing = () => {}
+    mocks.clearPool.mockImplementationOnce(
+      () => new Promise<void>((resolve) => (finishClearing = resolve))
+    )
+    const expiring = handleSessionExpired({ confirmed: true })
+    await vi.waitFor(() => expect(mocks.clearPool).toHaveBeenCalled())
+
+    const signingIn = server.signIn('alice')
+    await flushPromises()
+    finishClearing()
+    await Promise.all([expiring, signingIn])
+
+    expect(useAuthStore().currentUserId).toBe('alice')
+    // Where the next start finds her
+    expect(localStorage.getItem('tayaway_auth_user')).toContain('alice')
   })
 
   it('[SYNC-G-106] leaves nothing behind while another user is signing in', async () => {

@@ -9,6 +9,7 @@ import { useWorkspaceStore } from '@/stores/workspace'
 import * as poolDb from '@/api/poolDb'
 import { CACHE_VERSION } from '@/api/poolDb'
 import { Scope } from '@/api/scope'
+import { watchForSessionChange } from '@/api/signIns'
 import { STORAGE_NAMES } from '@/api/storageNames'
 import type { PoolChange } from '@/stores/objectPool'
 import type { PoolObject, ObjectType, PendingUpdate } from '@/types/pool'
@@ -171,6 +172,7 @@ function dropIfOvertaken(loadingWorkspaceId: string): boolean {
 }
 
 async function loadFromCache(): Promise<void> {
+  const sessionChangedSince = watchForSessionChange()
   try {
     // Phase 1: Read lightweight metadata only. This is fast on all devices
     // and lets us validate the cache identity before reading any objects.
@@ -183,12 +185,16 @@ async function loadFromCache(): Promise<void> {
 
     const pool = useObjectPoolStore()
     const wsStore = useWebSocketStore()
+    // The server's data is newer, or the cache isn't the current user's
+    const cacheIsOvertaken = () => wsStore.hasSynced || sessionChangedSince()
 
     // Restore pending overlays before anything can abort the load: they
     // represent commands still in the queue — the replay's rollback needs
     // their ids registered, and the user's offline changes must be visible
     // — regardless of how the object cache races the first sync.
-    pool.restorePendingUpdates(await poolDb.loadPendingUpdatesFromDb())
+    const pendingUpdates = await poolDb.loadPendingUpdatesFromDb()
+    if (sessionChangedSince()) return
+    pool.restorePendingUpdates(pendingUpdates)
 
     // Whether a link's workspace is cached shows in the user's own list
     const workspaces = useWorkspaceStore()
@@ -197,7 +203,7 @@ async function loadFromCache(): Promise<void> {
         Scope.personal(),
         'workspace'
       )
-      if (wsStore.hasSynced) return
+      if (cacheIsOvertaken()) return
       pool.importObjects(listed, { scope: Scope.personal(), fromCache: true })
     }
     const workspaceId = workspaces.workspaceToRestore()
@@ -215,11 +221,11 @@ async function loadFromCache(): Promise<void> {
     // leave the cursors the server set alone.
     let anyLoaded = false
     for (const type of [...PRIORITY_TYPES, ...DEFERRED_TYPES]) {
-      if (dropIfOvertaken(workspaceId) || wsStore.hasSynced) return
+      if (dropIfOvertaken(workspaceId) || cacheIsOvertaken()) return
       await new Promise<void>((resolve) => setTimeout(resolve, 0))
       for (const scope of scopesToLoad) {
         const objects = await poolDb.loadObjectsByType(scope, type)
-        if (wsStore.hasSynced) return
+        if (cacheIsOvertaken()) return
         if (objects.length > 0) {
           pool.importObjects(objects, { scope, fromCache: true })
           anyLoaded = true

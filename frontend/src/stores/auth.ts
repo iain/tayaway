@@ -8,9 +8,11 @@ import { useWebSocketStore } from './websocket'
 import { useWorkspaceStore } from './workspace'
 import { useMutation, type CommandEnqueuer } from '@/composables/useMutation'
 
-import { teardownSession } from '@/api/teardownSession'
+import { teardownSession, untilTornDown } from '@/api/teardownSession'
 import { leavePreviousAccount } from '@/api/accountSwitch'
+import { isNetworkError } from '@/api/networkError'
 import { poolPersistence } from '@/api/poolPersistence'
+import { reloadAt } from '@/api/autoUpdate'
 import { restartPage } from '@/api/restartPage'
 import {
   countSignIn,
@@ -53,10 +55,15 @@ const AUTH_USER_TTL_MS = 24 * 60 * 60 * 1000 // 24 hours
 type MeAnswer =
   | { kind: 'user'; user: AuthUser }
   | { kind: 'signed-in-since' | 'signed-out' | 'unreachable' | 'unknown' }
+const FIRST_ANSWER_LIMIT_MS = 5_000
+const LONGEST_ANSWER_LIMIT_MS = 30_000
 const FIRST_RETRY_MS = 1_000
 const LONGEST_RETRY_MS = 30_000
 // A wedged IndexedDB must not keep the page from ever showing
 const LEAVE_ACCOUNT_LIMIT_MS = 5_000
+// Longer: cutting off a slow clean-up also loses its report of what it
+// discarded (SYNC-G-103)
+const SIGN_IN_CLEAR_LIMIT_MS = 15_000
 
 // Who the persisted client state (pool cache, cursors, command queue)
 // belongs to. Unlike AUTH_USER_KEY this has no TTL: IndexedDB survives the
@@ -193,22 +200,19 @@ export const useAuthStore = defineStore('auth', () => {
   const currentUserId = computed(() => user.value?.id ?? null)
 
   /**
-   * Asks /api/auth/me, with a 5s timeout, whose session the browser has.
-   * Changes nothing here: that's up to the caller.
+   * Asks /api/auth/me whose session the browser has. Changes nothing here:
+   * that's up to the caller.
    */
-  async function fetchMe(): Promise<MeAnswer> {
+  async function fetchMe(limitMs = FIRST_ANSWER_LIMIT_MS): Promise<MeAnswer> {
     const signedInSince = watchForSignIn()
     const sessionChangedSince = watchForSessionChange()
     try {
-      const response = await fetch('/api/auth/me', {
-        signal: AbortSignal.timeout(5000),
-        // This probe deliberately bypasses rawApi (custom timeout, tri-state
-        // result), so it must carry the protocol version header itself.
-        headers: { 'X-Client-Version': String(PROTOCOL_VERSION) },
-      })
-
-      if (response.ok) {
-        const data = (await response.json()) as MeResponse
+      const response = await requestMe(limitMs)
+      if (response === null) {
+        // Expected when offline or on slow connections
+        return { kind: 'unreachable' }
+      } else if (response.status === 200) {
+        const data = response.body as MeResponse
         if (signedInSince()) {
           // Whoever signed in since is the current user, not this one
           return { kind: 'signed-in-since' }
@@ -235,37 +239,55 @@ export const useAuthStore = defineStore('auth', () => {
         return { kind: 'unreachable' }
       }
     } catch (e) {
-      // Genuine network/abort errors are expected when offline or on slow
-      // connections. Any other error (programming bug, unexpected
-      // exception) is logged so it doesn't disappear unnoticed.
-      const isNetworkError =
-        e instanceof DOMException && e.name === 'AbortError'
-          ? true
-          : e instanceof TypeError &&
-            /fetch|network|failed to fetch/i.test(e.message)
-      if (isNetworkError) {
-        return { kind: 'unreachable' }
+      // A programming bug, logged so it doesn't disappear unnoticed
+      console.error('[auth] initialize() caught unexpected error:', e)
+      return { kind: 'unknown' }
+    }
+  }
+
+  // Null without an answer
+  async function requestMe(
+    limitMs: number
+  ): Promise<{ status: number; body?: unknown } | null> {
+    try {
+      const response = await fetch('/api/auth/me', {
+        signal: AbortSignal.timeout(limitMs),
+        // This probe deliberately bypasses rawApi (custom timeout, tri-state
+        // result), so it must carry the protocol version header itself.
+        headers: { 'X-Client-Version': String(PROTOCOL_VERSION) },
+      })
+      if (response.status === 200) {
+        return { status: 200, body: await response.json() }
       } else {
-        console.error('[auth] initialize() caught unexpected error:', e)
-        return { kind: 'unknown' }
+        return { status: response.status }
+      }
+    } catch (e) {
+      if (isNetworkError(e)) {
+        return null
+      } else {
+        throw e
       }
     }
   }
 
   // Asks /me again, backing off, for as long as the server can't be reached or
-  // another tab changes the account before the answer, which is then outdated
+  // another tab changes the account before the answer, which is then outdated.
+  // Each time it waits longer for the answer, or a slow connection would never
+  // get one.
   async function askUntilAnswered(): Promise<MeAnswer> {
     let delayMs = FIRST_RETRY_MS
+    let limitMs = FIRST_ANSWER_LIMIT_MS
     let ownerWhenAsked = storageOwner()
-    let answer = await fetchMe()
+    let answer = await fetchMe(limitMs)
     while (
       answer.kind === 'unreachable' ||
       (answer.kind === 'user' && storageOwner() !== ownerWhenAsked)
     ) {
       await new Promise((resolve) => setTimeout(resolve, delayMs))
       delayMs = Math.min(delayMs * 2, LONGEST_RETRY_MS)
+      limitMs = Math.min(limitMs * 2, LONGEST_ANSWER_LIMIT_MS)
       ownerWhenAsked = storageOwner()
-      answer = await fetchMe()
+      answer = await fetchMe(limitMs)
     }
     return answer
   }
@@ -335,9 +357,13 @@ export const useAuthStore = defineStore('auth', () => {
   let leavingLastAccount: Promise<void> = Promise.resolve()
 
   async function leaveLastAccount(userId: string): Promise<void> {
-    // The link this page was opened with is the new user's
+    await leaveKeepingLink(() => leavePreviousAccount(storageOwner(), userId))
+  }
+
+  async function leaveKeepingLink(leave: () => Promise<void>): Promise<void> {
+    // The link this page was opened with is for whoever signs in
     const linkedWorkspaceId = useWorkspaceStore().linkedWorkspaceId
-    const leaving = leavePreviousAccount(storageOwner(), userId)
+    const leaving = leave()
     leavingLastAccount = leaving.catch(() => {})
     await Promise.race([
       leaving,
@@ -347,6 +373,23 @@ export const useAuthStore = defineStore('auth', () => {
     ])
     if (linkedWorkspaceId) {
       await useWorkspaceStore().openFromLink(linkedWorkspaceId)
+    }
+  }
+
+  // The session ended while the app was closed, so nothing cleared what it
+  // stored (SYNC-G-106). Failing to doesn't keep the login page from showing:
+  // the next start tries again.
+  async function leaveExpiredSession(): Promise<void> {
+    if (getCachedUser()) {
+      // Another tab signed them in since the server was asked
+      signedInElsewhere.value = true
+    } else if (storageIsKept()) {
+      sessionExpired.value = true
+      try {
+        await leaveKeepingLink(() => teardownSession({ keepQueue: true }))
+      } catch (e) {
+        console.error("[auth] Failed to clear an ended session's data:", e)
+      }
     }
   }
 
@@ -378,8 +421,7 @@ export const useAuthStore = defineStore('auth', () => {
         // Signing in already set the user
       } else if (answer.kind === 'signed-out') {
         // Session truly invalid — clear cache and require re-login
-        forgetUser()
-        sessionExpired.value = storageIsKept()
+        await leaveExpiredSession()
       } else {
         user.value = null
       }
@@ -409,14 +451,18 @@ export const useAuthStore = defineStore('auth', () => {
    * - Network error / 5xx: keep the cached state optimistically
    */
   function checkSession(): void {
+    const signedInSince = watchForSignIn()
     fetchMe()
       .then(async (answer) => {
-        if (answer.kind === 'user') {
+        await signingIn?.catch(() => {})
+        if (signedInSince() || !user.value) {
+          // The answer is about whoever was here before
+        } else if (answer.kind === 'user') {
           await adopt(answer.user)
         } else if (answer.kind === 'signed-out') {
           // Session expired — full cleanup and redirect to login
           const { handleSessionExpired } = await import('@/api/sessionExpired')
-          await handleSessionExpired()
+          await handleSessionExpired({ confirmed: true })
         }
         // Unreachable or unknown: keep the cached state, stay connected
       })
@@ -426,6 +472,33 @@ export const useAuthStore = defineStore('auth', () => {
       })
   }
 
+  /**
+   * Whether the current user's session really ended. A refusal can be about an
+   * earlier one: a request answered late, or a socket opened before signing in
+   * again. When the browser now has another user's, the page starts again.
+   */
+  async function sessionHasEnded(): Promise<boolean> {
+    const signedInSince = watchForSignIn()
+    await signingIn?.catch(() => {})
+    if (signedInSince()) {
+      return false
+    }
+
+    const answer = await fetchMe()
+    if (!user.value) {
+      return true
+    } else if (signingIn) {
+      // Its cookie may be newer than the answer
+      return sessionHasEnded()
+    } else if (answer.kind === 'user') {
+      await adopt(answer.user)
+      return false
+    } else {
+      // Without an answer the refusal is all there is to go by
+      return answer.kind === 'signed-out' || answer.kind === 'unreachable'
+    }
+  }
+
   async function requestLoginLink(email: string): Promise<LoginLinkResponse> {
     const response = await rawApi.post<LoginLinkResponse>('/auth/login-link', {
       email,
@@ -433,11 +506,39 @@ export const useAuthStore = defineStore('auth', () => {
     return response.data
   }
 
+  async function clearedInTime(): Promise<boolean> {
+    return Promise.race([
+      Promise.all([leavingLastAccount, untilTornDown()]).then(() => true),
+      new Promise<boolean>((resolve) =>
+        setTimeout(() => resolve(false), SIGN_IN_CLEAR_LIMIT_MS)
+      ),
+    ])
+  }
+
+  // The cookie is the new session's before the page knows its user
+  let signingIn: Promise<AuthUser> | null = null
+
   async function completeLogin(): Promise<AuthUser> {
+    signingIn = adoptNewSession()
+    try {
+      return await signingIn
+    } finally {
+      signingIn = null
+    }
+  }
+
+  async function adoptNewSession(): Promise<AuthUser> {
     const meResponse = await rawApi.get<MeResponse>('/auth/me')
     const verifiedUser = mapMeResponseToAuthUser(meResponse.data)
 
-    await leavingLastAccount
+    if (!(await clearedInTime())) {
+      // Going on would let it clear the new session's data later. The browser
+      // has that session already, so a fresh start signs in. Not where the
+      // page is: that can be a login link, which is used up.
+      poolPersistence.stopPersisting()
+      reloadAt('/')
+      throw new Error("Couldn't clear the previous session in time")
+    }
     const previousUserId = user.value?.id ?? storageOwner()
     if (user.value && user.value.id !== verifiedUser.id) {
       // Or accountWatch.ts could take this for another tab's sign-in and
@@ -655,7 +756,9 @@ export const useAuthStore = defineStore('auth', () => {
   async function verifyEmailChange(token: string): Promise<string> {
     const response = await rawApi.post<EmailChangeVerifyResponse>(
       '/users/email-change/verify',
-      { token }
+      { token },
+      // The page says what went wrong
+      { silent: true }
     )
 
     // The change ends all sessions of its account, which may be another one
@@ -773,6 +876,7 @@ export const useAuthStore = defineStore('auth', () => {
     currentUserId,
     initialize,
     checkSession,
+    sessionHasEnded,
     requestLoginLink,
     verifyToken,
     logout,

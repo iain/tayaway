@@ -17,6 +17,7 @@ import {
   useObjectPoolStore,
   type PoolChange,
 } from '@/stores/objectPool'
+import { countSessionEnd } from '@/api/signIns'
 import { STORAGE_NAMES } from '@/api/storageNames'
 import { useWebSocketStore } from '@/stores/websocket'
 import type { PoolObject } from '@/types/pool'
@@ -967,6 +968,33 @@ describe('poolPersistence — progressive cache loading', () => {
       'event'
     )
     expect(pool.importObjects).not.toHaveBeenCalled()
+  })
+
+  it('[SYNC-G-106] imports nothing any more once the session ended', async () => {
+    vi.mocked(poolDb.loadObjectsByType).mockImplementation(async () => {
+      countSessionEnd()
+      return [{ id: 'm-1', objectType: 'member' }] as never
+    })
+
+    const loadPromise = poolPersistence.loadFromCache()
+    await vi.runAllTimersAsync()
+    await loadPromise
+
+    expect(poolDb.loadObjectsByType).toHaveBeenCalledOnce()
+    expect(useObjectPoolStore().importObjects).not.toHaveBeenCalled()
+  })
+
+  it('[SYNC-G-106] shows no unsent changes any more once the session ended', async () => {
+    vi.mocked(poolDb.loadPendingUpdatesFromDb).mockImplementation(async () => {
+      countSessionEnd()
+      return new Map()
+    })
+
+    const loadPromise = poolPersistence.loadFromCache()
+    await vi.runAllTimersAsync()
+    await loadPromise
+
+    expect(useObjectPoolStore().restorePendingUpdates).not.toHaveBeenCalled()
   })
 
   it('loads pending updates after all objects are loaded', async () => {

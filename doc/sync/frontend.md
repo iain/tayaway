@@ -41,7 +41,7 @@ Components read the pool as usual: `pool.get()` returns the server's copy with p
 | --- | --- |
 | Success | Remove the command; await confirmation |
 | Network error, timeout, 429, 502, 503, 504, or anything with `Retry-After` | Keep it, stop draining, retry with backoff (5 s doubling to 60 s, with jitter, or as the server asks) |
-| 401 | Keep everything and stop until the user signs in again |
+| 401 | Keep everything and ask `/auth/me`: if the session ended, stop until the user signs in again; if the 401 was about an earlier session, retry with backoff |
 | 426 | Keep everything; the app updates and reloads ([protocol-versioning.md](../protocol-versioning.md)) |
 | Any other error | Undo the change and store the rejection with its reason; the user can retry or dismiss it |
 
@@ -51,7 +51,7 @@ A delete answered 404 or 410 counts as a success: the object is gone.
 
 **Several tabs** share one queue. The tab holding a Web Lock does the sending; a BroadcastChannel tells the others the outcomes (`api/tabCoordinator.ts`).
 
-**Changing accounts** concerns every tab, as they share the session and the storage. localStorage holds whose the storage is, and only signing in sets that. When it changes or is cleared, a tab still showing the previous user loads again (`api/accountWatch.ts`), and until then writes nothing to the cache and takes no changes. An expired session leaves it as it is, since the queue is kept, and tells the other tabs separately; a start that finds the session refused while the storage is still someone's says on the login page that the session ended. Clearing the previous account's data happens under a Web Lock, so two tabs can't both do it (`api/accountSwitch.ts`).
+**Changing accounts** concerns every tab, as they share the session and the storage. localStorage holds whose the storage is, and only signing in sets that. When it changes or is cleared, a tab still showing the previous user loads again (`api/accountWatch.ts`), and until then writes nothing to the cache and takes no changes. An expired session leaves it as it is, since the queue is kept, and tells the other tabs separately; a start that finds the session refused while the storage is still someone's clears their cached data, keeps the queue, and says on the login page that the session ended. Clearing the previous account's data happens under a Web Lock, so two tabs can't both do it (`api/accountSwitch.ts`).
 
 **Signing out** sends what is left first, and asks before discarding anything unsent. An expired session keeps the queue for the same user.
 

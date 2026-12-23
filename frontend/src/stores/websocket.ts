@@ -513,15 +513,14 @@ export const useWebSocketStore = defineStore('websocket', () => {
   function handleFailedTicket(e: unknown): void {
     state.value = 'disconnected'
     recordConnection('disconnected', 'no ticket')
-    // 401 from ws-ticket means session expired — the API client
-    // triggers handleSessionExpired, so just bail out here
-    if ((e as { status?: unknown } | null | undefined)?.status === 401) {
-      return
+    // After a 401 the API client finds out whether the session ended. If so,
+    // the reset that follows cancels the reconnect; if not, it is needed.
+    if ((e as { status?: unknown } | null | undefined)?.status !== 401) {
+      // Surface the failure: exit the loading screen so the connection badge
+      // is visible even when hasSynced and hasCachedData are both false.
+      console.warn('[WebSocket] Ticket fetch failed', e)
+      connectionFailed.value = true
     }
-    // Surface the failure: exit the loading screen so the connection badge
-    // is visible even when hasSynced and hasCachedData are both false.
-    console.warn('[WebSocket] Ticket fetch failed', e)
-    connectionFailed.value = true
     scheduleReconnect()
   }
 

@@ -15,6 +15,9 @@ vi.mock('@/api/poolPersistence', () => ({
 const mockRestartPage = vi.hoisted(() => vi.fn())
 vi.mock('@/api/restartPage', () => ({ restartPage: mockRestartPage }))
 
+const mockReloadAt = vi.hoisted(() => vi.fn())
+vi.mock('@/api/autoUpdate', () => ({ reloadAt: mockReloadAt }))
+
 const queueMocks = vi.hoisted(() => ({
   clientId: vi.fn(async (): Promise<string | undefined> => undefined),
   initialize: vi.fn(),
@@ -172,27 +175,6 @@ describe('auth store – initialize() error handling', () => {
   it('falls back to cached user AND logs on an unexpected error (programming bug)', async () => {
     seedCache()
     const bug = new ReferenceError('someUndefinedVariable is not defined')
-    vi.mocked(fetch).mockRejectedValue(bug)
-
-    const { useAuthStore } = await import('./auth')
-    const store = useAuthStore()
-    await store.initialize()
-
-    expect(store.user).toMatchObject({ id: 'user-1' })
-    expect(consoleSpy).toHaveBeenCalledWith(
-      '[auth] initialize() caught unexpected error:',
-      bug
-    )
-  })
-
-  it('logs a TypeError that does not match the network error pattern (programming bug, not network)', async () => {
-    // A TypeError from a programming mistake (e.g. accessing .json() on undefined)
-    // should be logged — only TypeErrors whose message matches the network pattern
-    // are treated as genuine network failures and swallowed silently.
-    seedCache()
-    const bug = new TypeError(
-      'Cannot read properties of undefined (reading "json")'
-    )
     vi.mocked(fetch).mockRejectedValue(bug)
 
     const { useAuthStore } = await import('./auth')
@@ -1045,6 +1027,152 @@ describe('auth store – initialize() without a usable cached user', () => {
     expect(store.user).toMatchObject({ id: 'user-1' })
     expect(store.initialized).toBe(true)
   })
+
+  it.each([
+    ['the answer takes too long', new DOMException('', 'TimeoutError')],
+    ['Safari is offline', new TypeError('Load failed')],
+  ])('keeps asking when %s', async (_when, failure) => {
+    vi.useFakeTimers()
+    vi.mocked(fetch).mockRejectedValueOnce(failure).mockResolvedValueOnce(ME)
+
+    const { useAuthStore } = await import('./auth')
+    const store = useAuthStore()
+    const initializing = store.initialize()
+    await vi.runAllTimersAsync()
+    await initializing
+
+    expect(store.user).toMatchObject({ id: 'user-1' })
+  })
+
+  // A bug, not the network: asking again would never end
+  it("stops asking, and logs it, when it can't use the answer", async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.mocked(fetch).mockResolvedValue(Response.json(null))
+
+    const { useAuthStore } = await import('./auth')
+    const store = useAuthStore()
+    await store.initialize()
+
+    expect(fetch).toHaveBeenCalledOnce()
+    expect(store.user).toBeNull()
+    expect(logged).toHaveBeenCalledWith(
+      expect.stringContaining('unexpected error'),
+      expect.any(TypeError)
+    )
+    logged.mockRestore()
+  })
+
+  // With the same limit every time, a slow connection would never get through
+  it('gives a slow server longer each time, up to 30 seconds', async () => {
+    vi.useFakeTimers()
+    const limits = vi.spyOn(AbortSignal, 'timeout')
+    for (let i = 0; i < 4; i++) {
+      vi.mocked(fetch).mockRejectedValueOnce(
+        new DOMException('', 'TimeoutError')
+      )
+    }
+    vi.mocked(fetch).mockResolvedValueOnce(ME)
+
+    const { useAuthStore } = await import('./auth')
+    const initializing = useAuthStore().initialize()
+    await vi.runAllTimersAsync()
+    await initializing
+
+    expect(limits.mock.calls.flat()).toEqual([
+      5_000, 10_000, 20_000, 30_000, 30_000,
+    ])
+    limits.mockRestore()
+  })
+})
+
+// The session ended while the app was closed, for longer than the user is cached
+describe('auth store – initialize() finding the session ended', () => {
+  const OWNER = STORAGE_NAMES.queueOwnerKey
+
+  beforeEach(() => {
+    vi.resetModules()
+    vi.clearAllMocks()
+    setActivePinia(createPinia())
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json({}, { status: 401 }))
+    )
+    localStorage.clear()
+    workspaces.linkedWorkspaceId = null
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  async function clearPool() {
+    const { clearAll } = await import('@/api/poolDb')
+    return vi.mocked(clearAll)
+  }
+
+  async function start() {
+    const { useAuthStore } = await import('./auth')
+    const store = useAuthStore()
+    await store.initialize()
+    return store
+  }
+
+  it("[SYNC-G-106] [SYNC-G-108] clears the user's data but keeps their queue", async () => {
+    localStorage.setItem(OWNER, 'user-1')
+
+    const store = await start()
+
+    expect(await clearPool()).toHaveBeenCalledOnce()
+    expect(localStorage.getItem(OWNER)).toBe('user-1')
+    expect(store.sessionExpired).toBe(true)
+  })
+
+  it('clears nothing when nobody was signed in', async () => {
+    const store = await start()
+
+    expect(await clearPool()).not.toHaveBeenCalled()
+    expect(store.sessionExpired).toBe(false)
+  })
+
+  it('leaves the data of someone who signed in from another tab before the answer', async () => {
+    localStorage.setItem(OWNER, 'user-1')
+    vi.mocked(fetch).mockImplementationOnce(async () => {
+      seedCache()
+      return Response.json({}, { status: 401 })
+    })
+
+    const store = await start()
+
+    expect(await clearPool()).not.toHaveBeenCalled()
+    expect(store.signedInElsewhere).toBe(true)
+  })
+
+  it('keeps the workspace of the link the page was opened with', async () => {
+    localStorage.setItem(OWNER, 'user-1')
+    workspaces.linkedWorkspaceId = 'ws-9'
+
+    await start()
+
+    expect(workspaces.openFromLink).toHaveBeenCalledWith('ws-9')
+  })
+
+  it("shows the login page when the data can't be cleared", async () => {
+    vi.useFakeTimers()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    localStorage.setItem(OWNER, 'user-1')
+    const clear = await clearPool()
+    clear.mockReturnValueOnce(new Promise(() => {}))
+
+    const starting = start()
+    await vi.waitFor(() => expect(clear).toHaveBeenCalled())
+    await vi.advanceTimersByTimeAsync(5_000)
+    const store = await starting
+
+    expect(store.initialized).toBe(true)
+    expect(store.sessionExpired).toBe(true)
+  })
 })
 
 // Someone can sign in outside this page: from another tab, or in a sign-in
@@ -1235,6 +1363,33 @@ describe('auth store – initialize() finding a sign-in made elsewhere', () => {
     expect(mockStopPersisting).toHaveBeenCalled()
     expect(store.user).toMatchObject({ id: 'user-1' })
     expect(localStorage.getItem(LAST_USER_ID_KEY)).toBe('user-1')
+  })
+
+  // The browser has the new session by then, so a fresh start signs in. Not
+  // at the login link, which is used up.
+  it('starts again at home when that clean-up never ends', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    mockReloadAt.mockClear()
+    localStorage.setItem(LAST_USER_ID_KEY, 'user-1')
+    queueMocks.storedCount.mockReturnValueOnce(new Promise(() => {}))
+    meAnswers(me('user-2'))
+    const { useAuthStore } = await import('./auth')
+    const store = useAuthStore()
+    void store.initialize()
+    await vi.advanceTimersByTimeAsync(5_000)
+
+    meAnswers(Response.json({}), me('user-1')) // the link, then who it is
+    const signingIn = expect(store.verifyToken('tok')).rejects.toThrow(
+      'in time'
+    )
+    await vi.advanceTimersByTimeAsync(14_000)
+    expect(mockReloadAt).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1_000)
+    await signingIn
+
+    expect(mockReloadAt).toHaveBeenCalledExactlyOnceWith('/')
+    expect(store.user).toBeNull()
   })
 
   it("[SYNC-G-106] starts again when another tab took the storage over while it asked who's signed in", async () => {

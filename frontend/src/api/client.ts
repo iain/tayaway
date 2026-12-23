@@ -30,6 +30,8 @@ export interface ApiError {
   retryAfterMs?: number
   // On a rejection: who changed what the request touched first (SYNC-G-604)
   conflictBy?: string
+  // The session isn't of the user who made the change (SYNC-G-106)
+  refusedAsAnothers?: boolean
 }
 
 // Retry-After is either a number of seconds or an HTTP date.
@@ -64,6 +66,9 @@ export interface SyncMutationHeaders {
   // The latest mutation whose outcome this client has, so the server can
   // forget the outcomes up to it
   ackedMutationId?: number
+  // Who made the change, so the server can refuse it when the session has
+  // become another user's (SYNC-G-106)
+  userId?: string
 }
 
 function getErrorMessage(status: number): string {
@@ -177,6 +182,9 @@ class RawApiClient {
       if (sync.ackedMutationId !== undefined) {
         headers['Sync-Acked-Mutation-ID'] = String(sync.ackedMutationId)
       }
+      if (sync.userId !== undefined) {
+        headers['Sync-User-ID'] = sync.userId
+      }
     }
 
     const timeoutSignal = AbortSignal.timeout(DEFAULT_TIMEOUT_MS)
@@ -194,16 +202,18 @@ class RawApiClient {
     })
 
     if (!response.ok) {
+      const queued = options?.syncMutation !== undefined
+      // The queue sends its changes again or reports them itself, and a read
+      // is no loss
+      const lost = method !== 'GET' && !queued
+
       // Redirect to login on 401 for non-auth endpoints
       const AUTH_PATHS = ['/auth/login-link', '/auth/verify', '/auth/me']
-      if (
-        response.status === 401 &&
-        !AUTH_PATHS.some((p) => path.startsWith(p))
-      ) {
+      const refusedSession =
+        response.status === 401 && !AUTH_PATHS.some((p) => path.startsWith(p))
+      if (refusedSession) {
         if (signedInSince()) {
           const error = new EarlierSessionError()
-          // A queued change is sent again, and a read is no loss
-          const lost = method !== 'GET' && options?.syncMutation === undefined
           if (lost && !options?.silent) {
             useNotificationsStore().showError(error.message)
           }
@@ -242,6 +252,10 @@ class RawApiClient {
         error.conflictBy = decodeURIComponent(conflictBy)
       }
 
+      if (response.headers.get('Sync-Refused') === 'another-user') {
+        error.refusedAsAnothers = true
+      }
+
       console.error(
         `API ${method} ${url} failed: ${response.status} ${error.message}`
       )
@@ -250,14 +264,16 @@ class RawApiClient {
       // success, so a "not found" toast here would contradict the outcome
       // the user sees. A 426 stays quiet too: the update-required overlay
       // is the messaging. A queued command the server asked to retry stays
-      // queued, so a failure toast would be wrong too.
+      // queued, so a failure toast would be wrong too. What was asked in a
+      // session that ended isn't the business of whoever is there now, and
+      // after a 401 the login page says so if this one ended.
       const alreadyDeleted = deletesSomethingGone(method, response.status)
-      const queued = options?.syncMutation !== undefined
       const queuedForRetry = queued && retryAfterMs !== undefined
       if (
         !options?.silent &&
         !alreadyDeleted &&
         !queuedForRetry &&
+        (lost || !(refusedSession || sessionChangedSince())) &&
         response.status !== 426
       ) {
         const notificationsStore = useNotificationsStore()
