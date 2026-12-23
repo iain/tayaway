@@ -78,6 +78,20 @@ RSpec.describe Sync::ForceReset do
       expect(DB[:sync_client_resets].count).to eq(1)
     end
 
+    # They share a client id, and are poked one after the other
+    it "[SYNC-G-805] resets each tab of a client once" do
+      tabs = Array.new(2) { pull(shared, nil, old_client)[:to] }
+      described_class.protocol(3)
+
+      rounds = Array.new(3) do
+        answers = tabs.map { |cursor| pull(shared, cursor, old_client) }
+        tabs = answers.map { |answer| answer[:to] }
+        answers.map { |answer| answer[:reset] }
+      end
+
+      expect(rounds).to eq([[true, true], [false, false], [false, false]])
+    end
+
     it "[SYNC-G-805] counts a reset for another reason as the due one" do
       described_class.protocol(3)
 

@@ -23,13 +23,13 @@ module Websocket
         end
       end
 
-      # turns: a semaphore that says when this poke may query the database.
-      # The turn ends before sending, which can take until WRITE_TIMEOUT.
+      # turns: says when this poke may query the database (PokeTurns).
+      # Yields right before it does. The turn ends before sending, which can take until WRITE_TIMEOUT.
       # Neither the turn nor the pull lock is held while waiting for the
       # other, so a busy connection doesn't hold up the turns, and a client
       # that asks doesn't wait for them.
-      def poke(connections, connection_id, scope, turns)
-        until poke_in_turn(connections, connection_id, scope, turns)
+      def poke(connections, connection_id, scope, turns, &before_read)
+        until poke_in_turn(connections, connection_id, scope, turns, before_read)
           # The pull it waits for may have read before this poke's change
           connections.with_pull_lock(connection_id) { nil }
         end
@@ -46,11 +46,12 @@ module Websocket
       end
 
       # Returns false when another pull is running on the connection
-      def poke_in_turn(connections, connection_id, scope, turns)
+      def poke_in_turn(connections, connection_id, scope, turns, before_read)
         in_turn(turns) do |end_turn|
           connections.try_pull_lock?(connection_id) do
             if connections.follows?(connection_id, scope)
               cursor = connections.cursor_for(connection_id, scope)
+              before_read&.call
               deliver(connections, connection_id, scope, # evilution:equivalent: nil is as false; focus needs a first load
                       cursor:, poke: true, verify: false, first_load: false, focus_event_id: nil, request_id: nil, &end_turn
               )

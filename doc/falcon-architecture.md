@@ -88,9 +88,13 @@ and properly escapes the channel identifier. Each poke is handed to
 `SyncPoker`, so the listener returns to `wait_for_notify` immediately.
 It pulls for each of the scope's connections on a fiber of its own, so a
 slow TCP receiver doesn't delay the others following that scope. These
-fibers take turns querying the database, one at a time per poke, so the
-number of connections following a scope doesn't matter to the pool. Pokes
-themselves aren't limited together. A turn ends before the answer is sent.
+fibers take turns querying the database (`PokeTurns`): one at a time per
+scope, and at most `SyncPoker::QUERIES` scopes at a time in a worker, which
+leaves the rest of the pool to requests, however many scopes are poked. A
+scope waits for one slot at a time, so a busy one doesn't hold up the
+others. A turn ends before the answer is sent. A poke skips the connections
+that still wait for their turn from an earlier one, since they will read its
+change too.
 
 The Keepalive fiber is the same shape: a `loop { task.sleep; tick }` that
 prunes idle WebSockets, and closes those whose session was deleted or has
