@@ -174,6 +174,25 @@ describe('commandDb', () => {
       expect(await db.currentClientId()).toBe(a)
     })
 
+    it('fails once when the client cannot be stored', async () => {
+      const unhandled = vi.fn()
+      process.on('unhandledRejection', unhandled)
+      const put = IDBObjectStore.prototype.put
+      vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementationOnce(
+        function (this: IDBObjectStore, value: unknown) {
+          const request = put.call(this, value)
+          this.transaction.abort()
+          return request
+        }
+      )
+
+      await expect(db.ensureClientId()).rejects.toThrow()
+      await new Promise((resolve) => setTimeout(resolve, 10))
+
+      expect(unhandled).not.toHaveBeenCalled()
+      process.off('unhandledRejection', unhandled)
+    })
+
     it('numbers the first command 1 under the client made before it', async () => {
       const clientId = await db.ensureClientId()
 

@@ -240,9 +240,9 @@ export async function ensureClientId(): Promise<string> {
   let meta = (await tx.store.get('client')) as ClientMeta | undefined
   if (!meta) {
     meta = newClient()
-    await tx.store.put(meta)
+    // Together, or a failed put would leave tx.done's failure unhandled
+    await Promise.all([tx.store.put(meta), tx.done])
   }
-  await tx.done
   return meta.clientId
 }
 

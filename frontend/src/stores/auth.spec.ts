@@ -60,9 +60,10 @@ vi.mock('./objectPool', () => ({
   })),
 }))
 
+const mockConnect = vi.hoisted(() => vi.fn())
 vi.mock('./websocket', () => ({
   useWebSocketStore: vi.fn(() => ({
-    connect: vi.fn(),
+    connect: mockConnect,
     disconnect: vi.fn(),
     $reset: vi.fn(),
   })),
@@ -912,6 +913,36 @@ describe('auth store – completeLogin() user switch', () => {
     await store.verifyToken('tok')
 
     expect(queueMocks.initialize).toHaveBeenCalledOnce()
+  })
+
+  // The queue tells the connection its client id, and pulling again for
+  // that would load everything twice
+  it('connects once the queue has started', async () => {
+    mockConnect.mockClear()
+    queueMocks.initialize.mockImplementationOnce(async () => {
+      await Promise.resolve()
+      expect(mockConnect).not.toHaveBeenCalled()
+    })
+    stubLoginFetch(ME_USER_2)
+    const { useAuthStore } = await import('./auth')
+    const store = useAuthStore()
+
+    await store.verifyToken('tok')
+
+    expect(mockConnect).toHaveBeenCalledOnce()
+  })
+
+  it('does not connect when the session ends while the queue starts', async () => {
+    mockConnect.mockClear()
+    const { countSessionEnd } = await import('@/api/signIns')
+    queueMocks.initialize.mockImplementationOnce(async () => countSessionEnd())
+    stubLoginFetch(ME_USER_2)
+    const { useAuthStore } = await import('./auth')
+    const store = useAuthStore()
+
+    await store.verifyToken('tok')
+
+    expect(mockConnect).not.toHaveBeenCalled()
   })
 
   it('[SYNC-G-103] reports the changes it discards when a different user signs in', async () => {

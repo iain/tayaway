@@ -3379,6 +3379,17 @@ describe('commandQueue store — client identity', () => {
     expect(rawApi.post).not.toHaveBeenCalled()
   })
 
+  it('[SYNC-G-106] makes no client when the session has ended meanwhile', async () => {
+    vi.mocked(getRejections).mockImplementationOnce(async () => {
+      countSessionEnd()
+      return []
+    })
+
+    await useCommandQueueStore().initialize()
+
+    expect(ensureClientId).not.toHaveBeenCalled()
+  })
+
   describe('when a client cannot be stored', () => {
     beforeEach(() => {
       vi.spyOn(console, 'error').mockImplementation(() => {})
