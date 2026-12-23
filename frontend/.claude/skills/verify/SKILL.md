@@ -28,7 +28,7 @@ exist in production builds.
    the page is on. **Revert index.html when done.**
 
 4. Trigger detection from the page: `(await navigator.serviceWorker
-   .getRegistration()).update()` — the same call the app's hourly poll,
+.getRegistration()).update()` — the same call the app's hourly poll,
    visibility handler, and WebSocket git-SHA nudge make. A second or two
    later `registration.waiting` is `"installed"` and `onNeedRefresh` has
    fired.
@@ -43,10 +43,10 @@ exist in production builds.
   the app's visibility-based update check won't fire from `browser_tabs`.
   To exercise hidden-tab behaviour, override it in the page:
   `Object.defineProperty(document, 'visibilityState', { configurable: true,
-  get: () => 'hidden' })` then dispatch `visibilitychange`.
+get: () => 'hidden' })` then dispatch `visibilitychange`.
 - **The login page autofocuses its email input**, which blocks the
   idle-update path by design. Blur it first when testing idle behaviour.
-- **A reload issued before `controllerchange`** is served by the *old* SW's
+- **A reload issued before `controllerchange`** is served by the _old_ SW's
   precache — the page reloads and is still the old version. Any reload logic
   must wait for `controllerchange` (see registerSW.ts).
 - **workbox-window classifies updates found >60s after registration as

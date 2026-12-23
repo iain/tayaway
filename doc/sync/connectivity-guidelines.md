@@ -15,11 +15,13 @@ See [frontend.md](frontend.md) for how the offline system works. This document c
 The router, layout, and page components must render from cache before any network call completes. Auth checks, data fetches, and WebSocket connections all happen in the background.
 
 **Do:**
+
 - Render from IndexedDB cache immediately on startup
 - Show cached data with a subtle sync indicator
 - Run auth verification in the background; redirect only on confirmed failure
 
 **Don't:**
+
 - `await fetch()` in `router.beforeEach` without a cached fallback
 - Show a loading spinner while waiting for a network response when cached data exists
 - Block component mounting on an API call
@@ -29,11 +31,13 @@ The router, layout, and page components must render from cache before any networ
 All HTTP requests must have a timeout. The API client (`api/client.ts`) gives every request 15 seconds, so going through it is enough. The start-up session check and the WebSocket ticket bypass it and use 5 seconds.
 
 **Do:** use `api` or `rawApi`, or for a bare `fetch()`:
+
 ```typescript
 const response = await fetch(url, { signal: AbortSignal.timeout(5_000) })
 ```
 
 **Don't:**
+
 - Call `fetch()` without a signal
 - Assume the network will respond in a reasonable time
 
@@ -42,6 +46,7 @@ const response = await fetch(url, { signal: AbortSignal.timeout(5_000) })
 Any loop that processes more than ~50 items or makes sequential async calls must yield to the browser between iterations. Without yielding, scrolls, clicks, and animations freeze.
 
 **Do:**
+
 ```typescript
 for (const item of items) {
   await processItem(item)
@@ -51,6 +56,7 @@ for (const item of items) {
 ```
 
 **Don't:**
+
 - `for (const cmd of commands) { await execute(cmd) }` without yielding
 - Break one sync message's objects into chunks across tasks: the app would show part of a server transaction (SYNC-G-307). Large loads come as several messages instead (the first load's parts)
 - Bump type versions (`bumpVersion`) inside a loop: collect the changed types and bump once at the end
@@ -60,9 +66,11 @@ for (const item of items) {
 `bumpVersion`, which memoized lists over the pool depend on, must run once per logical operation, not once per object.
 
 **Do:**
+
 - Collect all changes, then call `bumpVersion(...changedTypes)` once with the set of changed types
 
 **Don't:**
+
 - Trigger reactivity for types that didn't change
 - Let cascade deletes trigger per-object reactivity updates
 
@@ -73,11 +81,13 @@ Writes to the pool cache are for the next start, not for rendering. Never block 
 The command queue is the deliberate exception: a change is shown only once its command is stored, so nothing the user saw can be lost (`SYNC-G-101`).
 
 **Do:**
+
 - Fire-and-forget for pool persistence writes (log errors, don't await)
 - Use `requestIdleCallback` for non-urgent persistence
 - Load cache meta (workspace ID, version) first, then stream objects progressively
 
 **Don't:**
+
 - `await poolDb.writeObjects(writes)` on the main interaction path
 - Block `importObjects()` on a persistence flush
 - Read all 5000 cached objects in one synchronous IndexedDB transaction on startup
@@ -87,11 +97,13 @@ The command queue is the deliberate exception: a change is shown only once its c
 The WebSocket connection state (`disconnected` → `connecting` → `authenticated`) must never get stuck. Every error path must reset state to `disconnected` so reconnection can proceed.
 
 **Do:**
+
 - Set `state.value = 'disconnected'` in every `catch` block and `finally` block
 - Guard against concurrent connection attempts (check state before starting)
 - Show the connection badge immediately when state leaves `authenticated`
 
 **Don't:**
+
 - Leave state at `connecting` after an error
 - Assume `getWebSocketUrl()` will always resolve — it can timeout
 - Assume an opened socket will be authenticated or closed — the server's answer can get lost
@@ -102,11 +114,13 @@ The WebSocket connection state (`disconnected` → `connecting` → `authenticat
 When something goes wrong on a slow connection, the user must know. Silent failures are worse than visible errors.
 
 **Do:**
+
 - Show the "Offline" badge when the socket is down
 - Report a queued command that fails permanently, and keep it listed until the user retries or dismisses it
 - Log connection failures to console with context (attempt count, close code, error message)
 
 **Don't:**
+
 - Swallow errors with empty `catch {}`
 - Let a timeout pass without updating UI state
 - Assume the user will notice that sync stopped working
@@ -116,11 +130,13 @@ When something goes wrong on a slow connection, the user must know. Silent failu
 All domain object mutations must use `useMutation` and the command queue. This ensures offline queueing, optimistic UI, and automatic retry on reconnect.
 
 **Do:**
+
 - `useMutation().create()` / `.update()` / `.destroy()` for all CRUD
 - Generate client-side UUIDs for new objects
 - Handle the `{ queued: true }` result (the change will be sent later)
 
 **Don't:**
+
 - Call `rawApi.post()` from a store for domain mutations
 - Assume the server will respond — always handle the queued case
 - Skip optimistic updates ("it'll be fast enough") — it won't be on 2G
@@ -138,16 +154,16 @@ If the app freezes for more than 200ms or shows a spinner for more than 1 second
 
 ## Quick Reference
 
-| Operation | Timeout | Yield? | Cache? |
-|-----------|---------|--------|--------|
-| `/api/auth/me` at start | 5s; without a cached user it retries with twice as long, up to 30s | N/A | The signed-in user is cached and rechecked in the background |
-| `/auth/ws-ticket` | 5s | N/A | No |
-| WebSocket handshake and authentication | 15s, then retry with backoff | N/A | No |
-| Regular API reads | 15s | N/A | Object pool |
-| API mutations | 15s | N/A | Command queue |
-| Command queue flush | 15s per cmd | Yes, between commands | N/A |
-| `importObjects()` | N/A | One message in one step | Debounced persistence |
-| `replaceScope()` | N/A | One message in one step | Atomic persistence |
-| `cascadeRemove()` | N/A | In one step | Debounced persistence |
-| IndexedDB writes | N/A | `requestIdleCallback` | N/A |
-| IndexedDB reads (startup) | N/A | Progressive load | N/A |
+| Operation                              | Timeout                                                            | Yield?                  | Cache?                                                       |
+| -------------------------------------- | ------------------------------------------------------------------ | ----------------------- | ------------------------------------------------------------ |
+| `/api/auth/me` at start                | 5s; without a cached user it retries with twice as long, up to 30s | N/A                     | The signed-in user is cached and rechecked in the background |
+| `/auth/ws-ticket`                      | 5s                                                                 | N/A                     | No                                                           |
+| WebSocket handshake and authentication | 15s, then retry with backoff                                       | N/A                     | No                                                           |
+| Regular API reads                      | 15s                                                                | N/A                     | Object pool                                                  |
+| API mutations                          | 15s                                                                | N/A                     | Command queue                                                |
+| Command queue flush                    | 15s per cmd                                                        | Yes, between commands   | N/A                                                          |
+| `importObjects()`                      | N/A                                                                | One message in one step | Debounced persistence                                        |
+| `replaceScope()`                       | N/A                                                                | One message in one step | Atomic persistence                                           |
+| `cascadeRemove()`                      | N/A                                                                | In one step             | Debounced persistence                                        |
+| IndexedDB writes                       | N/A                                                                | `requestIdleCallback`   | N/A                                                          |
+| IndexedDB reads (startup)              | N/A                                                                | Progressive load        | N/A                                                          |

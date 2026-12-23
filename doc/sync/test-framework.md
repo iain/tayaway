@@ -69,24 +69,24 @@ What an older build leaves on a device, recorded from that build's own code and 
 
 One list, matching point 3 of the bar, implemented in each layer that can express it:
 
-| Fault | Simulation | Server properties | Playwright |
-|---|---|---|---|
-| Concurrent request | yes | | yes |
-| Crash at an `await` / between writes | yes | | `leave`; `crashAndReload` |
-| Message lost, repeated, reordered, delayed | yes | | the `impaired` project; `dropNextResponse`, `stallWebSocket` |
-| Sign-out, user switch, reset, session expiry | yes | | yes |
-| Older client, old queue or cache | old-version fixtures | old protocol versions | upgrade test |
-| Size limits, growing encodings | generated | generated | |
+| Fault                                        | Simulation           | Server properties     | Playwright                                                   |
+| -------------------------------------------- | -------------------- | --------------------- | ------------------------------------------------------------ |
+| Concurrent request                           | yes                  |                       | yes                                                          |
+| Crash at an `await` / between writes         | yes                  |                       | `leave`; `crashAndReload`                                    |
+| Message lost, repeated, reordered, delayed   | yes                  |                       | the `impaired` project; `dropNextResponse`, `stallWebSocket` |
+| Sign-out, user switch, reset, session expiry | yes                  |                       | yes                                                          |
+| Older client, old queue or cache             | old-version fixtures | old protocol versions | upgrade test                                                 |
+| Size limits, growing encodings               | generated            | generated             |                                                              |
 
 ## Order
 
 Each step ends with its pilot ID meeting its bar.
 
-1. **Mutation testing**, both halves, wired into the report. Pilot: `SYNC-G-1103` (reporting bar, missing only point 4). *Done: Covered, with 0 survivors in `Admin::SyncStats`.*
-2. **Server-side properties.** Pilot: `SYNC-G-315`. *Built: generated histories over every type, the seeded world and interleaving. `SYNC-G-315`'s server half holds across generated and interleaved histories; its "pending mutations included" clause and point 5 need the simulation (step 3), and its older clients the fixtures (step 4).*
-3. **Simulation harness**, against the real server. Pilots: `SYNC-G-101`, and `SYNC-G-114`, whose bugs were encoding and protocol-version bugs. *Built: generated task-list histories with drops, broken sockets and crashes check `SYNC-G-101`, `SYNC-G-114` for names and `SYNC-G-315` with pending mutations. Crashes strike before any IndexedDB transaction, not only at quiet points. Fake timers and other users come next; `SYNC-G-114`'s headers near their limit need a type with more fields than a task list.*
-4. **Old-version fixtures.** Pilot: `SYNC-G-807`. *Built: a protocol 2 session recorded from `main`, replayed by the current build for every supported version and for older row shapes. The session covers every queued route an older build reaches offline but those needing ids only the server makes or a second member, and the older build's own requests replay against the current server (`SYNC-G-802`).*
-5. **End-to-end fixtures and the impairment profile.** Pilot: `SYNC-S-001`. *Built: `twoClients` and the offline fixtures, the `impaired` project, and point 3 from it in the report. `SYNC-S-001` passes in both projects after two fixes it forced.*
+1. **Mutation testing**, both halves, wired into the report. Pilot: `SYNC-G-1103` (reporting bar, missing only point 4). _Done: Covered, with 0 survivors in `Admin::SyncStats`._
+2. **Server-side properties.** Pilot: `SYNC-G-315`. _Built: generated histories over every type, the seeded world and interleaving. `SYNC-G-315`'s server half holds across generated and interleaved histories; its "pending mutations included" clause and point 5 need the simulation (step 3), and its older clients the fixtures (step 4)._
+3. **Simulation harness**, against the real server. Pilots: `SYNC-G-101`, and `SYNC-G-114`, whose bugs were encoding and protocol-version bugs. _Built: generated task-list histories with drops, broken sockets and crashes check `SYNC-G-101`, `SYNC-G-114` for names and `SYNC-G-315` with pending mutations. Crashes strike before any IndexedDB transaction, not only at quiet points. Fake timers and other users come next; `SYNC-G-114`'s headers near their limit need a type with more fields than a task list._
+4. **Old-version fixtures.** Pilot: `SYNC-G-807`. _Built: a protocol 2 session recorded from `main`, replayed by the current build for every supported version and for older row shapes. The session covers every queued route an older build reaches offline but those needing ids only the server makes or a second member, and the older build's own requests replay against the current server (`SYNC-G-802`)._
+5. **End-to-end fixtures and the impairment profile.** Pilot: `SYNC-S-001`. _Built: `twoClients` and the offline fixtures, the `impaired` project, and point 3 from it in the report. `SYNC-S-001` passes in both projects after two fixes it forced._
 
 Then the workstreams bring the remaining IDs up with the framework, data safety first.
 

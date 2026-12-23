@@ -15,23 +15,23 @@ Counted from the code when Sync Engine v2 launched.
 
 ### Backend
 
-| Engine (generic in intent) | Tayaway-specific |
-|---|---|
-| `Sync::ChangeLog`, `Cursor`, `Checksum`, `Prioritize`, `CompactChangeLog`, `ForceReset`, `RecordReports`, `ClientVersion` | Models, serializers, policies (`app/models`, `app/serializers`, `app/policies`) |
-| `SyncMutation` (`lib/sync_mutation.rb`): mutation numbers, outcomes, replay, 503 on deadlock | `ObjectRegistry` entries: which tables are synced, their serializer, policy and merge groups |
-| `SyncOverwrites`, `MergeRules` | `Sync::Pull`'s `authorize` and `snapshot`: they look up a `WorkspaceMembership` and call `WorkspaceSync` |
-| `WebSocket::Listener`, `SyncPoker`, `PullDelivery`, `ConnectionManager` | The scope kinds `workspace:<uuid>` and `user:<id>`, and the lowercase-UUID pattern for the first |
+| Engine (generic in intent)                                                                                                                                               | Tayaway-specific                                                                                                                                               |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Sync::ChangeLog`, `Cursor`, `Checksum`, `Prioritize`, `CompactChangeLog`, `ForceReset`, `RecordReports`, `ClientVersion`                                                | Models, serializers, policies (`app/models`, `app/serializers`, `app/policies`)                                                                                |
+| `SyncMutation` (`lib/sync_mutation.rb`): mutation numbers, outcomes, replay, 503 on deadlock                                                                             | `ObjectRegistry` entries: which tables are synced, their serializer, policy and merge groups                                                                   |
+| `SyncOverwrites`, `MergeRules`                                                                                                                                           | `Sync::Pull`'s `authorize` and `snapshot`: they look up a `WorkspaceMembership` and call `WorkspaceSync`                                                       |
+| `WebSocket::Listener`, `SyncPoker`, `PullDelivery`, `ConnectionManager`                                                                                                  | The scope kinds `workspace:<uuid>` and `user:<id>`, and the lowercase-UUID pattern for the first                                                               |
 | Tables `sync_scopes`, `sync_changes`, `sync_clients`, `sync_mutation_outcomes`, `sync_client_resets`, `sync_client_reports`, `sync_field_authors`, the trigger functions | The list of tracked tables and each one's scope kind (`%w[events event workspace]`, and so on, in migration 057), and the derived-touch rules in migration 058 |
-| `ClientProtocol` (the version gate) | Auth, sessions, magic links, the admin site |
+| `ClientProtocol` (the version gate)                                                                                                                                      | Auth, sessions, magic links, the admin site                                                                                                                    |
 
 ### Frontend
 
-| Engine | Tayaway-specific |
-|---|---|
-| `commandQueue.ts`, `commandDb.ts`: queue, mutation numbers, rejections | The per-type stores (`events.ts`, `votes.ts`, and so on) and every component |
-| `objectPool.ts`, `poolDb.ts`, `poolPersistence.ts`, `processPoolResponse.ts`: pool, merge, IndexedDB cache | The parent-to-child table in `objectPool.ts` (`event` has `datePoll`, `attendance`, `expense`, and so on) |
-| `websocket.ts`, `startSync.ts`, `client.ts`: connection, pull, retry | `intents.ts` registrations (`datePoll.addDateRange`) |
-| `tabCoordinator.ts`, `syncStatus.ts`, `syncReporter.ts`, `storageHealth.ts`, `accountSwitch.ts`, `checksum.ts`, `scope.ts` | Imports of `useWorkspaceStore` and `useNotificationsStore` from inside the engine's stores |
+| Engine                                                                                                                     | Tayaway-specific                                                                                          |
+| -------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `commandQueue.ts`, `commandDb.ts`: queue, mutation numbers, rejections                                                     | The per-type stores (`events.ts`, `votes.ts`, and so on) and every component                              |
+| `objectPool.ts`, `poolDb.ts`, `poolPersistence.ts`, `processPoolResponse.ts`: pool, merge, IndexedDB cache                 | The parent-to-child table in `objectPool.ts` (`event` has `datePoll`, `attendance`, `expense`, and so on) |
+| `websocket.ts`, `startSync.ts`, `client.ts`: connection, pull, retry                                                       | `intents.ts` registrations (`datePoll.addDateRange`)                                                      |
+| `tabCoordinator.ts`, `syncStatus.ts`, `syncReporter.ts`, `storageHealth.ts`, `accountSwitch.ts`, `checksum.ts`, `scope.ts` | Imports of `useWorkspaceStore` and `useNotificationsStore` from inside the engine's stores                |
 
 ## The seams to cut
 

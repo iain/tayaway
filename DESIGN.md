@@ -222,7 +222,7 @@ This system explicitly rejects engagement-driven social aesthetics (no likes, no
 
 A hushed field of warm paper with three saturated voices that earn their visibility: amber for orientation, red for attention, cyan for navigation. Color saturation is rare; when it appears, it means something.
 
-The palette comes from the *spectral* color scheme. `frontend/theme/spectral_palette.py` generates OKLCH ramps into `frontend/src/spectral-ramps.css` that replace Tailwind's own, so `amber-600` or `rose-500` here is spectral's, not the one in Tailwind's documentation. The accents share one lightness band, except amber, yellow and green, which are lighter, and every gray (`gray`, `stone`, `slate`, `zinc`, `neutral`) is the same warm hue. The values are in this file's frontmatter; the prose names tokens and ramp steps only.
+The palette comes from the _spectral_ color scheme. `frontend/theme/spectral_palette.py` generates OKLCH ramps into `frontend/src/spectral-ramps.css` that replace Tailwind's own, so `amber-600` or `rose-500` here is spectral's, not the one in Tailwind's documentation. The accents share one lightness band, except amber, yellow and green, which are lighter, and every gray (`gray`, `stone`, `slate`, `zinc`, `neutral`) is the same warm hue. The values are in this file's frontmatter; the prose names tokens and ramp steps only.
 
 ### Primary
 
@@ -261,14 +261,14 @@ The two off-neutral card surfaces, "calm with intent".
 
 Each `AppBadge` variant pairs a soft tinted fill with a saturated ink, drawn from the `--color-state-*` token pairs so dark mode swaps automatically. All six are state-named, never color-named (see [the Badges State Rule](#badges-state-rule)):
 
-| Variant | Light (fill / ink) | Dark (fill / ink) |
-| --- | --- | --- |
-| success | `green-200` / `green-800` | `green-900` / `green-300` |
-| danger | `red-100` / `red-800` | 30% `red-900` / `red-400` |
+| Variant | Light (fill / ink)          | Dark (fill / ink)               |
+| ------- | --------------------------- | ------------------------------- |
+| success | `green-200` / `green-800`   | `green-900` / `green-300`       |
+| danger  | `red-100` / `red-800`       | 30% `red-900` / `red-400`       |
 | warning | `yellow-200` / `yellow-900` | 30% `yellow-900` / `yellow-300` |
 | pending | `orange-200` / `orange-800` | 30% `orange-900` / `orange-300` |
-| info | `blue-100` / `blue-800` | 30% `blue-900` / `blue-400` |
-| neutral | `gray-100` / `gray-600` | `stone-700` / `stone-300` |
+| info    | `blue-100` / `blue-800`     | 30% `blue-900` / `blue-400`     |
+| neutral | `gray-100` / `gray-600`     | `stone-700` / `stone-300`       |
 
 `state-danger-outline` (`red-700` light / `red-400` dark) is the error edge of form fields, the only state token that isn't half of a fill/ink pair. `AlertBox` uses the same pairs for messages inside a page.
 
@@ -462,7 +462,7 @@ Edges are 1px rings or outlines in translucent black or white, so they work on a
 - **Search:** A magnifier that opens the command palette, in the bar at every breakpoint — the palette's `Cmd/Ctrl+K` is unreachable on touch, so the icon is the only way in there. From `lg` up it carries a `kbd` keycap hinting the shortcut, edged in `border-nav-line`. The button advertises the binding to assistive tech with `aria-keyshortcuts`.
 - **Mobile:** HeadlessUI `Disclosure` collapses to a hamburger, with search sitting beside it in the bar; the expanded panel mirrors desktop nav.
 
-Theme is deliberately *not* in this bar. It's a set-once preference and lives in `Settings → Appearance` (light / dark / automatic), with a `Switch to …` command in the palette that cycles all three states.
+Theme is deliberately _not_ in this bar. It's a set-once preference and lives in `Settings → Appearance` (light / dark / automatic), with a `Switch to …` command in the palette that cycles all three states.
 
 ### Page header (`PageHeader`)
 
@@ -637,9 +637,9 @@ The design system lives in four places: `frontend/src/spectral-ramps.css` (the g
 | Hairline edge / outline            | `outline-line` / `border-line` / `ring-ring-hairline`                           |
 | Faint internal divider             | `border-line-faint` / `divide-line-faint`                                       |
 | Top-nav surfaces                   | `bg-nav` / `bg-nav-active` / `bg-nav-hover` / `text-nav-text`                   |
-| Hairline edge on the nav bar       | `border-nav-line`                                                              |
+| Hairline edge on the nav bar       | `border-nav-line`                                                               |
 | Focus indicator (system-wide)      | `focus-visible:outline-focus`                                                   |
-| Form-control error outline         | `outline-state-danger-outline`                     |
+| Form-control error outline         | `outline-state-danger-outline`                                                  |
 | Badge / state tints                | `bg-state-{success,danger,warning,pending,info,neutral}-fill` + matching `-ink` |
 | Soft button surfaces               | `bg-btn-{secondary,inflow,outflow}-fill` (+`-fill-hover`, `-ink`)               |
 | Avatar variants                    | `bg-avatar-{default,pending}-fill` + matching `-ink`                            |
