@@ -78,7 +78,7 @@ module Sync
         DB.transaction(isolation: :repeatable) do
           state = DB[:sync_scopes].where(scope: scope).first
           fields = Cursor.decode(cursor)
-          due = due_reset(requester.fetch(:client_id), scope)
+          due = due_reset(requester.fetch(:client_id), scope, now)
           cause = reset_cause(fields, scope, state, now) || due_reset_cause(due, fields)
           message = if cause.nil?
                       partial(scope, cursor, fields, state.fetch(:seq), membership, requester.fetch(:client_id), now)
@@ -138,15 +138,20 @@ module Sync
         end
       end
 
-      # A reset ForceReset.protocol made due for this client and scope, if any
-      def due_reset(client_id, scope)
+      # A reset ForceReset.protocol made due for this client and scope, if any.
+      # After FULL_SYNC_INTERVAL it is no longer needed: the full sync of every
+      # cursor from before it is due by then.
+      def due_reset(client_id, scope, now)
         if UUID::REGEX.match?(client_id)
-          DB[:sync_client_resets].where(client_id: client_id, scope: scope).first
+          DB[:sync_client_resets].where(client_id: client_id, scope: scope)
+                                 .where { created_at > now - FULL_SYNC_INTERVAL }
+                                 .first
         end
       end
 
-      # The due reset counts as done once the client pulls from the cursor
-      # its reset answer gave: until then a lost answer resets it again
+      # A cursor that a reset answer gave carries the time it was served with.
+      # Any other cursor still needs the reset: the answer was lost, or it is
+      # from another tab, which shares the client id.
       def due_reset_cause(due, fields)
         if due.nil?
           nil
@@ -157,16 +162,14 @@ module Sync
       end
 
       def settle(due, message)
-        row = DB[:sync_client_resets].where(client_id: due.fetch(:client_id), scope: due.fetch(:scope))
         if message.fetch(:reset)
           # evilution:equivalent: Integer() falls back to to_i, as Time has no to_int
           served_due_at = Cursor.decode(message.fetch(:to)).full_due_at.to_i
           # Writing it again would abort the pulls of the client's other tabs
           if served_due_at != due.fetch(:served_due_at)
-            row.update(served_due_at: served_due_at)
+            DB[:sync_client_resets].where(client_id: due.fetch(:client_id), scope: due.fetch(:scope))
+                                   .update(served_due_at: served_due_at)
           end
-        else
-          row.delete
         end
       end
 

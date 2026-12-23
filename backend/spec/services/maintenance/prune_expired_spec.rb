@@ -75,6 +75,19 @@ RSpec.describe Maintenance::PruneExpired do
       expect(result[:sync_changes]).to eq(superseded: 1, expired_confirmations: 0, expired_deletions: 0)
     end
 
+    it "deletes forced resets that every client has had a full sync since" do
+      user = TestFactories.user
+      now = Time.at(Time.now.to_i)
+      Sync::ClientVersion.record(client_id: SecureRandom.uuid, user_id: user[:id], protocol_version: 3)
+      reset = { client_id: DB[:sync_clients].get(:client_id) }
+      DB[:sync_client_resets].insert(reset.merge(scope: "current", created_at: now - (24 * 3600) + 1))
+      DB[:sync_client_resets].insert(reset.merge(scope: "over", created_at: now - (24 * 3600)))
+
+      expect(described_class.call(now: now)[:sync_client_resets]).to eq(1)
+
+      expect(DB[:sync_client_resets].select_map(:scope)).to eq(["current"])
+    end
+
     it "deletes field authors older than the retention window" do
       user = TestFactories.user
       author = { object_type: "event", field: "name", user_id: user[:id], value_digest: "d" }

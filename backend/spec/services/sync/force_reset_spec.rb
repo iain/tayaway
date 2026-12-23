@@ -75,7 +75,6 @@ RSpec.describe Sync::ForceReset do
 
       expect([lost[:reset], lost[:resetCause], again[:reset], after[:reset]]).to eq([true, "client", true, false])
       expect(pull(shared, after[:to], old_client)[:reset]).to be(false)
-      expect(DB[:sync_client_resets].count).to eq(1)
     end
 
     # They share a client id, and are poked one after the other
@@ -90,6 +89,31 @@ RSpec.describe Sync::ForceReset do
       end
 
       expect(rounds).to eq([[true, true], [false, false], [false, false]])
+    end
+
+    # A tab can be frozen or offline while another has its reset
+    it "[SYNC-G-805] resets a tab that pulls after another tab of its client is done" do
+      cursor = pull(shared, nil, old_client)[:to]
+      described_class.protocol(3)
+      other_tab = pull(shared, cursor, old_client)
+      pull(shared, other_tab[:to], old_client)
+
+      late = pull(shared, cursor, old_client)
+
+      expect(late).to include(reset: true, resetCause: "client")
+      expect([late, other_tab].map { |answer| pull(shared, answer[:to], old_client)[:reset] }).to eq([false, false])
+    end
+
+    # The daily full sync of every cursor from before the reset is due by then
+    it "[SYNC-G-805] no longer needs the reset after a day" do
+      fields = Sync::Cursor.decode(pull(shared, nil, old_client)[:to])
+      described_class.protocol(3)
+      marked_at = DB[:sync_client_resets].where(scope: shared).get(:created_at)
+      day = 24 * 60 * 60
+      newer = Sync::Cursor.encode(scope: shared, epoch: fields.epoch, seq: fields.seq, full_due_at: marked_at + (2 * day))
+
+      expect(pull(shared, newer, old_client, now: marked_at + day)[:reset]).to be(false)
+      expect(pull(shared, newer, old_client, now: marked_at + day - 1)[:reset]).to be(true)
     end
 
     # Writing the row again would abort the pulls of its other tabs
