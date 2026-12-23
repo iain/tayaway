@@ -159,6 +159,24 @@ module Websocket
       @mutex.synchronize { @connections[connection_id] }&.pull_lock&.synchronize(&)
     end
 
+    # Runs the block with the pull lock and returns true, or returns false
+    # when another pull holds it. A connection that is gone counts as done.
+    def try_pull_lock?(connection_id)
+      lock = @mutex.synchronize { @connections[connection_id] }&.pull_lock
+      if lock.nil?
+        true
+      elsif lock.try_lock
+        begin
+          yield
+        ensure
+          lock.unlock
+        end
+        true
+      else
+        false
+      end
+    end
+
     def write_to(connection_id, message)
       connection = @mutex.synchronize { @connections[connection_id] }
       if connection

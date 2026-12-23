@@ -87,10 +87,9 @@ The listener fiber parks on a single pooled connection via Sequel's
 and properly escapes the channel identifier. Each poke is handed to
 `SyncPoker`, so the listener returns to `wait_for_notify` immediately.
 It pulls for each of the scope's connections on a fiber of its own, so a
-slow TCP receiver doesn't delay the others following that scope. At most
-`PullDelivery::POKE_QUERIES` of them query the database at once in a
-worker, which leaves the rest of the pool for requests. Sending doesn't
-count towards that limit.
+slow TCP receiver doesn't delay the others following that scope. These
+fibers take turns querying the database, one at a time per poke, so a busy
+scope can't use up the pool. A turn ends before the answer is sent.
 
 The Keepalive fiber is the same shape: a `loop { task.sleep; tick }` that
 prunes idle WebSockets, and closes those whose session was deleted or has

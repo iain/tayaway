@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "spec_helper"
+require "async/promise"
 
 # Protocol 3 connections follow scopes by cursor (doc/sync/protocol-
 # redesign.md, section 2) instead of receiving broadcasts.
@@ -141,7 +142,7 @@ RSpec.describe Websocket::PullDelivery do
       DB[:task_lists].where(id: deleted[:id]).delete
       DB[:sync_changes].where(scope: scope).update(changed_at: Time.now - 2)
 
-      described_class.poke(manager, connection_id, scope)
+      described_class.poke(manager, connection_id, scope, Async::Semaphore.new(1))
 
       expect(lines.size).to eq(1)
       line = /\A\[SyncMetrics\] pull scope=workspace protocol=3 trigger=poke reset=false objects=1 deleted=1 lag_ms=(\d+) ms=250\z/
@@ -168,7 +169,7 @@ RSpec.describe Websocket::PullDelivery do
       end
 
       def lag
-        described_class.poke(manager, connection_id, scope)
+        described_class.poke(manager, connection_id, scope, Async::Semaphore.new(1))
         lines.last[/lag_ms=(\d+)/, 1]&.to_i
       end
 
@@ -251,7 +252,7 @@ RSpec.describe Websocket::PullDelivery do
       manager.set_cursor(connection_id, scope, "not a cursor")
       TestFactories.task_list(workspace: workspace, user: user)
 
-      described_class.poke(manager, connection_id, scope)
+      described_class.poke(manager, connection_id, scope, Async::Semaphore.new(1))
 
       expect(lines.last).to include("trigger=poke reset=true")
       expect(lines.last).not_to include("lag_ms")
@@ -296,13 +297,9 @@ RSpec.describe Websocket::PullDelivery do
     let(:held) { [] }
 
     before do
-      locked = false
-      allow(manager).to receive(:with_pull_lock).and_wrap_original do |original, *args, &block|
-        locked = true
-        original.call(*args, &block).tap { locked = false }
-      end
+      lock = manager.instance_variable_get(:@connections)[connection_id].pull_lock
       allow(manager).to receive(:write_to).and_wrap_original do |original, *args|
-        held << locked
+        held << lock.locked?
         original.call(*args)
       end
     end
@@ -318,7 +315,7 @@ RSpec.describe Websocket::PullDelivery do
       held.clear
       TestFactories.task_list(workspace: workspace, user: user)
 
-      described_class.poke(manager, connection_id, scope)
+      described_class.poke(manager, connection_id, scope, Async::Semaphore.new(1))
 
       expect(held).to eq([true])
     end
@@ -367,7 +364,7 @@ RSpec.describe Websocket::PullDelivery do
     pull(scope)
     manager.unfollow(connection_id, scope)
 
-    expect { described_class.poke(manager, connection_id, scope) }.not_to(change { socket.written.size })
+    expect { described_class.poke(manager, connection_id, scope, Async::Semaphore.new(1)) }.not_to(change { socket.written.size })
     expect(manager.pullers_for(scope)).to be_empty
   end
 
@@ -375,7 +372,7 @@ RSpec.describe Websocket::PullDelivery do
     pull(scope)
     Sync::ForceReset.workspace(workspace[:id])
 
-    expect { described_class.poke(manager, connection_id, scope) }.to change { socket.written.size }.by(1)
+    expect { described_class.poke(manager, connection_id, scope, Async::Semaphore.new(1)) }.to change { socket.written.size }.by(1)
     expect(socket.written.last).to include(reset: true, to: be_a(String))
   end
 
@@ -438,59 +435,126 @@ RSpec.describe Websocket::PullDelivery do
     end
   end
 
-  describe "database work for pokes" do
-    let(:most_at_once) { [] }
+  describe "pulling for several connections" do
+    let(:pulls) { [] }
     let(:cursor) { cursor_at(1) }
     let(:newer) { cursor_at(2) }
 
-    # Stand-ins, because the fibers of an example share one database
-    # connection, which can't run queries at once
-    before do
-      running = 0
-      query = lambda do |answer|
-        running += 1
-        most_at_once << running
-        sleep(0.01)
-        running -= 1
-        answer
-      end
-      message = { type: "sync", scope: scope, to: newer, reset: false, objects: [], deleted: [] }
-      allow(Sync::Pull).to receive(:call) { query.call(Dry::Monads::Success(message)) }
-      allow(Sync::ChangeLog).to receive(:entries) { query.call([]) }
-    end
+    before { answer_pulls }
 
     def cursor_at(seq)
       Sync::Cursor.encode(scope: scope, epoch: "e", seq: seq, full_due_at: Time.now)
     end
 
-    def follow_with(count)
+    # Stand-ins, because the fibers of an example share one database
+    # connection, which can't run queries at once. The block runs during
+    # each query.
+    def answer_pulls
+      allow(Sync::Pull).to receive(:call) do |scope:, **|
+        pulls << scope
+        yield if block_given?
+        Dry::Monads::Success({ type: "sync", scope: scope, to: newer, reset: false, objects: [], deleted: [] })
+      end
+      allow(Sync::ChangeLog).to receive(:entries) do
+        yield if block_given?
+        instance_double(Sequel::Dataset, min: nil)
+      end
+    end
+
+    def follow(count, scope)
       ids = Array.new(count) { manager.register(flushable_socket, user[:id], nil, protocol_version: 3) }
       ids.each { |id| manager.set_cursor(id, scope, cursor) }
     end
 
-    it "is limited, so that it leaves database connections for requests" do
-      ids = follow_with(20)
+    # The first query waits for the gate, the others go through
+    def hold_first_query(gate)
+      queries = 0
+      answer_pulls do
+        queries += 1
+        gate.wait if queries == 1
+      end
+    end
+
+    after { manager.instance_variable_get(:@connections).clear }
+
+    # As many as there are connections would use up the database pool, and
+    # the tabs of one browser would update the same rows at once
+    it "queries for one at a time" do
+      running = 0
+      most_at_once = 0
+      answer_pulls do
+        running += 1
+        most_at_once = [most_at_once, running].max
+        sleep(0.001)
+        running -= 1
+      end
+      ids = follow(20, scope)
 
       Websocket::SyncPoker.deliver(scope, manager)
 
       expect(ids.map { |id| manager.cursor_for(id, scope) }).to all(eq(newer))
-      expect(most_at_once.max).to eq(4)
-    ensure
-      ids&.each { |id| manager.unregister(id) }
+      expect(most_at_once).to eq(1)
     end
 
-    it "doesn't keep a client that asks waiting" do
-      ids = follow_with(20)
+    it "doesn't keep another scope waiting" do
       Sync do |task|
-        pokes = task.async { Websocket::SyncPoker.deliver(scope, manager) }
-        pull(scope)
+        gate = Async::Promise.new
+        hold_first_query(gate)
+        follow(2, scope)
+        other, = follow(1, "workspace:other")
+        slow = task.async { Websocket::SyncPoker.deliver(scope, manager) }
 
-        expect(socket.written.last).to include(to: newer)
-        expect(ids.map { |id| manager.cursor_for(id, scope) }).to all(eq(cursor))
-        pokes.wait
+        task.with_timeout(2) { Websocket::SyncPoker.deliver("workspace:other", manager) }
+
+        expect(manager.cursor_for(other, "workspace:other")).to eq(newer)
+      ensure
+        gate.resolve(true)
+        slow&.wait
       end
-    ensure
-      ids&.each { |id| manager.unregister(id) }
+    end
+
+    it "doesn't keep a client that asks waiting for its turn" do
+      Sync do |task|
+        gate = Async::Promise.new
+        hold_first_query(gate)
+        follow(2, scope)
+        # Registered last, so its turn is after those
+        asking, = follow(1, scope)
+        pokes = task.async { Websocket::SyncPoker.deliver(scope, manager) }
+
+        task.with_timeout(2) do
+          described_class.pull(manager, asking, scope, cursor: cursor, verify: false, first_load: false,
+                                                       focus_event_id: nil, request_id: nil
+          )
+        end
+
+        expect(manager.cursor_for(asking, scope)).to eq(newer)
+      ensure
+        gate.resolve(true)
+        pokes&.wait
+      end
+    end
+
+    # The pull may have read before the change it is poked for
+    it "pulls again for a connection that was pulling when it was poked" do
+      Sync do |task|
+        gate = Async::Promise.new
+        hold_first_query(gate)
+        manager.unregister(connection_id)
+        id, = follow(1, scope)
+        asked = task.async do
+          described_class.pull(manager, id, scope, cursor: cursor, verify: false, first_load: false,
+                                                   focus_event_id: nil, request_id: nil
+          )
+        end
+        poke = task.async { Websocket::SyncPoker.deliver(scope, manager) }
+        expect(pulls.size).to eq(1)
+
+        gate.resolve(true)
+        [asked, poke].each(&:wait)
+
+        expect(pulls.size).to eq(2)
+      end
     end
   end
 end
