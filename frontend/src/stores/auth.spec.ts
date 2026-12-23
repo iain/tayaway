@@ -1047,6 +1047,96 @@ describe('auth store – initialize() without a usable cached user', () => {
   })
 })
 
+// The session ended while the app was closed, for longer than the user is cached
+describe('auth store – initialize() finding the session ended', () => {
+  const OWNER = STORAGE_NAMES.queueOwnerKey
+
+  beforeEach(() => {
+    vi.resetModules()
+    vi.clearAllMocks()
+    setActivePinia(createPinia())
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json({}, { status: 401 }))
+    )
+    localStorage.clear()
+    workspaces.linkedWorkspaceId = null
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  async function clearPool() {
+    const { clearAll } = await import('@/api/poolDb')
+    return vi.mocked(clearAll)
+  }
+
+  async function start() {
+    const { useAuthStore } = await import('./auth')
+    const store = useAuthStore()
+    await store.initialize()
+    return store
+  }
+
+  it("[SYNC-G-106] [SYNC-G-108] clears the user's data but keeps their queue", async () => {
+    localStorage.setItem(OWNER, 'user-1')
+
+    const store = await start()
+
+    expect(await clearPool()).toHaveBeenCalledOnce()
+    expect(localStorage.getItem(OWNER)).toBe('user-1')
+    expect(store.sessionExpired).toBe(true)
+  })
+
+  it('clears nothing when nobody was signed in', async () => {
+    const store = await start()
+
+    expect(await clearPool()).not.toHaveBeenCalled()
+    expect(store.sessionExpired).toBe(false)
+  })
+
+  it('leaves the data of someone who signed in from another tab before the answer', async () => {
+    localStorage.setItem(OWNER, 'user-1')
+    vi.mocked(fetch).mockImplementationOnce(async () => {
+      seedCache()
+      return Response.json({}, { status: 401 })
+    })
+
+    const store = await start()
+
+    expect(await clearPool()).not.toHaveBeenCalled()
+    expect(store.signedInElsewhere).toBe(true)
+  })
+
+  it('keeps the workspace of the link the page was opened with', async () => {
+    localStorage.setItem(OWNER, 'user-1')
+    workspaces.linkedWorkspaceId = 'ws-9'
+
+    await start()
+
+    expect(workspaces.openFromLink).toHaveBeenCalledWith('ws-9')
+  })
+
+  it("shows the login page when the data can't be cleared", async () => {
+    vi.useFakeTimers()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    localStorage.setItem(OWNER, 'user-1')
+    const clear = await clearPool()
+    clear.mockReturnValueOnce(new Promise(() => {}))
+
+    const starting = start()
+    await vi.waitFor(() => expect(clear).toHaveBeenCalled())
+    await vi.advanceTimersByTimeAsync(5_000)
+    const store = await starting
+
+    expect(store.initialized).toBe(true)
+    expect(store.sessionExpired).toBe(true)
+  })
+})
+
 // Someone can sign in outside this page: from another tab, or in a sign-in
 // that set the cookie but got no further
 describe('auth store – initialize() finding a sign-in made elsewhere', () => {

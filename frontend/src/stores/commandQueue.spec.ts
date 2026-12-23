@@ -3339,6 +3339,35 @@ describe('commandQueue store — client identity', () => {
     expect(websocketMocks.setClientId).toHaveBeenCalledWith('client-7')
   })
 
+  it('[SYNC-G-106] shows nothing when the session ends while it reads the queue', async () => {
+    vi.mocked(getPendingCommands).mockImplementationOnce(async () => {
+      countSessionEnd()
+      return [
+        {
+          id: 'cmd-1',
+          method: 'POST' as const,
+          path: '/api/events',
+          body: {},
+          createdAt: 1,
+          protocolVersion: 3,
+          optimistic: {
+            kind: 'create' as const,
+            objectType: 'event' as const,
+            objectId: 'evt-1',
+            object: makeEvent(),
+          },
+        },
+      ]
+    })
+    const store = useCommandQueueStore()
+
+    await store.initialize()
+
+    expect(useObjectPoolStore().get('event', 'evt-1')).toBeUndefined()
+    expect(store.pendingList).toEqual([])
+    expect(rawApi.post).not.toHaveBeenCalled()
+  })
+
   it('names no client before it has one', async () => {
     await useCommandQueueStore().initialize()
 

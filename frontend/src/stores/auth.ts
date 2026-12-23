@@ -335,9 +335,13 @@ export const useAuthStore = defineStore('auth', () => {
   let leavingLastAccount: Promise<void> = Promise.resolve()
 
   async function leaveLastAccount(userId: string): Promise<void> {
-    // The link this page was opened with is the new user's
+    await leaveKeepingLink(() => leavePreviousAccount(storageOwner(), userId))
+  }
+
+  async function leaveKeepingLink(leave: () => Promise<void>): Promise<void> {
+    // The link this page was opened with is for whoever signs in
     const linkedWorkspaceId = useWorkspaceStore().linkedWorkspaceId
-    const leaving = leavePreviousAccount(storageOwner(), userId)
+    const leaving = leave()
     leavingLastAccount = leaving.catch(() => {})
     await Promise.race([
       leaving,
@@ -347,6 +351,23 @@ export const useAuthStore = defineStore('auth', () => {
     ])
     if (linkedWorkspaceId) {
       await useWorkspaceStore().openFromLink(linkedWorkspaceId)
+    }
+  }
+
+  // The session ended while the app was closed, so nothing cleared what it
+  // stored (SYNC-G-106). Failing to doesn't keep the login page from showing:
+  // the next start tries again.
+  async function leaveExpiredSession(): Promise<void> {
+    if (getCachedUser()) {
+      // Another tab signed them in since the server was asked
+      signedInElsewhere.value = true
+    } else if (storageIsKept()) {
+      sessionExpired.value = true
+      try {
+        await leaveKeepingLink(() => teardownSession({ keepQueue: true }))
+      } catch (e) {
+        console.error("[auth] Failed to clear an ended session's data:", e)
+      }
     }
   }
 
@@ -378,8 +399,7 @@ export const useAuthStore = defineStore('auth', () => {
         // Signing in already set the user
       } else if (answer.kind === 'signed-out') {
         // Session truly invalid — clear cache and require re-login
-        forgetUser()
-        sessionExpired.value = storageIsKept()
+        await leaveExpiredSession()
       } else {
         user.value = null
       }
