@@ -59,8 +59,8 @@ module Websocket
 
       # One connection's failed pull must not keep the others from theirs
       def deliver_to(connections, connection_id, scope, turns)
-        turns.join(connection_id) do |stop_waiting|
-          PullDelivery.poke(connections, connection_id, scope, turns, &stop_waiting)
+        turns.join(connection_id) do |turn|
+          PullDelivery.poke(connections, connection_id, scope, turn)
         end
       rescue StandardError => e
         APP_LOGGER.error { "[SyncPoker] Pull failed for #{scope}: #{e.class}: #{e.message}" }

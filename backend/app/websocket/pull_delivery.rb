@@ -23,13 +23,13 @@ module Websocket
         end
       end
 
-      # turns: says when this poke may query the database (PokeTurns).
-      # Yields right before it does. The turn ends before sending, which can take until WRITE_TIMEOUT.
+      # turn: says when this poke may query the database (PokeTurns::Turn).
+      # The turn ends before sending, which can take until WRITE_TIMEOUT.
       # Neither the turn nor the pull lock is held while waiting for the
       # other, so a busy connection doesn't hold up the turns, and a client
       # that asks doesn't wait for them.
-      def poke(connections, connection_id, scope, turns, &before_read)
-        until poke_in_turn(connections, connection_id, scope, turns, before_read)
+      def poke(connections, connection_id, scope, turn)
+        until poke_in_turn(connections, connection_id, scope, turn)
           # The pull it waits for may have read before this poke's change
           connections.with_pull_lock(connection_id) { nil }
         end
@@ -46,31 +46,19 @@ module Websocket
       end
 
       # Returns false when another pull is running on the connection
-      def poke_in_turn(connections, connection_id, scope, turns, before_read)
-        in_turn(turns) do |end_turn|
-          connections.try_pull_lock?(connection_id) do
-            if connections.follows?(connection_id, scope)
-              cursor = connections.cursor_for(connection_id, scope)
-              before_read&.call
-              deliver(connections, connection_id, scope, # evilution:equivalent: nil is as false; focus needs a first load
-                      cursor:, poke: true, verify: false, first_load: false, focus_event_id: nil, request_id: nil, &end_turn
-              )
-            end
+      def poke_in_turn(connections, connection_id, scope, turn)
+        turn.acquire
+        connections.try_pull_lock?(connection_id) do
+          if connections.follows?(connection_id, scope)
+            cursor = connections.cursor_for(connection_id, scope)
+            turn.stop_waiting
+            deliver(connections, connection_id, scope, # evilution:equivalent: nil is as false; focus needs a first load
+                    cursor:, poke: true, verify: false, first_load: false, focus_event_id: nil, request_id: nil
+            ) { turn.release }
           end
         end
-      end
-
-      # Yields a proc that ends the turn early
-      def in_turn(turns)
-        turns.acquire
-        mine = true
-        end_turn = proc do
-          mine = false
-          turns.release
-        end
-        yield(end_turn)
       ensure
-        turns.release if mine
+        turn.release
       end
 
       # Yields once it is done with the database, before it sends anything
