@@ -104,6 +104,16 @@ RSpec.describe Sync::ForceReset do
       expect([late, other_tab].map { |answer| pull(shared, answer[:to], old_client)[:reset] }).to eq([false, false])
     end
 
+    it "[SYNC-G-805] serves the reset only for the client and scope that pulls" do
+      Sync::ClientVersion.record(client_id: SecureRandom.uuid, user_id: user[:id], protocol_version: 3)
+      described_class.protocol(3)
+
+      pull(shared, nil, old_client)
+
+      served = DB[:sync_client_resets].exclude(served_due_at: nil)
+      expect(served.select_map(%i[client_id scope])).to eq([[old_client, shared]])
+    end
+
     # The daily full sync of every cursor from before the reset is due by then
     it "[SYNC-G-805] no longer needs the reset after a day" do
       fields = Sync::Cursor.decode(pull(shared, nil, old_client)[:to])

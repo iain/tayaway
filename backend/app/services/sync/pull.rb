@@ -162,14 +162,12 @@ module Sync
       end
 
       def settle(due, message)
-        if message.fetch(:reset)
-          # evilution:equivalent: Integer() falls back to to_i, as Time has no to_int
-          served_due_at = Cursor.decode(message.fetch(:to)).full_due_at.to_i
-          # Writing it again would abort the pulls of the client's other tabs
-          if served_due_at != due.fetch(:served_due_at)
-            DB[:sync_client_resets].where(client_id: due.fetch(:client_id), scope: due.fetch(:scope))
-                                   .update(served_due_at: served_due_at)
-          end
+        # evilution:equivalent: Integer() falls back to to_i, as Time has no to_int
+        served_due_at = Cursor.decode(message.fetch(:to)).full_due_at.to_i
+        # Writing it again would abort the pulls of the client's other tabs
+        if served_due_at != due.fetch(:served_due_at)
+          DB[:sync_client_resets].where(client_id: due.fetch(:client_id), scope: due.fetch(:scope))
+                                 .update(served_due_at: served_due_at)
         end
       end
 
