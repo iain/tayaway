@@ -176,8 +176,7 @@ async function loadFromCache(): Promise<void> {
   try {
     // Phase 1: Read lightweight metadata only. This is fast on all devices
     // and lets us validate the cache identity before reading any objects.
-    const { cacheVersion, syncedAt, fullSyncedAt, cursors } =
-      await poolDb.loadMeta()
+    const { cacheVersion, syncedAt, cursors } = await poolDb.loadMeta()
     if (cacheVersion !== CACHE_VERSION) {
       await poolDb.clearAll()
       return
@@ -241,12 +240,8 @@ async function loadFromCache(): Promise<void> {
     // successful hydration: a partial sync is only sound against the cached
     // baseline these cursors were saved with.
     const workspaceSyncedAt = syncedAt.get(workspaceScope)
-    const workspaceFullSyncedAt = fullSyncedAt.get(workspaceScope)
     if (workspaceSyncedAt) {
       wsStore.restoreSyncTimestamp(workspaceId, workspaceSyncedAt)
-    }
-    if (workspaceFullSyncedAt) {
-      wsStore.restoreFullSyncTimestamp(workspaceId, workspaceFullSyncedAt)
     }
     for (const scope of scopesToLoad) {
       const stored = cursors.get(scope)
@@ -269,27 +264,10 @@ function persistReplaceScope(scope: Scope, objects: PoolObject[]): void {
   )
   pendingWrites = pendingWrites.filter((write) => write.scope !== scope)
 
-  // A replace comes from a full sync, whose timestamps the websocket store
-  // recorded before applying — persist them atomically with the objects so
-  // the cursors and the reconciliation cadence survive restarts.
-  let syncedAt: string | undefined
-  let fullSyncedAt: string | undefined
-  const wsId = Scope.workspaceId(scope)
-  // Stryker disable next-line ConditionalExpression: the socket store keeps no sync time for the personal scope
-  if (wsId) {
-    const wsStore = useWebSocketStore()
-    syncedAt = wsStore.getSyncedAt(wsId) ?? undefined
-    fullSyncedAt = wsStore.getFullSyncedAt(wsId) ?? undefined
-  }
-
+  // The websocket store recorded the sync time and cursor before applying
+  // the reset: stored in one transaction with the objects they describe
   void poolDb
-    .replaceScope(
-      scope,
-      objects,
-      syncedAt,
-      fullSyncedAt,
-      storedCursorFor(scope)
-    )
+    .replaceScope(scope, objects, syncedAtFor(scope), storedCursorFor(scope))
     .then(() => {
       // Converge the cache to the pool for the saves dropped above: the
       // pool kept the newest copy of each (its replace insert is

@@ -15,7 +15,6 @@ export type TabMessage =
   | { type: 'changed' }
   | {
       type: 'outcome'
-      commandId: string
       outcome: 'confirmed' | 'rejected'
       optimistic: unknown
     }

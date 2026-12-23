@@ -572,9 +572,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
         websocket.follows(scope) && !alreadyConfirmed(scope, mutationId)
     )
     if (scopes.length === 0) {
-      confirmOptimistic(optimistic)
-      setState(commandId, 'confirmed')
-      announce(commandId, 'confirmed', optimistic)
+      markConfirmed(commandId, optimistic)
     } else {
       const awaiting: Awaiting = {
         commandId,
@@ -635,10 +633,17 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   function endAwaiting(mutationId: number, awaiting: Awaiting): void {
     clearTimeout(awaiting.timer)
     awaitingConfirmation.delete(mutationId)
-    confirmOptimistic(awaiting.optimistic)
-    setState(awaiting.commandId, 'confirmed')
-    announce(awaiting.commandId, 'confirmed', awaiting.optimistic)
+    markConfirmed(awaiting.commandId, awaiting.optimistic)
     countAwaiting()
+  }
+
+  function markConfirmed(
+    commandId: string,
+    optimistic: OptimisticRef | OptimisticRef[] | undefined
+  ): void {
+    confirmOptimistic(optimistic)
+    setState(commandId, 'confirmed')
+    announce('confirmed', optimistic)
   }
 
   // How many applied requests still wait for their confirming sync message
@@ -708,11 +713,10 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   })
 
   function announce(
-    commandId: string,
     outcome: 'confirmed' | 'rejected',
     optimistic: OptimisticRef | OptimisticRef[] | undefined
   ): void {
-    tabs.post({ type: 'outcome', commandId, outcome, optimistic })
+    tabs.post({ type: 'outcome', outcome, optimistic })
   }
 
   let retryTimer: ReturnType<typeof setTimeout> | undefined
@@ -1344,7 +1348,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
             // Stryker disable next-line CallExpression: attempts are read only for rows still queued
             attempts.delete(command.id)
             setState(command.id, 'rejected')
-            announce(command.id, 'rejected', command.optimistic)
+            announce('rejected', command.optimistic)
             await recordRejection(command, e)
             const refs = optimisticRefs(command.optimistic)
             if (refs.length > 0) {

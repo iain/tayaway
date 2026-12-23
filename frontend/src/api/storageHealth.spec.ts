@@ -22,11 +22,11 @@ vi.mock('@/api/commandDb', () => ({
 import * as fc from 'fast-check'
 import { checkStorage } from './storageHealth'
 
-function stubStorage(options: { persisted?: boolean; quota?: number }) {
+function stubStorage(options: { quota?: number }) {
   vi.stubGlobal('navigator', {
     storage: {
       persisted: vi.fn(async () => false),
-      persist: vi.fn(async () => options.persisted ?? true),
+      persist: vi.fn(async () => true),
       estimate: vi.fn(async () => ({ quota: options.quota ?? 10e9, usage: 0 })),
     },
   })
@@ -46,11 +46,10 @@ describe('checkStorage', () => {
   })
 
   it('[SYNC-G-105] asks for persistent storage', async () => {
-    stubStorage({ persisted: true })
+    stubStorage({})
 
-    const health = await checkStorage()
+    await checkStorage()
 
-    expect(health.persisted).toBe(true)
     expect(navigator.storage.persist).toHaveBeenCalled()
   })
 
@@ -60,7 +59,6 @@ describe('checkStorage', () => {
     db.marker = undefined
 
     expect(await checkStorage()).toEqual({
-      persisted: null,
       atRisk: false,
       lost: true,
     })
@@ -71,7 +69,9 @@ describe('checkStorage', () => {
       storage: { persist: vi.fn(async () => true) },
     })
 
-    expect((await checkStorage()).persisted).toBe(true)
+    await checkStorage()
+
+    expect(navigator.storage.persist).toHaveBeenCalled()
   })
 
   it('takes a quota of exactly the private-browsing size as private browsing no more', async () => {
@@ -146,7 +146,6 @@ describe('checkStorage', () => {
         readable: fc.boolean(),
         writable: fc.boolean(),
         smallQuota: fc.boolean(),
-        persisted: fc.boolean(),
         crash: fc.boolean(),
       })
     )
@@ -168,7 +167,6 @@ describe('checkStorage', () => {
             remembers = false
           } else {
             stubStorage({
-              persisted: event.persisted,
               quota: event.smallQuota ? 20e6 : 10e9,
             })
             db.readable = event.readable
@@ -186,7 +184,6 @@ describe('checkStorage', () => {
               expect({ event, health }).toEqual({
                 event,
                 health: {
-                  persisted: event.persisted,
                   lost: event.readable && remembers && !databaseHolds,
                   atRisk: event.smallQuota || !canKeep,
                 },

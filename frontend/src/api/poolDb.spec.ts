@@ -175,7 +175,7 @@ describe('poolDb', () => {
     // longer describes what the scope holds
     it('drops the stored cursor when a replace brings none', async () => {
       const ws = Scope.workspace('ws-1')
-      await poolDb.replaceScope(ws, [], 't1', 't2', {
+      await poolDb.replaceScope(ws, [], 't1', {
         serverScope: 'workspace:ws-1',
         cursor: 'c1',
       })
@@ -185,15 +185,35 @@ describe('poolDb', () => {
       expect((await poolDb.loadMeta()).cursors).toEqual(new Map())
     })
 
-    it('keeps the stored sync times when a replace brings none', async () => {
+    it('keeps the stored sync time when a replace brings none', async () => {
       const ws = Scope.workspace('ws-1')
-      await poolDb.replaceScope(ws, [], 't1', 't2')
+      await poolDb.replaceScope(ws, [], 't1')
 
       await poolDb.replaceScope(ws, [])
 
       const meta = await poolDb.loadMeta()
       expect(meta.syncedAt).toEqual(new Map([[ws, 't1']]))
-      expect(meta.fullSyncedAt).toEqual(new Map([[ws, 't2']]))
+    })
+  })
+
+  describe('clearScope', () => {
+    it('[SYNC-G-701] leaves no row of a lost scope, also none an older build wrote', async () => {
+      const lost = Scope.workspace('ws-1')
+      const kept = Scope.workspace('ws-2')
+      await poolDb.saveSyncedAt(lost, 't1')
+      await poolDb.saveSyncedAt(kept, 't1')
+      await poolDb.saveCursor(lost, 'workspace:ws-1', 'c1')
+      const db = await openAt(4)
+      await putRows(db, 'meta', [
+        { key: 'fullSyncedAt:workspace:ws-1', syncedAt: 't0' },
+      ])
+
+      await poolDb.clearScope(lost)
+
+      expect(await rowsIn(db, 'meta')).toEqual([
+        { key: 'syncedAt:workspace:ws-2', syncedAt: 't1' },
+      ])
+      db.close()
     })
   })
 
@@ -218,7 +238,6 @@ describe('poolDb', () => {
       expect(await poolDb.loadMeta()).toEqual({
         cacheVersion: poolDb.CACHE_VERSION,
         syncedAt: new Map([[ws1, 't1']]),
-        fullSyncedAt: new Map([[ws1, 't2']]),
         cursors: new Map([
           [ws1, { serverScope: 'workspace:ws-1', cursor: 'c1' }],
         ]),
@@ -244,7 +263,6 @@ describe('poolDb', () => {
       expect(await poolDb.loadMeta()).toEqual({
         cacheVersion: null,
         syncedAt: new Map([[Scope.personal(), 't-personal']]),
-        fullSyncedAt: new Map(),
         cursors: new Map(),
       })
     })

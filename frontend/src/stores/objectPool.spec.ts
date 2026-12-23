@@ -602,34 +602,6 @@ describe('objectPool store', () => {
     })
   })
 
-  describe('getMany', () => {
-    it('returns objects matching the given IDs', () => {
-      const pool = useObjectPoolStore()
-      pool.importObjects(
-        [
-          makeEvent({ id: 'evt-1' }),
-          makeEvent({ id: 'evt-2' }),
-          makeEvent({ id: 'evt-3' }),
-        ],
-        { scope: Scope.workspace('test') }
-      )
-
-      const result = pool.getMany('event', ['evt-1', 'evt-3'])
-      expect(result).toHaveLength(2)
-      expect(result.map((e) => e.id)).toEqual(['evt-1', 'evt-3'])
-    })
-
-    it('skips nonexistent IDs', () => {
-      const pool = useObjectPoolStore()
-      pool.importObjects([makeEvent({ id: 'evt-1' })], {
-        scope: Scope.workspace('test'),
-      })
-
-      const result = pool.getMany('event', ['evt-1', 'missing'])
-      expect(result).toHaveLength(1)
-    })
-  })
-
   describe('findBy', () => {
     it('finds an object by a field value', () => {
       const pool = useObjectPoolStore()
@@ -2489,16 +2461,6 @@ describe('objectPool store — what it tells and keeps', () => {
 
     expect(pool.scopesOf('e-1')).toEqual([ws2])
     expect(pool.scopesOf('e-2')).toEqual([ws1])
-  })
-
-  it('counts the objects of each type', () => {
-    const pool = useObjectPoolStore()
-    pool.importObjects([makeEvent({ id: 'e-1' }), makeEvent({ id: 'e-2' })], {
-      scope: ws1,
-    })
-
-    expect(pool.stats.event).toBe(2)
-    expect(pool.stats.vote).toBe(0)
   })
 
   it('reads through a transform once one is set, even for a list it already built', () => {

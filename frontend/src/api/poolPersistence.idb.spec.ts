@@ -18,12 +18,9 @@ interface FakeSocketStore {
   hasSynced: boolean
   hasCachedData: boolean
   syncedAt: Map<string, string>
-  fullSyncedAt: Map<string, string>
   cursors: Map<string, string>
   getSyncedAt(workspaceId: string): string | undefined
-  getFullSyncedAt(workspaceId: string): string | undefined
   restoreSyncTimestamp(workspaceId: string, at: string): void
-  restoreFullSyncTimestamp(workspaceId: string, at: string): void
   serverScopeOf(scope: Scope): string
   getCursor(serverScope: string): string | undefined
   restoreCursor(serverScope: string, cursor: string): void
@@ -34,19 +31,12 @@ function fakeSocketStore(): FakeSocketStore {
     hasSynced: false,
     hasCachedData: false,
     syncedAt: new Map(),
-    fullSyncedAt: new Map(),
     cursors: new Map(),
     getSyncedAt(id) {
       return this.syncedAt.get(id)
     },
-    getFullSyncedAt(id) {
-      return this.fullSyncedAt.get(id)
-    },
     restoreSyncTimestamp(id, at) {
       this.syncedAt.set(id, at)
-    },
-    restoreFullSyncTimestamp(id, at) {
-      this.fullSyncedAt.set(id, at)
     },
     serverScopeOf(scope) {
       const wsId = Scope.workspaceId(scope)
@@ -112,7 +102,6 @@ describe('poolPersistence against IndexedDB', () => {
         WORKSPACE,
         [makeMember(), makeDatePoll({ id: 'dp-1' }), makeTaskList()],
         OLD,
-        OLD,
         { serverScope: 'workspace:ws-1', cursor: 'old-cursor' }
       )
       objectPool.onPoolChange((change) => {
@@ -120,7 +109,6 @@ describe('poolPersistence against IndexedDB', () => {
           ws.hasSynced = true
           ws.cursors.set('workspace:ws-1', 'new-cursor')
           ws.syncedAt.set('ws-1', NEW)
-          ws.fullSyncedAt.set('ws-1', NEW)
         }
       })
 
@@ -128,7 +116,6 @@ describe('poolPersistence against IndexedDB', () => {
 
       expect(ws.cursors.get('workspace:ws-1')).toBe('new-cursor')
       expect(ws.syncedAt.get('ws-1')).toBe(NEW)
-      expect(ws.fullSyncedAt.get('ws-1')).toBe(NEW)
       expect(ws.hasCachedData).toBe(false)
       const pool = objectPool.useObjectPoolStore()
       expect(pool.getServer('taskList', makeTaskList().id)).toBeUndefined()
@@ -143,17 +130,11 @@ describe('poolPersistence against IndexedDB', () => {
       })
       const event = makeEvent({ id: 'e-1' })
       const taskList = makeTaskList({ id: 'tl-1' })
-      await poolDb.replaceScope(
-        Scope.personal(),
-        [personalMember],
-        undefined,
-        undefined,
-        {
-          serverScope: 'user:u-1',
-          cursor: 'personal-cursor',
-        }
-      )
-      await poolDb.replaceScope(WORKSPACE, [event, taskList], OLD, OLD, {
+      await poolDb.replaceScope(Scope.personal(), [personalMember], undefined, {
+        serverScope: 'user:u-1',
+        cursor: 'personal-cursor',
+      })
+      await poolDb.replaceScope(WORKSPACE, [event, taskList], OLD, {
         serverScope: 'workspace:ws-1',
         cursor: 'ws-cursor',
       })
@@ -189,7 +170,6 @@ describe('poolPersistence against IndexedDB', () => {
       expect(pool.scopesOf('tl-1')).toEqual([WORKSPACE])
       expect(ws.hasCachedData).toBe(true)
       expect(ws.syncedAt.get('ws-1')).toBe(OLD)
-      expect(ws.fullSyncedAt.get('ws-1')).toBe(OLD)
       expect(ws.cursors).toEqual(
         new Map([
           ['user:u-1', 'personal-cursor'],
@@ -200,7 +180,7 @@ describe('poolPersistence against IndexedDB', () => {
 
     it('restores the workspace cursor when the personal scope has none', async () => {
       await poolDb.replaceScope(Scope.personal(), [makeMember({ id: 'm-1' })])
-      await poolDb.replaceScope(WORKSPACE, [makeEvent()], OLD, OLD, {
+      await poolDb.replaceScope(WORKSPACE, [makeEvent()], OLD, {
         serverScope: 'workspace:ws-1',
         cursor: 'ws-cursor',
       })
@@ -219,12 +199,11 @@ describe('poolPersistence against IndexedDB', () => {
 
       expect(ws.hasCachedData).toBe(true)
       expect(ws.syncedAt.size).toBe(0)
-      expect(ws.fullSyncedAt.size).toBe(0)
       expect(ws.cursors.size).toBe(0)
     })
 
     it('claims no cached data and restores no cursors when the cache holds no objects', async () => {
-      await poolDb.replaceScope(WORKSPACE, [], OLD, OLD, {
+      await poolDb.replaceScope(WORKSPACE, [], OLD, {
         serverScope: 'workspace:ws-1',
         cursor: 'ws-cursor',
       })
@@ -518,7 +497,6 @@ describe('poolPersistence against IndexedDB', () => {
     it('replaces a scope with its sync times and cursor, dropping what was buffered for it', async () => {
       await store(WORKSPACE, [makeEvent({ id: 'e-stale' })])
       ws.syncedAt.set('ws-1', OLD)
-      ws.fullSyncedAt.set('ws-1', NEW)
       ws.cursors.set('workspace:ws-1', 'ws-cursor')
       const kept = makeEvent({ id: 'e-kept' })
       pool().importObjects([makeEvent({ id: 'e-gone' })], { scope: WORKSPACE })
@@ -543,7 +521,6 @@ describe('poolPersistence against IndexedDB', () => {
       expect(await poolDb.loadObjectsByType(WORKSPACE, 'member')).toEqual([])
       const meta = await poolDb.loadMeta()
       expect(meta.syncedAt.get(WORKSPACE)).toBe(OLD)
-      expect(meta.fullSyncedAt.get(WORKSPACE)).toBe(NEW)
       expect(meta.cursors.get(WORKSPACE)).toEqual({
         serverScope: 'workspace:ws-1',
         cursor: 'ws-cursor',

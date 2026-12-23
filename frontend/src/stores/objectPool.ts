@@ -1,4 +1,4 @@
-import { ref, computed, toRaw } from 'vue'
+import { ref, toRaw } from 'vue'
 import { defineStore } from 'pinia'
 import { applyIntent, type IntentRef } from '@/api/intents'
 import {
@@ -293,7 +293,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
   // Reverse index for O(1) cascade lookups: childType:foreignKey → parentId → Set<childId>
   const cascadeIndex = createEmptyReverseIndex()
 
-  // Transform applied to all consumer-facing reads (get/getAll/getMany).
+  // Transform applied to all consumer-facing reads (get/getAll).
   // No-op by default; will become the decryption layer.
   const readTransform = ref<ReadTransform | null>(null)
 
@@ -613,16 +613,6 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     return getAll(type).find(
       (obj) => (obj as unknown as Record<string, unknown>)[field] === value
     )
-  }
-
-  // Get multiple objects by IDs
-  function getMany<T extends ObjectType>(
-    type: T,
-    ids: string[]
-  ): ObjectTypeMap[T][] {
-    return ids
-      .map((id) => get(type, id))
-      .filter((obj): obj is ObjectTypeMap[T] => obj !== undefined)
   }
 
   // Add a pending optimistic update
@@ -991,15 +981,6 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     return removed
   }
 
-  // Computed to get pool stats (useful for debugging)
-  const stats = computed(() => {
-    const result = {} as Record<ObjectType, number>
-    for (const type of OBJECT_TYPES) {
-      result[type] = objects.value.get(type)!.size
-    }
-    return result
-  })
-
   // Remove `scope` from every object that carries it. Objects that also
   // belong to another scope stay in the pool with their remaining scope
   // set; objects whose only scope was this one are dropped. Used during a
@@ -1205,7 +1186,6 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     objects,
     pendingUpdates,
     typeVersions,
-    stats,
     corrections,
 
     // Methods
@@ -1215,7 +1195,6 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     getServer,
     getAll,
     findBy,
-    getMany,
     addPending,
     newPendingId,
     removePending,

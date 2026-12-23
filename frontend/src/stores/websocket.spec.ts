@@ -1832,7 +1832,7 @@ describe('useWebSocketStore — pulling scopes', () => {
       expect(store.isEventComplete('workspace:ws-1', 'evt-1')).toBe(true)
     })
 
-    it('remembers when a workspace last synced, and when it was last reset', async () => {
+    it('remembers when a workspace last synced', async () => {
       await followed()
 
       receive(
@@ -1845,7 +1845,6 @@ describe('useWebSocketStore — pulling scopes', () => {
       )
 
       expect(store.getSyncedAt('ws-1')).toBe('2026-07-12T11:00:00.000Z')
-      expect(store.getFullSyncedAt('ws-1')).toBe('2026-07-12T10:00:00.000Z')
     })
 
     it('does not say a workspace synced when only its own scope did', async () => {
@@ -2202,7 +2201,7 @@ describe('useWebSocketStore — pulling scopes', () => {
       expect(await toasts()).toEqual([])
     })
 
-    it("[SYNC-G-701] forgets the lost workspace's cursor and sync times", async () => {
+    it("[SYNC-G-701] forgets the lost workspace's cursor and sync time", async () => {
       await inWorkspaceBeta()
       receive(syncMessage({ scope: 'workspace:ws-2', to: 'b1' }))
 
@@ -2210,7 +2209,6 @@ describe('useWebSocketStore — pulling scopes', () => {
 
       expect(store.getCursor('workspace:ws-2')).toBeUndefined()
       expect(store.getSyncedAt('ws-2')).toBeUndefined()
-      expect(store.getFullSyncedAt('ws-2')).toBeUndefined()
     })
 
     it('[SYNC-G-701] says so again when a workspace it got back is lost again', async () => {
@@ -3674,7 +3672,6 @@ describe('useWebSocketStore — connection lifecycle', () => {
     expect(socket.close).toHaveBeenCalled()
     expect(socket.onclose).toBeNull()
     expect(store.state).toBe('disconnected')
-    expect(store.workspaceIds).toEqual([])
     expect(store.hasSynced).toBe(false)
     expect(store.hasCachedData).toBe(false)
     for (const name of ['online', 'offline']) {
@@ -4091,7 +4088,6 @@ describe('useWebSocketStore — while connected', () => {
 
   it('starts out with nothing', () => {
     expect(store.caughtUpScopes).toEqual([])
-    expect(store.workspaceIds).toEqual([])
     expect(store.hasCachedData).toBe(false)
     expect(store.isComplete('workspace:ws-1')).toBe(false)
     expect(store.userId).toBeNull()
@@ -4704,10 +4700,8 @@ describe('useWebSocketStore — while connected', () => {
 
   it('restores sync times from the cache', () => {
     store.restoreSyncTimestamp('ws-1', '2026-07-12T10:00:00.000Z')
-    store.restoreFullSyncTimestamp('ws-1', '2026-07-11T10:00:00.000Z')
 
     expect(store.getSyncedAt('ws-1')).toBe('2026-07-12T10:00:00.000Z')
-    expect(store.getFullSyncedAt('ws-1')).toBe('2026-07-11T10:00:00.000Z')
   })
 
   it('[SYNC-G-115] forgets everything on a reset', async () => {
@@ -4733,7 +4727,6 @@ describe('useWebSocketStore — while connected', () => {
 
     expect(socket.close).toHaveBeenCalled()
     expect(store.getSyncedAt('ws-1')).toBeUndefined()
-    expect(store.getFullSyncedAt('ws-1')).toBeUndefined()
     expect(store.syncProblems).toEqual([])
     expect(store.isComplete('workspace:ws-1')).toBe(false)
   })

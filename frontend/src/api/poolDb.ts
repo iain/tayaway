@@ -83,8 +83,7 @@ const CACHE_VERSION = 28
 
 const CACHE_VERSION_META_KEY = 'cacheVersion'
 const SYNCED_AT_META_PREFIX = 'syncedAt:'
-// Last *full* sync per scope — the reconciliation cadence only trusts the
-// partial-sync cursor while this is fresh.
+// Rows older builds wrote: never read, but a lost scope leaves none behind
 const FULL_SYNCED_AT_META_PREFIX = 'fullSyncedAt:'
 const CURSOR_META_PREFIX = 'cursor:'
 
@@ -178,7 +177,6 @@ export async function replaceScope(
   scope: Scope,
   objects: PoolObject[],
   syncedAt?: string,
-  fullSyncedAt?: string,
   pullCursor?: StoredCursor
 ): Promise<void> {
   const db = await getDb()
@@ -204,12 +202,6 @@ export async function replaceScope(
     void tx.objectStore('meta').put({
       key: `${SYNCED_AT_META_PREFIX}${scope}`,
       syncedAt,
-    })
-  }
-  if (fullSyncedAt) {
-    void tx.objectStore('meta').put({
-      key: `${FULL_SYNCED_AT_META_PREFIX}${scope}`,
-      syncedAt: fullSyncedAt,
     })
   }
   // A replace without a cursor (a first load's first part) leaves none: an
@@ -243,16 +235,14 @@ export async function clearScope(scope: Scope): Promise<void> {
 
 /**
  * Read only the lightweight metadata record from the cache.
- * Returns the cache version and a per-scope syncedAt map (so a partial sync
- * per workspace can use its own cursor). The active workspace lives in
- * localStorage; IDB doesn't track it. The map's keys are best-effort parsed
- * into Scope — meta records persist across schema changes and the parser
- * skips anything it doesn't recognise.
+ * Returns the cache version and, per scope, when it last synced and its pull
+ * cursor. The active workspace lives in localStorage; IDB doesn't track it.
+ * The maps' keys are best-effort parsed into Scope — meta records persist
+ * across schema changes and the parser skips anything it doesn't recognise.
  */
 export async function loadMeta(): Promise<{
   cacheVersion: number | null
   syncedAt: Map<Scope, string>
-  fullSyncedAt: Map<Scope, string>
   cursors: Map<Scope, StoredCursor>
 }> {
   const db = await getDb()
@@ -260,7 +250,6 @@ export async function loadMeta(): Promise<{
   const all = await tx.store.getAll()
   let cacheVersion: number | null = null
   const syncedAt = new Map<Scope, string>()
-  const fullSyncedAt = new Map<Scope, string>()
   const cursors = new Map<Scope, StoredCursor>()
   for (const entry of all) {
     if (entry.key === CACHE_VERSION_META_KEY) {
@@ -277,20 +266,12 @@ export async function loadMeta(): Promise<{
           cursor: entry.cursor,
         })
       }
-    } else if (
-      entry.key.startsWith(FULL_SYNCED_AT_META_PREFIX) &&
-      entry.syncedAt
-    ) {
-      const scope = Scope.parse(
-        entry.key.slice(FULL_SYNCED_AT_META_PREFIX.length)
-      )
-      if (scope) fullSyncedAt.set(scope, entry.syncedAt)
     } else if (entry.key.startsWith(SYNCED_AT_META_PREFIX) && entry.syncedAt) {
       const scope = Scope.parse(entry.key.slice(SYNCED_AT_META_PREFIX.length))
       if (scope) syncedAt.set(scope, entry.syncedAt)
     }
   }
-  return { cacheVersion, syncedAt, fullSyncedAt, cursors }
+  return { cacheVersion, syncedAt, cursors }
 }
 
 /**

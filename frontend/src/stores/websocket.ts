@@ -76,7 +76,6 @@ const CONNECTION_HISTORY_LIMIT = 50
 // Stryker disable next-line StringLiteral: the id only names the store in devtools
 export const useWebSocketStore = defineStore('websocket', () => {
   const state = ref<ConnectionState>('disconnected')
-  const workspaceIds = ref<string[]>([])
   const hasSynced = ref(false)
   // Server changes this client couldn't apply (SYNC-G-317), for
   // diagnostics; while any remain, local state may be out of date
@@ -109,12 +108,8 @@ export const useWebSocketStore = defineStore('websocket', () => {
   // connection badge becomes visible even before a first successful sync.
   const connectionFailed = ref(false)
 
-  // Track last sync timestamp per workspace for partial sync
+  // When each workspace last synced, to say how old its data is
   const syncTimestamps = new Map<string, string>()
-  // Last *full* sync per workspace. A full sync is the only authoritative
-  // repair for drift — missed broadcasts, lost tombstones, leftover zombies
-  // — so partial syncs are only trusted while the last full sync is fresh.
-  const fullSyncTimestamps = new Map<string, string>()
 
   // Per server scope ("user:<id>", "workspace:<id>"): the cursor of the
   // last message applied. Only the server reads it (SYNC-G-318).
@@ -377,17 +372,6 @@ export const useWebSocketStore = defineStore('websocket', () => {
 
   function restoreSyncTimestamp(workspaceId: string, syncedAt: string): void {
     syncTimestamps.set(workspaceId, syncedAt)
-  }
-
-  function getFullSyncedAt(workspaceId: string): string | undefined {
-    return fullSyncTimestamps.get(workspaceId)
-  }
-
-  function restoreFullSyncTimestamp(
-    workspaceId: string,
-    syncedAt: string
-  ): void {
-    fullSyncTimestamps.set(workspaceId, syncedAt)
   }
 
   async function getWebSocketUrl(): Promise<string> {
@@ -661,7 +645,6 @@ export const useWebSocketStore = defineStore('websocket', () => {
     reconnectAttempts = 0
     caughtUpScopes.value = []
     gitSha.value = null
-    workspaceIds.value = message.workspaceIds
 
     // No workspaces → no workspace sync will ever arrive; the personal
     // sync is all there is, so don't hold the loading screen for more.
@@ -747,7 +730,6 @@ export const useWebSocketStore = defineStore('websocket', () => {
     if (wsId) {
       useWorkspaceStore().markRegained(wsId)
       syncTimestamps.set(wsId, message.syncedAt)
-      if (message.reset) fullSyncTimestamps.set(wsId, message.syncedAt)
     }
 
     // The user's own data lists only workspaces they're in
@@ -888,7 +870,6 @@ export const useWebSocketStore = defineStore('websocket', () => {
     useObjectPoolStore().forgetScope(Scope.workspace(workspaceId))
     cursors.delete(`workspace:${workspaceId}`)
     syncTimestamps.delete(workspaceId)
-    fullSyncTimestamps.delete(workspaceId)
     // Leaving the workspace in view also gets its next pull refused
     const workspaces = useWorkspaceStore()
     if (workspaces.markLost(workspaceId)) {
@@ -1148,7 +1129,6 @@ export const useWebSocketStore = defineStore('websocket', () => {
     stopConnecting()
     cleanup()
 
-    workspaceIds.value = []
     hasSynced.value = false
     hasCachedData.value = false
     connectionFailed.value = false
@@ -1157,7 +1137,6 @@ export const useWebSocketStore = defineStore('websocket', () => {
   function $reset(): void {
     disconnect()
     syncTimestamps.clear()
-    fullSyncTimestamps.clear()
     cursors.clear()
     syncProblems.value = []
     connectionHistory.value = []
@@ -1175,7 +1154,6 @@ export const useWebSocketStore = defineStore('websocket', () => {
 
   return {
     state,
-    workspaceIds,
     hasSynced,
     hasCachedData,
     connectionFailed,
@@ -1186,8 +1164,6 @@ export const useWebSocketStore = defineStore('websocket', () => {
     sendSwitchWorkspace,
     getSyncedAt,
     restoreSyncTimestamp,
-    getFullSyncedAt,
-    restoreFullSyncTimestamp,
     syncProblems,
     possiblyStale,
     connectionHistory,
