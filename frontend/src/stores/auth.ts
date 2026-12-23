@@ -564,9 +564,12 @@ export const useAuthStore = defineStore('auth', () => {
     // this user's next sign-in, possibly across a reload. Before connecting,
     // so that the first pull carries its client ID.
     const sessionChangedSince = watchForSessionChange()
-    await useCommandQueueStore().initialize()
-    if (!sessionChangedSince()) {
-      void useWebSocketStore().connect()
+    try {
+      await useCommandQueueStore().initialize()
+    } finally {
+      if (!sessionChangedSince()) {
+        void useWebSocketStore().connect()
+      }
     }
 
     return verifiedUser

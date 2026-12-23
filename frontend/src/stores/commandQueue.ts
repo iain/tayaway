@@ -866,10 +866,11 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   async function initialize(): Promise<void> {
     const sessionChangedSince = watchForSessionChange()
     const storedRejections = await getRejections()
-    const stored = await getPendingCommands()
     // Else it isn't this user's to show any more, and a new sign-in reads it
     if (!sessionChangedSince()) {
       const knownClientId = await startingClientId()
+      // Last, so that nothing is queued between reading and showing them
+      const stored = await getPendingCommands()
       if (!sessionChangedSince()) {
         rejections.value = storedRejections
         if (knownClientId) useWebSocketStore().setClientId(knownClientId)

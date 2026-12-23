@@ -932,6 +932,18 @@ describe('auth store – completeLogin() user switch', () => {
     expect(mockConnect).toHaveBeenCalledOnce()
   })
 
+  it('connects even when the queue cannot start', async () => {
+    mockConnect.mockClear()
+    queueMocks.initialize.mockRejectedValueOnce(new Error('no storage'))
+    stubLoginFetch(ME_USER_2)
+    const { useAuthStore } = await import('./auth')
+    const store = useAuthStore()
+
+    await expect(store.verifyToken('tok')).rejects.toThrow('no storage')
+
+    expect(mockConnect).toHaveBeenCalledOnce()
+  })
+
   it('does not connect when the session ends while the queue starts', async () => {
     mockConnect.mockClear()
     const { countSessionEnd } = await import('@/api/signIns')

@@ -3390,6 +3390,19 @@ describe('commandQueue store — client identity', () => {
     expect(ensureClientId).not.toHaveBeenCalled()
   })
 
+  // Reading them first would miss a change made while the client is stored
+  it('reads the queued changes after it has its client', async () => {
+    vi.mocked(ensureClientId).mockImplementationOnce(async () => {
+      expect(getPendingCommands).not.toHaveBeenCalled()
+      return 'client-7'
+    })
+
+    await useCommandQueueStore().initialize()
+
+    expect(getPendingCommands).toHaveBeenCalled()
+    expect(websocketMocks.setClientId).toHaveBeenCalledWith('client-7')
+  })
+
   describe('when a client cannot be stored', () => {
     beforeEach(() => {
       vi.spyOn(console, 'error').mockImplementation(() => {})
