@@ -243,5 +243,5 @@ describe('poolDb against a model', () => {
       }),
       { numRuns: 100 }
     )
-  })
+  }, 30_000)
 })

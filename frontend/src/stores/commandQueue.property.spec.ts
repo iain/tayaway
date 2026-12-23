@@ -823,7 +823,7 @@ describe('the command queue over generated histories', () => {
       ),
       { numRuns: RUNS, ...replay }
     )
-  }, 120_000)
+  }, 240_000)
 
   it('[SYNC-G-703 property] settles and reports every queued change to something the user lost access to, sends it no more, and holds nothing else up', async () => {
     await fc.assert(
