@@ -7,6 +7,7 @@ export function registerServiceWorker(): void {
   // moment was an intercepted route navigation, otherwise reload in place.
   let updateTargetUrl: string | undefined
   let navigated = false
+  let registered: ServiceWorkerRegistration | undefined
 
   function navigateToNewVersion(): void {
     if (navigated) return
@@ -19,30 +20,37 @@ export function registerServiceWorker(): void {
   function scheduleUpdate(): void {
     scheduleAutoUpdate(async (targetUrl) => {
       updateTargetUrl = targetUrl
-
-      // Reload only once the new SW controls the page — any earlier and
-      // the old SW can serve the stale precache one more time, leaving the
-      // user on the old version despite the reload. controllerchange is
-      // that moment. (The plugin's own onNeedReload hook is not enough: it
-      // is skipped when workbox-window classifies the update as "external",
-      // which is every update found more than a minute after page load on
-      // a page that started uncontrolled.)
-      navigator.serviceWorker.addEventListener(
-        'controllerchange',
-        navigateToNewVersion,
-        { once: true }
-      )
-      // Backstop in case controllerchange never fires (e.g. the waiting SW
-      // was already activated by another tab). Landing on the old version
-      // is fine: onNeedRefresh fires again there and we retry.
-      setTimeout(navigateToNewVersion, 10_000)
-
-      try {
-        await updateSW() // tells the waiting SW to skipWaiting
-      } catch {
+      if (registered && !registered.waiting) {
+        // Another tab applied it, so the new SW controls this page already
         navigateToNewVersion()
+      } else {
+        await activateWaiting()
       }
     })
+  }
+
+  // Reload only once the new SW controls the page — any earlier and the old
+  // SW can serve the stale precache one more time, leaving the user on the
+  // old version despite the reload. controllerchange is that moment. (The
+  // plugin's own onNeedReload hook is not enough: it is skipped when
+  // workbox-window classifies the update as "external", which is every update
+  // found more than a minute after page load on a page that started
+  // uncontrolled.)
+  async function activateWaiting(): Promise<void> {
+    navigator.serviceWorker.addEventListener(
+      'controllerchange',
+      navigateToNewVersion,
+      { once: true }
+    )
+    // Backstop in case controllerchange never fires. Landing on the old
+    // version is fine: onNeedRefresh fires again there and we retry.
+    setTimeout(navigateToNewVersion, 10_000)
+
+    try {
+      await updateSW() // tells the waiting SW to skipWaiting
+    } catch {
+      navigateToNewVersion()
+    }
   }
 
   const updateSW = registerSW({
@@ -54,6 +62,7 @@ export function registerServiceWorker(): void {
     onRegisteredSW(_url, registration) {
       if (!registration) return
 
+      registered = registration
       onUpdateDownloaded(registration, scheduleUpdate)
 
       const onUpdateError = (err: unknown) =>

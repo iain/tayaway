@@ -20,6 +20,13 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
+      // Only the PWA plugin provides it, so specs that mock it need a file
+      'virtual:pwa-register': fileURLToPath(
+        new URL(
+          './node_modules/vite-plugin-pwa/dist/client/build/register.js',
+          import.meta.url
+        )
+      ),
     },
   },
 })
