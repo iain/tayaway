@@ -504,8 +504,7 @@ RSpec.describe Websocket::PullDelivery do
 
     after { manager.instance_variable_get(:@connections).clear }
 
-    # As many as there are connections would use up the database pool, and
-    # the tabs of one browser would update the same rows at once
+    # As many as there are connections would use up the database pool
     it "queries for one at a time" do
       ids = follow(20, scope)
 

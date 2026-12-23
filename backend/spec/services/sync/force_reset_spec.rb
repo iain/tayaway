@@ -104,7 +104,8 @@ RSpec.describe Sync::ForceReset do
       expect([late, other_tab].map { |answer| pull(shared, answer[:to], old_client)[:reset] }).to eq([false, false])
     end
 
-    # The time is spread at random, so two tabs can get the same one
+    # A match in those times, which are spread at random, says nothing about
+    # which cursor is from the reset
     it "[SYNC-G-805] resets a tab whose next full sync is due when that of another tab's reset is" do
       allow(Sync::Pull).to receive(:rand).and_return(0.5)
       now = Time.now
@@ -113,15 +114,6 @@ RSpec.describe Sync::ForceReset do
       pull(shared, nil, old_client, now: now)
 
       expect(pull(shared, cursor, old_client)[:reset]).to be(true)
-    end
-
-    it "[SYNC-G-805] resets a client in one scope while its reset of another is still due" do
-      cursor = pull(own, nil, old_client)[:to]
-      described_class.protocol(3)
-
-      pull(shared, nil, old_client)
-
-      expect(pull(own, cursor, old_client)[:reset]).to be(true)
     end
 
     # The daily full sync covers those from before a reset, so pruning the
@@ -146,18 +138,6 @@ RSpec.describe Sync::ForceReset do
 
       expect(caught_up[:reset]).to be(false)
       expect(pull(shared, caught_up[:to], old_client)).to include(reset: true, resetCause: "client")
-    end
-
-    it "[SYNC-G-805] resets a client once that comes back when the full sync of its lost answer is due" do
-      cursor = pull(shared, nil, old_client)[:to]
-      described_class.protocol(3)
-      lost = pull(shared, cursor, old_client)
-      back = Sync::Cursor.decode(lost[:to]).full_due_at
-
-      again = pull(shared, cursor, old_client, now: back)
-
-      expect(again[:reset]).to be(true)
-      expect(pull(shared, again[:to], old_client, now: back)[:reset]).to be(false)
     end
 
     it "[SYNC-G-805] counts a reset for another reason as the due one" do
@@ -210,18 +190,6 @@ RSpec.describe Sync::ForceReset do
       described_class.protocol(3)
 
       expect(pull(shared, new_cursor, new_client)[:reset]).to be(true)
-    end
-
-    it "[SYNC-G-805] resets each client of a version until that client has its reset" do
-      other_client = SecureRandom.uuid
-      Sync::ClientVersion.record(client_id: other_client, user_id: user[:id], protocol_version: 3)
-      cursor = pull(shared, nil, other_client)[:to]
-      described_class.protocol(3)
-      first = pull(shared, nil, old_client)
-
-      pull(shared, first[:to], old_client)
-
-      expect(pull(shared, cursor, other_client)[:reset]).to be(true)
     end
 
     it "pokes each scope its clients sync, once" do

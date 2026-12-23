@@ -60,7 +60,7 @@ module Sync
         DB.transaction(isolation: :repeatable) do
           state = DB[:sync_scopes].where(scope: scope).first
           fields = Cursor.decode(cursor)
-          cause = reset_cause(fields, scope, state, now) || forced_reset_cause(fields, scope, requester.fetch(:client_id))
+          cause = reset_cause(fields, scope, state, now, requester.fetch(:client_id))
           message = if cause.nil?
                       partial(scope, cursor, fields, state.fetch(:seq), membership, requester.fetch(:client_id), now)
                     else
@@ -97,7 +97,7 @@ module Sync
 
       # Why a cursor can't be brought up to date, for operators (SYNC-G-1101);
       # nil when it can
-      def reset_cause(fields, scope, state, now)
+      def reset_cause(fields, scope, state, now, client_id)
         if fields.nil?
           "none"
         # evilution:equivalent: scopes are Strings
@@ -115,18 +115,19 @@ module Sync
           "policies"
         elsif now >= fields.full_due_at
           "due"
+        elsif forced_reset_since?(fields.full_at, scope, client_id)
+          "client"
         end
       end
 
-      # ForceReset.protocol made a reset due for this client and scope since the
-      # cursor's last full sync. A lost answer leaves the client with its old
-      # cursor, so it stays due, and so it does for each tab that hasn't pulled:
-      # the tabs of a browser share a client id.
-      def forced_reset_cause(fields, scope, client_id)
-        if UUID::REGEX.match?(client_id)
-          resets = DB[:sync_client_resets].where(client_id: client_id, scope: scope)
-          "client" if resets.where { created_at > fields.full_at }.any?
-        end
+      # Whether ForceReset.protocol selected this client after its last full
+      # sync. That stays so for any older cursor: one whose reset answer was
+      # lost, or another tab's, as the tabs of a browser share a client id.
+      def forced_reset_since?(full_at, scope, client_id)
+        UUID::REGEX.match?(client_id) &&
+          DB[:sync_client_resets].where(client_id: client_id, scope: scope)
+                                 .where { created_at > full_at }
+                                 .any?
       end
 
       def partial(scope, cursor, fields, to, membership, client_id, now)

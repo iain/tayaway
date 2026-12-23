@@ -26,7 +26,8 @@ module Sync
 
     class << self
       def encode(scope:, epoch:, seq:, full_at:, full_due_at:)
-        # In microseconds, as the poke of a forced reset follows it at once
+        # In microseconds: whole seconds could put a full sync before the
+        # forced reset that caused it
         full_at_usec = (full_at.to_r * 1_000_000).to_i
         # evilution:equivalent: Integer() converts a Time through to_i too
         payload = [VERSION, scope, epoch, seq, full_at_usec, full_due_at.to_i, POLICY_DIGEST]
@@ -41,7 +42,9 @@ module Sync
       end
 
       # nil for anything but a cursor of this version or the one before, which
-      # had no full_at: it counts as before any forced reset
+      # had no full_at: it counts as before any forced reset.
+      # TODO: remove version 2 a day or more after the release of version 3,
+      # when every cursor of it is due for its full sync
       def decode(token)
         case JSON.parse(Base64.urlsafe_decode64(token.to_s))
         in [VERSION, String => scope, String => epoch, Integer => seq, Integer => full_at, Integer => full_due_at, policies]
