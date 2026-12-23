@@ -92,6 +92,18 @@ RSpec.describe Sync::ForceReset do
       expect(rounds).to eq([[true, true], [false, false], [false, false]])
     end
 
+    # Writing the row again would abort the pulls of its other tabs
+    it "[SYNC-G-805] writes nothing for a tab that gets the same reset as an earlier one" do
+      cursor = pull(shared, nil, old_client)[:to]
+      described_class.protocol(3)
+      pull(shared, cursor, old_client)
+      version = DB[:sync_client_resets].where(scope: shared).get(Sequel.lit("ctid::text"))
+
+      expect(pull(shared, cursor, old_client)[:reset]).to be(true)
+
+      expect(DB[:sync_client_resets].where(scope: shared).get(Sequel.lit("ctid::text"))).to eq(version)
+    end
+
     it "[SYNC-G-805] resets a client once that comes back when the full sync of its lost answer is due" do
       cursor = pull(shared, nil, old_client)[:to]
       described_class.protocol(3)

@@ -47,7 +47,11 @@ module Websocket
           end
           barrier.wait
         ensure
-          @turns.delete(scope) if turns.idle?
+          # A poke that is only sending has no turn, so others may have
+          # replaced these turns
+          if turns.idle? && @turns[scope].equal?(turns)
+            @turns.delete(scope)
+          end
         end
       end
 

@@ -595,6 +595,45 @@ RSpec.describe Websocket::PullDelivery do
       expect(most_at_once).to eq(1)
     end
 
+    # The first two are done querying and only send when the third starts
+    it "queries for one at a time after earlier pokes finish sending" do
+      Sync do |task|
+        manager.unregister(connection_id)
+        follow(1, scope)
+        sends = Array.new(2) { Async::Promise.new }
+        query = Async::Promise.new
+        sending = sends.dup
+        allow(described_class).to receive(:poke) do |_connections, _id, _scope, turns, &before_read|
+          turns.acquire
+          before_read.call
+          if sending.any?
+            turns.release
+            sending.shift.wait
+          else
+            pulls << scope
+            query.wait
+            turns.release
+          end
+        end
+        deliver = -> { task.async { Websocket::SyncPoker.deliver(scope, manager) } }
+
+        first = deliver.call
+        second = deliver.call
+        sends[0].resolve(true)
+        first.wait
+        third = deliver.call
+        sends[1].resolve(true)
+        second.wait
+        fourth = deliver.call
+        sleep(0.01)
+
+        expect(pulls.size).to eq(1)
+      ensure
+        query.resolve(true)
+        [third, fourth].compact.each(&:wait)
+      end
+    end
+
     it "pulls for a connection again after its pull failed" do
       manager.unregister(connection_id)
       id, = follow(1, scope)

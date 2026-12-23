@@ -65,8 +65,11 @@ module Sync
           attempts += 1
           yield
         rescue Sequel::SerializationFailure
-          retry if attempts < ATTEMPTS
-          raise
+          if attempts < ATTEMPTS
+            retry
+          else
+            raise
+          end
         end
       end
 
@@ -157,7 +160,11 @@ module Sync
         row = DB[:sync_client_resets].where(client_id: due.fetch(:client_id), scope: due.fetch(:scope))
         if message.fetch(:reset)
           # evilution:equivalent: Integer() falls back to to_i, as Time has no to_int
-          row.update(served_due_at: Cursor.decode(message.fetch(:to)).full_due_at.to_i)
+          served_due_at = Cursor.decode(message.fetch(:to)).full_due_at.to_i
+          # Writing it again would abort the pulls of the client's other tabs
+          if served_due_at != due.fetch(:served_due_at)
+            row.update(served_due_at: served_due_at)
+          end
         else
           row.delete
         end
