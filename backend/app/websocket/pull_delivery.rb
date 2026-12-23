@@ -23,12 +23,15 @@ module Websocket
         end
       end
 
-      def poke(connections, connection_id, scope)
-        locked(connections, connection_id, scope) do
-          cursor = connections.cursor_for(connection_id, scope)
-          deliver(connections, connection_id, scope, # evilution:equivalent: nil is as false; focus needs a first load
-                  cursor:, poke: true, verify: false, first_load: false, focus_event_id: nil, request_id: nil
-          )
+      # turns: a semaphore that says when this poke may query the database.
+      # The turn ends before sending, which can take until WRITE_TIMEOUT.
+      # Neither the turn nor the pull lock is held while waiting for the
+      # other, so a busy connection doesn't hold up the turns, and a client
+      # that asks doesn't wait for them.
+      def poke(connections, connection_id, scope, turns)
+        until poke_in_turn(connections, connection_id, scope, turns)
+          # The pull it waits for may have read before this poke's change
+          connections.with_pull_lock(connection_id) { nil }
         end
       end
 
@@ -42,12 +45,42 @@ module Websocket
         end
       end
 
+      # Returns false when another pull is running on the connection
+      def poke_in_turn(connections, connection_id, scope, turns)
+        in_turn(turns) do |end_turn|
+          connections.try_pull_lock?(connection_id) do
+            if connections.follows?(connection_id, scope)
+              cursor = connections.cursor_for(connection_id, scope)
+              deliver(connections, connection_id, scope, # evilution:equivalent: nil is as false; focus needs a first load
+                      cursor:, poke: true, verify: false, first_load: false, focus_event_id: nil, request_id: nil, &end_turn
+              )
+            end
+          end
+        end
+      end
+
+      # Yields a proc that ends the turn early
+      def in_turn(turns)
+        turns.acquire
+        mine = true
+        end_turn = proc do
+          mine = false
+          turns.release
+        end
+        yield(end_turn)
+      ensure
+        turns.release if mine
+      end
+
+      # Yields once it is done with the database, before it sends anything
       def deliver(connections, connection_id, scope, cursor:, poke:, verify:, first_load:, focus_event_id:, request_id:)
         started = Process.clock_gettime(Process::CLOCK_MONOTONIC, :millisecond)
         result = Sync::Pull.call(scope: scope, cursor: cursor, user_id: connections.user_id_for(connection_id),
                                  client_id: connections.client_id_for(connection_id), verify: verify,
                                  now: Time.now
         )
+        oldest = oldest_change(scope, cursor, result) if poke
+        yield if block_given?
         if result.success?
           message = result.value!
           # A poke for changes this connection can't see, or already has
@@ -56,7 +89,7 @@ module Websocket
             send_parts(connections, connection_id, message, first_load, focus_event_id, request_id)
             connections.set_cursor(connection_id, scope, message.fetch(:to))
             elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC, :millisecond) - started
-            log_metrics(scope, message, cursor, poke, connections.protocol_version_for(connection_id), elapsed)
+            log_metrics(scope, message, oldest, poke, connections.protocol_version_for(connection_id), elapsed)
           end
         else
           connections.unfollow(connection_id, scope)
@@ -84,7 +117,7 @@ module Websocket
       # SYNC-G-1101: catch-up timings and sizes, per kind of scope and
       # protocol; why a reset was needed; and for a poke, how long its
       # oldest change took from the database to this client
-      def log_metrics(scope, message, cursor, poke, protocol, elapsed_ms)
+      def log_metrics(scope, message, oldest, poke, protocol, elapsed_ms)
         reset = message.fetch(:reset)
         # evilution:equivalent: length is size for an array
         objects = message.fetch(:objects).size
@@ -96,23 +129,26 @@ module Websocket
           line += " cause=#{message.fetch(:resetCause)}"
         end
         line += " objects=#{objects} deleted=#{deleted}"
-        # evilution:equivalent: poke is true or false, so & and && agree
-        lag = poke && !reset && convergence_lag_ms(scope, cursor, message.fetch(:to))
-        if lag
-          line += " lag_ms=#{lag}"
+        if oldest
+          line += " lag_ms=#{((Time.now - oldest) * 1000).round}"
         end
         APP_LOGGER.info { "#{line} ms=#{elapsed_ms}" }
       end
 
-      # A poke that sent something resumed a valid cursor, so both decode; the
-      # range is empty only if compaction removed its entries meanwhile
-      def convergence_lag_ms(scope, from, to)
-        after = Sync::Cursor.decode(from).seq
-        upto = Sync::Cursor.decode(to).seq
-        oldest = Sync::ChangeLog.entries(scope: scope, after: after, to: upto).min(:changed_at)
-        if oldest
-          ((Time.now - oldest) * 1000).round
+      # When the oldest change a poke sends was made; nil for a reset. A poke
+      # that sends something else resumed a valid cursor, so both decode; the
+      # range is empty only if compaction removed its entries meanwhile.
+      # Only for the log, so a failure must not keep the answer from being sent.
+      def oldest_change(scope, cursor, result)
+        message = result.value_or(nil)
+        if message && !message.fetch(:reset) && message.fetch(:to) != cursor
+          after = Sync::Cursor.decode(cursor).seq
+          upto = Sync::Cursor.decode(message.fetch(:to)).seq
+          Sync::ChangeLog.entries(scope: scope, after: after, to: upto).min(:changed_at)
         end
+      rescue Sequel::Error => e
+        APP_LOGGER.error { "[PullDelivery] Can't read the lag of #{scope}: #{e.class}: #{e.message}" }
+        nil
       end
 
       def trigger_of(poke)

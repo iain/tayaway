@@ -42,12 +42,12 @@ RSpec.describe Websocket::SyncPoker do
 
     it "still pulls for the other connections when one connection's pull raises" do
       allow(manager).to receive(:pullers_for).with("workspace:a").and_return(%w[c1 c2])
-      allow(Websocket::PullDelivery).to receive(:poke).with(manager, "c1", "workspace:a").and_raise("boom")
-      allow(Websocket::PullDelivery).to receive(:poke).with(manager, "c2", "workspace:a")
+      allow(Websocket::PullDelivery).to receive(:poke).with(manager, "c1", "workspace:a", anything).and_raise("boom")
+      allow(Websocket::PullDelivery).to receive(:poke).with(manager, "c2", "workspace:a", anything)
 
       described_class.deliver("workspace:a", manager)
 
-      expect(Websocket::PullDelivery).to have_received(:poke).with(manager, "c2", "workspace:a")
+      expect(Websocket::PullDelivery).to have_received(:poke).with(manager, "c2", "workspace:a", anything)
     end
   end
 

@@ -73,6 +73,28 @@ RSpec.describe "A WebSocket client that stops reading" do
     end
   end
 
+  it "doesn't keep the others from their changes, however many there are" do
+    scope = "workspace:#{SecureRandom.uuid}"
+    version = 0
+    allow(Sync::Pull).to receive(:call) do
+      version += 1
+      Success({ type: "sync", scope: scope, to: "v#{version}", reset: true, resetCause: "none", objects: [], deleted: [] })
+    end
+    in_reactor do |task|
+      stalled = Array.new(5) { connect_stalled(task).first }
+      id, healthy = connect
+      [*stalled, id].each { |connection_id| manager.follow(connection_id, scope) }
+
+      framer = Protocol::WebSocket::Framer.new(IO::Stream::Buffered.wrap(healthy))
+      # The second time, the first message to the stuck clients still waits
+      2.times do
+        task.async { Websocket::SyncPoker.deliver(scope, manager) }
+
+        expect(JSON.parse(framer.read_frame.unpack)).to include("type" => "sync", "scope" => scope)
+      end
+    end
+  end
+
   it "doesn't hold up pruning once it is stale" do
     stub_const("Websocket::CLOSE_TIMEOUT", 0.2)
     in_reactor do |task|
