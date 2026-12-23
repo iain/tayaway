@@ -48,15 +48,16 @@ local linters = new Mapping<String, Step> {
     check = "cd {{workspace}} && mise exec -- aube exec eslint {{workspace_files}}"
     fix = "cd {{workspace}} && mise exec -- aube exec eslint --fix {{workspace_files}}"
   }
-  // Prettier — frontend formatting. ESLint owns code correctness and (via
+  // Prettier — frontend and Markdown formatting (minus .prettierignore, which
+  // Prettier applies to the files it's given). ESLint owns code correctness and (via
   // eslint-config-prettier) defers all stylistic rules to Prettier, but nothing
   // actually ran Prettier before this step, so formatting went unenforced. Same
-  // file set as ESLint. `depends` serialises it after ESLint so the two never
+  // frontend files as ESLint. `depends` serialises it after ESLint so the two never
   // race on the same file (ESLint --fix first, then Prettier formats the result).
   // Run from the repo root: prettier + prettier.config.js live in the root
   // package, not frontend/, so `aube exec` resolves them there.
   ["prettier"] {
-    glob = List("frontend/src/**/*.ts", "frontend/src/**/*.vue", "frontend/src/**/*.js", "frontend/src/**/*.mts")
+    glob = List("frontend/src/**/*.ts", "frontend/src/**/*.vue", "frontend/src/**/*.js", "frontend/src/**/*.mts", "**/*.md")
     depends = List("eslint")
     check_first = true
     check = "mise exec -- aube exec -- prettier --check {{files}}"
