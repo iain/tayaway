@@ -14,7 +14,7 @@ module Sync
   #                                   # with protocol version 3
   #
   # A version reset is per client, not per scope (Sync::Pull): it stays due
-  # until the client pulls from the cursor its reset gave.
+  # for a day, for every tab whose cursor isn't from the reset.
   #
   # Run from the console; each returns the scopes it reset, except
   # protocol, which returns the clients.
@@ -40,7 +40,7 @@ module Sync
         due = clients.flat_map do |client_id, user_id|
           scopes_of(user_id).product([client_id])
         end
-        # A reset already served and not yet acknowledged is due again
+        # Clients that had an earlier reset are due again
         DB[:sync_client_resets].where(client_id: clients.keys).delete
         DB[:sync_client_resets].import(%i[scope client_id], due)
         poke(due.to_h.keys)
