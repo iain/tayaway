@@ -28,9 +28,18 @@ describe('handleUpdateRequired', () => {
     mockForceUpdateNow.mockReset()
     mockCheckForServiceWorkerUpdate.mockReset()
     mockDisconnect.mockReset()
+    vi.useFakeTimers()
+    vi.spyOn(window, 'addEventListener')
   })
 
+  // The flow never stops checking, so its listeners and timers would react
+  // in the next test too
   afterEach(() => {
+    for (const [type, listener] of vi.mocked(window.addEventListener).mock
+      .calls) {
+      window.removeEventListener(type, listener)
+    }
+    vi.useRealTimers()
     vi.restoreAllMocks()
   })
 
@@ -73,5 +82,23 @@ describe('handleUpdateRequired', () => {
     expect(mockDisconnect).toHaveBeenCalledOnce()
     expect(mockForceUpdateNow).toHaveBeenCalledOnce()
     expect(mockCheckForServiceWorkerUpdate).toHaveBeenCalledOnce()
+  })
+
+  it('checks again when the network returns', async () => {
+    const { handleUpdateRequired } = await importModule()
+    await handleUpdateRequired()
+
+    window.dispatchEvent(new Event('online'))
+
+    expect(mockCheckForServiceWorkerUpdate).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps checking, as a check or a download can fail while online', async () => {
+    const { handleUpdateRequired } = await importModule()
+    await handleUpdateRequired()
+
+    vi.advanceTimersByTime(90_000)
+
+    expect(mockCheckForServiceWorkerUpdate).toHaveBeenCalledTimes(4)
   })
 })
