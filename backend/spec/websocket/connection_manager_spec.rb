@@ -416,8 +416,8 @@ RSpec.describe Websocket::ConnectionManager do
       DB[:sessions].where(id: session[:id]).get(:last_active_at)
     end
 
-    def session_last_active(time, **attributes)
-      TestFactories.session(**attributes).tap { |session| DB[:sessions].where(id: session[:id]).update(last_active_at: time) }
+    def session_last_active(time)
+      TestFactories.session.tap { |session| DB[:sessions].where(id: session[:id]).update(last_active_at: time) }
     end
 
     # An open app that only listens sends no requests
@@ -458,6 +458,31 @@ RSpec.describe Websocket::ConnectionManager do
       manager.touch_sessions
 
       expect(last_active_at(session)).to be_within(1).of(recently)
+    end
+
+    # Waiting could deadlock with a delete of several sessions, such as
+    # logging out all other devices
+    it "skips a session that another transaction is changing", :committed do
+      changing = session_last_active(eight_days_ago)
+      other = session_last_active(eight_days_ago)
+      [changing, other].each { |session| connect(session) }
+      writers = SyncInterleaving.new(
+        change: lambda { |writer|
+          DB.transaction do
+            DB[:sessions].where(id: changing[:id]).update(city: "Utrecht")
+            writer.pause
+          end
+        },
+        touch: ->(_writer) { manager.touch_sessions }
+      )
+
+      writers.advance(:change)
+      writers.advance(:touch)
+
+      expect(last_active_at(other)).to be_within(5).of(Time.now)
+      expect(last_active_at(changing)).to be_within(1).of(eight_days_ago)
+    ensure
+      writers&.finish
     end
 
     it "doesn't ask the database when nobody is connected" do

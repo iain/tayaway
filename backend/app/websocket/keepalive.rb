@@ -4,8 +4,8 @@ require "async"
 
 module Websocket
   # Background fiber that, on a fixed interval, closes the WebSockets whose
-  # session has ended, counts the others' sessions as active, pings them and
-  # prunes any that have not responded within the idle timeout.
+  # session has ended, pings the others, prunes any that have not responded
+  # within the idle timeout and counts the sessions of the rest as active.
   #
   # Runs as an Async task on the worker's reactor — one keepalive fiber per
   # forked worker process — so the cooperative sleep yields cleanly to
@@ -26,8 +26,9 @@ module Websocket
       def tick(connections = ConnectionManager.instance)
         # First, because a ping can take until its deadline
         close_ended_sessions(connections)
-        touch_sessions(connections)
         ping(connections)
+        # Last, so devices that stopped responding are pruned and don't count
+        touch_sessions(connections)
       end
 
       # evilution:equivalent: visibility only

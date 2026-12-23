@@ -17,12 +17,19 @@ RSpec.describe Websocket::Keepalive do
     let(:manager) { instance_double(Websocket::ConnectionManager, close_ended_sessions: 0, touch_sessions: nil, ping_all: 0) }
 
     # Pings can take up to their 30-second deadline
-    it "closes the connections of ended sessions, then counts the others as active, before it pings" do
+    it "closes the connections of ended sessions before it pings" do
       described_class.tick(manager)
 
       expect(manager).to have_received(:close_ended_sessions).ordered
-      expect(manager).to have_received(:touch_sessions).ordered
       expect(manager).to have_received(:ping_all).ordered
+    end
+
+    # Pinging also prunes the connections that stopped responding
+    it "counts the sessions as active after it pruned, so a device that's gone isn't" do
+      described_class.tick(manager)
+
+      expect(manager).to have_received(:ping_all).ordered
+      expect(manager).to have_received(:touch_sessions).ordered
     end
 
     it "logs how many connections of ended sessions it closed" do
@@ -56,13 +63,12 @@ RSpec.describe Websocket::Keepalive do
       end
     end
 
-    it "still pings when the activity can't be stored" do
+    it "carries on when the activity can't be stored" do
       allow(manager).to receive(:touch_sessions).and_raise(Sequel::DatabaseError, "gone")
       allow(APP_LOGGER).to receive(:error)
 
       described_class.tick(manager)
 
-      expect(manager).to have_received(:ping_all)
       expect(APP_LOGGER).to have_received(:error) do |&block|
         expect(block.call).to eq("[Keepalive] Error storing activity: gone")
       end
