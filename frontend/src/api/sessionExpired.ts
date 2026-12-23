@@ -29,7 +29,10 @@ async function endSession(confirmed: boolean): Promise<boolean> {
   const { default: router } = await import('@/router')
   const { teardownSession } = await import('@/api/teardownSession')
   const ended = confirmed || (await authStore.sessionHasEnded())
-  if (ended && !signedInSince()) {
+  if (!authStore.isAuthenticated) {
+    // Signed out meanwhile, which cleans up after itself
+    return true
+  } else if (ended && !signedInSince()) {
     // Leaving for the login page can wait for the server, so nothing here
     // waits for that
     if (await authStore.finishLostSignOut()) {

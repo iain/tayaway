@@ -186,6 +186,16 @@ describe('handleSessionExpired', () => {
     expect(mockRouterPush).not.toHaveBeenCalled()
   })
 
+  it('leaves a sign-out made while it asked alone', async () => {
+    mockSessionHasEnded.mockImplementationOnce(async () => {
+      mockIsAuthenticated = false
+      return true
+    })
+    await callHandler()
+    expect(mockReset).not.toHaveBeenCalled()
+    expect(mockRouterPush).not.toHaveBeenCalled()
+  })
+
   it("doesn't ask the server again when that is where it was heard", async () => {
     const mod = await import('./sessionExpired')
     await mod.handleSessionExpired({ confirmed: true })

@@ -12,6 +12,7 @@ import { teardownSession, untilTornDown } from '@/api/teardownSession'
 import { leavePreviousAccount } from '@/api/accountSwitch'
 import { isNetworkError } from '@/api/networkError'
 import { poolPersistence } from '@/api/poolPersistence'
+import { reloadAt } from '@/api/autoUpdate'
 import { restartPage } from '@/api/restartPage'
 import {
   countSignIn,
@@ -60,6 +61,9 @@ const FIRST_RETRY_MS = 1_000
 const LONGEST_RETRY_MS = 30_000
 // A wedged IndexedDB must not keep the page from ever showing
 const LEAVE_ACCOUNT_LIMIT_MS = 5_000
+// Longer: cutting off a slow clean-up also loses its report of what it
+// discarded (SYNC-G-103)
+const SIGN_IN_CLEAR_LIMIT_MS = 15_000
 
 // Who the persisted client state (pool cache, cursors, command queue)
 // belongs to. Unlike AUTH_USER_KEY this has no TTL: IndexedDB survives the
@@ -451,7 +455,7 @@ export const useAuthStore = defineStore('auth', () => {
     fetchMe()
       .then(async (answer) => {
         await signingIn?.catch(() => {})
-        if (signedInSince()) {
+        if (signedInSince() || !user.value) {
           // The answer is about whoever was here before
         } else if (answer.kind === 'user') {
           await adopt(answer.user)
@@ -481,7 +485,9 @@ export const useAuthStore = defineStore('auth', () => {
     }
 
     const answer = await fetchMe()
-    if (signingIn) {
+    if (!user.value) {
+      return true
+    } else if (signingIn) {
       // Its cookie may be newer than the answer
       return sessionHasEnded()
     } else if (answer.kind === 'user') {
@@ -504,7 +510,7 @@ export const useAuthStore = defineStore('auth', () => {
     return Promise.race([
       Promise.all([leavingLastAccount, untilTornDown()]).then(() => true),
       new Promise<boolean>((resolve) =>
-        setTimeout(() => resolve(false), LEAVE_ACCOUNT_LIMIT_MS)
+        setTimeout(() => resolve(false), SIGN_IN_CLEAR_LIMIT_MS)
       ),
     ])
   }
@@ -527,8 +533,10 @@ export const useAuthStore = defineStore('auth', () => {
 
     if (!(await clearedInTime())) {
       // Going on would let it clear the new session's data later. The browser
-      // has that session already, so a fresh start signs in.
-      await restartPage()
+      // has that session already, so a fresh start signs in. Not where the
+      // page is: that can be a login link, which is used up.
+      poolPersistence.stopPersisting()
+      reloadAt('/')
       throw new Error("Couldn't clear the previous session in time")
     }
     const previousUserId = user.value?.id ?? storageOwner()

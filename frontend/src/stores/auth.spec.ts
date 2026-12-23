@@ -15,6 +15,9 @@ vi.mock('@/api/poolPersistence', () => ({
 const mockRestartPage = vi.hoisted(() => vi.fn())
 vi.mock('@/api/restartPage', () => ({ restartPage: mockRestartPage }))
 
+const mockReloadAt = vi.hoisted(() => vi.fn())
+vi.mock('@/api/autoUpdate', () => ({ reloadAt: mockReloadAt }))
+
 const queueMocks = vi.hoisted(() => ({
   clientId: vi.fn(async (): Promise<string | undefined> => undefined),
   initialize: vi.fn(),
@@ -1362,11 +1365,12 @@ describe('auth store – initialize() finding a sign-in made elsewhere', () => {
     expect(localStorage.getItem(LAST_USER_ID_KEY)).toBe('user-1')
   })
 
-  // The browser has the new session by then, so a fresh start signs in
-  it('starts again when that clean-up never ends', async () => {
+  // The browser has the new session by then, so a fresh start signs in. Not
+  // at the login link, which is used up.
+  it('starts again at home when that clean-up never ends', async () => {
     vi.useFakeTimers()
     vi.spyOn(console, 'error').mockImplementation(() => {})
-    mockRestartPage.mockClear()
+    mockReloadAt.mockClear()
     localStorage.setItem(LAST_USER_ID_KEY, 'user-1')
     queueMocks.storedCount.mockReturnValueOnce(new Promise(() => {}))
     meAnswers(me('user-2'))
@@ -1379,10 +1383,12 @@ describe('auth store – initialize() finding a sign-in made elsewhere', () => {
     const signingIn = expect(store.verifyToken('tok')).rejects.toThrow(
       'in time'
     )
-    await vi.advanceTimersByTimeAsync(5_000)
+    await vi.advanceTimersByTimeAsync(14_000)
+    expect(mockReloadAt).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1_000)
     await signingIn
 
-    expect(mockRestartPage).toHaveBeenCalledOnce()
+    expect(mockReloadAt).toHaveBeenCalledExactlyOnceWith('/')
     expect(store.user).toBeNull()
   })
 

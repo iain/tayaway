@@ -85,6 +85,10 @@ function stubServer() {
     refuseHeld: (path: string) =>
       waiting.get(path)!(answer(401, { error: 'Unauthorized' })),
     // For when a later request to the same path is held too
+    answerOfHeld: (path: string, body: unknown) => {
+      const respond = waiting.get(path)!
+      return () => respond(answer(200, body))
+    },
     refusalOfHeld: (path: string) => {
       const respond = waiting.get(path)!
       return () => respond(answer(401, { error: 'Unauthorized' }))
@@ -362,6 +366,31 @@ describe('a refusal that arrives after signing in again', () => {
     expect(mocks.teardownSession).not.toHaveBeenCalled()
     expect(mocks.routerPush).not.toHaveBeenCalled()
   })
+
+  // Showing a user without starting the rest would leave the app unconnected
+  it.each([
+    ['at startup', () => useAuthStore().initialize()],
+    ['after a refusal', () => handleSessionExpired()],
+  ])(
+    '[SYNC-G-115] shows nobody when the check %s ends after a failed sign-in',
+    async (when, check) => {
+      if (when === 'at startup') setActivePinia(createPinia())
+      server.holdNext('/auth/me')
+      void check()
+      await settle()
+      const answerCheck = server.answerOfHeld('/auth/me', ME)
+      server.startSession('user-2')
+      mocks.teardownSession.mockRejectedValueOnce(new Error('No storage'))
+      await expect(useAuthStore().authenticateWithPasskey()).rejects.toThrow(
+        'No storage'
+      )
+
+      answerCheck()
+      await settle()
+
+      expect(useAuthStore().user).toBeNull()
+    }
+  )
 
   // What the server says when a session is ended from another device
   it('[SYNC-G-115] ignores the end of a session that was replaced since', async () => {
