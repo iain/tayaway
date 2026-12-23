@@ -228,6 +228,24 @@ export async function setNotBefore(
   await tx.done
 }
 
+function newClient(): ClientMeta {
+  return { key: 'client', clientId: crypto.randomUUID(), lastMutationId: 0 }
+}
+
+// The client ID the tabs of this browser share, made when there is none. In
+// one transaction, so tabs that start together get the same one.
+export async function ensureClientId(): Promise<string> {
+  const db = await getDb()
+  const tx = db.transaction('meta', 'readwrite')
+  let meta = (await tx.store.get('client')) as ClientMeta | undefined
+  if (!meta) {
+    meta = newClient()
+    // Together, or a failed put would leave tx.done's failure unhandled
+    await Promise.all([tx.store.put(meta), tx.done])
+  }
+  return meta.clientId
+}
+
 // Gives a command its mutation numbers if it has none yet, in one
 // transaction with the counter, and returns them. Called right before a
 // command is first sent, so numbers follow send order: a command held back
@@ -242,12 +260,9 @@ export async function assignMutationId(
     await tx.done
     return { clientId: command.clientId, mutationId: command.mutationId }
   }
-  const meta: ClientMeta = ((await tx.objectStore('meta').get('client')) as
-    ClientMeta | undefined) ?? {
-    key: 'client',
-    clientId: crypto.randomUUID(),
-    lastMutationId: 0,
-  }
+  const meta =
+    ((await tx.objectStore('meta').get('client')) as ClientMeta | undefined) ??
+    newClient()
   meta.lastMutationId += 1
   await tx.objectStore('meta').put(meta)
   if (command) {
@@ -261,7 +276,7 @@ export async function assignMutationId(
   return { clientId: meta.clientId, mutationId: meta.lastMutationId }
 }
 
-// The client ID, if this queue has numbered a command yet
+// The client ID, if this queue has one yet
 export async function currentClientId(): Promise<string | undefined> {
   const db = await getDb()
   return ((await db.get('meta', 'client')) as ClientMeta | undefined)?.clientId

@@ -40,6 +40,7 @@ vi.mock('@/api/commandDb', () => {
     getCommand: vi.fn(async () => undefined),
     setNotBefore: vi.fn(async () => {}),
     currentClientId: vi.fn(async () => undefined),
+    ensureClientId: vi.fn(async () => 'client-1'),
     addRejection: vi.fn(async () => {}),
     removeRejection: vi.fn(async () => {}),
     getRejections: vi.fn(async () => []),
@@ -144,6 +145,7 @@ import {
   setNotBefore,
   assignMutationId,
   currentClientId,
+  ensureClientId,
   addRejection,
   removeRejection,
   getRejections,
@@ -3341,7 +3343,7 @@ describe('commandQueue store — client identity', () => {
   })
 
   it('names its client to the sync connection on start', async () => {
-    vi.mocked(currentClientId).mockResolvedValueOnce('client-7')
+    vi.mocked(ensureClientId).mockResolvedValueOnce('client-7')
 
     await useCommandQueueStore().initialize()
 
@@ -3377,10 +3379,50 @@ describe('commandQueue store — client identity', () => {
     expect(rawApi.post).not.toHaveBeenCalled()
   })
 
-  it('names no client before it has one', async () => {
+  it('[SYNC-G-106] makes no client when the session has ended meanwhile', async () => {
+    vi.mocked(getRejections).mockImplementationOnce(async () => {
+      countSessionEnd()
+      return []
+    })
+
     await useCommandQueueStore().initialize()
 
-    expect(websocketMocks.setClientId).not.toHaveBeenCalled()
+    expect(ensureClientId).not.toHaveBeenCalled()
+  })
+
+  // Reading them first would miss a change made while the client is stored
+  it('reads the queued changes after it has its client', async () => {
+    vi.mocked(ensureClientId).mockImplementationOnce(async () => {
+      expect(getPendingCommands).not.toHaveBeenCalled()
+      return 'client-7'
+    })
+
+    await useCommandQueueStore().initialize()
+
+    expect(getPendingCommands).toHaveBeenCalled()
+    expect(websocketMocks.setClientId).toHaveBeenCalledWith('client-7')
+  })
+
+  describe('when a client cannot be stored', () => {
+    beforeEach(() => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      vi.mocked(ensureClientId).mockRejectedValueOnce(new Error('disk full'))
+    })
+
+    it('starts without one', async () => {
+      await useCommandQueueStore().initialize()
+
+      expect(getPendingCommands).toHaveBeenCalled()
+      expect(websocketMocks.setClientId).not.toHaveBeenCalled()
+    })
+
+    it('names the one it already has', async () => {
+      vi.mocked(currentClientId).mockResolvedValueOnce('client-7')
+
+      await useCommandQueueStore().initialize()
+
+      expect(websocketMocks.setClientId).toHaveBeenCalledWith('client-7')
+    })
   })
 })
 

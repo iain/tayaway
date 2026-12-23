@@ -560,12 +560,17 @@ export const useAuthStore = defineStore('auth', () => {
     // the restart after a user-switch teardown.
     poolPersistence.startPersisting()
 
-    const ws = useWebSocketStore()
-    void ws.connect()
-
     // Reads the queue back from IndexedDB: an expired session keeps it for
-    // this user's next sign-in, possibly across a reload.
-    await useCommandQueueStore().initialize()
+    // this user's next sign-in, possibly across a reload. Before connecting,
+    // so that the first pull carries its client ID.
+    const sessionChangedSince = watchForSessionChange()
+    try {
+      await useCommandQueueStore().initialize()
+    } finally {
+      if (!sessionChangedSince()) {
+        void useWebSocketStore().connect()
+      }
+    }
 
     return verifiedUser
   }
