@@ -9,6 +9,8 @@ import { checkForServiceWorkerUpdate } from '@/api/swUpdate'
  */
 export const updateRequired = ref(false)
 
+const RETRY_INTERVAL_MS = 30_000
+
 let handling = false
 
 export async function handleUpdateRequired(): Promise<void> {
@@ -31,4 +33,9 @@ export async function handleUpdateRequired(): Promise<void> {
   // moment. registerSW.ts reloads on controllerchange (10s backstop).
   forceUpdateNow()
   void checkForServiceWorkerUpdate()
+
+  // The check or the download can fail, and the app is covered until one
+  // succeeds. Never stopped: the update reloads the page.
+  window.addEventListener('online', () => void checkForServiceWorkerUpdate())
+  setInterval(() => void checkForServiceWorkerUpdate(), RETRY_INTERVAL_MS)
 }

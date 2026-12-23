@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { checkForUpdate } from './swUpdate'
+import { checkForUpdate, onUpdateDownloaded } from './swUpdate'
 
 function withServiceWorker(getRegistration: () => Promise<unknown>): void {
   Object.defineProperty(navigator, 'serviceWorker', {
@@ -100,5 +100,56 @@ describe('checkForUpdate', () => {
 
     delete (navigator as { serviceWorker?: unknown }).serviceWorker
     expect(await checkForUpdate()).toBe('unsupported')
+  })
+})
+
+describe('onUpdateDownloaded', () => {
+  function registered(active: object | null) {
+    const registration = new EventTarget() as EventTarget & {
+      active: object | null
+      installing: object | null
+    }
+    registration.active = active
+    registration.installing = null
+    return {
+      registration: registration as unknown as ServiceWorkerRegistration,
+      find(worker: object) {
+        registration.installing = worker
+        registration.dispatchEvent(new Event('updatefound'))
+      },
+    }
+  }
+
+  it('tells about a download that succeeds after others failed', async () => {
+    const { registration, find } = registered({})
+    const downloaded = vi.fn()
+    onUpdateDownloaded(registration, downloaded)
+
+    for (let failure = 0; failure < 2; failure++) {
+      const failing = installingWorker()
+      find(failing.worker)
+      failing.finish('redundant')
+    }
+    await Promise.resolve()
+    expect(downloaded).not.toHaveBeenCalled()
+
+    const succeeding = installingWorker()
+    find(succeeding.worker)
+    succeeding.finish('installed')
+
+    await vi.waitFor(() => expect(downloaded).toHaveBeenCalledOnce())
+  })
+
+  it("doesn't count the app's first install as an update", async () => {
+    const { registration, find } = registered(null)
+    const downloaded = vi.fn()
+    onUpdateDownloaded(registration, downloaded)
+
+    const { worker, finish } = installingWorker()
+    find(worker)
+    finish('installed')
+    await new Promise((resolve) => setTimeout(resolve))
+
+    expect(downloaded).not.toHaveBeenCalled()
   })
 })

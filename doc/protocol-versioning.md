@@ -39,7 +39,8 @@ comparison note in `protocolVersion.ts`).
   reconnect loop against the gate), and the pending service worker update is
   force-applied immediately instead of waiting for a quiet moment
   (`forceUpdateNow` in `api/autoUpdate.ts`). The reload lands on the new
-  version.
+  version. Until then it checks for the update again every 30 seconds and
+  when the network returns, since a check or download can fail.
 - The offline command queue treats a 426 like a pause, not a failure:
   nothing is rolled back or dropped; rows replay after the reload. Each row
   is stamped with the `protocolVersion` that wrote it, so a future build can
