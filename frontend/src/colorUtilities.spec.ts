@@ -5,7 +5,7 @@ import { expect, it } from 'vitest'
 
 const SRC = import.meta.dirname
 const COLOR_UTILITY =
-  /(?<![\w-])(?:bg|text|border|outline|ring|divide|fill|stroke|accent|placeholder|decoration|shadow)-[a-z][a-z0-9-]*(?![\w-])/g
+  /(?<![\w-])(?:bg|text|border|outline|ring|ring-offset|inset-ring|divide|fill|stroke|accent|caret|placeholder|decoration|shadow)-[a-z][a-z0-9-]*(?![\w-])/g
 
 // SVG attributes, a CSS property and words in comments
 const NOT_UTILITIES = new Set([
@@ -42,14 +42,17 @@ it('uses only utilities that Tailwind generates something for', async () => {
     }
   )
   let css = build([])
+  const known = new Set(NOT_UTILITIES)
 
   const unknown: string[] = []
   for (const file of sourceFiles()) {
     const used = readFileSync(join(SRC, file), 'utf8').match(COLOR_UTILITY)
     for (const utility of new Set(used)) {
+      // `build` returns everything so far, so only a new one changes it
       const withUtility = build([utility])
-      const generated = withUtility !== css || css.includes(`.${utility}`)
-      if (!generated && !NOT_UTILITIES.has(utility)) {
+      if (withUtility !== css) {
+        known.add(utility)
+      } else if (!known.has(utility)) {
         unknown.push(`${file}: ${utility}`)
       }
       css = withUtility

@@ -39,7 +39,7 @@ function reloadNow(): void {
     </p>
     <button
       type="button"
-      class="text-ink-muted mt-4 text-sm underline underline-offset-2 hover:text-amber-600"
+      class="text-ink-muted hover:text-ink mt-4 text-sm underline underline-offset-2"
       @click="reloadNow"
     >
       Taking too long? Reload now

@@ -477,7 +477,7 @@ const { signOut: handleSignOut } = useSignOut()
               <TimeAnchor
                 v-if="showLastSynced && lastSyncedAt"
                 :at="lastSyncedAt"
-                class="text-ink-muted mr-3 text-xs"
+                class="text-nav-text-muted mr-3 text-xs"
                 >Last synced</TimeAnchor
               >
 
@@ -694,7 +694,7 @@ const { signOut: handleSignOut } = useSignOut()
               <TimeAnchor
                 v-if="showLastSynced && lastSyncedAt"
                 :at="lastSyncedAt"
-                class="text-ink-muted block text-xs"
+                class="text-nav-text-muted block text-xs"
                 >Last synced</TimeAnchor
               >
             </div>

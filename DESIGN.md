@@ -385,7 +385,7 @@ Edges are 1px rings or outlines in translucent black or white, so they work on a
 - **Shape:** Inline, no padding, `text-sm`, underlined by default for the primary variant.
 - **Primary** (Navigator Cyan): The HTML-link energy, underlined.
 - **Secondary** (`ink-muted`): Quiet inline action. No underline.
-- **Danger** (`red-600` light / `red-400` dark): Inline destructive. Pairs with confirmation.
+- **Danger** (`red-700` light / `red-400` dark): Inline destructive. Pairs with confirmation.
 - **`inline`:** Set it when the button sits inside a sentence, so its hit area doesn't cover the lines around it.
 
 ### Icon buttons (`IconButton`)
