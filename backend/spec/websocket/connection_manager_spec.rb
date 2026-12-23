@@ -405,6 +405,70 @@ RSpec.describe Websocket::ConnectionManager do
     end
   end
 
+  describe "#touch_sessions" do
+    let(:eight_days_ago) { Time.now - (8 * 86_400) }
+
+    def connect(session)
+      manager.register(FakeWebsocket.new, session[:user_id], session[:id], protocol_version: 3)
+    end
+
+    def last_active_at(session)
+      DB[:sessions].where(id: session[:id]).get(:last_active_at)
+    end
+
+    def session_last_active(time, **attributes)
+      TestFactories.session(**attributes).tap { |session| DB[:sessions].where(id: session[:id]).update(last_active_at: time) }
+    end
+
+    # An open app that only listens sends no requests
+    it "keeps a connected device listed, so that it can be ended" do
+      session = session_last_active(eight_days_ago)
+      connect(session)
+
+      manager.touch_sessions
+
+      expect(Session.for_user(session[:user_id]).map { |listed| listed.id.to_s }).to eq([session[:id]])
+      result = Auth::DeleteSession.call(session_id: session[:id], user_id: UUID.new(session[:user_id]))
+      expect(result).to be_success
+    end
+
+    it "counts a session that was never active" do
+      session = session_last_active(nil)
+      connect(session)
+
+      manager.touch_sessions
+
+      expect(last_active_at(session)).to be_within(5).of(Time.now)
+    end
+
+    it "leaves a device that isn't connected alone" do
+      session = session_last_active(eight_days_ago)
+      connect(TestFactories.session)
+
+      manager.touch_sessions
+
+      expect(last_active_at(session)).to be_within(1).of(eight_days_ago)
+    end
+
+    it "doesn't write again within the activity throttle" do
+      recently = Time.now - Session::ACTIVITY_THROTTLE_SECONDS + 10
+      session = session_last_active(recently)
+      connect(session)
+
+      manager.touch_sessions
+
+      expect(last_active_at(session)).to be_within(1).of(recently)
+    end
+
+    it "doesn't ask the database when nobody is connected" do
+      allow(Session).to receive(:touch_connected)
+
+      manager.touch_sessions
+
+      expect(Session).not_to have_received(:touch_connected)
+    end
+  end
+
   describe "#close_all" do
     it "closes every websocket, empties the registry, and returns the count" do
       ws1 = FakeWebsocket.new

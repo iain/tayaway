@@ -209,6 +209,12 @@ module Websocket
       end
     end
 
+    # Counts the sessions of the open connections as active
+    def touch_sessions
+      session_ids = @mutex.synchronize { @connections.values }.map(&:session_id)
+      Session.touch_connected(session_ids) if session_ids.any?
+    end
+
     # Close every connection with a GOING_AWAY frame and empty the registry.
     # Called when the worker begins shutting down (see config.ru): an open
     # websocket parks its request fiber in `connection.read` forever, which

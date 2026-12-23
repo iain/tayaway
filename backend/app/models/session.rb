@@ -109,6 +109,15 @@ class Session < Data.define(:id, :user_id, :token, :expires_at, :last_active_at,
       nil
     end
 
+    # An open app that only listens sends no requests, so its connection
+    # counts as activity. Without it, a device that still gets live data
+    # would drop out of the session list and couldn't be ended.
+    def touch_connected(ids)
+      throttle = Time.now - ACTIVITY_THROTTLE_SECONDS
+      due = Sequel.expr(last_active_at: nil) | (Sequel[:last_active_at] < throttle)
+      DB[:sessions].where(id: ids).where(due).update(last_active_at: Time.now)
+    end
+
     private
 
     def dataset
