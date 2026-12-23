@@ -493,15 +493,14 @@ onUnmounted(() => window.removeEventListener('keydown', handleKeydown))
                         <li
                           :class="[
                             'flex cursor-default items-center rounded-md px-3 py-2 select-none',
-                            active &&
-                              'bg-amber-500 text-white dark:bg-amber-600',
+                            active && 'bg-amber-500 text-black',
                           ]"
                         >
                           <component
                             :is="action.icon"
                             :class="[
                               'size-5 flex-none',
-                              active ? 'text-white' : 'text-ink-muted',
+                              active ? 'text-black' : 'text-ink-muted',
                             ]"
                             aria-hidden="true"
                           />
@@ -530,14 +529,14 @@ onUnmounted(() => window.removeEventListener('keydown', handleKeydown))
                       <li
                         :class="[
                           'flex cursor-default items-center rounded-md px-3 py-2 select-none',
-                          active && 'bg-amber-500 text-white dark:bg-amber-600',
+                          active && 'bg-amber-500 text-black',
                         ]"
                       >
                         <component
                           :is="action.icon"
                           :class="[
                             'size-5 flex-none',
-                            active ? 'text-white' : 'text-ink-muted',
+                            active ? 'text-black' : 'text-ink-muted',
                           ]"
                           aria-hidden="true"
                         />
@@ -570,15 +569,14 @@ onUnmounted(() => window.removeEventListener('keydown', handleKeydown))
                         <li
                           :class="[
                             'flex cursor-default items-center rounded-md px-3 py-2 select-none',
-                            active &&
-                              'bg-amber-500 text-white dark:bg-amber-600',
+                            active && 'bg-amber-500 text-black',
                           ]"
                         >
                           <component
                             :is="action.icon"
                             :class="[
                               'size-5 flex-none',
-                              active ? 'text-white' : 'text-ink-muted',
+                              active ? 'text-black' : 'text-ink-muted',
                             ]"
                             aria-hidden="true"
                           />
@@ -605,14 +603,13 @@ onUnmounted(() => window.removeEventListener('keydown', handleKeydown))
                         <li
                           :class="[
                             'flex cursor-default items-center rounded-md px-3 py-2 select-none',
-                            active &&
-                              'bg-amber-500 text-white dark:bg-amber-600',
+                            active && 'bg-amber-500 text-black',
                           ]"
                         >
                           <CalendarDaysIcon
                             :class="[
                               'size-5 flex-none',
-                              active ? 'text-white' : 'text-ink-muted',
+                              active ? 'text-black' : 'text-ink-muted',
                             ]"
                             aria-hidden="true"
                           />
@@ -623,7 +620,7 @@ onUnmounted(() => window.removeEventListener('keydown', handleKeydown))
                             v-if="active"
                             :class="[
                               'ml-3 flex-none text-xs',
-                              active ? 'text-amber-100' : 'text-ink-muted',
+                              active ? 'text-amber-950' : 'text-ink-muted',
                             ]"
                           >
                             Jump to...
@@ -648,14 +645,13 @@ onUnmounted(() => window.removeEventListener('keydown', handleKeydown))
                         <li
                           :class="[
                             'flex cursor-default items-center rounded-md px-3 py-2 select-none',
-                            active &&
-                              'bg-amber-500 text-white dark:bg-amber-600',
+                            active && 'bg-amber-500 text-black',
                           ]"
                         >
                           <ClipboardDocumentListIcon
                             :class="[
                               'size-5 flex-none',
-                              active ? 'text-white' : 'text-ink-muted',
+                              active ? 'text-black' : 'text-ink-muted',
                             ]"
                             aria-hidden="true"
                           />
@@ -664,7 +660,7 @@ onUnmounted(() => window.removeEventListener('keydown', handleKeydown))
                           }}</span>
                           <span
                             v-if="active"
-                            class="ml-3 flex-none text-xs text-amber-100"
+                            class="ml-3 flex-none text-xs text-amber-950"
                           >
                             Jump to...
                           </span>
@@ -688,14 +684,13 @@ onUnmounted(() => window.removeEventListener('keydown', handleKeydown))
                         <li
                           :class="[
                             'flex cursor-default items-center rounded-md px-3 py-2 select-none',
-                            active &&
-                              'bg-amber-500 text-white dark:bg-amber-600',
+                            active && 'bg-amber-500 text-black',
                           ]"
                         >
                           <CheckCircleIcon
                             :class="[
                               'size-5 flex-none',
-                              active ? 'text-white' : 'text-ink-muted',
+                              active ? 'text-black' : 'text-ink-muted',
                             ]"
                             aria-hidden="true"
                           />
@@ -705,7 +700,7 @@ onUnmounted(() => window.removeEventListener('keydown', handleKeydown))
                           <span
                             :class="[
                               'ml-3 flex-none truncate text-xs',
-                              active ? 'text-amber-100' : 'text-ink-muted',
+                              active ? 'text-amber-950' : 'text-ink-muted',
                             ]"
                           >
                             {{ item.listName }}
@@ -730,15 +725,14 @@ onUnmounted(() => window.removeEventListener('keydown', handleKeydown))
                         <li
                           :class="[
                             'flex cursor-default items-center rounded-md px-3 py-2 select-none',
-                            active &&
-                              'bg-amber-500 text-white dark:bg-amber-600',
+                            active && 'bg-amber-500 text-black',
                           ]"
                         >
                           <component
                             :is="action.icon"
                             :class="[
                               'size-5 flex-none',
-                              active ? 'text-white' : 'text-ink-muted',
+                              active ? 'text-black' : 'text-ink-muted',
                             ]"
                             aria-hidden="true"
                           />

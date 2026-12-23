@@ -90,13 +90,13 @@ function silence(notification: InboxNotification): void {
 <template>
   <Popover as="div" class="relative">
     <PopoverButton
-      class="bg-nav text-nav-text-muted hover:text-nav-text relative rounded-full p-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+      class="bg-nav text-nav-text-muted hover:text-nav-text focus-visible:outline-nav-text relative rounded-full p-1 focus-visible:outline-2 focus-visible:outline-offset-2"
       aria-label="Notifications"
     >
       <BellIcon class="size-6" aria-hidden="true" />
       <span
         v-if="unreadCount > 0"
-        class="absolute -top-0.5 -right-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-semibold text-white"
+        class="absolute -top-0.5 -right-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-semibold text-white"
         :aria-label="`${unreadCount} unread`"
       >
         {{ unreadCount > 99 ? '99+' : unreadCount }}

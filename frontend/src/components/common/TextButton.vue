@@ -26,8 +26,9 @@ const variantClasses: Record<string, string> = {
   // secondary lifted to ink-muted so it clears WCAG AA 4.5:1 on both surface
   // and surface-page — text-gray-500 fell short on the page surface.
   secondary: 'text-ink-muted hover:text-ink',
+  // red-600 fell to 4.4:1 on the page surface
   danger:
-    'text-red-600 hover:text-red-500 dark:text-red-400 dark:hover:text-red-300',
+    'text-red-700 hover:text-red-800 dark:text-red-400 dark:hover:text-red-300',
 }
 
 // A text button paints at ~20px tall, under the 24px WCAG 2.5.8 floor and well

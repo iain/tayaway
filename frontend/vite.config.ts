@@ -49,7 +49,7 @@ export default defineConfig({
         description: 'Collaborative event planning',
         start_url: '/',
         scope: '/',
-        theme_color: '#d97706',
+        theme_color: '#f9ad26',
         background_color: '#ffffff',
         display: 'standalone',
         icons: [

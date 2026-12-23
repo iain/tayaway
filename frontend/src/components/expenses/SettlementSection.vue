@@ -395,7 +395,7 @@ async function handlePaidClick(
             has added their IBAN in
             <router-link
               to="/settings/payment"
-              class="font-medium text-rose-600 hover:text-rose-500 dark:text-rose-400 dark:hover:text-rose-300"
+              class="font-medium text-rose-600 hover:text-rose-700 dark:text-rose-400 dark:hover:text-rose-300"
               >their settings</router-link
             >, a QR code appears that pre-fills the amount, recipient, and
             reference &mdash; no copy-pasting account numbers.

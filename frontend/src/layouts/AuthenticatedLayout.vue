@@ -388,7 +388,7 @@ const { signOut: handleSignOut } = useSignOut()
                 v-if="otherWorkspaces.length === 0"
                 to="/"
                 data-testid="current-workspace-name"
-                class="text-nav-text block truncate rounded text-xl font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                class="text-nav-text focus-visible:outline-nav-text block truncate rounded text-xl font-bold focus-visible:outline-2 focus-visible:outline-offset-2"
               >
                 {{ currentWorkspace?.name ?? 'Tayaway' }}
               </router-link>
@@ -397,7 +397,7 @@ const { signOut: handleSignOut } = useSignOut()
                 <router-link
                   to="/"
                   data-testid="current-workspace-name"
-                  class="text-nav-text block truncate rounded text-xl font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                  class="text-nav-text focus-visible:outline-nav-text block truncate rounded text-xl font-bold focus-visible:outline-2 focus-visible:outline-offset-2"
                 >
                   {{ currentWorkspace?.name ?? 'Tayaway' }}
                 </router-link>
@@ -408,7 +408,7 @@ const { signOut: handleSignOut } = useSignOut()
                   <MenuButton
                     data-testid="workspace-switcher-trigger"
                     aria-label="Switch workspace"
-                    class="text-nav-text hover:bg-nav-hover relative flex size-7 shrink-0 items-center justify-center rounded-md transition-colors after:absolute after:-inset-2 after:content-[''] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                    class="text-nav-text hover:bg-nav-hover focus-visible:outline-nav-text relative flex size-7 shrink-0 items-center justify-center rounded-md transition-colors after:absolute after:-inset-2 after:content-[''] focus-visible:outline-2 focus-visible:outline-offset-2"
                   >
                     <ChevronDownIcon class="size-5" aria-hidden="true" />
                   </MenuButton>
@@ -462,7 +462,7 @@ const { signOut: handleSignOut } = useSignOut()
                     isActive(item.routeName)
                       ? 'bg-nav-active text-nav-text shadow-[inset_0_1px_2px_rgba(0,0,0,0.15)] dark:shadow-[inset_0_1px_2px_rgba(0,0,0,0.35)]'
                       : 'text-nav-text hover:bg-nav-hover',
-                    'rounded-md px-3 py-2 text-sm font-medium whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white',
+                    'focus-visible:outline-nav-text rounded-md px-3 py-2 text-sm font-medium whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2',
                   ]"
                   :aria-current="isActive(item.routeName) ? 'page' : undefined"
                 >
@@ -477,7 +477,7 @@ const { signOut: handleSignOut } = useSignOut()
               <TimeAnchor
                 v-if="showLastSynced && lastSyncedAt"
                 :at="lastSyncedAt"
-                class="text-ink-muted mr-3 text-xs"
+                class="text-nav-text-muted mr-3 text-xs"
                 >Last synced</TimeAnchor
               >
 
@@ -498,7 +498,7 @@ const { signOut: handleSignOut } = useSignOut()
                 type="button"
                 data-testid="navbar-search"
                 aria-keyshortcuts="Meta+K Control+K"
-                class="bg-nav text-nav-text-muted hover:bg-nav-hover hover:text-nav-text relative flex items-center gap-1.5 rounded-md px-2 py-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                class="bg-nav text-nav-text-muted hover:bg-nav-hover hover:text-nav-text focus-visible:outline-nav-text relative flex items-center gap-1.5 rounded-md px-2 py-1 focus-visible:outline-2 focus-visible:outline-offset-2"
                 @click="openCommandPalette"
               >
                 <span class="sr-only">Search</span>
@@ -521,7 +521,7 @@ const { signOut: handleSignOut } = useSignOut()
                 <div>
                   <MenuButton
                     data-testid="user-menu-button"
-                    class="bg-nav relative flex max-w-xs items-center rounded-full text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                    class="bg-nav focus-visible:outline-nav-text relative flex max-w-xs items-center rounded-full text-sm focus-visible:outline-2 focus-visible:outline-offset-2"
                   >
                     <span class="sr-only">Open user menu</span>
                     <AppAvatar
@@ -606,7 +606,7 @@ const { signOut: handleSignOut } = useSignOut()
               type="button"
               data-testid="navbar-search-mobile"
               aria-keyshortcuts="Meta+K Control+K"
-              class="bg-nav text-nav-text-muted hover:bg-nav-hover hover:text-nav-text relative inline-flex items-center justify-center rounded-md p-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+              class="bg-nav text-nav-text-muted hover:bg-nav-hover hover:text-nav-text focus-visible:outline-nav-text relative inline-flex items-center justify-center rounded-md p-2 focus-visible:outline-2 focus-visible:outline-offset-2"
               @click="openCommandPalette"
             >
               <span class="sr-only">Search</span>
@@ -615,7 +615,7 @@ const { signOut: handleSignOut } = useSignOut()
 
             <!-- Mobile menu button -->
             <DisclosureButton
-              class="group bg-nav text-nav-text-muted hover:bg-nav-hover hover:text-nav-text relative inline-flex items-center justify-center rounded-md p-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+              class="group bg-nav text-nav-text-muted hover:bg-nav-hover hover:text-nav-text focus-visible:outline-nav-text relative inline-flex items-center justify-center rounded-md p-2 focus-visible:outline-2 focus-visible:outline-offset-2"
             >
               <span class="sr-only">Open main menu</span>
               <Bars3Icon
@@ -655,7 +655,10 @@ const { signOut: handleSignOut } = useSignOut()
             "
           >
             <span>{{ ws.name }}</span>
-            <UnreadDot :count="unreadCountByOtherWorkspace.get(ws.id) ?? 0" />
+            <UnreadDot
+              :count="unreadCountByOtherWorkspace.get(ws.id) ?? 0"
+              on-nav
+            />
           </button>
         </div>
         <div class="space-y-1 px-2 pt-2 pb-3 sm:px-3">
@@ -691,7 +694,7 @@ const { signOut: handleSignOut } = useSignOut()
               <TimeAnchor
                 v-if="showLastSynced && lastSyncedAt"
                 :at="lastSyncedAt"
-                class="text-ink-muted block text-xs"
+                class="text-nav-text-muted block text-xs"
                 >Last synced</TimeAnchor
               >
             </div>

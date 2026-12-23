@@ -207,20 +207,20 @@ defineExpose({ focus })
           <li
             :class="[
               'flex cursor-default items-center gap-2 px-3 py-2 select-none',
-              active ? 'bg-amber-500 text-white dark:bg-amber-600' : 'text-ink',
+              active ? 'bg-amber-500 text-black' : 'text-ink',
             ]"
           >
             <span class="min-w-0 flex-1 truncate">
               {{ option.city }}
               <span
                 v-if="option.region"
-                :class="active ? 'text-white/70' : 'text-ink-muted'"
+                :class="active ? 'text-amber-950' : 'text-ink-muted'"
               >
                 · {{ option.region }}
               </span>
               <span
                 v-if="option.hint"
-                :class="active ? 'text-white/70' : 'text-ink-muted'"
+                :class="active ? 'text-amber-950' : 'text-ink-muted'"
               >
                 ({{ option.hint }})
               </span>
@@ -229,7 +229,7 @@ defineExpose({ focus })
               v-if="option.offset"
               :class="[
                 'shrink-0 text-xs tabular-nums',
-                active ? 'text-white/70' : 'text-ink-muted',
+                active ? 'text-amber-950' : 'text-ink-muted',
               ]"
             >
               {{ option.offset }}

@@ -141,10 +141,10 @@
      and the offline pending-changes pill. Mode-independent: the same fill reads
      on warm paper and dark surfaces alike. */
   --color-primary: var(--color-rose-600);
-  --color-primary-hover: var(--color-rose-500);
+  --color-primary-hover: var(--color-rose-700);
   --color-primary-ink: var(--color-white);
   --color-danger: var(--color-red-700);
-  --color-danger-hover: var(--color-red-600);
+  --color-danger-hover: var(--color-red-800);
   --color-danger-ink: var(--color-white);
 
   /* State tints — fill / ink / outline triples used by AppBadge, FormInput
@@ -153,13 +153,13 @@
      deeper than the ink so it carries on its own without a fill behind it. */
   /* green-100 collapsed to near-white in the spectral ramp (see
      spectral-ramps.css); green-200 is regraded there to a pale mint that reads
-     as a fill without crowding the green-700 success ink on top of it. */
+     as a fill without crowding the green-800 success ink on top of it. */
   --color-state-success-fill: light-dark(
     var(--color-green-200),
     var(--color-green-900)
   );
   --color-state-success-ink: light-dark(
-    var(--color-green-700),
+    var(--color-green-800),
     var(--color-green-300)
   );
   --color-state-danger-fill: light-dark(
@@ -353,7 +353,7 @@
     var(--color-green-900)
   );
   --color-state-success-ink: light-dark(
-    var(--color-green-700),
+    var(--color-green-800),
     var(--color-green-300)
   );
   --color-state-danger-fill: light-dark(

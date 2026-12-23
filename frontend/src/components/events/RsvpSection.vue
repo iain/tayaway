@@ -559,7 +559,7 @@ function guestOfLabel(attendance: HydratedAttendance): string {
             class="focus-visible:outline-focus inline-flex cursor-pointer items-center gap-2 rounded-md px-4 py-2 text-sm font-semibold shadow-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2"
             :class="
               currentUserAttendance?.status === 'going'
-                ? 'bg-green-600 text-white'
+                ? 'bg-green-800 text-white'
                 : 'bg-btn-secondary-fill text-btn-secondary-ink hover:bg-btn-secondary-fill-hover'
             "
             @click="handleAttend"
@@ -704,7 +704,7 @@ function guestOfLabel(attendance: HydratedAttendance): string {
                     class="focus-visible:outline-focus cursor-pointer rounded-full px-3 py-1 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2"
                     :class="
                       guestModal.guestId === guest.id
-                        ? 'bg-green-600 text-white'
+                        ? 'bg-green-800 text-white'
                         : 'bg-btn-secondary-fill text-btn-secondary-ink hover:bg-btn-secondary-fill-hover'
                     "
                     @click="pickExistingGuest(guest.id, guest.name)"
