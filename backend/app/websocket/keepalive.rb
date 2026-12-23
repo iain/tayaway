@@ -4,8 +4,8 @@ require "async"
 
 module Websocket
   # Background fiber that, on a fixed interval, closes the WebSockets whose
-  # session has ended, pings the others and prunes any that have not
-  # responded within the idle timeout.
+  # session has ended, pings the others, prunes any that have not responded
+  # within the idle timeout and counts the sessions of the rest as active.
   #
   # Runs as an Async task on the worker's reactor — one keepalive fiber per
   # forked worker process — so the cooperative sleep yields cleanly to
@@ -27,6 +27,8 @@ module Websocket
         # First, because a ping can take until its deadline
         close_ended_sessions(connections)
         ping(connections)
+        # Last, so devices that stopped responding are pruned and don't count
+        touch_sessions(connections)
       end
 
       # evilution:equivalent: visibility only
@@ -38,6 +40,13 @@ module Websocket
       rescue StandardError => e
         # evilution:equivalent: a StandardError's to_s is its message
         APP_LOGGER.error { "[Keepalive] Error checking sessions: #{e.message}" }
+      end
+
+      def touch_sessions(connections)
+        connections.touch_sessions
+      rescue StandardError => e
+        # evilution:equivalent: a StandardError's to_s is its message
+        APP_LOGGER.error { "[Keepalive] Error storing activity: #{e.message}" }
       end
 
       def ping(connections)

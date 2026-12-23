@@ -58,7 +58,8 @@ class Session < Data.define(:id, :user_id, :token, :expires_at, :last_active_at,
     end
 
     # Which of these sessions still exist and haven't expired. Inactivity
-    # doesn't count: an open app that only listens sends no requests.
+    # doesn't count: an open connection is activity, also when storing that
+    # failed.
     def unexpired_ids(ids)
       DB[:sessions].where(id: ids).where(Sequel[:expires_at] > Time.now).select_map(:id)
     end
@@ -107,6 +108,18 @@ class Session < Data.define(:id, :user_id, :token, :expires_at, :last_active_at,
       # Silently ignore — the session may reference a deleted user (race condition).
       # The savepoint ensures the outer transaction is not aborted.
       nil
+    end
+
+    # An open app that only listens sends no requests, so its connection
+    # counts as activity. Without it, a device that still gets live data
+    # would drop out of the session list and couldn't be ended. Skips rows
+    # another transaction has locked: waiting for them while holding others
+    # could deadlock, and the next call gets them.
+    def touch_connected(ids)
+      throttle = Time.now - ACTIVITY_THROTTLE_SECONDS
+      due = Sequel.expr(last_active_at: nil) | (Sequel[:last_active_at] < throttle)
+      free = DB[:sessions].where(id: ids).where(due).select(:id).for_update.skip_locked
+      DB[:sessions].where(id: free).update(last_active_at: Time.now)
     end
 
     private
