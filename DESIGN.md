@@ -11,9 +11,10 @@ colors:
   crt-amber-landmark-dark: 'oklch(0.84 0.1386 75)'
   attention-red: 'oklch(0.575 0.1862 12)'
   attention-red-bright: 'oklch(0.65 0.19 12)'
+  attention-red-hover: 'oklch(0.505 0.171 12)'
   focus: 'oklch(0.65 0.19 12)'
   danger: 'oklch(0.505 0.1845 27)'
-  danger-hover: 'oklch(0.575 0.2009 27)'
+  danger-hover: 'oklch(0.445 0.164 27)'
   navigator-cyan: 'oklch(0.505 0.0862 195)'
   navigator-cyan-hover: 'oklch(0.445 0.0759 195)'
   navigator-cyan-dark: 'oklch(0.73 0.1163 195)'
@@ -39,7 +40,7 @@ colors:
   btn-outflow-fill: 'oklch(0.945 0.055 75)'
   btn-outflow-ink: 'oklch(0.408 0.0861 75)'
   state-success-fill: 'oklch(0.965 0.05 135)'
-  state-success-ink: 'oklch(0.577 0.1684 135)'
+  state-success-ink: 'oklch(0.484 0.1414 135)'
   state-danger-fill: 'oklch(0.939 0.0307 27)'
   state-danger-ink: 'oklch(0.445 0.164 27)'
   state-danger-outline: 'oklch(0.505 0.1845 27)'
@@ -112,7 +113,7 @@ components:
     rounded: '{rounded.md}'
     padding: '8px 12px'
   button-primary-hover:
-    backgroundColor: '{colors.attention-red-bright}'
+    backgroundColor: '{colors.attention-red-hover}'
   button-secondary:
     backgroundColor: '{colors.btn-secondary-fill}'
     textColor: '{colors.btn-secondary-ink}'
@@ -232,7 +233,7 @@ The palette comes from the *spectral* color scheme. `frontend/theme/spectral_pal
 ### Secondary
 
 - **Attention Red** (`primary`, `rose-600`): Primary buttons and switched-on toggles. The answer to "what should I click?". Used on ≤10% of any screen.
-- **Attention Red Bright** (`rose-500`): The focus ring (`focus`), the primary button's hover, and checked checkboxes and radios.
+- **Attention Red Bright** (`rose-500`): The focus ring (`focus`), the unread dot, and checked checkboxes and radios.
 
 ### Tertiary
 
@@ -262,7 +263,7 @@ Each `AppBadge` variant pairs a soft tinted fill with a saturated ink, drawn fro
 
 | Variant | Light (fill / ink) | Dark (fill / ink) |
 | --- | --- | --- |
-| success | `green-200` / `green-700` | `green-900` / `green-300` |
+| success | `green-200` / `green-800` | `green-900` / `green-300` |
 | danger | `red-100` / `red-800` | 30% `red-900` / `red-400` |
 | warning | `yellow-200` / `yellow-900` | 30% `yellow-900` / `yellow-300` |
 | pending | `orange-200` / `orange-800` | 30% `orange-900` / `orange-300` |
@@ -286,9 +287,7 @@ Each `AppBadge` variant pairs a soft tinted fill with a saturated ink, drawn fro
 
 Where the code falls short of these rules. Don't copy them; remove an entry when it's fixed.
 
-- **Contrast under WCAG AA:** white text on a hovered primary button (3.6:1) and on the highlighted row of the command palette (2.2:1 light, 3.1:1 dark), and the `success` badge ink in light mode (3.7:1). The white focus ring on the nav reaches 1.9:1 of the 3:1 it needs.
 - **Amber icons as row markers:** event and chore rows, `EventPage` and the notification settings carry small amber icons, which the Amber-Icon Rule reserves for landmarks.
-- **Browser chrome:** the PWA `theme_color` and the `theme-color` meta tag still hold the amber from before the spectral palette, so they don't match the nav.
 
 ## Typography
 
@@ -439,7 +438,7 @@ Edges are 1px rings or outlines in translucent black or white, so they work on a
 
 - **Overflow menu (`ActionMenu`):** Three dots. From `sm` up a 224px dropdown (`rounded-md`, `shadow-lg`, 14px rows); below it a bottom sheet with 44px rows at 16px, a grab handle and a visible close button. Quiet lines such as "Added by Daisy" go under the actions, behind a faint divider. Destructive actions use `state-danger-ink`.
 - **Anchored popover (`AnchoredPopover`):** 256px, `rounded-lg`, `shadow-xl`, a `line` border. For a short edit next to what it changes. It flips above its anchor when there's no room below, takes focus, and gives it back on close.
-- **Command palette (`CommandPalette`):** `Cmd/Ctrl+K` or the magnifier in the nav. Navigation, actions and search in one list, over a lighter scrim than a modal's.
+- **Command palette (`CommandPalette`):** `Cmd/Ctrl+K` or the magnifier in the nav. Navigation, actions and search in one list, over a lighter scrim than a modal's. The highlighted row is `amber-500` with black ink in both modes, and `amber-950` for its secondary text; the timezone field's options do the same.
 - **Motion:** Dropdowns enter in 100ms and leave in 75ms, fading and scaling from 0.95. The bottom sheet slides up with the modal's curve and duration.
 
 ### Task sheet (`TaskSheet`)
@@ -571,7 +570,7 @@ A unified vocabulary across every interactive primitive: one focus signal, a nam
 <a id="unified-focus-rule"></a>
 **The Unified-Focus Rule.** Every interactive primitive uses `focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus` — the Attention Red ring served from `--color-focus`, sitting 2px outside the element's edge. Buttons, text buttons, icon buttons, form inputs, textareas, selects, checkboxes, radios, toggles, and interactive cards all share this exact signal. One token, one offset, one place to change.
 
-The one exception: **top-nav items** swap the rose token for white (`focus-visible:outline-white`) because Attention Red disappears against the amber bar. The offset and width stay the same.
+The one exception: **top-nav items** swap the rose token for the nav's black (`focus-visible:outline-nav-text`) because Attention Red disappears against the amber bar. The offset and width stay the same.
 
 Form inputs in error state behave the same as healthy inputs on focus — the rose ring still appears, because the error signal lives in the field's interior (see [the Error-Orthogonal Rule](#error-orthogonal-rule)) rather than competing for the outline.
 
@@ -582,7 +581,7 @@ Hover shifts color by one step and never moves the element. The technique varies
 - **Soft-tint buttons** (secondary, inflow, outflow): deepen one step in their own tint (`bg-btn-{variant}-fill` → `bg-btn-{variant}-fill-hover`). The shift is intentionally small — these buttons live in lists where many appear at once.
 - **Text and icon buttons**: shift the ink toward higher contrast (`cyan-700` → `cyan-800`, `ink-muted` → `ink`). No fill change.
 - **Amber button**: darkens (`amber-700` → `amber-800`), toward higher contrast with its white ink.
-- **Primary and danger buttons**: brighten (`rose-600` → `rose-500`, `red-700` → `red-600`). These go against the rule below: the fill lights up, and contrast with the white ink drops. Danger stays above 4.5:1; primary doesn't (see [Known gaps](#known-gaps)).
+- **Primary and danger buttons**: darken (`rose-600` → `rose-700`, `red-700` → `red-800`), toward higher contrast with their white ink.
 - **Interactive cards**: swap the 1px hairline for a 2px `ring-ring-hover`, a darkened hairline at 18% opacity. Neutral, not saturated, so a card hover and a button focus never read as the same signal. No scale, no shadow change.
 - **Top-nav items**: shift the background to `bg-nav-hover` (one step lighter, under black ink). Active items don't hover — they're already pressed in.
 

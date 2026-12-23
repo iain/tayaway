@@ -33,16 +33,13 @@ function reloadNow(): void {
     <h1 id="update-required-title" class="text-ink mt-2 text-lg font-semibold">
       Update required
     </h1>
-    <p
-      id="update-required-description"
-      class="text-ink-secondary max-w-sm text-sm"
-    >
+    <p id="update-required-description" class="text-ink-muted max-w-sm text-sm">
       This version of Tayaway is no longer supported by the server. Updating to
       the latest version…
     </p>
     <button
       type="button"
-      class="text-ink-secondary mt-4 text-sm underline underline-offset-2 hover:text-amber-600"
+      class="text-ink-muted mt-4 text-sm underline underline-offset-2 hover:text-amber-600"
       @click="reloadNow"
     >
       Taking too long? Reload now
