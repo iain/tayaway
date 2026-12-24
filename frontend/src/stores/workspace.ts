@@ -4,9 +4,7 @@ import { useObjectPoolStore } from './objectPool'
 import { useAuthStore } from './auth'
 import { useMutation } from '@/composables/useMutation'
 import { nowIso } from '@/utils/date'
-import type { PoolApiResponse, PoolWorkspace, PoolObject } from '@/types/pool'
-import { OBJECT_TYPES } from '@/types/pool'
-import { loadObjectsByType } from '@/api/poolDb'
+import type { PoolApiResponse, PoolWorkspace } from '@/types/pool'
 import { Scope } from '@/api/scope'
 import { provideActiveScopeId } from '@/api/activeScope'
 import { WORKSPACE_AREAS, type WorkspaceArea } from '@/utils/workspaceAreas'
@@ -131,7 +129,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         leftAtStartUp.value = previous
       }
       pool.clearScope(Scope.workspace(previous))
-      if (chosen !== null) void hydrateCachedWorkspace(chosen)
     }
   }
 
@@ -160,10 +157,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   // Single entry point for "user wants to be in workspace X." Updates local
   // state, clears the previous workspace's scope from the pool (objects also
   // in personal scope survive — the workspace selector, own memberships,
-  // notifications), kicks off cache hydration so the UI shows something
-  // instantly on switch-back, and tells the server to swap our workspace
-  // subscription. Callers in components don't need to coordinate these
-  // steps themselves.
+  // notifications), and has the socket open the new one: from the cache, so
+  // the UI shows something at once on switch-back, and then from the server.
+  // Callers in components don't need to coordinate these steps themselves.
   async function switchWorkspace(id: string): Promise<void> {
     const previousId = currentWorkspaceId.value
     forgetLink()
@@ -175,9 +171,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     }
 
     const { useWebSocketStore } = await import('./websocket')
-    useWebSocketStore().sendSwitchWorkspace(id)
-
-    void hydrateCachedWorkspace(id)
+    useWebSocketStore().openWorkspace(id)
   }
 
   // A link into one workspace, such as a task reminder's, opened while
@@ -189,26 +183,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       rememberLink(id)
     } else if (id !== currentWorkspaceId.value && isYours(id)) {
       await switchWorkspace(id)
-    }
-  }
-
-  async function hydrateCachedWorkspace(id: string): Promise<void> {
-    const scope = Scope.workspace(id)
-    for (const type of OBJECT_TYPES) {
-      // Stop if the user has switched again — don't hydrate stale data
-      // into a different workspace's active view.
-      if (currentWorkspaceId.value !== id) return
-      try {
-        const cached: PoolObject[] = await loadObjectsByType(scope, type)
-        if (cached.length > 0 && currentWorkspaceId.value === id) {
-          pool.importObjects(cached, { scope, fromCache: true })
-          // Yield after a non-empty import so the browser can paint
-          // between chunks. Empty buckets are cheap and don't need it.
-          await new Promise<void>((resolve) => setTimeout(resolve, 0))
-        }
-      } catch {
-        // IndexedDB unavailable — proceed without cached data.
-      }
     }
   }
 

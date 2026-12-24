@@ -117,9 +117,11 @@ describe('the sync simulation harness', () => {
 
     await client.transport.quiet()
 
-    expect(client.transport.pending.map((delivery) => delivery.label)).toEqual([
-      'GET /api/auth/me',
-    ])
+    // The app's ping comes by the clock, so its answer may be waiting too
+    const responses = client.transport.pending
+      .map((delivery) => delivery.label)
+      .filter((label) => !label.startsWith('socket '))
+    expect(responses).toEqual(['GET /api/auth/me'])
   })
 })
 

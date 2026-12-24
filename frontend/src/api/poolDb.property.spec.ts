@@ -165,9 +165,9 @@ const commands = [
     ),
   fc.tuple(scopeArb, fc.constantFrom('t1', 't2')).map(([scope, time]) =>
     command(
-      `saveSyncedAt(${scope}, ${time})`,
+      `syncedAt(${scope}, ${time})`,
       (model) => model.syncedAt.set(scope, time),
-      () => poolDb.saveSyncedAt(scope, time)
+      () => poolDb.writeObjects([], [{ scope, syncedAt: time }])
     )
   ),
   pendingArb.map((pending) =>
@@ -215,9 +215,13 @@ const commands = [
     .tuple(scopeArb, fc.string({ minLength: 1, maxLength: 4 }))
     .map(([scope, cursor]) =>
       command(
-        `saveCursor(${scope}, ${cursor})`,
+        `cursor(${scope}, ${cursor})`,
         (model) => model.cursors.set(scope, { serverScope: 's', cursor }),
-        () => poolDb.saveCursor(scope, 's', cursor)
+        () =>
+          poolDb.writeObjects(
+            [],
+            [{ scope, cursor: { serverScope: 's', cursor } }]
+          )
       )
     ),
 ]

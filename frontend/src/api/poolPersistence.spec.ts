@@ -54,8 +54,6 @@ vi.mock('@/api/poolDb', () => ({
   savePendingUpdates: vi.fn().mockResolvedValue(undefined),
   replaceScope: vi.fn().mockResolvedValue(undefined),
   clearScope: vi.fn().mockResolvedValue(undefined),
-  saveSyncedAt: vi.fn().mockResolvedValue(undefined),
-  saveCursor: vi.fn().mockResolvedValue(undefined),
   loadMeta: vi.fn().mockResolvedValue({
     cacheVersion: 11,
     syncedAt: new Map(),
@@ -86,6 +84,7 @@ vi.mock('@/stores/websocket', () => ({
     serverScopeOf: vi.fn(() => null),
     getCursor: vi.fn(() => undefined),
     restoreCursor: vi.fn(),
+    hasArrived: vi.fn(() => false),
   })),
 }))
 
@@ -212,13 +211,16 @@ describe('poolPersistence — visibilitychange flush', () => {
     await Promise.resolve()
 
     expect(poolDb.writeObjects).toHaveBeenCalledTimes(1)
-    expect(poolDb.writeObjects).toHaveBeenCalledWith([
-      {
-        kind: 'put',
-        scope: Scope.workspace('ws-1'),
-        object: expect.objectContaining({ id: 'evt-1', objectType: 'event' }),
-      },
-    ])
+    expect(poolDb.writeObjects).toHaveBeenCalledWith(
+      [
+        {
+          kind: 'put',
+          scope: Scope.workspace('ws-1'),
+          object: expect.objectContaining({ id: 'evt-1', objectType: 'event' }),
+        },
+      ],
+      expect.anything()
+    )
 
     // Advancing the full timer should not trigger a second write
     await vi.advanceTimersByTimeAsync(500)
@@ -287,13 +289,16 @@ describe('poolPersistence — visibilitychange flush', () => {
     await Promise.resolve()
 
     expect(poolDb.writeObjects).toHaveBeenCalledTimes(1)
-    expect(poolDb.writeObjects).toHaveBeenCalledWith([
-      {
-        kind: 'put',
-        scope: Scope.workspace('ws-1'),
-        object: expect.objectContaining({ id: 'evt-3', objectType: 'event' }),
-      },
-    ])
+    expect(poolDb.writeObjects).toHaveBeenCalledWith(
+      [
+        {
+          kind: 'put',
+          scope: Scope.workspace('ws-1'),
+          object: expect.objectContaining({ id: 'evt-3', objectType: 'event' }),
+        },
+      ],
+      expect.anything()
+    )
   })
 
   it('flushes immediately when page becomes hidden while idle callback is pending', async () => {
@@ -426,18 +431,21 @@ describe('poolPersistence — multi-workspace scope routing', () => {
     await Promise.resolve()
     await Promise.resolve()
 
-    expect(poolDb.writeObjects).toHaveBeenCalledWith([
-      {
-        kind: 'put',
-        scope: Scope.personal(),
-        object: expect.objectContaining({ id: 'note-1' }),
-      },
-      {
-        kind: 'put',
-        scope: Scope.workspace('ws-1'),
-        object: expect.objectContaining({ id: 'evt-A' }),
-      },
-    ])
+    expect(poolDb.writeObjects).toHaveBeenCalledWith(
+      [
+        {
+          kind: 'put',
+          scope: Scope.personal(),
+          object: expect.objectContaining({ id: 'note-1' }),
+        },
+        {
+          kind: 'put',
+          scope: Scope.workspace('ws-1'),
+          object: expect.objectContaining({ id: 'evt-A' }),
+        },
+      ],
+      expect.anything()
+    )
   })
 
   // The persisted cursor must never run ahead of the persisted objects:
@@ -455,6 +463,7 @@ describe('poolPersistence — multi-workspace scope routing', () => {
 
     capturedHandler!({
       type: 'import',
+      fromCache: false,
       scope: Scope.workspace('ws-1'),
       objects: [
         {
@@ -466,17 +475,22 @@ describe('poolPersistence — multi-workspace scope routing', () => {
       ],
     })
 
-    expect(poolDb.saveSyncedAt).not.toHaveBeenCalled()
+    expect(poolDb.writeObjects).not.toHaveBeenCalled()
 
     await vi.advanceTimersByTimeAsync(500)
     flushIdleCallbacks()
     await Promise.resolve()
     await Promise.resolve()
 
-    expect(poolDb.writeObjects).toHaveBeenCalled()
-    expect(poolDb.saveSyncedAt).toHaveBeenCalledWith(
-      Scope.workspace('ws-1'),
-      '2026-07-12T10:00:00.000Z'
+    expect(poolDb.writeObjects).toHaveBeenCalledWith(
+      [expect.objectContaining({ kind: 'put' })],
+      [
+        {
+          scope: Scope.workspace('ws-1'),
+          syncedAt: '2026-07-12T10:00:00.000Z',
+          cursor: undefined,
+        },
+      ]
     )
   })
 
@@ -491,6 +505,7 @@ describe('poolPersistence — multi-workspace scope routing', () => {
 
     capturedHandler!({
       type: 'import',
+      fromCache: false,
       scope: Scope.personal(),
       objects: [
         {
@@ -500,65 +515,24 @@ describe('poolPersistence — multi-workspace scope routing', () => {
         } as PoolObject,
       ],
     })
-    expect(poolDb.saveCursor).not.toHaveBeenCalled()
+    expect(poolDb.writeObjects).not.toHaveBeenCalled()
 
     await vi.advanceTimersByTimeAsync(500)
     flushIdleCallbacks()
     await Promise.resolve()
     await Promise.resolve()
 
-    expect(poolDb.saveCursor).toHaveBeenCalledWith(
-      Scope.personal(),
-      'user:u1',
-      'cursor-7'
+    expect(poolDb.writeObjects).toHaveBeenCalledWith(
+      [expect.objectContaining({ kind: 'put' })],
+      [
+        {
+          scope: Scope.personal(),
+          syncedAt: undefined,
+          cursor: { serverScope: 'user:u1', cursor: 'cursor-7' },
+        },
+      ]
     )
   })
-
-  // The socket store keeps a sync time only for workspaces
-  it.each([
-    [
-      'saveSyncedAt',
-      Scope.workspace('ws-1'),
-      'Failed to persist syncedAt to IndexedDB',
-    ],
-    [
-      'saveCursor',
-      Scope.personal(),
-      'Failed to persist the sync cursor to IndexedDB',
-    ],
-  ] as const)(
-    'logs a %s that fails, without throwing',
-    async (save, scope, message) => {
-      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-      const failure = new Error('quota exceeded')
-      vi.mocked(poolDb[save]).mockRejectedValueOnce(failure)
-      vi.mocked(useWebSocketStore).mockReturnValue({
-        hasSynced: false,
-        hasCachedData: false,
-        getSyncedAt: vi.fn(() => '2026-07-12T10:00:00.000Z'),
-        serverScopeOf: vi.fn(() => 'user:u1'),
-        getCursor: vi.fn(() => 'cursor-7'),
-      } as unknown as ReturnType<typeof useWebSocketStore>)
-
-      capturedHandler!({
-        type: 'import',
-        scope,
-        objects: [
-          {
-            id: 'n-1',
-            objectType: 'notification',
-            updatedAt: '2026-01-01T00:00:00.000Z',
-          } as PoolObject,
-        ],
-      })
-      await vi.advanceTimersByTimeAsync(500)
-      flushIdleCallbacks()
-      await vi.advanceTimersByTimeAsync(0)
-
-      expect(warn).toHaveBeenCalledWith(message, failure)
-      warn.mockRestore()
-    }
-  )
 
   // A message applied while the writes run moves the cursor, but its
   // objects wait for the next flush
@@ -577,6 +551,7 @@ describe('poolPersistence — multi-workspace scope routing', () => {
 
     capturedHandler!({
       type: 'import',
+      fromCache: false,
       scope: Scope.personal(),
       objects: [
         {
@@ -591,10 +566,15 @@ describe('poolPersistence — multi-workspace scope routing', () => {
     await Promise.resolve()
     await Promise.resolve()
 
-    expect(poolDb.saveCursor).toHaveBeenLastCalledWith(
-      Scope.personal(),
-      'user:u1',
-      'cursor-7'
+    expect(poolDb.writeObjects).toHaveBeenLastCalledWith(
+      [expect.objectContaining({ kind: 'put' })],
+      [
+        {
+          scope: Scope.personal(),
+          syncedAt: undefined,
+          cursor: { serverScope: 'user:u1', cursor: 'cursor-7' },
+        },
+      ]
     )
   })
 
@@ -638,16 +618,19 @@ describe('poolPersistence — multi-workspace scope routing', () => {
     await Promise.resolve()
     await Promise.resolve()
 
-    expect(poolDb.writeObjects).toHaveBeenCalledWith([
-      {
-        kind: 'put',
-        scope: Scope.workspace('ws-1'),
-        object: expect.objectContaining({
-          id: 'evt-A',
-          updatedAt: '2026-01-02T00:00:00.000Z',
-        }),
-      },
-    ])
+    expect(poolDb.writeObjects).toHaveBeenCalledWith(
+      [
+        {
+          kind: 'put',
+          scope: Scope.workspace('ws-1'),
+          object: expect.objectContaining({
+            id: 'evt-A',
+            updatedAt: '2026-01-02T00:00:00.000Z',
+          }),
+        },
+      ],
+      expect.anything()
+    )
   })
 
   it('replaces only the active workspace scope on a full sync — other workspaces survive', async () => {
@@ -756,6 +739,7 @@ describe('poolPersistence — progressive cache loading', () => {
       getSyncedAt: vi.fn(() => undefined),
       serverScopeOf: vi.fn(() => null),
       restoreCursor: vi.fn(),
+      hasArrived: vi.fn(() => false),
     } as unknown as ReturnType<typeof useWebSocketStore>)
   })
 
@@ -1272,7 +1256,13 @@ describe("poolPersistence — once the storage is another user's", () => {
 
     expect(objectWrites()).toHaveLength(1)
     expect(poolDb.savePendingUpdates).toHaveBeenCalledOnce()
-    expect(poolDb.saveCursor).toHaveBeenCalledOnce()
+    expect(poolDb.writeObjects).toHaveBeenCalledWith(expect.anything(), [
+      {
+        scope: Scope.workspace('ws-1'),
+        syncedAt: '2026-01-01T00:00:00Z',
+        cursor: { serverScope: 'workspace:ws-1', cursor: 'c1' },
+      },
+    ])
   })
 
   it('[SYNC-G-106] writes nothing more after another tab signs someone else in', async () => {
@@ -1285,6 +1275,7 @@ describe("poolPersistence — once the storage is another user's", () => {
       objects: [],
     })
     change({ type: 'forgetScope', scope: Scope.workspace('ws-1') })
+    await flush()
 
     expect(objectWrites()).toEqual([])
     expect(poolDb.clearScope).not.toHaveBeenCalled()
@@ -1299,18 +1290,5 @@ describe("poolPersistence — once the storage is another user's", () => {
 
     expect(objectWrites()).toEqual([])
     expect(poolDb.savePendingUpdates).not.toHaveBeenCalled()
-  })
-
-  // A cursor without its objects would skip them at the next start
-  it('stores no cursor when the storage changes hands during the write', async () => {
-    vi.mocked(poolDb.writeObjects).mockImplementationOnce(async () => {
-      localStorage.setItem(OWNER, 'bob')
-    })
-    setItem()
-    await flush()
-
-    expect(poolDb.writeObjects).toHaveBeenCalled()
-    expect(poolDb.saveCursor).not.toHaveBeenCalled()
-    expect(poolDb.saveSyncedAt).not.toHaveBeenCalled()
   })
 })

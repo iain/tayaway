@@ -1,0 +1,790 @@
+// Switching workspaces with the real stores and a real cache database: the
+// pull from the server and the load from the cache must end in the state the
+// server has, whichever is first (SYNC-G-320).
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import 'fake-indexeddb/auto'
+import { IDBFactory } from 'fake-indexeddb'
+import { createPinia, setActivePinia } from 'pinia'
+import { Scope } from '@/api/scope'
+import { STORAGE_NAMES } from '@/api/storageNames'
+import {
+  makeMember,
+  makeTaskItem,
+  makeTaskList,
+  makeWorkspace,
+} from '@/test/factories'
+import type { PoolObject } from '@/types/pool'
+
+vi.mock('@/api/client', () => ({
+  rawApi: {
+    post: vi.fn(async () => ({ data: { ticket: 'ticket' }, status: 200 })),
+  },
+}))
+
+vi.mock('./auth', () => ({
+  useAuthStore: () => ({ isAuthenticated: true, currentUserId: 'user-1' }),
+}))
+
+vi.mock('./commandQueue', () => ({
+  useCommandQueueStore: () => ({
+    rejections: [],
+    pendingList: [],
+    processQueue: vi.fn(),
+    reportBacklog: vi.fn(async () => {}),
+  }),
+}))
+
+const A = 'workspace:ws-a'
+const B = 'workspace:ws-b'
+const PERSONAL = 'user:user-1'
+
+type Change = { object?: PoolObject; deleted?: PoolObject }
+
+// Keeps the changes to each scope and answers pulls as the real server does.
+// A cursor is the number of changes it includes.
+class FakeServer {
+  private log = new Map<string, Change[]>()
+  private socket: WebSocket | null = null
+  private followed = new Set<string>()
+  readonly pulls: { scope: string; cursor: string | null }[] = []
+  // Scopes a checksum was asked for
+  readonly verified: string[] = []
+  workspaceIds = ['ws-a', 'ws-b']
+  // Answers wait here while held
+  held: (() => void)[] | null = null
+
+  // As when the connection is lost without the client knowing yet
+  stopAnswering(): void {
+    this.held = []
+  }
+
+  release(): void {
+    const answers = this.held ?? []
+    this.held = null
+    answers.forEach((answer) => answer())
+  }
+
+  reconnect(): void {
+    this.connect(this.socket!)
+  }
+
+  releaseNext(): void {
+    this.held?.shift()?.()
+  }
+
+  put(scope: string, object: PoolObject): void {
+    this.change(scope, { object })
+  }
+
+  remove(scope: string, deleted: PoolObject): void {
+    this.change(scope, { deleted })
+  }
+
+  connect(socket: WebSocket): void {
+    this.socket = socket
+    this.followed.clear()
+    this.say({
+      type: 'authenticated',
+      userId: 'user-1',
+      workspaceIds: this.workspaceIds,
+    })
+  }
+
+  receive(raw: string): void {
+    const message = JSON.parse(raw)
+    if (message.type === 'pull') {
+      this.pulls.push({ scope: message.scope, cursor: message.cursor })
+      if (message.verify) this.verified.push(message.scope)
+      this.followed.add(message.scope)
+      this.answer(message.scope, message.cursor, message.requestId)
+    } else if (message.type === 'unfollow') {
+      this.followed.delete(message.scope)
+    }
+  }
+
+  private change(scope: string, change: Change): void {
+    const changes = this.log.get(scope) ?? []
+    const before = String(changes.length)
+    this.log.set(scope, [...changes, change])
+    if (this.followed.has(scope)) {
+      this.answer(scope, before)
+    }
+  }
+
+  private answer(
+    scope: string,
+    cursor: string | null,
+    requestId?: string
+  ): void {
+    const changes = this.log.get(scope) ?? []
+    const news = changes.slice(Number(cursor ?? 0))
+    const latest = new Map<string, Change>()
+    for (const change of news) {
+      latest.set((change.object ?? change.deleted)!.id, change)
+    }
+    const message = {
+      type: 'sync',
+      scope,
+      from: cursor,
+      to: String(changes.length),
+      requestId,
+      reset: cursor === null,
+      syncedAt: new Date().toISOString(),
+      objects: [...latest.values()].flatMap((c) => c.object ?? []),
+      deleted:
+        cursor === null
+          ? []
+          : [...latest.values()].flatMap((c) => c.deleted ?? []),
+    }
+    if (this.held) {
+      this.held.push(() => this.say(message))
+    } else {
+      this.say(message)
+    }
+  }
+
+  // A message from outside the log, such as one part of a first load
+  send(message: object): void {
+    this.say({ type: 'sync', objects: [], deleted: [], ...message })
+  }
+
+  private say(message: object): void {
+    const data = JSON.stringify(message)
+    this.socket?.onmessage?.({ data } as MessageEvent)
+  }
+}
+
+function later(ms = 0): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+describe('switching workspaces', () => {
+  const list = makeTaskList({ id: 'list-a', workspaceId: 'ws-a' })
+  const item = makeTaskItem({ id: 'item-a', taskListId: 'list-a' })
+  const me = makeMember({ id: 'me-a', userId: 'user-1', workspaceId: 'ws-a' })
+  const meInB = makeMember({
+    id: 'me-b',
+    userId: 'user-1',
+    workspaceId: 'ws-b',
+    role: 'owner',
+  })
+  const colleague = makeMember({
+    id: 'colleague-a',
+    userId: 'user-2',
+    workspaceId: 'ws-a',
+    role: 'admin',
+  })
+  let server: FakeServer
+  let pool: ReturnType<(typeof import('./objectPool'))['useObjectPoolStore']>
+  let socket: ReturnType<(typeof import('./websocket'))['useWebSocketStore']>
+  let workspaces: ReturnType<
+    (typeof import('./workspace'))['useWorkspaceStore']
+  >
+  let poolDb: typeof import('@/api/poolDb')
+  let persistence: typeof import('@/api/poolPersistence').poolPersistence
+
+  async function start(): Promise<void> {
+    vi.resetModules()
+    setActivePinia(createPinia())
+    pool = (await import('./objectPool')).useObjectPoolStore()
+    socket = (await import('./websocket')).useWebSocketStore()
+    workspaces = (await import('./workspace')).useWorkspaceStore()
+    poolDb = await import('@/api/poolDb')
+    persistence = (await import('@/api/poolPersistence')).poolPersistence
+    await persistence.loadFromCache()
+    workspaces.restoreFromCache()
+    persistence.startPersisting()
+    await socket.connect()
+    await vi.waitFor(() => expect(socket.hasSynced).toBe(true))
+  }
+
+  // Leaving the app stores what is buffered
+  async function store(): Promise<void> {
+    const visible = vi
+      .spyOn(document, 'visibilityState', 'get')
+      .mockReturnValue('hidden')
+    window.dispatchEvent(new Event('pagehide'))
+    visible.mockRestore()
+    await later(20)
+  }
+
+  // Long enough for a load of the cache, with a pause for every type
+  async function settle(): Promise<void> {
+    await later(150)
+  }
+
+  async function cached(id: string): Promise<boolean> {
+    const rows = await poolDb.loadObjectsByType(
+      Scope.workspace('ws-a'),
+      id.startsWith('list') ? 'taskList' : 'taskItem'
+    )
+    return rows.some((row) => row.id === id)
+  }
+
+  beforeEach(async () => {
+    vi.stubGlobal('indexedDB', new IDBFactory())
+    localStorage.setItem(STORAGE_NAMES.queueOwnerKey, 'user-1')
+    server = new FakeServer()
+    vi.stubGlobal(
+      'WebSocket',
+      class {
+        static OPEN = 1
+        readyState = 1
+        onmessage = null
+        constructor() {
+          setTimeout(() => server.connect(this as unknown as WebSocket))
+        }
+        send(raw: string) {
+          server.receive(raw)
+        }
+        close() {}
+      }
+    )
+    const first = makeWorkspace({ id: 'ws-a', name: 'A' })
+    const second = makeWorkspace({ id: 'ws-b', name: 'B' })
+    server.put(PERSONAL, first)
+    server.put(PERSONAL, second)
+    server.put(PERSONAL, meInB)
+    server.put(PERSONAL, me)
+    server.put(A, first)
+    server.put(A, colleague)
+    server.put(A, me)
+    server.put(A, list)
+    server.put(A, item)
+    server.put(B, second)
+    server.put(B, meInB)
+    await start()
+  })
+
+  afterEach(async () => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+    persistence.stopPersisting()
+    socket.disconnect()
+    // A load from the cache ends at its next step; still running, it would
+    // work on the next test's stores
+    await later(20)
+    localStorage.clear()
+    sessionStorage.clear()
+    vi.unstubAllGlobals()
+  })
+
+  it('[SYNC-G-303] [SYNC-G-320] does not bring back what was deleted while another workspace was open', async () => {
+    await store()
+    await workspaces.switchWorkspace('ws-b')
+    server.remove(A, list)
+    server.remove(A, item)
+
+    await workspaces.switchWorkspace('ws-a')
+    await settle()
+
+    expect(pool.get('taskList', 'list-a')).toBeUndefined()
+    expect(pool.get('taskItem', 'item-a')).toBeUndefined()
+    await store()
+    await vi.waitFor(async () => {
+      expect(await cached('list-a')).toBe(false)
+      expect(await cached('item-a')).toBe(false)
+    })
+  })
+
+  it('[SYNC-G-316] [SYNC-G-320] shows what arrived just before leaving, when coming straight back', async () => {
+    await store()
+    server.put(A, makeTaskList({ id: 'list-new', workspaceId: 'ws-a' }))
+
+    await workspaces.switchWorkspace('ws-b')
+    await workspaces.switchWorkspace('ws-a')
+    await settle()
+
+    expect(pool.get('taskList', 'list-new')).toBeDefined()
+    expect(pool.get('taskList', 'list-a')).toBeDefined()
+  })
+
+  it('[SYNC-G-201] shows what arrived just before leaving, also when offline on the way back', async () => {
+    await store()
+    server.put(A, makeTaskList({ id: 'list-new', workspaceId: 'ws-a' }))
+    server.stopAnswering()
+
+    await workspaces.switchWorkspace('ws-b')
+    await workspaces.switchWorkspace('ws-a')
+    await settle()
+
+    expect(pool.get('taskList', 'list-new')).toBeDefined()
+    expect(pool.get('taskList', 'list-a')).toBeDefined()
+  })
+
+  it('[SYNC-G-319] asks only for what changed since, on the way back', async () => {
+    await store()
+    await workspaces.switchWorkspace('ws-b')
+    await settle()
+    server.pulls.length = 0
+
+    await workspaces.switchWorkspace('ws-a')
+    await settle()
+
+    expect(server.pulls).toEqual([{ scope: A, cursor: '5' }])
+  })
+
+  it('[SYNC-G-320] ends in the workspace the user went to last, with its data only', async () => {
+    await store()
+
+    void workspaces.switchWorkspace('ws-b')
+    void workspaces.switchWorkspace('ws-a')
+    void workspaces.switchWorkspace('ws-b')
+    await settle()
+
+    expect(pool.get('taskList', 'list-a')).toBeUndefined()
+    expect(socket.isComplete(B)).toBe(true)
+    expect(socket.isComplete(A)).toBe(false)
+  })
+
+  it('[SYNC-G-320] ignores an answer for the workspace the user has left', async () => {
+    await store()
+    server.put(A, makeTaskList({ id: 'list-new', workspaceId: 'ws-a' }))
+    server.held = []
+    socket.pullScope(A)
+
+    await workspaces.switchWorkspace('ws-b')
+    server.release()
+    await settle()
+
+    expect(pool.get('taskList', 'list-new')).toBeUndefined()
+    expect(server.pulls.filter(({ scope }) => scope === A).at(-1)).toEqual({
+      scope: A,
+      cursor: '6',
+    })
+  })
+
+  it('[SYNC-G-702] loads the workspace whole when the role changed while another was open', async () => {
+    await store()
+    await workspaces.switchWorkspace('ws-b')
+    await settle()
+    const promoted = {
+      ...me,
+      role: 'admin' as const,
+      updatedAt: '2026-02-01T00:00:00.000Z',
+    }
+    server.put(A, promoted)
+    server.put(PERSONAL, promoted)
+    server.pulls.length = 0
+
+    await workspaces.switchWorkspace('ws-a')
+    await settle()
+
+    expect(server.pulls).toEqual([{ scope: A, cursor: null }])
+  })
+
+  it('[SYNC-G-702] loads the workspace whole when the role changes while it opens', async () => {
+    await store()
+    await workspaces.switchWorkspace('ws-b')
+    await settle()
+    server.pulls.length = 0
+
+    await workspaces.switchWorkspace('ws-a')
+    const promoted = {
+      ...me,
+      role: 'admin' as const,
+      updatedAt: '2026-02-01T00:00:00.000Z',
+    }
+    server.put(PERSONAL, promoted)
+    await settle()
+
+    expect(server.pulls).toEqual([{ scope: A, cursor: null }])
+  })
+
+  it('[SYNC-G-804] loads the workspace whole when a repair comes while it opens', async () => {
+    await store()
+    await workspaces.switchWorkspace('ws-b')
+    await settle()
+    server.pulls.length = 0
+
+    await workspaces.switchWorkspace('ws-a')
+    socket.rebuildFromServer()
+    await settle()
+
+    expect(server.pulls.filter(({ scope }) => scope === A)).toEqual([
+      { scope: A, cursor: null },
+    ])
+  })
+
+  it('[SYNC-G-1009] tells a link that waits for the workspace, whether it opens or is left', async () => {
+    await store()
+    await workspaces.switchWorkspace('ws-b')
+    await settle()
+
+    await workspaces.switchWorkspace('ws-a')
+    await socket.catchUp(A)
+    expect(socket.isComplete(A)).toBe(true)
+
+    await workspaces.switchWorkspace('ws-b')
+    const caughtUp = socket.catchUp(B)
+    await workspaces.switchWorkspace('ws-a')
+    await caughtUp
+  })
+
+  it('[SYNC-G-1009] tells a link that waits for an answer that comes after the workspace was left', async () => {
+    await settle()
+    server.stopAnswering()
+    const caughtUp = socket.catchUp(A)
+    await workspaces.switchWorkspace('ws-b')
+
+    server.release()
+
+    await caughtUp
+  })
+
+  it('[SYNC-G-320] opens the workspace from the server when the cache is stuck', async () => {
+    await workspaces.switchWorkspace('ws-b')
+    await settle()
+    vi.spyOn(poolDb, 'loadMeta').mockReturnValue(new Promise(() => {}))
+    vi.useFakeTimers()
+
+    await workspaces.switchWorkspace('ws-a')
+    await vi.advanceTimersByTimeAsync(5_000)
+
+    expect(pool.get('taskList', 'list-a')).toBeDefined()
+    expect(socket.isComplete(A)).toBe(true)
+  })
+
+  it('[SYNC-G-303] ignores a stuck cache that answers after the server did', async () => {
+    await store()
+    await workspaces.switchWorkspace('ws-b')
+    server.remove(A, list)
+    const stored = await poolDb.loadMeta()
+    let answer!: (meta: typeof stored) => void
+    vi.spyOn(poolDb, 'loadMeta').mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve
+      })
+    )
+    vi.useFakeTimers()
+    await workspaces.switchWorkspace('ws-a')
+    await vi.advanceTimersByTimeAsync(5_000)
+    vi.useRealTimers()
+
+    answer(stored)
+    await settle()
+
+    expect(pool.get('taskItem', 'item-a')).toBeDefined()
+    expect(pool.get('taskList', 'list-a')).toBeUndefined()
+    expect(socket.getCursor(A)).toBe('6')
+  })
+
+  it('[SYNC-G-303] does not load the cache over the workspace that is open', async () => {
+    await store()
+    server.remove(A, list)
+    server.stopAnswering()
+
+    await workspaces.switchWorkspace('ws-a')
+    await settle()
+
+    expect(pool.get('taskList', 'list-a')).toBeUndefined()
+    expect(server.pulls.at(-1)).toEqual({ scope: A, cursor: '6' })
+  })
+
+  it('[SYNC-G-303] opens the workspace the server moves the user to from its own cache', async () => {
+    await store()
+    await workspaces.switchWorkspace('ws-b')
+    await settle()
+    server.remove(A, list)
+    server.pulls.length = 0
+
+    server.workspaceIds = ['ws-a']
+    server.reconnect()
+    await settle()
+
+    expect(workspaces.currentWorkspaceId).toBe('ws-a')
+    expect(server.pulls.filter(({ scope }) => scope === A)).toEqual([
+      { scope: A, cursor: '5' },
+    ])
+    expect(socket.getCursor(B)).toBeUndefined()
+    expect(pool.get('taskList', 'list-a')).toBeUndefined()
+    expect(pool.get('member', 'colleague-a')).toBeDefined()
+  })
+
+  it('stops loading a workspace when the user signs out', async () => {
+    await store()
+    await workspaces.switchWorkspace('ws-b')
+    await settle()
+
+    await workspaces.switchWorkspace('ws-a')
+    socket.$reset()
+    pool.$reset()
+    await settle()
+
+    expect(pool.get('taskList', 'list-a')).toBeUndefined()
+    expect(socket.getCursor(A)).toBeUndefined()
+    expect(socket.hasArrived(Scope.personal())).toBe(false)
+  })
+
+  it('forgets only what it knew of the workspace the user leaves', async () => {
+    expect(socket.hasArrived(Scope.workspace('ws-a'))).toBe(true)
+
+    await workspaces.switchWorkspace('ws-b')
+    await settle()
+
+    expect(socket.hasArrived(Scope.workspace('ws-a'))).toBe(false)
+    expect(socket.isComplete(PERSONAL)).toBe(true)
+    expect(socket.getCursor(PERSONAL)).toBe('4')
+    expect(socket.caughtUpScopes).toEqual([
+      Scope.personal(),
+      Scope.workspace('ws-b'),
+    ])
+  })
+
+  it('[SYNC-G-313] passes on a check that is asked for while the workspace opens', async () => {
+    await workspaces.switchWorkspace('ws-b')
+    await settle()
+
+    await workspaces.switchWorkspace('ws-a')
+    socket.verifyWorkspace()
+    await settle()
+
+    expect(server.verified).toEqual([A])
+  })
+
+  it('knows how old the data is, also when offline on the way back', async () => {
+    const synced = socket.getSyncedAt('ws-a')
+    await store()
+    await workspaces.switchWorkspace('ws-b')
+    await settle()
+    socket.restoreSyncTimestamp('ws-a', 'unknown')
+    server.stopAnswering()
+
+    await workspaces.switchWorkspace('ws-a')
+    await settle()
+
+    expect(synced).toBeDefined()
+    expect(socket.getSyncedAt('ws-a')).toBe(synced)
+  })
+
+  it('does not write what it reads from the cache back to it', async () => {
+    await store()
+    await workspaces.switchWorkspace('ws-b')
+    await settle()
+    server.stopAnswering()
+    const write = vi.spyOn(poolDb, 'writeObjects')
+
+    await workspaces.switchWorkspace('ws-a')
+    await settle()
+    await store()
+
+    const written = write.mock.calls.flatMap(([writes]) => writes)
+    expect(written.filter((w) => w.scope === Scope.workspace('ws-a'))).toEqual(
+      []
+    )
+  })
+
+  it('[SYNC-G-1005] does not take the second part of a first load for the whole of it, after leaving and coming back', async () => {
+    server.stopAnswering()
+    await workspaces.switchWorkspace('ws-b')
+    await workspaces.switchWorkspace('ws-a')
+
+    server.send({
+      scope: A,
+      from: null,
+      to: '5',
+      reset: false,
+      syncedAt: '2026-01-01T00:00:00.000Z',
+      objects: [item],
+    })
+
+    expect(socket.getCursor(A)).toBeUndefined()
+    expect(socket.isComplete(A)).toBe(false)
+  })
+
+  it('[SYNC-G-702] still loads the workspace whole when the user leaves before the reload for a new role arrived', async () => {
+    await store()
+    server.held = []
+    const promoted = {
+      ...me,
+      role: 'admin' as const,
+      updatedAt: '2026-02-01T00:00:00.000Z',
+    }
+    server.put(A, promoted)
+    server.put(PERSONAL, promoted)
+    server.releaseNext()
+    server.releaseNext()
+    await workspaces.switchWorkspace('ws-b')
+    server.release()
+    await settle()
+    server.pulls.length = 0
+
+    await workspaces.switchWorkspace('ws-a')
+    await settle()
+
+    expect(server.pulls).toEqual([{ scope: A, cursor: null }])
+  })
+
+  it('[SYNC-G-804] still loads the workspace whole when the user leaves before a repair is done', async () => {
+    await store()
+    server.stopAnswering()
+    socket.rebuildFromServer()
+    await workspaces.switchWorkspace('ws-b')
+    server.release()
+    await settle()
+    server.pulls.length = 0
+
+    await workspaces.switchWorkspace('ws-a')
+    await settle()
+
+    expect(server.pulls).toEqual([{ scope: A, cursor: null }])
+  })
+
+  it('loads a workspace the user lost while offline, and got back, whole', async () => {
+    await store()
+    server.workspaceIds = []
+    server.reconnect()
+    expect(workspaces.currentWorkspaceId).toBeNull()
+    expect(socket.getCursor(A)).toBeUndefined()
+
+    await workspaces.switchWorkspace('ws-a')
+    await settle()
+
+    expect(pool.get('taskList', 'list-a')).toBeDefined()
+    expect(pool.get('member', 'colleague-a')).toBeDefined()
+  })
+
+  it('[SYNC-G-201] counts the cached workspace as loaded offline, also after a role change', async () => {
+    await store()
+    await workspaces.switchWorkspace('ws-b')
+    await settle()
+    server.put(PERSONAL, {
+      ...me,
+      role: 'admin',
+      updatedAt: '2026-02-01T00:00:00.000Z',
+    })
+    server.stopAnswering()
+
+    await workspaces.switchWorkspace('ws-a')
+    await settle()
+
+    expect(pool.get('taskList', 'list-a')).toBeDefined()
+    expect(socket.isComplete(A)).toBe(true)
+    expect(socket.getCursor(A)).toBeUndefined()
+  })
+
+  it('loads a workspace once when it is opened twice', async () => {
+    await store()
+    await workspaces.switchWorkspace('ws-b')
+    await settle()
+    const read = vi.spyOn(poolDb, 'loadMeta')
+    server.pulls.length = 0
+
+    await workspaces.switchWorkspace('ws-a')
+    const caughtUp = socket.catchUp(A)
+    await workspaces.switchWorkspace('ws-a')
+    await caughtUp
+
+    expect(read).toHaveBeenCalledTimes(1)
+  })
+
+  it('[SYNC-G-313] loads a workspace whole on the way back whose check failed after the user left it', async () => {
+    await store()
+    server.pulls.length = 0
+    server.send({
+      scope: A,
+      from: '5',
+      to: '5',
+      reset: false,
+      syncedAt: '2026-01-01T00:00:00.000Z',
+      checksum: 'another',
+    })
+    await workspaces.switchWorkspace('ws-b')
+    await settle()
+    expect(server.pulls.filter(({ scope }) => scope === A)).toEqual([])
+
+    await workspaces.switchWorkspace('ws-a')
+    await settle()
+
+    expect(server.pulls.filter(({ scope }) => scope === A)).toEqual([
+      { scope: A, cursor: null },
+    ])
+  })
+
+  it('[SYNC-G-313] loads a workspace whole whose check fails while it opens again', async () => {
+    await store()
+    server.pulls.length = 0
+    server.send({
+      scope: A,
+      from: '5',
+      to: '5',
+      reset: false,
+      syncedAt: '2026-01-01T00:00:00.000Z',
+      checksum: 'another',
+    })
+
+    void workspaces.switchWorkspace('ws-b')
+    void workspaces.switchWorkspace('ws-a')
+    await settle()
+
+    expect(server.pulls.filter(({ scope }) => scope === A).at(-1)).toEqual({
+      scope: A,
+      cursor: null,
+    })
+  })
+
+  it('[SYNC-G-201] shows the whole cached workspace offline, also when a repair comes while it opens', async () => {
+    await store()
+    await workspaces.switchWorkspace('ws-b')
+    await settle()
+    server.stopAnswering()
+
+    await workspaces.switchWorkspace('ws-a')
+    socket.rebuildFromServer()
+    await settle()
+
+    expect(pool.get('taskItem', 'item-a')).toBeDefined()
+    expect(socket.isComplete(A)).toBe(true)
+    expect(socket.getCursor(A)).toBeUndefined()
+  })
+
+  it('[SYNC-G-205] does not take what is stored during a repair for the whole workspace', async () => {
+    await store()
+    server.stopAnswering()
+    const { useSyncStatusStore } = await import('./syncStatus')
+    pool.importObjects([makeTaskList({ id: 'list-new' })], {
+      scope: Scope.workspace('ws-a'),
+    })
+
+    const empty = poolDb.clearServerData
+    vi.spyOn(poolDb, 'clearServerData').mockImplementation(async () => {
+      const emptied = empty()
+      await store()
+      await emptied
+    })
+
+    await useSyncStatusStore().repair()
+    await workspaces.switchWorkspace('ws-b')
+    await workspaces.switchWorkspace('ws-a')
+    await settle()
+
+    expect(pool.get('taskList', 'list-a')).toBeUndefined()
+    expect(socket.isComplete(A)).toBe(false)
+  })
+
+  it('[SYNC-G-201] counts the cached workspace as loaded offline, also when it has to load whole', async () => {
+    await store()
+    server.stopAnswering()
+    socket.rebuildFromServer()
+    await workspaces.switchWorkspace('ws-b')
+
+    await workspaces.switchWorkspace('ws-a')
+    await settle()
+
+    expect(pool.get('taskList', 'list-a')).toBeDefined()
+    expect(socket.isComplete(A)).toBe(true)
+    expect(socket.getCursor(A)).toBeUndefined()
+  })
+
+  it('[SYNC-G-205] shows a workspace as loading until its data is back', async () => {
+    await store()
+    await workspaces.switchWorkspace('ws-b')
+    server.stopAnswering()
+
+    await workspaces.switchWorkspace('ws-a')
+    expect(socket.isComplete(A, 'taskList')).toBe(false)
+
+    await settle()
+    expect(socket.isComplete(A, 'taskList')).toBe(true)
+  })
+})

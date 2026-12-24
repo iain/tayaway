@@ -1,14 +1,17 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { Scope } from '@/api/scope'
+import { useAuthStore } from '@/stores/auth'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { makeEvent, makeMember, makeWorkspace } from '@/test/factories'
+import type { AuthUser } from '@/types'
 import { processPoolResponse } from './processPoolResponse'
 
 describe('processPoolResponse', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
+    useAuthStore().user = { id: 'u-1' } as AuthUser
   })
 
   it('[SYNC-G-315] files each object where the server says it changed it, the rest under the given scope', () => {
@@ -43,6 +46,26 @@ describe('processPoolResponse', () => {
     )
 
     expect(pool.scopesOf('evt-1')).toEqual([Scope.workspace('ws-2')])
+  })
+
+  it("[SYNC-G-315] files nothing of another member's own scope under the user's", () => {
+    const pool = useObjectPoolStore()
+    const colleague = makeMember({ id: 'mem-2', workspaceId: 'ws-1' })
+    const theirs = makeMember({ id: 'mem-3', workspaceId: 'ws-1' })
+
+    processPoolResponse(
+      {
+        objects: [colleague, theirs],
+        objectScopes: {
+          'mem-2': ['user:u-2', 'workspace:ws-1'],
+          'mem-3': ['user:u-2'],
+        },
+      },
+      Scope.workspace('ws-1')
+    )
+
+    expect(pool.scopesOf('mem-2')).toEqual([Scope.workspace('ws-1')])
+    expect(pool.get('member', 'mem-3')).toBeUndefined()
   })
 
   it('[SYNC-G-303] files nothing under a scope whose stream has overtaken the response, by the name the server gave it', () => {

@@ -7,6 +7,7 @@ import type { Rejection } from '@/api/commandDb'
 import { useObjectPoolStore } from './objectPool'
 import type { ObjectType } from '@/types/pool'
 import { Scope } from '@/api/scope'
+import { writeInOrder, writesDone } from '@/api/cacheWrites'
 import { checkStorage as checkStorageHealth } from '@/api/storageHealth'
 import { PROTOCOL_VERSION } from '@/api/protocolVersion'
 import { STORAGE_NAMES } from '@/api/storageNames'
@@ -288,8 +289,18 @@ export const useSyncStatusStore = defineStore('syncStatus', () => {
   // Queued changes stay queued and replay on top (OQ-13).
   async function repair(): Promise<void> {
     const { clearServerData } = await import('@/api/poolDb')
-    await clearServerData()
+    // In this order, and between the other writes: nothing stored after the
+    // cache is emptied may claim to be all there is
     socket.rebuildFromServer()
+    writeInOrder(async () => {
+      try {
+        await clearServerData()
+      } catch (e) {
+        // Stryker disable next-line StringLiteral: logging only
+        console.warn('Failed to empty the pool cache', e)
+      }
+    })
+    await writesDone()
   }
 
   // SYNC-G-105: whether offline changes might not survive on this device

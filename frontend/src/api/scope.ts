@@ -45,8 +45,9 @@ export const Scope = {
     return null
   },
 
-  // A scope as the server names it. Every "user:<id>" scope this client
-  // hears about is its own user's, so it is the personal scope here.
+  // A scope as the server names it in a sync message. Its "user:<id>" scope
+  // is always this client's own user's, so it is the personal scope here. A
+  // mutation's response can name another member's (see processPoolResponse).
   fromServer(raw: string): Scope | null {
     if (raw.startsWith(USER_PREFIX)) {
       return PERSONAL as Scope

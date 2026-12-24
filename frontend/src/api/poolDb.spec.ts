@@ -203,7 +203,10 @@ describe('poolDb', () => {
         serverScope: 'workspace:ws-1',
         cursor: 'c1',
       })
-      await poolDb.saveSyncedAt(Scope.workspace('ws-2'), 't1')
+      await poolDb.writeObjects(
+        [],
+        [{ scope: Scope.workspace('ws-2'), syncedAt: 't1' }]
+      )
 
       await poolDb.clearScope(lost)
 
@@ -244,7 +247,10 @@ describe('poolDb', () => {
     })
 
     it('skips rows it cannot read', async () => {
-      await poolDb.saveSyncedAt(Scope.personal(), 't-personal')
+      await poolDb.writeObjects(
+        [],
+        [{ scope: Scope.personal(), syncedAt: 't-personal' }]
+      )
       const db = await openAt(4)
       await putRows(db, 'meta', [
         { key: 'cacheVersion' },

@@ -1,4 +1,5 @@
 import { useObjectPoolStore } from '@/stores'
+import { useAuthStore } from '@/stores/auth'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { Scope } from '@/api/scope'
 import type { PoolObject } from '@/types/pool'
@@ -94,20 +95,25 @@ function defaultScope(): Scope | null {
 type PlacedIn = { scope: Scope; named: string }
 
 // Where a mutation's response says the server changed each object it
-// returns (SYNC-G-315), by object id
+// returns (SYNC-G-315), by object id. An object changed only in another
+// member's own scope, which this user's streams never bring, goes nowhere
 function objectScopesOf(data: object): Map<string, PlacedIn[]> {
+  const userId = useAuthStore().currentUserId
   const placed = new Map<string, PlacedIn[]>()
   const named = (data as { objectScopes?: Record<string, string[]> })
     .objectScopes
   for (const [id, rawScopes] of Object.entries(named ?? {})) {
     const scopes: PlacedIn[] = []
+    let elsewhere = false
     for (const raw of rawScopes) {
       const scope = Scope.fromServer(raw)
-      if (scope) {
+      if (scope === Scope.personal() && raw !== `user:${userId}`) {
+        elsewhere = true
+      } else if (scope) {
         scopes.push({ scope, named: raw })
       }
     }
-    if (scopes.length > 0) {
+    if (scopes.length > 0 || elsewhere) {
       placed.set(id, scopes)
     }
   }

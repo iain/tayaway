@@ -84,6 +84,8 @@ export interface PoolChangeImport {
   type: 'import'
   scope: Scope
   objects: PoolObject[]
+  // Stored already, as it is where they came from
+  fromCache: boolean
 }
 
 export interface PoolChangeSet {
@@ -471,6 +473,11 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     // Group imported objects by their resolved scope so we can emit one
     // import change per scope (persistence layer routes per-scope buckets).
     const importedByScope = new Map<Scope, PoolObject[]>()
+    function fileUnder(scope: Scope, obj: PoolObject): void {
+      const bucket = importedByScope.get(scope) ?? []
+      bucket.push(obj)
+      importedByScope.set(scope, bucket)
+    }
     for (const obj of poolObjects) {
       const typeMap = objects.value.get(obj.objectType)
       if (!typeMap) continue
@@ -491,6 +498,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
         tempObjectIds.delete(obj.id)
       }
 
+      const isNewInScope = !scopesOf(obj.id).includes(scope)
       addObjectScope(obj.id, scope)
 
       // Update pool object if newer, doesn't exist, or the incoming copy adds
@@ -507,14 +515,20 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
         confirmsTemp
       ) {
         put(typeMap, obj)
-        const bucket = importedByScope.get(scope) ?? []
-        bucket.push(obj)
-        importedByScope.set(scope, bucket)
+        fileUnder(scope, obj)
+      } else if (isNewInScope) {
+        // Known through another scope, but not yet stored under this one
+        fileUnder(scope, toRaw(existing))
       }
     }
     for (const [scope, objs] of importedByScope) {
       bumpVersion(...objs.map((obj) => obj.objectType))
-      notifyChange({ type: 'import', scope, objects: objs })
+      notifyChange({
+        type: 'import',
+        scope,
+        objects: objs,
+        fromCache: opts?.fromCache ?? false,
+      })
     }
   }
 
