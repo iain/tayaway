@@ -173,17 +173,15 @@ export function labelForRefs(refs: OptimisticRef[]): string | null {
 }
 
 // The command was confirmed, and its response already brought the server
-// state in: its pending overlays have done their job (SYNC-G-403), and what
-// it deleted no longer has to be kept out.
+// state in: its pending overlays have done their job (SYNC-G-403).
 function confirmOptimistic(
   optimistic: OptimisticRef | OptimisticRef[] | undefined
 ): void {
   const pool = useObjectPoolStore()
   for (const ref of optimisticRefs(optimistic)) {
+    // Stryker disable next-line ConditionalExpression: other refs carry no pending id, and confirmPending ignores a missing one
     if (ref.kind === 'update') {
       pool.confirmPending(ref.pendingId)
-    } else if (ref.kind === 'destroy') {
-      pool.clearPendingDestroy(destroyedIds(ref))
     }
   }
 }
@@ -206,6 +204,19 @@ function showOptimistic(command: QueuedCommand): void {
     } catch (error) {
       console.error('Could not show a queued change:', error)
       reportSyncEvent('unhandled', { messageType: 'queued_command' })
+    }
+  }
+}
+
+// From the server's answer on, an object it still sends is one it kept, such
+// as a cleared task that a partner had reopened
+function stopHidingDeleted(
+  optimistic: OptimisticRef | OptimisticRef[] | undefined
+): void {
+  const pool = useObjectPoolStore()
+  for (const ref of optimisticRefs(optimistic)) {
+    if (ref.kind === 'destroy') {
+      pool.clearPendingDestroy(destroyedIds(ref))
     }
   }
 }
@@ -510,6 +521,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     options: SendOptions,
     optimistic: OptimisticRef | OptimisticRef[] | undefined
   ): void {
+    stopHidingDeleted(optimistic)
     const websocket = useWebSocketStore()
     const mutationId = options.syncMutation.mutationId
     // Stryker disable next-line ArrayDeclaration: a made-up scope is never followed
@@ -648,7 +660,9 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       void refreshPending()
       void getRejections().then((stored) => (rejections.value = stored))
     } else if (message.outcome === 'confirmed') {
-      confirmOptimistic(message.optimistic as OptimisticRef | OptimisticRef[])
+      const optimistic = message.optimistic as OptimisticRef | OptimisticRef[]
+      stopHidingDeleted(optimistic)
+      confirmOptimistic(optimistic)
     } else {
       undoOptimistic(message.optimistic as OptimisticRef | OptimisticRef[])
     }
@@ -922,7 +936,10 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   // be removed, or its answer was lost and a sync message told instead
   function hasOutcome(command: StoredCommand): boolean {
     const state = mutationState(command.id)
+    const awaiting = [...awaitingConfirmation.values()]
     if (state === 'confirmed' || state === 'rejected') {
+      return true
+    } else if (awaiting.some(({ commandId }) => commandId === command.id)) {
       return true
     } else if (command.workspaceId && command.mutationId) {
       const scope = Scope.workspace(command.workspaceId)
@@ -1075,11 +1092,11 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       )
       if (sentIn !== session) return response
       settled(options)
-      await removeAnswered(commandId)
-      retryDelayMs = BASE_RETRY_DELAY_MS
       // Stryker disable next-line CallExpression: attempts are read only for rows still queued
       attempts.delete(commandId)
       awaitConfirmation(commandId, response, options, optimistic)
+      await removeAnswered(commandId)
+      retryDelayMs = BASE_RETRY_DELAY_MS
       void refreshPending()
       return response
     } catch (e) {

@@ -203,6 +203,30 @@ describe('what the queue shows of its changes', () => {
     expect(pool.get('taskList', 'list-gone')).toBeUndefined()
   })
 
+  it('[SYNC-G-303] shows what the server kept, once it accepted the deletion', async () => {
+    vi.spyOn(useWebSocketStore(), 'follows').mockReturnValue(true)
+    const pool = useObjectPoolStore()
+    network.answer.mockResolvedValue({
+      ...okResponse(null),
+      syncScopes: ['workspace:ws-1'],
+    })
+
+    await useCommandQueueStore().enqueue('POST', '/x', {}, changes()[2])
+    pool.importObjects(
+      [
+        makeTaskItem({
+          id: 'item-gone',
+          taskListId: 'list-gone',
+          content: 'Reopened',
+          updatedAt: '2026-02-01T00:00:00.000Z',
+        }),
+      ],
+      { scope }
+    )
+
+    expect(pool.get('taskItem', 'item-gone')?.content).toBe('Reopened')
+  })
+
   it('[SYNC-G-313] stops hiding a confirmed deletion, also when another is taken back while it is confirmed', async () => {
     vi.spyOn(activeScope, 'activeScopeId').mockReturnValue('ws-1')
     vi.spyOn(useWebSocketStore(), 'follows').mockReturnValue(true)
