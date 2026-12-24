@@ -4,6 +4,7 @@ import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import HomePage from '@/pages/HomePage.vue'
 import { useObjectPoolStore } from '@/stores/objectPool'
+import { makeAttendance } from '@/test/factories'
 import type { ObjectTypeMap } from '@/types/pool'
 
 vi.mock('vue-router', () => ({
@@ -17,25 +18,6 @@ vi.mock('vue-router', () => ({
     navigate: vi.fn(),
   }),
 }))
-
-function makeAttendance(
-  overrides: Partial<ObjectTypeMap['attendance']> = {}
-): ObjectTypeMap['attendance'] {
-  return {
-    id: 'att-1',
-    objectType: 'attendance',
-    eventId: 'evt-1',
-    userId: 'user-1',
-    guestId: null,
-    hostUserId: null,
-    status: 'going',
-    days: null,
-    createdByUserId: null,
-    createdAt: '2026-01-01T00:00:00.000Z',
-    updatedAt: '2026-01-01T00:00:00.000Z',
-    ...overrides,
-  }
-}
 
 function makeExpense(
   overrides: Partial<ObjectTypeMap['expense']> = {}

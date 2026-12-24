@@ -1,12 +1,13 @@
 // What several simulations share: comparing objects, finding lists, and
 // doing what a user does
-import { readFileSync } from 'node:fs'
 import type { StoredCommand } from '@/api/commandDb'
 import type { PoolObject, PoolTaskList } from '@/types/pool'
 import type { SimClient } from './client'
 
-// How long the app may take to show an edit once the network is quiet
-const EDIT_SHOWN_MS = 1_000
+// How long the app may take to take something in once the network is quiet:
+// it shows a tap once it has stored its command, which under load takes a
+// while
+const TAKEN_IN_MS = 1_000
 
 export function byKey(objects: { objectType: string; id: string }[]): string[] {
   return objects.map((object) => JSON.stringify(object)).sort()
@@ -19,14 +20,17 @@ export function picked<T>(items: T[], pick: number): T | undefined {
   return items[pick % items.length]
 }
 
+export function taskListsOf(objects: PoolObject[]): PoolTaskList[] {
+  return objects.filter(
+    (object): object is PoolTaskList => object.objectType === 'taskList'
+  )
+}
+
 export function listsIn(
   objects: PoolObject[],
   workspaceId: string
 ): PoolTaskList[] {
-  return objects
-    .filter(
-      (object): object is PoolTaskList => object.objectType === 'taskList'
-    )
+  return taskListsOf(objects)
     .filter((list) => list.workspaceId === workspaceId)
     .sort((a, b) => a.id.localeCompare(b.id))
 }
@@ -68,21 +72,12 @@ export function tap(action: () => Promise<unknown>): void {
   action().catch(() => {})
 }
 
-// Waits until `done` holds, for at most EDIT_SHOWN_MS
+// Waits until `done` holds, for at most TAKEN_IN_MS
 export async function until(
   done: () => boolean | Promise<boolean>
 ): Promise<void> {
   const started = Date.now()
-  while (!(await done()) && Date.now() - started < EDIT_SHOWN_MS) {
+  while (!(await done()) && Date.now() - started < TAKEN_IN_MS) {
     await new Promise((resolve) => setTimeout(resolve, 5))
   }
-}
-
-// Runs from frontend/, as every vitest config here does
-export function minimumSupportedVersion(): number {
-  const source = readFileSync(
-    `${process.cwd()}/../backend/app/client_protocol.rb`,
-    'utf8'
-  )
-  return Number(/MIN_SUPPORTED_VERSION = (\d+)/.exec(source)![1])
 }

@@ -2,28 +2,10 @@ import { Scope } from '@/api/scope'
 import { describe, it, expect, beforeEach } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { useObjectPoolStore } from '@/stores/objectPool'
+import { makeAttendance } from '@/test/factories'
 import type { ObjectTypeMap } from '@/types/pool'
 
 // Helpers to build minimal pool objects
-function makeAttendance(
-  overrides: Partial<ObjectTypeMap['attendance']> = {}
-): ObjectTypeMap['attendance'] {
-  return {
-    id: 'att-1',
-    objectType: 'attendance',
-    eventId: 'evt-1',
-    userId: 'user-1',
-    guestId: null,
-    hostUserId: null,
-    status: 'going',
-    days: null,
-    createdByUserId: null,
-    createdAt: '2026-01-01T00:00:00.000Z',
-    updatedAt: '2026-01-01T00:00:00.000Z',
-    ...overrides,
-  }
-}
-
 function makeExpense(
   overrides: Partial<ObjectTypeMap['expense']> = {}
 ): ObjectTypeMap['expense'] {

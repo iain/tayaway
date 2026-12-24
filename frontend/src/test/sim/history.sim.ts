@@ -16,6 +16,7 @@ import {
   listsIn,
   picked,
   tap,
+  taskListsOf,
   until,
 } from './helpers'
 import { debug } from './transport'
@@ -34,6 +35,7 @@ const RUNS = Number(process.env.SIM_RUNS ?? 15)
 // A run taking longer has hung; fast-check counts that as a failure
 const RUN_TIMEOUT_MS = 20_000
 const POOL_CACHE = 'tayaway-pool-cache'
+
 // What the network and the app's own triggers do, which may happen at once
 type Event =
   | { kind: 'deliver'; pick: number }
@@ -574,9 +576,7 @@ async function checkHistory(steps: Step[]): Promise<void> {
   ).toEqual([])
   const server = await scopeState(elsewhere.user, scope)
   const serverLists = new Map(
-    server
-      .filter((object) => object.objectType === 'taskList')
-      .map((list) => [list.id, (list as PoolTaskList).name])
+    taskListsOf(server).map((list) => [list.id, list.name])
   )
   expect(serverLists).toEqual(withoutGone(model, elsewhere))
   expect(byKey(client.app.pool.serverObjectsIn(scope))).toEqual(byKey(server))

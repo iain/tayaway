@@ -4,10 +4,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Scope } from '@/api/scope'
 import { PROTOCOL_VERSION } from '@/api/protocolVersion'
-import type { PoolTaskList } from '@/types/pool'
 import { SimClient } from './client'
-import { minimumSupportedVersion } from './helpers'
-import { scopeState, signUp } from './server'
+import { taskListsOf } from './helpers'
+import { minimumSupportedVersion, scopeState, signUp } from './server'
 
 // The start at that version runs whole, or dies just before one of its
 // first IndexedDB transactions and starts again
@@ -29,11 +28,7 @@ function speak(version: number): void {
 
 async function listNames(client: SimClient, workspaceId: string) {
   const server = await scopeState(client.user, Scope.workspace(workspaceId))
-  return server
-    .filter(
-      (object): object is PoolTaskList => object.objectType === 'taskList'
-    )
-    .map((list) => list.name)
+  return taskListsOf(server).map((list) => list.name)
 }
 
 async function updateRequired(client: SimClient): Promise<boolean> {

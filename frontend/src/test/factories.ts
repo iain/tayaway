@@ -402,6 +402,7 @@ export function makeWorkspaceInvite(
   }
 }
 
+// What the API client answers with when a request succeeds
 export function okResponse<T>(data: T): ApiResponse<T> {
   return { data, status: 200 }
 }

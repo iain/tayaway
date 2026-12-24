@@ -6,8 +6,14 @@ import { describe, expect, it } from 'vitest'
 import { Scope } from '@/api/scope'
 import type { PoolObject } from '@/types/pool'
 import { SimClient } from '../sim/client'
-import { byKey, minimumSupportedVersion } from '../sim/helpers'
-import { api, scopeState, signUp, SIM_SERVER } from '../sim/server'
+import { byKey } from '../sim/helpers'
+import {
+  api,
+  minimumSupportedVersion,
+  scopeState,
+  signUp,
+  SIM_SERVER,
+} from '../sim/server'
 import { realFetch } from '../sim/setup'
 import type { SimUser } from '../sim/server'
 import { loadIndexedDb, memoryStorage } from '../sim/storage'

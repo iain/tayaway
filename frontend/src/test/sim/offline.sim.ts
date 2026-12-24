@@ -5,9 +5,9 @@
 import { describe, expect, it } from 'vitest'
 import * as fc from 'fast-check'
 import { Scope } from '@/api/scope'
-import type { PoolObject, PoolTaskList } from '@/types/pool'
+import type { PoolObject } from '@/types/pool'
 import { SimClient } from './client'
-import { byKey, idOfCreate } from './helpers'
+import { byKey, idOfCreate, taskListsOf } from './helpers'
 import {
   api,
   compactChangeLog,
@@ -50,13 +50,7 @@ const absenceArb = fc.record({
 })
 
 function lists(objects: PoolObject[]): Map<string, string> {
-  return new Map(
-    objects
-      .filter(
-        (object): object is PoolTaskList => object.objectType === 'taskList'
-      )
-      .map((list) => [list.id, list.name])
-  )
+  return new Map(taskListsOf(objects).map((list) => [list.id, list.name]))
 }
 
 async function createElsewhere(

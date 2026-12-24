@@ -12,7 +12,7 @@ import * as fc from 'fast-check'
 import { Scope } from '@/api/scope'
 import type { PoolTaskList } from '@/types/pool'
 import { SimClient } from './client'
-import { byKey, picked } from './helpers'
+import { byKey, picked, taskListsOf } from './helpers'
 import { debug } from './transport'
 import { api, scopeState, signUp } from './server'
 import type { SimUser } from './server'
@@ -310,11 +310,7 @@ function corrupt(
 }
 
 function listsHeld(client: SimClient, scope: Scope): PoolTaskList[] {
-  return client.app.pool
-    .serverObjectsIn(scope)
-    .filter(
-      (object): object is PoolTaskList => object.objectType === 'taskList'
-    )
+  return taskListsOf(client.app.pool.serverObjectsIn(scope))
 }
 
 // The newest version of each list the device has held, or 'gone' once it

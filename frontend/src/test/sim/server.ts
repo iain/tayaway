@@ -1,6 +1,7 @@
 // The real backend as the simulation's harness sees it: signing up users and
 // asking for a scope's state, past the transport that the client sees it
 // through.
+import { readFileSync } from 'node:fs'
 import { PROTOCOL_VERSION } from '@/api/protocolVersion'
 import type { PoolObject } from '@/types/pool'
 import { realFetch, RealWebSocket } from './setup'
@@ -13,6 +14,15 @@ export const API_HEADERS = {
   'Content-Type': 'application/json',
   'X-CSRF-Protection': '1',
   'X-Client-Version': String(PROTOCOL_VERSION),
+}
+
+// Runs from frontend/, as every vitest config here does
+export function minimumSupportedVersion(): number {
+  const source = readFileSync(
+    `${process.cwd()}/../backend/app/client_protocol.rb`,
+    'utf8'
+  )
+  return Number(/MIN_SUPPORTED_VERSION = (\d+)/.exec(source)![1])
 }
 
 // Cookie header value from a response's Set-Cookie headers

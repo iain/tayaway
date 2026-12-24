@@ -5,9 +5,9 @@
 import { describe, expect, it } from 'vitest'
 import * as fc from 'fast-check'
 import { Scope } from '@/api/scope'
-import type { PoolTaskList } from '@/types/pool'
 import { PROTOCOL_VERSION } from '@/api/protocolVersion'
 import { SimClient } from './client'
+import { taskListsOf } from './helpers'
 import { api, scopeState, signUp } from './server'
 import type { SimUser } from './server'
 import { loadIndexedDb, memoryStorage } from './storage'
@@ -153,10 +153,7 @@ function sendable(command: Command): boolean {
 }
 
 async function lists(user: SimUser, workspaceId: string) {
-  const objects = await scopeState(user, Scope.workspace(workspaceId))
-  return objects.filter(
-    (object): object is PoolTaskList => object.objectType === 'taskList'
-  )
+  return taskListsOf(await scopeState(user, Scope.workspace(workspaceId)))
 }
 
 async function checkUpgrade({
