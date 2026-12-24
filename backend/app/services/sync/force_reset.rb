@@ -36,18 +36,14 @@ module Sync
       # scope they sync, the next time they pull it; other clients of the same
       # users are left alone
       def protocol(version)
-        clients = DB[:sync_clients].where(protocol_version: version).as_hash(:client_id, :user_id)
-        # By the clock that times the full syncs it is compared with
-        now = Time.now
-        due = clients.flat_map do |client_id, user_id|
-          scopes_of(user_id).product([client_id], [now])
-        end
-        # Clients that had an earlier reset are due again
-        DB[:sync_client_resets].where(client_id: clients.keys).delete
-        DB[:sync_client_resets].import(%i[scope client_id created_at], due)
-        # evilution:equivalent: scopes are Strings, and due isn't used again
-        poke(due.map(&:first).uniq)
-        clients.keys
+        clients = DB[:sync_clients].where(protocol_version: version)
+                                   .returning(:client_id, :user_id)
+                                   # By the clock that times the full syncs it is compared with
+                                   .update(reset_at: Time.now)
+        user_ids = clients.map { |client| client.fetch(:user_id) }.uniq
+        # evilution:equivalent: scopes are Strings
+        poke(user_ids.flat_map { |user_id| scopes_of(user_id) }.uniq)
+        clients.map { |client| client.fetch(:client_id) }
       end
 
       # evilution:equivalent: visibility only

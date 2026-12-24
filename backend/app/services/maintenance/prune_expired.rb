@@ -61,7 +61,6 @@ module Maintenance
           # that has kept firing keeps its whole history.
           csp_reports: DB[:csp_reports].where { last_seen_at < now - CSP_REPORT_TTL }.delete,
           sync_changes: Sync::CompactChangeLog.call(now: now),
-          sync_client_resets: DB[:sync_client_resets].where { created_at <= now - Sync::Pull::FULL_SYNC_INTERVAL }.delete,
           sync_client_reports: DB[:sync_client_reports].where { created_at < now - SYNC_REPORT_TTL }.delete,
           sync_field_authors: DB[:sync_field_authors].where { set_at < now - SYNC_FIELD_AUTHOR_TTL }.delete
         }

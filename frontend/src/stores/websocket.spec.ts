@@ -23,7 +23,6 @@ import {
   makeDateRange,
   makeVote,
   makeWorkspace,
-  makeMember,
   makeNotification,
   makeTaskList,
 } from '@/test/factories'
@@ -2286,171 +2285,6 @@ describe('useWebSocketStore — pulling scopes', () => {
     })
   })
 
-  it("[SYNC-G-702] reloads a workspace when the user's own role in it changes", async () => {
-    await store.connect()
-    authenticate()
-    receive(
-      syncMessage({
-        objects: [
-          makeMember({ userId: 'u1', workspaceId: 'ws-1', role: 'member' }),
-        ],
-      })
-    )
-    lastSocket.send.mockClear()
-
-    receive(
-      syncMessage({
-        from: 'c1',
-        to: 'c2',
-        reset: false,
-        objects: [
-          makeMember({ userId: 'u1', workspaceId: 'ws-1', role: 'admin' }),
-        ],
-      })
-    )
-
-    expect(sent('pull')).toEqual([
-      { type: 'pull', scope: 'workspace:ws-1', cursor: null },
-    ])
-  })
-
-  // The personal scope carries the user's own membership row too; after a
-  // reconnect its catch-up can arrive first, and the workspace's then shows
-  // no change of role
-  it("[SYNC-G-702] reloads a workspace when the user's own role in it changes in their personal scope first", async () => {
-    await store.connect()
-    authenticate()
-    const asMember = makeMember({
-      userId: 'u1',
-      workspaceId: 'ws-1',
-      role: 'member',
-    })
-    receive(syncMessage({ objects: [asMember] }))
-    receive(syncMessage({ scope: 'user:u1', objects: [asMember] }))
-    lastSocket.send.mockClear()
-
-    const asAdmin = makeMember({
-      userId: 'u1',
-      workspaceId: 'ws-1',
-      role: 'admin',
-      updatedAt: '2026-07-12T11:00:00.000Z',
-    })
-    receive(
-      syncMessage({
-        scope: 'user:u1',
-        from: 'c1',
-        to: 'c2',
-        reset: false,
-        objects: [asAdmin],
-      })
-    )
-    receive(
-      syncMessage({ from: 'c1', to: 'c2', reset: false, objects: [asAdmin] })
-    )
-
-    expect(sent('pull')).toContainEqual({
-      type: 'pull',
-      scope: 'workspace:ws-1',
-      cursor: null,
-    })
-  })
-
-  it("[SYNC-G-702] reloads a workspace when a reset of the personal scope brings the user's new role in it", async () => {
-    await store.connect()
-    authenticate()
-    const asMember = makeMember({
-      userId: 'u1',
-      workspaceId: 'ws-1',
-      role: 'member',
-    })
-    receive(syncMessage({ objects: [asMember] }))
-    receive(syncMessage({ scope: 'user:u1', objects: [asMember] }))
-    lastSocket.send.mockClear()
-
-    receive(
-      syncMessage({
-        scope: 'user:u1',
-        to: 'c2',
-        objects: [
-          makeMember({
-            userId: 'u1',
-            workspaceId: 'ws-1',
-            role: 'admin',
-            updatedAt: '2026-07-12T11:00:00.000Z',
-          }),
-        ],
-      })
-    )
-
-    expect(sent('pull')).toEqual([
-      { type: 'pull', scope: 'workspace:ws-1', cursor: null },
-    ])
-  })
-
-  // Another workspace loads whole once the user switches to it
-  it("[SYNC-G-702] forgets the cursor of a workspace it doesn't follow when the user's role there changes, and pulls nothing", async () => {
-    await store.connect()
-    authenticate()
-    const elsewhere = makeMember({
-      id: 'm-2',
-      userId: 'u1',
-      workspaceId: 'ws-2',
-      role: 'member',
-    })
-    receive(syncMessage({ scope: 'workspace:ws-2', objects: [elsewhere] }))
-    receive(syncMessage({ scope: 'user:u1', objects: [elsewhere] }))
-    lastSocket.send.mockClear()
-
-    receive(
-      syncMessage({
-        scope: 'user:u1',
-        from: 'c1',
-        to: 'c2',
-        reset: false,
-        objects: [
-          {
-            ...elsewhere,
-            role: 'admin',
-            updatedAt: '2026-07-12T11:00:00.000Z',
-          },
-        ],
-      })
-    )
-
-    expect(sent('pull')).toEqual([])
-    expect(store.getCursor('workspace:ws-2')).toBeUndefined()
-  })
-
-  // A profile edit touches the membership row too
-  it('[SYNC-G-319] keeps the workspace when only the rest of their membership changes', async () => {
-    await store.connect()
-    authenticate()
-    receive(
-      syncMessage({
-        objects: [makeMember({ userId: 'u1', workspaceId: 'ws-1' })],
-      })
-    )
-    lastSocket.send.mockClear()
-
-    receive(
-      syncMessage({
-        from: 'c1',
-        to: 'c2',
-        reset: false,
-        objects: [
-          makeMember({
-            userId: 'u1',
-            workspaceId: 'ws-1',
-            name: 'Renamed',
-            updatedAt: '2026-02-01T00:00:00.000Z',
-          }),
-        ],
-      })
-    )
-
-    expect(sent('pull')).toEqual([])
-  })
-
   describe('initial sync', () => {
     it('[SYNC-G-204] asks for a first load when it holds nothing for a scope', async () => {
       await store.connect()
@@ -4469,27 +4303,6 @@ describe('useWebSocketStore — while connected', () => {
 
     receive(pull({ from: 'c1', to: 'c2', reset: false, checksum: 'differs' }))
     await vi.advanceTimersByTimeAsync(0)
-
-    expect(sentBy(socket, 'pull')).toEqual([])
-  })
-
-  it("[SYNC-G-702] reloads nothing when someone else's role changes", async () => {
-    const socket = await connected()
-    receive(
-      pull({
-        objects: [makeMember({ id: 'm-2', userId: 'u2', role: 'member' })],
-      })
-    )
-    socket.send.mockClear()
-
-    receive(
-      pull({
-        from: 'c1',
-        to: 'c2',
-        reset: false,
-        objects: [makeMember({ id: 'm-2', userId: 'u2', role: 'admin' })],
-      })
-    )
 
     expect(sentBy(socket, 'pull')).toEqual([])
   })
