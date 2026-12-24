@@ -687,6 +687,36 @@ describe('taskItems store', () => {
       expect(pool.getAll('taskItem')).toHaveLength(0)
     })
 
+    it('leaves their reminders to the server, which moves those of a repeating task', async () => {
+      const pool = useObjectPoolStore()
+      pool.importObjects(
+        [
+          makeTaskItem({ id: 'item-1' }),
+          {
+            id: 'alert-1',
+            objectType: 'taskAlert',
+            userId: 'user-1',
+            workspaceId: 'ws-1',
+            taskItemId: 'item-1',
+            trigger: {
+              '@type': 'OffsetTrigger',
+              offset: '-PT15M',
+              relativeTo: 'end',
+            },
+            createdAt: '2026-01-01T00:00:00.000Z',
+            updatedAt: '2026-01-01T00:00:00.000Z',
+          },
+        ],
+        { scope: Scope.workspace('test') }
+      )
+      enqueueImpl = async () => okResponse({ objects: [] })
+
+      await useTaskItemsStore().clearCompleted('list-1', ['item-1'])
+
+      expect(pool.get('taskItem', 'item-1')).toBeUndefined()
+      expect(pool.get('taskAlert', 'alert-1')).toBeDefined()
+    })
+
     it('restores completed items on server error', async () => {
       const pool = useObjectPoolStore()
       pool.importObjects(

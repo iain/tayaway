@@ -77,11 +77,6 @@ const addCountColor = computed(() =>
     : 'text-state-warning-ink'
 )
 
-// IDs optimistically hidden after "clear completed" — survives pool re-imports
-// caused by concurrent in-flight addItem/updateItem responses arriving as microtasks
-// before Vue flushes the DOM.
-const clearedIds = ref(new Set<string>())
-
 // IDs the user has toggled to "complete" in this component instance.
 // Persists across pool re-imports so handleClearCompleted can find the right IDs
 // even if an in-flight addItem response clears the pending completedAt update.
@@ -112,12 +107,7 @@ watchEffect(() => {
   const grouped = groupTaskItems(
     pool
       .getAll('taskItem')
-      .filter(
-        (item) =>
-          item.taskListId === props.taskList.id &&
-          !clearedIds.value.has(item.id) &&
-          isShown(item)
-      ),
+      .filter((item) => item.taskListId === props.taskList.id && isShown(item)),
     now.value,
     heldIds.value
   )
@@ -394,15 +384,11 @@ async function handleClearCompleted(): Promise<void> {
   )
   for (const id of allIds) {
     localCompletedIds.value.delete(id)
-    clearedIds.value.add(id)
   }
   try {
     await taskItemsStore.clearCompleted(props.taskList.id, allIds)
   } catch {
-    // Restore visibility on error
-    for (const id of allIds) {
-      clearedIds.value.delete(id)
-    }
+    // The queue has put them back, and the store has the message
   }
 }
 

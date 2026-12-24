@@ -248,18 +248,18 @@ export const useTaskItemsStore = defineStore('taskItems', () => {
     completedItemIds: string[]
   ) {
     const pool = useObjectPoolStore()
+    // Without their reminders: the server moves that of a repeating task to
+    // its next occurrence
+    const removed = completedItemIds.flatMap((id) =>
+      pool.cascadeOf('taskItem', id).filter(({ object }) => object.id === id)
+    )
     await mutate('Failed to clear completed items', (commandQueue) =>
       commandQueue.enqueue(
         'POST',
         `/task-lists/${taskListId}/clear-completed`,
         // Only what the user saw: not a partner's, hidden by a filter
         { ids: completedItemIds },
-        {
-          kind: 'destroy',
-          removed: completedItemIds.flatMap((id) =>
-            pool.cascadeOf('taskItem', id)
-          ),
-        }
+        { kind: 'destroy', removed }
       )
     )
   }
