@@ -73,6 +73,8 @@ interface CacheLoad {
   holdsPulls: boolean
   // What the server sent is newer, or the user left: nothing more goes in
   overtaken: boolean
+  // What the cache holds can still be shown, but not brought up to date
+  needsWhole: boolean
   // Of the pulls it holds: whether one asked for a checksum, and their names
   verify: boolean
   requestIds: string[]
@@ -186,6 +188,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     const load: CacheLoad = {
       holdsPulls: true,
       overtaken: false,
+      needsWhole: false,
       verify: false,
       requestIds: [],
     }
@@ -235,7 +238,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
         const { serverScope, cursor } = stored.cursor
         // Cached permissions are those of the role the user had then. When
         // that changed, the workspace is needed whole (SYNC-G-702).
-        if (hasCurrentRole) {
+        if (hasCurrentRole && !load.needsWhole) {
           restoreCursor(serverScope, cursor)
         } else {
           restoreCursor(serverScope, null)
@@ -493,7 +496,10 @@ export const useWebSocketStore = defineStore('websocket', () => {
   // So the next pull brings the scope whole, also when the user leaves the
   // workspace or the app before its answer
   function dropCursor(serverScope: string): void {
-    overtakeCacheLoad(serverScope)
+    const load = cacheLoads.get(serverScope)
+    if (load) {
+      load.needsWhole = true
+    }
     cursors.delete(serverScope)
     emitCursorDropped(serverScope)
   }
@@ -1041,9 +1047,9 @@ export const useWebSocketStore = defineStore('websocket', () => {
   // never loaded will load whole anyway.
   function reloadForRoles(message: PullMessage, scopes: string[]): void {
     for (const scope of scopes) {
-      overtakeCacheLoad(scope)
       const fresh = message.reset && message.scope === scope
-      if (cursors.has(scope) && !fresh) {
+      const isKnown = cursors.has(scope) || cacheLoads.has(scope)
+      if (isKnown && !fresh) {
         dropCursor(scope)
         if (follows(scope)) pull(scope)
       }

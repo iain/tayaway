@@ -27,6 +27,8 @@ vi.mock('./auth', () => ({
 
 vi.mock('./commandQueue', () => ({
   useCommandQueueStore: () => ({
+    rejections: [],
+    pendingList: [],
     processQueue: vi.fn(),
     reportBacklog: vi.fn(async () => {}),
   }),
@@ -719,6 +721,45 @@ describe('switching workspaces', () => {
       scope: A,
       cursor: null,
     })
+  })
+
+  it('[SYNC-G-201] shows the whole cached workspace offline, also when a repair comes while it opens', async () => {
+    await store()
+    await workspaces.switchWorkspace('ws-b')
+    await settle()
+    server.stopAnswering()
+
+    await workspaces.switchWorkspace('ws-a')
+    socket.rebuildFromServer()
+    await settle()
+
+    expect(pool.get('taskItem', 'item-a')).toBeDefined()
+    expect(socket.isComplete(A)).toBe(true)
+    expect(socket.getCursor(A)).toBeUndefined()
+  })
+
+  it('[SYNC-G-205] does not take what is stored during a repair for the whole workspace', async () => {
+    await store()
+    server.stopAnswering()
+    const { useSyncStatusStore } = await import('./syncStatus')
+    pool.importObjects([makeTaskList({ id: 'list-new' })], {
+      scope: Scope.workspace('ws-a'),
+    })
+
+    const empty = poolDb.clearServerData
+    vi.spyOn(poolDb, 'clearServerData').mockImplementation(async () => {
+      const emptied = empty()
+      await store()
+      await emptied
+    })
+
+    await useSyncStatusStore().repair()
+    await workspaces.switchWorkspace('ws-b')
+    await workspaces.switchWorkspace('ws-a')
+    await settle()
+
+    expect(pool.get('taskList', 'list-a')).toBeUndefined()
+    expect(socket.isComplete(A)).toBe(false)
   })
 
   it('[SYNC-G-201] counts the cached workspace as loaded offline, also when it has to load whole', async () => {
