@@ -2,7 +2,6 @@ import { defineStore } from 'pinia'
 import { nowIso } from '@/utils/date'
 import { useMutation } from '@/composables/useMutation'
 import { useAuthStore } from './auth'
-import { useObjectPoolStore } from './objectPool'
 import type {
   PoolApiResponse,
   PoolExpense,
@@ -28,7 +27,6 @@ export const useExpensesStore = defineStore('expenses', () => {
   ) {
     const expenseId = crypto.randomUUID()
     const now = nowIso()
-    const pool = useObjectPoolStore()
     const actorUserId = useAuthStore().currentUserId ?? null
     const subjectUserId = onBehalfOfUserId ?? actorUserId
 
@@ -65,12 +63,6 @@ export const useExpensesStore = defineStore('expenses', () => {
       }
     )
 
-    if (tempParticipants.length > 0) {
-      // Participants don't carry workspaceId — the pool derives the active
-      // workspace's scope from useWorkspaceStore.
-      pool.importObjects(tempParticipants)
-    }
-
     const apiBody: Record<string, unknown> = {
       event_id: eventId,
       user_id: subjectUserId,
@@ -80,8 +72,9 @@ export const useExpensesStore = defineStore('expenses', () => {
       end_date: endDate,
       id: expenseId,
     }
-    if (participants && participants.length > 0) {
-      apiBody.participants = participants.map((p) => ({
+    if (tempParticipants.length > 0) {
+      apiBody.participants = tempParticipants.map((p) => ({
+        id: p.id,
         user_id: p.userId,
         factor: p.factor,
       }))
@@ -89,16 +82,10 @@ export const useExpensesStore = defineStore('expenses', () => {
 
     const result = await create(
       'Failed to create expense',
-      tempExpense,
+      [tempExpense, ...tempParticipants],
       (commandQueue) =>
         commandQueue.enqueue<PoolApiResponse>('POST', '/expenses', apiBody)
     )
-
-    if (!result.queued) {
-      for (const tp of tempParticipants) {
-        pool.remove('expenseParticipant', tp.id)
-      }
-    }
 
     return { expenseId, queued: result.queued }
   }

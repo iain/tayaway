@@ -22,11 +22,13 @@ module Expenses
           Success()
             .bind { Event.find_result(event_id) }
             .bind { |event| EventPolicy.enforce(:create_expense, event, membership: membership) }
+            .bind { |event| ClientId.unused(Expense, id).fmap { event } }
             .bind { |event| Subjects.validate(event: event, user_id: user_id) }
             .bind { validate(description, amount, start_date, end_date) }
             .bind { |valid| validate_date_range(valid, event_id) }
             .bind { |valid| validate_rsvp(valid, event_id, user_id) }
             .bind { |valid| validate_participants(valid, participants, participant_ids) }
+            .bind { |valid| validate_participant_row_ids(valid) }
             .bind { |valid| create_expense(event_id, membership, user_id, workspace_id, valid, id) }
         end
       end
@@ -120,12 +122,28 @@ module Expenses
         Success(valid)
       end
 
+      def validate_participant_row_ids(valid)
+        ids = valid[:participants].filter_map { |participant| participant[:id] }
+
+        if ids.uniq.length == ids.length
+          ids.reduce(Success(valid)) do |result, id|
+            result.bind { ClientId.unused(ExpenseParticipant, id, field: "Participant id").fmap { valid } }
+          end
+        else
+          Failure(ServiceError.validation("Participant ids must be unique"))
+        end
+      end
+
       def normalize_participants(participants, participant_ids)
         return nil if (participants.nil? || participants.empty?) && (participant_ids.nil? || participant_ids.empty?)
 
         source = if participants && !participants.empty?
                    participants.map do |p|
-                     { user_id: (p[:user_id] || p["user_id"]).to_s, factor: (p[:factor] || p["factor"] || 1.0).to_f }
+                     {
+                       id: p[:id] || p["id"],
+                       user_id: (p[:user_id] || p["user_id"]).to_s,
+                       factor: (p[:factor] || p["factor"] || 1.0).to_f
+                     }
                    end
                  else
                    participant_ids.map { |uid| { user_id: uid.to_s, factor: 1.0 } }
@@ -170,42 +188,31 @@ module Expenses
       def create_expense(event_id, membership, user_id, workspace_id, valid, id)
         now = Time.now
         expense_id = id || SecureRandom.uuid
-        notify = false
 
         DB.transaction do
-          inserted = DB[:expenses]
-                     .returning(:id)
-                     .insert_conflict
-                     .insert(
-                       id: expense_id,
-                       event_id: event_id,
-                       user_id: user_id,
-                       created_by_user_id: membership.user_id,
-                       amount: valid[:amount],
-                       description: valid[:description],
-                       start_date: valid[:start_date],
-                       end_date: valid[:end_date],
-                       created_at: now,
-                       updated_at: now
-                     )
-                     .first
-
-          if inserted
-            insert_participants(expense_id, valid[:participants], workspace_id)
-            Broadcaster.object_changed("expense", expense_id)
-            notify = true
-          end
-        end
-
-        if notify
-          Expenses::OnAdded.call(
+          DB[:expenses].insert(
+            id: expense_id,
             event_id: event_id,
-            actor_user_id: membership.user_id,
-            description: valid[:description],
+            user_id: user_id,
+            created_by_user_id: membership.user_id,
             amount: valid[:amount],
-            workspace_id: workspace_id
+            description: valid[:description],
+            start_date: valid[:start_date],
+            end_date: valid[:end_date],
+            created_at: now,
+            updated_at: now
           )
+          insert_participants(expense_id, valid[:participants], workspace_id)
+          Broadcaster.object_changed("expense", expense_id)
         end
+
+        Expenses::OnAdded.call(
+          event_id: event_id,
+          actor_user_id: membership.user_id,
+          description: valid[:description],
+          amount: valid[:amount],
+          workspace_id: workspace_id
+        )
 
         pool = PoolSerializer.new(membership: membership)
         pool.add(:expense, [Expense.find(expense_id)])
@@ -218,7 +225,7 @@ module Expenses
 
         now = Time.now
         participants.each do |p|
-          participant_id = SecureRandom.uuid
+          participant_id = p[:id] || SecureRandom.uuid
           DB[:expense_participants].insert(
             id: participant_id,
             expense_id: expense_id,

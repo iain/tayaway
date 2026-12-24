@@ -238,7 +238,7 @@ test.describe('Expenses Feature', () => {
       expect(verifyResponse.status()).toBe(410)
     })
 
-    test('idempotent create with client-provided id', async () => {
+    test('refuses a client-provided id that is taken', async () => {
       const id = crypto.randomUUID()
 
       const first = await apiContext.post(`${API_BASE}/api/expenses`, {
@@ -256,17 +256,15 @@ test.describe('Expenses Feature', () => {
       const second = await apiContext.post(`${API_BASE}/api/expenses`, {
         data: {
           event_id: eventId,
-          description: 'Hotel',
-          amount: 200,
+          description: 'Taxi',
+          amount: 30,
           start_date: DEFAULT_START,
           end_date: DEFAULT_END,
           id,
         },
       })
-      expect(second.status()).toBe(201)
-      const secondBody = await second.json()
-      const returned = getObjectByType(secondBody.objects, 'expense')
-      expect(returned?.id).toBe(id)
+      expect(second.status()).toBe(409)
+      expect(await second.json()).not.toHaveProperty('objects')
     })
 
     test('expense dates must fall within event date range', async () => {

@@ -232,20 +232,6 @@ RSpec.describe Expenses::Create do
       expect(result.failure.message).to eq("One or more participant user IDs are invalid")
     end
 
-    it "preserves participants on idempotent replay" do
-      id = SecureRandom.uuid
-      result1 = described_class.call(**valid_params, id: id, participant_ids: [alice[:id]])
-
-      expect(result1.success?).to be true
-
-      result2 = described_class.call(**valid_params, id: id, participant_ids: [alice[:id]])
-
-      expect(result2.success?).to be true
-      participants = result2.value![:objects].select { |o| o[:objectType] == "expenseParticipant" }
-      expect(participants.length).to eq(1)
-      expect(participants.first[:userId]).to eq(alice[:id])
-    end
-
     it "accepts participants with explicit factors" do
       result = described_class.call(
         **valid_params,
@@ -272,6 +258,53 @@ RSpec.describe Expenses::Create do
       expect(result.success?).to be true
       participant = result.value![:objects].find { |o| o[:objectType] == "expenseParticipant" }
       expect(participant[:factor]).to eq(1.0)
+    end
+
+    it "creates participants under the ids the client gave them" do
+      alice_row = SecureRandom.uuid
+      bob_row = SecureRandom.uuid
+
+      result = described_class.call(
+        **valid_params,
+        participants: [
+          { "id" => alice_row, "user_id" => alice[:id], "factor" => 2.0 },
+          { "id" => bob_row, "user_id" => bob[:id], "factor" => 1.0 }
+        ]
+      )
+
+      expect(result.success?).to be true
+      participants = result.value![:objects].select { |o| o[:objectType] == "expenseParticipant" }
+      expect(participants.to_h { |p| [p[:id], p[:userId]] }).to eq(alice_row => alice[:id], bob_row => bob[:id])
+    end
+
+    it "refuses participant ids that aren't UUIDs" do
+      result = described_class.call(**valid_params, participants: [{ id: "one", user_id: alice[:id] }])
+
+      expect(result.failure.message).to eq("Participant id must be a UUID")
+      expect(result.failure.http_status).to eq(400)
+    end
+
+    it "refuses the same id for two participants" do
+      id = SecureRandom.uuid
+
+      result = described_class.call(
+        **valid_params,
+        participants: [{ id: id, user_id: alice[:id] }, { id: id, user_id: bob[:id] }]
+      )
+
+      expect(result.failure.message).to eq("Participant ids must be unique")
+      expect(result.failure.http_status).to eq(400)
+    end
+
+    it "refuses a participant id that is taken" do
+      id = SecureRandom.uuid
+      described_class.call(**valid_params, participants: [{ id: id, user_id: alice[:id] }])
+
+      result = described_class.call(**valid_params, participants: [{ id: id, user_id: bob[:id] }])
+
+      expect(result.failure.message).to eq("Something with this id already exists")
+      expect(result.failure.http_status).to eq(409)
+      expect(DB[:expense_participants].where(id: id).get(:user_id)).to eq(alice[:id])
     end
 
     it "legacy participant_ids payload defaults factors to 1" do
@@ -401,30 +434,15 @@ RSpec.describe Expenses::Create do
     end
   end
 
-  it "returns the existing expense when the client-provided id already exists" do
+  it "refuses an id that is taken, without showing the expense that has it" do
     TestFactories.attendance(event: event, user: user)
-    client_id = SecureRandom.uuid
-    now = Time.now
+    id = SecureRandom.uuid
+    described_class.call(**valid_params, id: id, description: "Original")
 
-    DB[:expenses].insert(
-      id: client_id,
-      event_id: event[:id],
-      user_id: user[:id],
-      amount: 42.50,
-      description: "Original",
-      start_date: Date.parse("2026-01-01"),
-      end_date: Date.parse("2026-01-01"),
-      created_at: now,
-      updated_at: now
-    )
+    result = described_class.call(**valid_params, id: id)
 
-    result = described_class.call(**valid_params, id: client_id)
-
-    expect(result.success?).to be true
-    expense = result.value![:objects].find { |o| o[:objectType] == "expense" }
-    expect(expense[:id]).to eq(client_id)
-    # Conflict is a no-op: original description is preserved.
-    expect(DB[:expenses].where(id: client_id).get(:description)).to eq("Original")
-    expect(DB[:expenses].where(id: client_id).count).to eq(1)
+    expect(result.failure.message).to eq("Something with this id already exists")
+    expect(result.failure.http_status).to eq(409)
+    expect(DB[:expenses].where(id: id).select_map(:description)).to eq(["Original"])
   end
 end
