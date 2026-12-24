@@ -1,6 +1,7 @@
 import type { ObjectTypeMap } from '@/types/pool'
 import type { HydratedAttendance } from '@/composables/useHydratedEvent'
 import type { useObjectPoolStore } from '@/stores/objectPool'
+import type { ApiResponse } from '@/api/client'
 import { Scope } from '@/api/scope'
 
 // ============================================================================
@@ -399,6 +400,10 @@ export function makeWorkspaceInvite(
     updatedAt: '2026-01-01T00:00:00.000Z',
     ...overrides,
   }
+}
+
+export function okResponse<T>(data: T): ApiResponse<T> {
+  return { data, status: 200 }
 }
 
 // ============================================================================

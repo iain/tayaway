@@ -2,40 +2,16 @@ import { Scope } from '@/api/scope'
 import { countSessionEnd } from '@/api/signIns'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
+import {
+  makeEvent,
+  makeTaskItem,
+  makeTaskList,
+  okResponse,
+} from '@/test/factories'
 import { useMutation } from './useMutation'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { CommandQueuedError } from '@/stores/commandQueue'
-import type { ObjectTypeMap } from '@/types/pool'
-import type { ApiResponse } from '@/api/client'
-
-function makeEvent(
-  overrides: Partial<ObjectTypeMap['event']> = {}
-): ObjectTypeMap['event'] {
-  return {
-    id: 'evt-1',
-    objectType: 'event',
-    name: 'Test Event',
-    description: null,
-    startDate: null,
-    endDate: null,
-    locationName: null,
-    latitude: null,
-    longitude: null,
-    timezone: 'Europe/Amsterdam',
-    workspaceId: 'ws-1',
-    userId: 'user-1',
-    datePollId: null,
-    attendanceIds: [],
-    createdAt: '2026-01-01T00:00:00.000Z',
-    updatedAt: '2026-01-01T00:00:00.000Z',
-    ...overrides,
-  }
-}
-
-function okResponse<T>(data: T): ApiResponse<T> {
-  return { data, status: 200 }
-}
 
 // An enqueue that stores the command (running onStored), lets the test
 // look at what is shown, then gets a server error
@@ -553,6 +529,34 @@ describe('useMutation', () => {
       )
     })
 
+    it('[SYNC-G-101] stores what an update created and where with the command, so the queue can show it again', async () => {
+      enqueueMock.mockRejectedValueOnce(new CommandQueuedError())
+      useObjectPoolStore().importObjects([makeEvent()])
+      const { update } = useMutation()
+      const next = makeEvent({ id: 'temp-1', workspaceId: 'ws-2' })
+
+      await update(
+        'fail',
+        'event',
+        'evt-1',
+        { name: 'Done' },
+        (q) => q.enqueue('PATCH', '/api/events/evt-1', { name: 'Done' }),
+        { creates: [next] }
+      )
+
+      const refs = enqueueMock.mock.calls[0]![3]
+      expect(refs).toEqual([
+        expect.objectContaining({ kind: 'update', objectId: 'evt-1' }),
+        {
+          kind: 'create',
+          objectType: 'event',
+          objectId: 'temp-1',
+          object: next,
+          scopes: [Scope.workspace('ws-2')],
+        },
+      ])
+    })
+
     it('threads update rollback linkage carrying the live pending overlay', async () => {
       enqueueMock.mockRejectedValueOnce(new CommandQueuedError())
       const pool = useObjectPoolStore()
@@ -723,46 +727,6 @@ describe('useMutation', () => {
     })
 
     describe('cascade behaviour', () => {
-      function makeTaskList(
-        overrides: Partial<ObjectTypeMap['taskList']> = {}
-      ): ObjectTypeMap['taskList'] {
-        return {
-          id: 'list-1',
-          objectType: 'taskList',
-          workspaceId: 'ws-1',
-          userId: 'user-1',
-          name: 'Shopping',
-          position: 1,
-          createdAt: '2026-01-01T00:00:00.000Z',
-          updatedAt: '2026-01-01T00:00:00.000Z',
-          ...overrides,
-        }
-      }
-
-      function makeTaskItem(
-        overrides: Partial<ObjectTypeMap['taskItem']> = {}
-      ): ObjectTypeMap['taskItem'] {
-        return {
-          id: 'item-1',
-          objectType: 'taskItem',
-          taskListId: 'list-1',
-          userId: null,
-          content: 'Milk',
-          completedAt: null,
-          position: 1,
-          due: null,
-          showWithoutTime: false,
-          assigneeUserId: null,
-          completedByUserId: null,
-          recurrenceRules: null,
-          repeatFrom: null,
-          description: null,
-          createdAt: '2026-01-01T00:00:00.000Z',
-          updatedAt: '2026-01-01T00:00:00.000Z',
-          ...overrides,
-        }
-      }
-
       it('[SYNC-G-202] removes child objects from the pool once stored, before the API call', async () => {
         const pool = useObjectPoolStore()
         pool.importObjects(

@@ -1,6 +1,7 @@
 import { Scope } from '@/api/scope'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
+import { okResponse } from '@/test/factories'
 import { useTaskItemsStore } from './taskItems'
 import { useObjectPoolStore } from './objectPool'
 import { useWorkspaceStore } from './workspace'
@@ -31,10 +32,6 @@ function makeTaskItem(
     updatedAt: '2026-01-01T00:00:00.000Z',
     ...overrides,
   }
-}
-
-function okResponse<T>(data: T): ApiResponse<T> {
-  return { data, status: 200 }
 }
 
 let enqueueImpl: () => Promise<ApiResponse<unknown>> = async () =>

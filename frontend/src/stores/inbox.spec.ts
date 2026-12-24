@@ -1,6 +1,7 @@
 import { Scope } from '@/api/scope'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
+import { okResponse } from '@/test/factories'
 import { flushPromises } from '@vue/test-utils'
 import { useInboxStore } from './inbox'
 import { useObjectPoolStore } from './objectPool'
@@ -23,10 +24,6 @@ function makeNotification(
     updatedAt: '2026-05-10T10:00:00.000Z',
     ...overrides,
   }
-}
-
-function okResponse<T>(data: T): ApiResponse<T> {
-  return { data, status: 200 }
 }
 
 const { rawApiMock } = vi.hoisted(() => ({

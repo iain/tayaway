@@ -10,8 +10,9 @@
 import { describe, expect, it } from 'vitest'
 import * as fc from 'fast-check'
 import { Scope } from '@/api/scope'
-import type { PoolObject, PoolTaskList } from '@/types/pool'
+import type { PoolTaskList } from '@/types/pool'
 import { SimClient } from './client'
+import { byKey, picked } from './helpers'
 import { debug } from './transport'
 import { api, scopeState, signUp } from './server'
 import type { SimUser } from './server'
@@ -178,13 +179,6 @@ function settledThenCorrupted(kind: Corruption['kind']): DivergentStep[] {
     { kind: 'deliver', pick: 0 },
     { kind: 'corrupt', corruption: { kind, pick: 0 } },
   ]
-}
-
-function picked<T>(items: T[], pick: number): T | undefined {
-  if (items.length === 0) {
-    return undefined
-  }
-  return items[pick % items.length]
 }
 
 // The server's history of each task list: every name it had, in order,
@@ -381,10 +375,6 @@ async function comeBack(client: SimClient): Promise<void> {
   client.disarm()
   hideAndShow()
   await settleNetwork(client)
-}
-
-function byKey(objects: PoolObject[]): string[] {
-  return objects.map((object) => JSON.stringify(object)).sort()
 }
 
 async function expectServerState(

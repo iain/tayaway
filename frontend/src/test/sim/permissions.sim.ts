@@ -5,8 +5,8 @@
 import { describe, expect, it } from 'vitest'
 import * as fc from 'fast-check'
 import { Scope } from '@/api/scope'
-import type { PoolObject } from '@/types/pool'
 import { SimClient } from './client'
+import { byKey, picked } from './helpers'
 import { debug } from './transport'
 import {
   api,
@@ -94,17 +94,6 @@ type World = {
   workspaceId: string
   selfMemberId: string
   thirdMemberId: string | null
-}
-
-function picked<T>(items: T[], pick: number): T | undefined {
-  if (items.length === 0) {
-    return undefined
-  }
-  return items[pick % items.length]
-}
-
-function byKey(objects: PoolObject[]): string[] {
-  return objects.map((object) => JSON.stringify(object)).sort()
 }
 
 async function addMember(

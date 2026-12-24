@@ -1,14 +1,10 @@
 // A connection that stops delivering without closing, against the real server
 import { describe, expect, it } from 'vitest'
 import { Scope } from '@/api/scope'
-import type { PoolObject } from '@/types/pool'
 import { SimClient } from './client'
+import { byKey } from './helpers'
 import { api, scopeState, signUp } from './server'
 import { hideAndShow } from './setup'
-
-function byKey(objects: PoolObject[]): string[] {
-  return objects.map((object) => JSON.stringify(object)).sort()
-}
 
 describe('stalled connection', () => {
   it('[SYNC-G-1006] gives up on a socket that stops delivering, and catches up on a new one', async () => {

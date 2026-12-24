@@ -1,48 +1,13 @@
 import { Scope } from '@/api/scope'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
+import { makeDatePoll, makeDateRange, okResponse } from '@/test/factories'
 import { useDatePollsStore } from './datePolls'
 import { useObjectPoolStore } from './objectPool'
 import { useWorkspaceStore } from './workspace'
 import { CommandQueuedError } from '@/stores/commandQueue'
 import type { ObjectTypeMap } from '@/types/pool'
 import type { ApiResponse } from '@/api/client'
-
-function makeDatePoll(
-  overrides: Partial<ObjectTypeMap['datePoll']> = {}
-): ObjectTypeMap['datePoll'] {
-  return {
-    id: 'poll-1',
-    objectType: 'datePoll',
-    eventId: 'evt-1',
-    deadline: '2026-02-01T00:00:00.000Z',
-    selectedDateRangeId: null,
-    closedAt: null,
-    status: 'open',
-    dateRangeIds: [],
-    createdAt: '2026-01-01T00:00:00.000Z',
-    updatedAt: '2026-01-01T00:00:00.000Z',
-    ...overrides,
-  }
-}
-
-function makeDateRange(
-  overrides: Partial<ObjectTypeMap['dateRange']> = {}
-): ObjectTypeMap['dateRange'] {
-  return {
-    id: 'dr-1',
-    objectType: 'dateRange',
-    datePollId: 'poll-1',
-    startDate: '2026-03-01',
-    endDate: '2026-03-05',
-    updatedAt: '2026-01-01T00:00:00.000Z',
-    ...overrides,
-  }
-}
-
-function okResponse<T>(data: T): ApiResponse<T> {
-  return { data, status: 200 }
-}
 
 let enqueueImpl: () => Promise<ApiResponse<unknown>> = async () =>
   okResponse({ objects: [] })

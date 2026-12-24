@@ -7,6 +7,7 @@ import * as fc from 'fast-check'
 import { Scope } from '@/api/scope'
 import type { PoolObject, PoolTaskList } from '@/types/pool'
 import { SimClient } from './client'
+import { byKey, idOfCreate } from './helpers'
 import {
   api,
   compactChangeLog,
@@ -56,10 +57,6 @@ function lists(objects: PoolObject[]): Map<string, string> {
       )
       .map((list) => [list.id, list.name])
   )
-}
-
-function byKey(objects: PoolObject[]): string[] {
-  return objects.map((object) => JSON.stringify(object)).sort()
 }
 
 async function createElsewhere(
@@ -142,25 +139,6 @@ async function checkAbsence({
   expect(lists(server)).toEqual(expected)
   expect(lists(server).get(kept)).toBe('Kept')
   expect(byKey(client.app.pool.serverObjectsIn(scope))).toEqual(byKey(server))
-}
-
-// The id of the list a tap creates
-function idOfCreate(client: SimClient, name: string): string {
-  const draw = crypto.randomUUID.bind(crypto)
-  let drawn = ''
-  crypto.randomUUID = () => {
-    const id = draw()
-    if (drawn === '') {
-      drawn = id
-    }
-    return id
-  }
-  try {
-    client.run(() => void client.app.taskLists.createTaskList(name))
-  } finally {
-    crypto.randomUUID = draw
-  }
-  return drawn
 }
 
 describe('a device away for any length of time', () => {

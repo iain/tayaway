@@ -6,12 +6,12 @@ import { describe, expect, it } from 'vitest'
 import { Scope } from '@/api/scope'
 import type { PoolObject } from '@/types/pool'
 import { SimClient } from '../sim/client'
+import { byKey, minimumSupportedVersion } from '../sim/helpers'
 import { api, scopeState, signUp, SIM_SERVER } from '../sim/server'
 import { realFetch } from '../sim/setup'
 import type { SimUser } from '../sim/server'
 import { loadIndexedDb, memoryStorage } from '../sim/storage'
 import type { DatabaseDump } from '../sim/storage'
-import { readFileSync } from 'node:fs'
 import { PROTOCOL_VERSION } from '@/api/protocolVersion'
 
 type Effect = {
@@ -216,8 +216,6 @@ async function upgrade(recorded: Fixture): Promise<void> {
   expect(client.app.commandQueue.pendingCount).toBe(0)
   const server = await scopeState(user, scope)
   expectEffects(server, fixture.effects)
-  const byKey = (objects: PoolObject[]) =>
-    objects.map((object) => JSON.stringify(object)).sort()
   expect(byKey(client.app.pool.serverObjectsIn(scope))).toEqual(byKey(server))
   // Each response is filed where the server put its objects (SYNC-G-315).
   // The pool keeps one copy of an object in several scopes, so this
@@ -281,8 +279,6 @@ async function cleanUpAfter(recorded: Fixture): Promise<void> {
     client.app.commandQueue.rejections.map((rejection) => rejection.id).sort()
   ).toEqual(queued.map((command) => command.id).sort())
   const server = await scopeState(user, scope)
-  const byKey = (objects: PoolObject[]) =>
-    objects.map((object) => JSON.stringify(object)).sort()
   expect(byKey(server)).toEqual(byKey(before))
   expect(byKey(client.app.pool.serverObjectsIn(scope))).toEqual(byKey(server))
 }
@@ -315,16 +311,7 @@ const LATER_FIELDS = [
   missing: fields.join(' and ') || 'nothing',
 }))
 
-// Every protocol version the server still accepts, below the current one.
-// Runs from frontend/, as every vitest config here does.
-function minimumSupportedVersion(): number {
-  const source = readFileSync(
-    `${process.cwd()}/../backend/app/client_protocol.rb`,
-    'utf8'
-  )
-  return Number(/MIN_SUPPORTED_VERSION = (\d+)/.exec(source)![1])
-}
-
+// Every protocol version the server still accepts, below the current one
 function supportedOlderVersions(): number[] {
   const minimum = minimumSupportedVersion()
   const versions: number[] = []

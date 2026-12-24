@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest'
 import { Scope } from '@/api/scope'
 import { SimClient } from './client'
+import { byKey } from './helpers'
 import { api, scopeState, signUp } from './server'
 
 const LISTS = 2_000
@@ -46,8 +47,4 @@ function longest(prefix: string): string {
   return Array.from(prefix + LONGEST_NAME)
     .slice(0, 255)
     .join('')
-}
-
-function byKey(objects: { objectType: string; id: string }[]): string[] {
-  return objects.map((object) => JSON.stringify(object)).sort()
 }

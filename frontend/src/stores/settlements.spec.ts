@@ -1,6 +1,7 @@
 import { Scope } from '@/api/scope'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
+import { okResponse } from '@/test/factories'
 import { useSettlementsStore } from './settlements'
 import { useObjectPoolStore } from './objectPool'
 import { CommandQueuedError } from '@/stores/commandQueue'
@@ -21,10 +22,6 @@ function makeSettlement(
     updatedAt: '2026-01-01T00:00:00.000Z',
     ...overrides,
   }
-}
-
-function okResponse<T>(data: T): ApiResponse<T> {
-  return { data, status: 200 }
 }
 
 // Mutable handler so individual tests can swap out behaviour.

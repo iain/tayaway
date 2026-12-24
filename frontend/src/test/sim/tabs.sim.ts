@@ -12,7 +12,8 @@ import { Browser } from './browser'
 import { SimClient } from './client'
 import { debug } from './transport'
 import { scopeState, signUp } from './server'
-import { byKey, heal, listsIn, run, stepArb, type Model } from './manyClients'
+import { byKey, listsIn } from './helpers'
+import { heal, run, stepArb, type Model } from './manyClients'
 import type { Step } from './manyClients'
 
 const RUNS = Number(process.env.SIM_RUNS ?? 15)

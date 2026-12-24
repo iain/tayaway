@@ -7,6 +7,7 @@ import * as fc from 'fast-check'
 import { Scope } from '@/api/scope'
 import type { PoolTaskList } from '@/types/pool'
 import { SimClient } from './client'
+import { idOfCreate, picked } from './helpers'
 import { api, forceReset, scopeState, signUp, type SimUser } from './server'
 
 const RUNS = Number(process.env.SIM_RUNS ?? 15)
@@ -73,32 +74,6 @@ const historyArb = fc.array(
 type Outcome = {
   lists: [number, string][]
   rejections: string[]
-}
-
-function picked(created: string[], pick: number): string | undefined {
-  if (created.length === 0) {
-    return undefined
-  }
-  return created[pick % created.length]
-}
-
-// The id of the list a tap creates
-function idOfCreate(client: SimClient, name: string): string {
-  const draw = crypto.randomUUID.bind(crypto)
-  let drawn = ''
-  crypto.randomUUID = () => {
-    const id = draw()
-    if (drawn === '') {
-      drawn = id
-    }
-    return id
-  }
-  try {
-    client.run(() => void client.app.taskLists.createTaskList(name))
-  } finally {
-    crypto.randomUUID = draw
-  }
-  return drawn
 }
 
 // How long the app may take to show a tap: it shows one once it has stored

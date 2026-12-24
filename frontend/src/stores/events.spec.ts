@@ -1,39 +1,12 @@
 import { Scope } from '@/api/scope'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
+import { makeEvent, okResponse } from '@/test/factories'
 import { useEventsStore } from './events'
 import { useObjectPoolStore } from './objectPool'
 import { CommandQueuedError } from '@/stores/commandQueue'
 import type { ObjectTypeMap } from '@/types/pool'
 import type { ApiResponse } from '@/api/client'
-
-function makeEvent(
-  overrides: Partial<ObjectTypeMap['event']> = {}
-): ObjectTypeMap['event'] {
-  return {
-    id: 'evt-1',
-    objectType: 'event',
-    name: 'Test Event',
-    description: null,
-    startDate: null,
-    endDate: null,
-    locationName: null,
-    latitude: null,
-    longitude: null,
-    timezone: 'Europe/Amsterdam',
-    workspaceId: 'ws-1',
-    userId: 'user-1',
-    datePollId: null,
-    attendanceIds: [],
-    createdAt: '2026-01-01T00:00:00.000Z',
-    updatedAt: '2026-01-01T00:00:00.000Z',
-    ...overrides,
-  }
-}
-
-function okResponse<T>(data: T): ApiResponse<T> {
-  return { data, status: 200 }
-}
 
 let enqueueImpl: () => Promise<ApiResponse<unknown>> = async () =>
   okResponse({ objects: [] })

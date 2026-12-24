@@ -2,21 +2,12 @@
 // versioning (0) to the current one, against the real server's gate: the
 // app, made to speak that version, comes back online with a change queued.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { readFileSync } from 'node:fs'
 import { Scope } from '@/api/scope'
 import { PROTOCOL_VERSION } from '@/api/protocolVersion'
 import type { PoolTaskList } from '@/types/pool'
 import { SimClient } from './client'
+import { minimumSupportedVersion } from './helpers'
 import { scopeState, signUp } from './server'
-
-// Runs from frontend/, as every vitest config here does
-function minimumSupportedVersion(): number {
-  const source = readFileSync(
-    `${process.cwd()}/../backend/app/client_protocol.rb`,
-    'utf8'
-  )
-  return Number(/MIN_SUPPORTED_VERSION = (\d+)/.exec(source)![1])
-}
 
 // The start at that version runs whole, or dies just before one of its
 // first IndexedDB transactions and starts again
