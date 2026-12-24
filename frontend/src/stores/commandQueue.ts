@@ -440,6 +440,18 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     pendingList.value = pendingList.value.filter((row) => row.id !== id)
   }
 
+  // Once the server answered. A command that can't be deleted is sent again
+  // under its own number, so it isn't applied twice (SYNC-G-102).
+  async function removeAnswered(id: string): Promise<void> {
+    try {
+      await removeQueued(id)
+      heldUntil.delete(id)
+      pendingCount.value--
+    } catch {
+      await resyncPendingCount()
+    }
+  }
+
   // The current flush, measured against the commands there were when it
   // started (SYNC-G-1011); null when nothing is being sent
   const progress = ref<{ total: number; done: number } | null>(null)
@@ -1087,8 +1099,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       )
       if (sentIn !== session) return response
       settled(options)
-      await removeQueued(commandId)
-      pendingCount.value--
+      await removeAnswered(commandId)
       retryDelayMs = BASE_RETRY_DELAY_MS
       clearPendingDestroysFor(optimistic)
       // Stryker disable next-line CallExpression: attempts are read only for rows still queued
@@ -1124,15 +1135,12 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       // Stryker disable next-line CallExpression: attempts are read only for rows still queued
       attempts.delete(commandId)
       setState(commandId, 'rejected')
-      await recordRejection(queued, e)
+      await recordRejection(
+        { ...queued, mutationId: options?.syncMutation.mutationId },
+        e
+      )
       clearPendingDestroysFor(optimistic)
-      try {
-        await removeQueued(commandId)
-        pendingCount.value--
-      } catch {
-        // removeCommand failed — resync count from IndexedDB to avoid drift
-        await resyncPendingCount()
-      }
+      await removeAnswered(commandId)
       throw e
     } finally {
       inFlightCommandIds.delete(commandId)
@@ -1297,9 +1305,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
             // Stryker disable next-line CallExpression: attempts are read only for rows still queued
             attempts.delete(command.id)
             awaitConfirmation(command.id, response, options, command.optimistic)
-            await removeQueued(command.id)
-            heldUntil.delete(command.id)
-            pendingCount.value--
+            await removeAnswered(command.id)
             retryDelayMs = BASE_RETRY_DELAY_MS
             advanceProgress()
             sent++
@@ -1340,7 +1346,10 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
             attempts.delete(command.id)
             setState(command.id, 'rejected')
             announce('rejected', command.optimistic)
-            await recordRejection(command, e)
+            await recordRejection(
+              { ...command, mutationId: options.syncMutation.mutationId },
+              e
+            )
             const refs = optimisticRefs(command.optimistic)
             if (refs.length > 0) {
               for (const ref of refs) {
@@ -1351,13 +1360,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
             } else {
               unlinkedFailures++
             }
-            try {
-              await removeQueued(command.id)
-              heldUntil.delete(command.id)
-              pendingCount.value--
-            } catch {
-              // removeCommand failed — count will be resynced in finally block
-            }
+            await removeAnswered(command.id)
           }
         }
       } while (
