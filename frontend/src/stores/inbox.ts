@@ -4,13 +4,12 @@ import { ref, computed } from 'vue'
 import { rawApi } from '@/api/client'
 import { useNotificationsStore } from '@/stores/notifications'
 import { useObjectPoolStore } from '@/stores/objectPool'
+import { overlayRef } from '@/stores/optimisticChanges'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { Scope } from '@/api/scope'
 import { watchForSessionChange } from '@/api/signIns'
 import type { PoolNotification } from '@/types/pool'
-import type { OptimisticRef } from '@/api/commandDb'
 import { useMutation } from '@/composables/useMutation'
-import { once } from '@/utils/once'
 
 const SILENCE_UNDO_MS = 5000
 
@@ -125,33 +124,17 @@ export const useInboxStore = defineStore('inbox', () => {
     if (unreadIds.length === 0) return
 
     const changes = { readAt: nowIso() }
-    const pendingIds = unreadIds.map(() => pool().newPendingId())
-    const show = once(() => {
-      unreadIds.forEach((id, i) => {
-        pool().addPending('notification', id, changes, undefined, pendingIds[i])
-      })
-    })
-    const refs: OptimisticRef[] = unreadIds.map((objectId, i) => ({
-      kind: 'update',
-      objectType: 'notification',
-      objectId,
-      pendingId: pendingIds[i]!,
-      overlay: { changes: { ...changes } },
-    }))
-
     try {
       await mutate("Couldn't mark the notifications read", (commandQueue) =>
         commandQueue.enqueue(
           'PUT',
           '/notifications/read-all',
           { ids: unreadIds },
-          refs,
-          { onStored: show.run }
+          unreadIds.map((id) => overlayRef('notification', id, { changes }))
         )
       )
-      show.run()
     } catch {
-      for (const pendingId of pendingIds) pool().removePending(pendingId)
+      // The queue reports the refusal, and shows them unread again
     }
   }
 

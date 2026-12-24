@@ -1,28 +1,9 @@
 import { defineStore } from 'pinia'
 import { nowIso } from '@/utils/date'
 import { useMutation } from '@/composables/useMutation'
-import { useObjectPoolStore } from './objectPool'
 import { useAuthStore } from './auth'
+import { overlayRef } from './optimisticChanges'
 import type { PoolApiResponse } from '@/types/pool'
-import type { OptimisticRef } from '@/api/commandDb'
-import { once } from '@/utils/once'
-
-// Links each transfer's overlay to the command, so the queue clears them
-// when it is confirmed, rolls them back if it is rejected, and shows them
-// again if the pool cache is gone.
-function transferRefs(
-  transferIds: string[],
-  pendingIds: string[],
-  changes: { paidAt: string | null; paidByUserId: string | null }
-): OptimisticRef[] {
-  return transferIds.map((objectId, i) => ({
-    kind: 'update',
-    objectType: 'settlementTransfer',
-    objectId,
-    pendingId: pendingIds[i]!,
-    overlay: { changes: { ...changes } },
-  }))
-}
 
 export const useSettlementsStore = defineStore('settlements', () => {
   const { loading, error, mutate, update, destroy } = useMutation()
@@ -62,10 +43,6 @@ export const useSettlementsStore = defineStore('settlements', () => {
   /**
    * Marks every underlying per-event transfer in a netted pair as paid in
    * one atomic server call. Used by the workspace-level Settle Up page.
-   *
-   * Optimistic state is added to *every* underlying transfer at once and
-   * rolled back together on rejection — useMutation.update's single-object
-   * shape doesn't fit, so we manage pending IDs directly.
    */
   async function markNetPaid(args: {
     workspaceId: string
@@ -113,8 +90,7 @@ export const useSettlementsStore = defineStore('settlements', () => {
     )
   }
 
-  // Overlays every transfer once the command is stored (SYNC-G-101) and
-  // rolls them all back if the server rejects it
+  // One change of the user's: the transfers show it, and roll back, together
   async function markTransfers(
     errorMessage: string,
     transferIds: string[],
@@ -122,36 +98,16 @@ export const useSettlementsStore = defineStore('settlements', () => {
     path: string,
     body: unknown
   ) {
-    const pool = useObjectPoolStore()
-    const pendingIds = transferIds.map(() => pool.newPendingId())
-    const show = once(() => {
-      transferIds.forEach((id, i) => {
-        pool.addPending(
-          'settlementTransfer',
-          id,
-          changes,
-          undefined,
-          pendingIds[i]
-        )
-      })
-    })
-
-    try {
-      // mutate() swallows CommandQueuedError into a queued: true return
-      await mutate(errorMessage, (commandQueue) =>
-        commandQueue.enqueue<PoolApiResponse>(
-          'PUT',
-          path,
-          body,
-          transferRefs(transferIds, pendingIds, changes),
-          { onStored: show.run }
+    await mutate(errorMessage, (commandQueue) =>
+      commandQueue.enqueue<PoolApiResponse>(
+        'PUT',
+        path,
+        body,
+        transferIds.map((id) =>
+          overlayRef('settlementTransfer', id, { changes })
         )
       )
-      show.run()
-    } catch (e) {
-      for (const id of pendingIds) pool.removePending(id)
-      throw e
-    }
+    )
   }
 
   function $reset() {

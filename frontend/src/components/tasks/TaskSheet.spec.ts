@@ -21,6 +21,7 @@ import {
   makeTaskList,
   seedPool,
 } from '@/test/factories'
+import { showingChange } from '@/test/fakeQueue'
 import type { PoolTaskAlert, PoolTaskItem } from '@/types/pool'
 
 describe('TaskSheet', () => {
@@ -1218,9 +1219,11 @@ describe('TaskSheet', () => {
     it('sends it again on Retry, showing it meanwhile', async () => {
       const queue = useCommandQueueStore()
       vi.spyOn(queue, 'acknowledgeRejection').mockResolvedValue()
-      const enqueue = vi
-        .spyOn(queue, 'enqueue')
-        .mockRejectedValue(new CommandQueuedError())
+      const enqueue = vi.spyOn(queue, 'enqueue').mockImplementation((...args) =>
+        showingChange(args, async () => {
+          throw new CommandQueuedError()
+        })
+      )
       const sheet = open()
       queue.rejections = [rejected()]
       await flushPromises()

@@ -6,6 +6,7 @@ import { useEventsStore } from './events'
 import { useObjectPoolStore } from './objectPool'
 import { CommandQueuedError } from '@/stores/commandQueue'
 import type { ObjectTypeMap } from '@/types/pool'
+import { showingChange } from '@/test/fakeQueue'
 import type { ApiResponse } from '@/api/client'
 
 let enqueueImpl: () => Promise<ApiResponse<unknown>> = async () =>
@@ -19,12 +20,10 @@ vi.mock('@/stores/commandQueue', async () => {
   return {
     ...actual,
     useCommandQueueStore: () => ({
-      // The real queue shows the change once stored, before sending
-      enqueue: vi.fn().mockImplementation((...args: unknown[]) => {
-        ;(args[4] as { onStored?: () => void } | undefined)?.onStored?.()
+      enqueue: (...args: unknown[]) => {
         enqueueCalls.push(args.slice(0, 4))
-        return enqueueImpl()
-      }),
+        return showingChange(args, enqueueImpl)
+      },
     }),
   }
 })

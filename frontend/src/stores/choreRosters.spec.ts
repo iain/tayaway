@@ -5,6 +5,7 @@ import { useChoreRostersStore } from './choreRosters'
 import { useObjectPoolStore } from './objectPool'
 import { CommandQueuedError } from '@/stores/commandQueue'
 import type { ObjectTypeMap } from '@/types/pool'
+import { showingChange } from '@/test/fakeQueue'
 import type { ApiResponse } from '@/api/client'
 import { makeChore, okResponse } from '@/test/factories'
 
@@ -39,11 +40,8 @@ vi.mock('@/stores/commandQueue', async () => {
   return {
     ...actual,
     useCommandQueueStore: () => ({
-      // The real queue shows the change once stored, before sending
-      enqueue: vi.fn().mockImplementation((...args: unknown[]) => {
-        ;(args[4] as { onStored?: () => void } | undefined)?.onStored?.()
-        return enqueueImpl(...args)
-      }),
+      enqueue: (...args: unknown[]) =>
+        showingChange(args, () => enqueueImpl(...args)),
     }),
   }
 })

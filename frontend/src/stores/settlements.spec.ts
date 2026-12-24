@@ -6,6 +6,7 @@ import { useSettlementsStore } from './settlements'
 import { useObjectPoolStore } from './objectPool'
 import { CommandQueuedError } from '@/stores/commandQueue'
 import type { ObjectTypeMap } from '@/types/pool'
+import { showingChange } from '@/test/fakeQueue'
 import type { ApiResponse } from '@/api/client'
 
 function makeSettlement(
@@ -27,8 +28,6 @@ function makeSettlement(
 // Mutable handler so individual tests can swap out behaviour.
 let enqueueImpl: () => Promise<ApiResponse<unknown>> = async () =>
   okResponse({})
-// When the command counts as stored: at once, unless a test holds it
-let store: (onStored: () => void) => void = (onStored) => onStored()
 // The arguments of every enqueue call
 let enqueued: unknown[][] = []
 
@@ -39,16 +38,10 @@ vi.mock('@/stores/commandQueue', async () => {
   return {
     ...actual,
     useCommandQueueStore: () => ({
-      // The real queue shows the change once stored, before sending
-      enqueue: vi.fn().mockImplementation((...args: unknown[]) => {
+      enqueue: (...args: unknown[]) => {
         enqueued.push(args)
-        const onStored = (args[4] as { onStored?: () => void } | undefined)
-          ?.onStored
-        if (onStored) {
-          store(onStored)
-        }
-        return enqueueImpl()
-      }),
+        return showingChange(args, enqueueImpl)
+      },
     }),
   }
 })
@@ -112,7 +105,6 @@ describe('settlements store — markNetPaid', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     enqueueImpl = async () => okResponse({})
-    store = (onStored) => onStored()
   })
 
   function makeTransfer(): ObjectTypeMap['settlementTransfer'] {
@@ -131,30 +123,40 @@ describe('settlements store — markNetPaid', () => {
     }
   }
 
-  it('[SYNC-G-101] marks the transfers paid only once the command is stored', async () => {
-    const pool = useObjectPoolStore()
-    pool.importObjects([makeTransfer()], { scope: Scope.workspace('test') })
-    let storeNow = () => {}
-    store = (onStored) => {
-      storeNow = onStored
-    }
-    let paidBeforeStored: boolean | undefined
-    enqueueImpl = async () => {
-      paidBeforeStored =
-        pool.get('settlementTransfer', 'transfer-1')!.paidAt !== null
-      storeNow()
-      return okResponse({})
-    }
-
-    await useSettlementsStore().markNetPaid({
+  function markPaid() {
+    return useSettlementsStore().markNetPaid({
       workspaceId: 'test',
       counterpartyUserId: 'user-2',
       expectedAmount: 1000,
       underlyingTransferIds: ['transfer-1'],
     })
+  }
 
-    expect(paidBeforeStored).toBe(false)
-    expect(pool.get('settlementTransfer', 'transfer-1')!.paidAt).not.toBeNull()
+  it('shows the transfers paid while the request is out', async () => {
+    const pool = useObjectPoolStore()
+    pool.importObjects([makeTransfer()], { scope: Scope.workspace('test') })
+    let paidDuringCall: string | null | undefined
+    enqueueImpl = async () => {
+      paidDuringCall = pool.get('settlementTransfer', 'transfer-1')!.paidAt
+      return okResponse({})
+    }
+
+    await markPaid()
+
+    expect(paidDuringCall).toEqual(expect.any(String))
+  })
+
+  it('says so when the server refuses', async () => {
+    useObjectPoolStore().importObjects([makeTransfer()], {
+      scope: Scope.workspace('test'),
+    })
+    enqueueImpl = async () => {
+      throw new Error('Server error')
+    }
+
+    await expect(markPaid()).rejects.toThrow('Server error')
+
+    expect(useSettlementsStore().error).toBe('Failed to settle up')
   })
 
   it('[SYNC-G-101] stores each overlay with the command, so the queue can show it again', async () => {

@@ -5,6 +5,7 @@ import { useCommandQueueStore, CommandQueuedError } from '@/stores/commandQueue'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useNotificationsStore } from '@/stores/notifications'
 import { makeTaskItem, seedPool } from '@/test/factories'
+import { showingChange } from '@/test/fakeQueue'
 import type { Rejection } from '@/api/commandDb'
 
 function rejectedAssign(overrides: Partial<Rejection> = {}): Rejection {
@@ -37,10 +38,11 @@ describe('useRetryRejection', () => {
   function storedThen(outcome: Error) {
     return vi
       .spyOn(useCommandQueueStore(), 'enqueue')
-      .mockImplementation(async (_m, _p, _b, _o, options) => {
-        options?.onStored?.()
-        throw outcome
-      })
+      .mockImplementation((...args) =>
+        showingChange(args, async () => {
+          throw outcome
+        })
+      )
   }
 
   function stored(rejection: Rejection): Rejection {

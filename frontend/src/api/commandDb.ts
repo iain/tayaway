@@ -11,14 +11,10 @@ export type PendingOverlay = {
   intent?: { name: string; args: unknown }
 }
 
-// What to undo in the object pool if this command permanently fails on
-// replay. Threaded into enqueue by useMutation and written atomically with
-// the command row (a linkage registered after the fact leaves a window
-// where a raced replay fails with nothing to roll back); consumed by
-// processQueue's server-error path. Persisted so rollback still works when
-// the replay happens after an app restart — pending overlays keep their
-// ids across restarts via poolDb. Must be structured-cloneable: no Vue
-// reactive proxies.
+// What a command does on screen, for the queue to show it, undo it when the
+// server refuses it, and show it again after a restart. Written with the
+// command in one go: added later, a send that failed first would leave
+// nothing to undo. Must be structured-cloneable: no Vue reactive proxies.
 export type OptimisticRef =
   | {
       kind: 'create'

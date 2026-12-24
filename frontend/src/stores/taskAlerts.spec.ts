@@ -4,19 +4,18 @@ import { createPinia, setActivePinia } from 'pinia'
 import { useTaskAlertsStore } from './taskAlerts'
 import { useObjectPoolStore } from './objectPool'
 import type { PoolTaskAlert } from '@/types/pool'
+import { showingChange } from '@/test/fakeQueue'
 import type { ApiResponse } from '@/api/client'
 
 // What the pool showed while the command was out
 let duringCall: (() => void) | null = null
 
-const enqueueMock = vi.fn().mockImplementation((...args: unknown[]) => {
-  ;(args[4] as { onStored?: () => void } | undefined)?.onStored?.()
-  duringCall?.()
-  return Promise.resolve({
-    data: { objects: [] },
-    status: 200,
-  } as ApiResponse<unknown>)
-})
+const enqueueMock = vi.fn((...args: unknown[]) =>
+  showingChange(args, async (): Promise<ApiResponse<unknown>> => {
+    duringCall?.()
+    return { data: { objects: [] }, status: 200 }
+  })
+)
 
 vi.mock('@/stores/commandQueue', async () => {
   const actual = await vi.importActual<typeof import('@/stores/commandQueue')>(

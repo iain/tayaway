@@ -2464,51 +2464,17 @@ describe('commandQueue store — held commands', () => {
     vi.mocked(getPendingCommands).mockImplementationOnce(
       () => new Promise(() => {})
     )
-    let listed: unknown[] = []
 
-    void store.hold(
-      'DELETE',
-      '/api/expenses/exp-1',
-      5_000,
-      undefined,
-      undefined,
-      {
-        onStored: () => {
-          listed = [...store.pendingList]
-        },
-      }
-    )
-    await vi.waitFor(() => expect(listed).toHaveLength(1))
+    void store.hold('DELETE', '/api/expenses/exp-1', 5_000)
+    await vi.waitFor(() => expect(store.pendingList).toHaveLength(1))
 
-    expect(listed[0]).toMatchObject({
+    expect(store.pendingList[0]).toMatchObject({
       id: 'cmd-held',
       method: 'DELETE',
       path: '/api/expenses/exp-1',
       state: 'queued',
       held: true,
     })
-  })
-
-  it('[SYNC-G-101] tells the caller once the held command is stored', async () => {
-    const store = useCommandQueueStore()
-    const order: string[] = []
-    vi.mocked(addCommand).mockImplementationOnce(async () => {
-      order.push('stored')
-      return 'cmd-held'
-    })
-
-    await store.hold(
-      'DELETE',
-      '/api/expenses/exp-1',
-      5_000,
-      undefined,
-      undefined,
-      {
-        onStored: () => order.push('shown'),
-      }
-    )
-
-    expect(order).toEqual(['stored', 'shown'])
   })
 
   it('files a held command under the workspace it was made in, as queued', async () => {

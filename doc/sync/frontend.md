@@ -23,7 +23,9 @@ How the client works offline and catches up: changes go into a queue stored in I
 | `create`  | A temporary object                           | Removing it                 |
 | `update`  | A pending change on top of the server's copy | Dropping the pending change |
 | `destroy` | The object and its children gone             | Putting them all back       |
-| `mutate`  | Whatever the caller shows in `onStored`      | The refs the caller passed  |
+| `mutate`  | What the refs passed to `enqueue` say        | The same refs               |
+
+A change is described once, as data (`OptimisticRef`, made by `stores/optimisticChanges.ts`). The queue shows and undoes it from that, so a store never touches the pool itself.
 
 Components read the pool as usual: `pool.get()` returns the server's copy with pending changes merged in.
 

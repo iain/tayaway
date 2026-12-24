@@ -8,6 +8,7 @@ import { useWorkspaceStore } from './workspace'
 import { CommandQueuedError } from '@/stores/commandQueue'
 import type { ObjectTypeMap, PoolTaskItem, RecurrenceRule } from '@/types/pool'
 import type { OptimisticRef } from '@/api/commandDb'
+import { showingChange } from '@/test/fakeQueue'
 import type { ApiResponse } from '@/api/client'
 
 function makeTaskItem(
@@ -37,11 +38,9 @@ function makeTaskItem(
 let enqueueImpl: () => Promise<ApiResponse<unknown>> = async () =>
   okResponse({ objects: [] })
 
-// The real queue shows the change once stored, before sending
-const enqueueMock = vi.fn().mockImplementation((...args: unknown[]) => {
-  ;(args[4] as { onStored?: () => void } | undefined)?.onStored?.()
-  return enqueueImpl()
-})
+const enqueueMock = vi.fn((...args: unknown[]) =>
+  showingChange(args, enqueueImpl)
+)
 
 vi.mock('@/stores/commandQueue', async () => {
   const actual = await vi.importActual<typeof import('@/stores/commandQueue')>(
