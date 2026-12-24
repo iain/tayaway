@@ -381,6 +381,51 @@ describe('switching workspaces', () => {
       expect(pool.hasUnconfirmedWork()).toBe(false)
     })
 
+    it('[SYNC-G-601] shows nothing of a creation refused just before the cache is read', async () => {
+      const created = await changeOffline()
+      await workspaces.switchWorkspace('ws-b')
+      await settle()
+      const commandDb = await import('@/api/commandDb')
+      const read = commandDb.getPendingCommandsIn
+      vi.spyOn(commandDb, 'getPendingCommandsIn').mockImplementationOnce(
+        async (workspaceId) => {
+          const commands = await read(workspaceId)
+          change.mockRejectedValue({ status: 422, message: 'No' })
+          await queue.processQueue()
+          return commands
+        }
+      )
+
+      await workspaces.switchWorkspace('ws-a')
+      await settle()
+
+      expect(queue.rejections).toHaveLength(3)
+      expect(pool.get('taskItem', created)).toBeUndefined()
+    })
+
+    it("[SYNC-G-303] keeps a colleague's change when a deletion is taken back from another workspace", async () => {
+      await store()
+      const { useTaskItemsStore } = await import('./taskItems')
+      change.mockRejectedValue({ status: 503, message: 'Down' })
+      await useTaskItemsStore().deleteItem('list-a', 'item-a')
+      const renamed = makeTaskItem({
+        ...item,
+        content: 'Renamed',
+        updatedAt: '2026-05-01T00:00:00.000Z',
+      })
+      server.put(A, renamed)
+      await workspaces.switchWorkspace('ws-b')
+      await settle()
+
+      change.mockRejectedValue({ status: 422, message: 'No' })
+      await queue.processQueue()
+      await store()
+      await workspaces.switchWorkspace('ws-a')
+      await settle()
+
+      expect(pool.get('taskItem', 'item-a')?.content).toBe('Renamed')
+    })
+
     it('[SYNC-G-601] shows nothing of a creation refused while the workspace loads', async () => {
       const created = await changeOffline()
       await workspaces.switchWorkspace('ws-b')

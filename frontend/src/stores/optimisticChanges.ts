@@ -97,7 +97,9 @@ export function undoChange(ref: OptimisticRef, evenIfNotHidden = false): void {
     pool.removePending(ref.pendingId)
   } else {
     const restorable = ref.removed.filter(
-      ({ object }) => evenIfNotHidden || pool.isPendingDestroy(object.id)
+      ({ object }) =>
+        !pool.wasDeletedMeanwhile(object.id) &&
+        (evenIfNotHidden || pool.isPendingDestroy(object.id))
     )
     pool.clearPendingDestroy(destroyedIds(ref))
     pool.restore(restorable)

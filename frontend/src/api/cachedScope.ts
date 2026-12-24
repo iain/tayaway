@@ -32,6 +32,8 @@ export function startReadingCache() {
   }
 }
 
+type CacheReader = ReturnType<typeof startReadingCache>
+
 // Hands over a scope's cached objects type by type, so the browser can paint
 // in between, and returns the sync state they were stored with: null once
 // `overtaken`, or when the cache can't be read.
@@ -40,11 +42,11 @@ export function startReadingCache() {
 // cursor says, and a pull from there brings their changes again, which does
 // no harm; a cursor newer than the objects would skip changes (SYNC-G-316).
 export async function loadCachedScope(
+  cache: CacheReader,
   scope: Scope,
   overtaken: () => boolean,
   take: (objects: PoolObject[]) => void
 ): Promise<SyncState | null> {
-  const cache = startReadingCache()
   try {
     await writesDone()
     const { syncedAt, cursors } = await loadMeta()
@@ -69,7 +71,5 @@ export async function loadCachedScope(
   } catch {
     // IndexedDB unavailable: the server sends the scope whole
     return null
-  } finally {
-    cache.stop()
   }
 }

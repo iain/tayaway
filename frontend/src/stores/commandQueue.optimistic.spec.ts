@@ -273,6 +273,75 @@ describe('what the queue shows of its changes', () => {
       expect(pool.hasUnconfirmedWork()).toBe(false)
     })
 
+    it('[SYNC-G-303] waits for the server when it says the object is already gone', async () => {
+      vi.spyOn(useWebSocketStore(), 'follows').mockReturnValue(true)
+      const pool = useObjectPoolStore()
+      network.answer.mockImplementation(async () => {
+        pool.importObjects([reopened], { scope })
+        throw { status: 410, message: 'Gone' }
+      })
+
+      await useCommandQueueStore().enqueue('DELETE', '/x', {}, changes()[2])
+      expect(pool.get('taskItem', 'item-gone')).toBeUndefined()
+
+      // Nothing new, so the server still has it
+      confirm()
+      expect(pool.get('taskItem', 'item-gone')).toEqual(reopened)
+      expect(pool.hasUnconfirmedWork()).toBe(false)
+    })
+
+    it('[SYNC-G-303] forgets it when the workspace is no longer open at the answer', async () => {
+      vi.spyOn(useWebSocketStore(), 'follows').mockReturnValue(false)
+      const pool = useObjectPoolStore()
+      network.answer.mockImplementation(async () => {
+        pool.importObjects([reopened], { scope })
+        return okResponse(null)
+      })
+
+      await useCommandQueueStore().enqueue('POST', '/x', {}, changes()[2])
+
+      expect(pool.get('taskItem', 'item-gone')).toBeUndefined()
+      expect(pool.hasUnconfirmedWork()).toBe(false)
+    })
+
+    it('[SYNC-G-303] leaves away what the server deleted when it refuses the rest', async () => {
+      const pool = useObjectPoolStore()
+      network.answer.mockImplementation(async () => {
+        pool.applyUpdate(scope, {
+          kind: 'merge',
+          deleted: [{ objectType: 'taskItem', id: 'item-gone' }],
+        })
+        throw refused
+      })
+
+      await useCommandQueueStore()
+        .enqueue('POST', '/x', {}, changes()[2])
+        .catch(() => {})
+
+      expect(seen()).toEqual({ ...before, itemOfList: undefined })
+      expect(pool.hasUnconfirmedWork()).toBe(false)
+    })
+
+    it('[SYNC-G-303] leaves away what the server deleted, also after another deletion is taken back', async () => {
+      vi.spyOn(activeScope, 'activeScopeId').mockReturnValue('ws-1')
+      const pool = useObjectPoolStore()
+      const queue = useCommandQueueStore()
+      const id = await queue.hold('DELETE', '/x', 60_000, {}, changes()[2])
+      const other = await queue.hold('DELETE', '/y', 60_000, undefined, {
+        kind: 'destroy',
+        removed: pool.cascadeOf('event', 'evt-1'),
+      })
+      pool.applyUpdate(scope, {
+        kind: 'merge',
+        deleted: [{ objectType: 'taskItem', id: 'item-gone' }],
+      })
+
+      await queue.cancelHeld(other)
+      await queue.cancelHeld(id)
+
+      expect(seen()).toEqual({ ...before, itemOfList: undefined })
+    })
+
     it('[SYNC-G-303] leaves it away when the server deleted it before the deletion is taken back', async () => {
       const pool = useObjectPoolStore()
       const queue = useCommandQueueStore()

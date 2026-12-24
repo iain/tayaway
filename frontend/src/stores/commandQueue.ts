@@ -175,19 +175,25 @@ export function labelForRefs(refs: OptimisticRef[]): string | null {
 }
 
 // The command was confirmed, and its response already brought the server
-// state in: its pending overlays have done their job (SYNC-G-403), and what
-// the server still has of deleted objects, it kept.
+// state in: its pending overlays have done their job (SYNC-G-403).
 function confirmOptimistic(
   optimistic: OptimisticRef | OptimisticRef[] | undefined
 ): void {
   const pool = useObjectPoolStore()
   for (const ref of optimisticRefs(optimistic)) {
+    // Stryker disable next-line ConditionalExpression: other refs carry no pending id, and confirmPending ignores a missing one
     if (ref.kind === 'update') {
       pool.confirmPending(ref.pendingId)
-    } else if (ref.kind === 'destroy') {
-      pool.showSetAside(destroyedIds(ref))
     }
   }
+}
+
+function deletedIdsOf(
+  optimistic: OptimisticRef | OptimisticRef[] | undefined
+): string[] {
+  return optimisticRefs(optimistic).flatMap((ref) =>
+    ref.kind === 'destroy' ? destroyedIds(ref) : []
+  )
 }
 
 function undoOptimistic(
@@ -217,12 +223,7 @@ function showOptimistic(command: QueuedCommand): void {
 function stopHidingDeleted(
   optimistic: OptimisticRef | OptimisticRef[] | undefined
 ): void {
-  const pool = useObjectPoolStore()
-  for (const ref of optimisticRefs(optimistic)) {
-    if (ref.kind === 'destroy') {
-      pool.clearPendingDestroy(destroyedIds(ref))
-    }
-  }
+  useObjectPoolStore().clearPendingDestroy(deletedIdsOf(optimistic))
 }
 
 // Pending overlays every stored command still links to
@@ -529,12 +530,14 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     const websocket = useWebSocketStore()
     const mutationId = options.syncMutation.mutationId
     // Stryker disable next-line ArrayDeclaration: a made-up scope is never followed
-    const scopes = (response.syncScopes ?? []).filter(
-      (scope) =>
-        websocket.follows(scope) && !alreadyConfirmed(scope, mutationId)
+    const followed = (response.syncScopes ?? []).filter((scope) =>
+      websocket.follows(scope)
+    )
+    const scopes = followed.filter(
+      (scope) => !alreadyConfirmed(scope, mutationId)
     )
     if (scopes.length === 0) {
-      markConfirmed(commandId, optimistic)
+      markConfirmed(commandId, optimistic, followed.length > 0)
     } else {
       const awaiting: Awaiting = {
         commandId,
@@ -592,20 +595,51 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     }
   }
 
-  function endAwaiting(mutationId: number, awaiting: Awaiting): void {
+  function endAwaiting(
+    mutationId: number,
+    awaiting: Awaiting,
+    synced = false
+  ): void {
     clearTimeout(awaiting.timer)
     awaitingConfirmation.delete(mutationId)
-    markConfirmed(awaiting.commandId, awaiting.optimistic)
+    markConfirmed(awaiting.commandId, awaiting.optimistic, synced)
     countAwaiting()
   }
 
+  // `synced`: this tab's sync messages include the request
   function markConfirmed(
     commandId: string,
-    optimistic: OptimisticRef | OptimisticRef[] | undefined
+    optimistic: OptimisticRef | OptimisticRef[] | undefined,
+    synced: boolean
   ): void {
     confirmOptimistic(optimistic)
+    if (synced) {
+      useObjectPoolStore().showSetAside(deletedIdsOf(optimistic))
+    } else {
+      showKeptAfterSync(optimistic)
+    }
     setState(commandId, 'confirmed')
     announce('confirmed', optimistic)
+  }
+
+  // The server's copy of a deleted object can be from before the deletion,
+  // until a sync message says what became of it
+  function showKeptAfterSync(
+    optimistic: OptimisticRef | OptimisticRef[] | undefined
+  ): void {
+    const pool = useObjectPoolStore()
+    const websocket = useWebSocketStore()
+    const ids = deletedIdsOf(optimistic)
+    for (const scope of pool.showSetAsideAfterSync(ids)) {
+      const serverScope = websocket.serverScopeOf(scope)
+      if (serverScope && websocket.follows(serverScope)) {
+        // Offline, reconnecting pulls it
+        if (isOnline()) websocket.pullScope(serverScope)
+      } else {
+        // The cache has it for when its workspace is opened again
+        pool.dropAsideIn(scope, ids)
+      }
+    }
   }
 
   // How many applied requests still wait for their confirming sync message
@@ -646,9 +680,11 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
         awaiting.scopes.delete(event.scope)
       }
       if (awaiting.scopes.size === 0) {
-        endAwaiting(mutationId, awaiting)
+        endAwaiting(mutationId, awaiting, true)
       }
     }
+    const scope = Scope.fromServer(event.scope)
+    if (scope) useObjectPoolStore().showSyncedSetAside(scope)
   }
   onSyncApplied(confirmFromSync)
 
@@ -663,8 +699,8 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       void resyncPendingCount()
       void refreshPending()
       void getRejections().then((stored) => (rejections.value = stored))
-    } else if (outcomesAtStart) {
-      outcomesAtStart.push(message)
+    } else if (heldOutcomes) {
+      heldOutcomes.messages.push(message)
     } else {
       applyOutcome(message)
     }
@@ -674,20 +710,55 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     if (outcome === 'confirmed') {
       stopHidingDeleted(optimistic)
       confirmOptimistic(optimistic)
+      // The other tab has its own connection, which can be ahead
+      showKeptAfterSync(optimistic)
     } else {
       undoOptimistic(optimistic)
     }
   }
 
-  // What this tab hears while it starts waits until it has shown the queue:
-  // the cache and the queue it reads can be from before these
-  let outcomesAtStart: OutcomeMessage[] | null = null
+  // What this tab hears while it reads the queue waits until it has shown
+  // it: what it reads, from the cache too, can be from before these
+  type HeldOutcomes = {
+    messages: OutcomeMessage[]
+    sessionChangedSince: () => boolean
+  }
+  let heldOutcomes: HeldOutcomes | null = null
 
-  function keepOutcomes(): void {
-    outcomesAtStart = []
+  function holdOutcomes(): HeldOutcomes {
+    heldOutcomes = {
+      messages: [],
+      sessionChangedSince: watchForSessionChange(),
+    }
+    return heldOutcomes
   }
 
-  function applyKeptOutcomes(messages: OutcomeMessage[]): void {
+  function outcomesHeldNow(): HeldOutcomes | null {
+    if (heldOutcomes && !heldOutcomes.sessionChangedSince()) {
+      return heldOutcomes
+    } else {
+      return null
+    }
+  }
+
+  async function showThenApply(
+    held: HeldOutcomes,
+    show: () => Promise<void>
+  ): Promise<void> {
+    try {
+      await show()
+    } finally {
+      // Else signing out or a later start replaced them
+      if (heldOutcomes === held) {
+        heldOutcomes = null
+        if (!held.sessionChangedSince()) {
+          applyHeldOutcomes(held.messages)
+        }
+      }
+    }
+  }
+
+  function applyHeldOutcomes(messages: OutcomeMessage[]): void {
     for (const message of messages) {
       applyOutcome(message)
       if (message.outcome === 'rejected') {
@@ -918,20 +989,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   }
 
   async function initialize(): Promise<void> {
-    const outcomes = outcomesAtStart ?? []
-    outcomesAtStart = outcomes
-    const sessionChangedSince = watchForSessionChange()
-    try {
-      await showStored()
-    } finally {
-      // Else signing out or a later start replaced them
-      if (outcomesAtStart === outcomes) {
-        outcomesAtStart = null
-        if (!sessionChangedSince()) {
-          applyKeptOutcomes(outcomes)
-        }
-      }
-    }
+    await showThenApply(outcomesHeldNow() ?? holdOutcomes(), showStored)
   }
 
   async function showStored(): Promise<void> {
@@ -986,6 +1044,14 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   // Leaving a workspace takes what was shown of its waiting changes out of
   // memory, and its cache doesn't say which those were
   async function showWaiting(workspaceId: string): Promise<void> {
+    if (outcomesHeldNow()) {
+      await showStoredIn(workspaceId)
+    } else {
+      await showThenApply(holdOutcomes(), () => showStoredIn(workspaceId))
+    }
+  }
+
+  async function showStoredIn(workspaceId: string): Promise<void> {
     const startedIn = session
     const commands = await getPendingCommandsIn(workspaceId)
     // Not when the user went on to another workspace meanwhile
@@ -1481,7 +1547,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
 
   function $reset(): void {
     session = {}
-    outcomesAtStart = null
+    heldOutcomes = null
     inFlightCommandIds.clear()
     pendingCount.value = 0
     isProcessing.value = false
@@ -1509,7 +1575,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     pendingCount,
     isProcessing,
     retryScheduled,
-    keepOutcomes,
+    holdOutcomes,
     initialize,
     storedCount,
     storedRejectionCount,

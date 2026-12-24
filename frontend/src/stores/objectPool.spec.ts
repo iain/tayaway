@@ -1134,7 +1134,8 @@ describe('objectPool store', () => {
 
     it.each([
       ['a whole load without it', 'replace'],
-      ['leaving its workspace', 'clear'],
+      ['losing its workspace', 'forget'],
+      ['its deletion in an answer', 'remove'],
     ])('is dropped by %s', (_, how) => {
       const pool = useObjectPoolStore()
       pool.markPendingDestroy(['evt-1'])
@@ -1142,14 +1143,31 @@ describe('objectPool store', () => {
 
       if (how === 'replace') {
         pool.replaceScope(wsA, [])
+      } else if (how === 'forget') {
+        pool.forgetScope(wsA)
       } else {
-        pool.clearScope(wsA)
+        pool.remove('event', 'evt-1')
       }
       pool.clearPendingDestroy(['evt-1'])
       expect(pool.hasUnconfirmedWork()).toBe(false)
       pool.showSetAside(['evt-1'])
 
       expect(pool.get('event', 'evt-1')).toBeUndefined()
+    })
+
+    it('is kept with the permissions the cache has for it', () => {
+      const pool = useObjectPoolStore()
+      const mayDelete = makeEvent({
+        permissions: { delete: { allowed: true } },
+      })
+      const mayNot = makeEvent({ permissions: { delete: { allowed: false } } })
+      pool.importObjects([mayNot], { scope: wsA, fromCache: true })
+
+      pool.markPendingDestroy(['evt-1'])
+      pool.hide(mayDelete)
+      pool.restore([{ object: mayDelete, scopes: [wsA] }])
+
+      expect(pool.get('event', 'evt-1')).toEqual(mayNot)
     })
   })
 
