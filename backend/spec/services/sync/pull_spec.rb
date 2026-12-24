@@ -160,6 +160,10 @@ RSpec.describe Sync::Pull do
       expect(pull(cursor)).to include(reset: true, resetCause: "epoch")
     end
 
+    it "that is unreadable, as from an earlier release" do
+      expect(pull("not a cursor")).to include(reset: true, resetCause: "unreadable")
+    end
+
     it "from behind the compaction horizon" do
       TestFactories.task_list(workspace: workspace, user: user)
       cursor = pull(nil)[:to]

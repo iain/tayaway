@@ -7,7 +7,7 @@
 Sequel.migration do
   up do
     alter_table(:sync_clients) do
-      add_column :reset_at, DateTime, null: true
+      add_column :reset_at, :timestamptz, null: true
     end
   end
 

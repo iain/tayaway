@@ -58,7 +58,12 @@ module Sync
         DB.transaction(isolation: :repeatable) do
           state = DB[:sync_scopes].where(scope: scope).first
           fields = Cursor.decode(cursor)
-          cause = reset_cause(fields, scope, state, membership, now, requester.fetch(:client_id))
+          cause = if cursor && fields.nil?
+                    # Such as one of an earlier Cursor::VERSION
+                    "unreadable"
+                  else
+                    reset_cause(fields, scope, state, membership, now, requester.fetch(:client_id))
+                  end
           message = if cause.nil?
                       partial(scope, cursor, fields, state.fetch(:seq), membership, requester.fetch(:client_id), now)
                     else
