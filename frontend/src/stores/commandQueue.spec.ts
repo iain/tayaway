@@ -25,6 +25,9 @@ import {
   okResponse,
 } from '@/test/factories'
 import type { ApiResponse } from '@/api/client'
+import type { OptimisticRef } from '@/api/commandDb'
+import * as activeScope from '@/api/activeScope'
+import { createRef } from './optimisticChanges'
 
 // Mock commandDb
 vi.mock('@/api/commandDb', () => {
@@ -4494,6 +4497,91 @@ describe('commandQueue store — several tabs', () => {
     })
 
     expect(useObjectPoolStore().get('event', 'evt-1')).toBeUndefined()
+  })
+
+  describe('while this tab starts', () => {
+    const scope = Scope.workspace('ws-1')
+
+    function outcome(
+      outcome: 'confirmed' | 'rejected',
+      optimistic: OptimisticRef
+    ): void {
+      deliver({ type: 'outcome', outcome, optimistic })
+    }
+
+    beforeEach(() => {
+      vi.spyOn(activeScope, 'activeScopeId').mockReturnValue('ws-1')
+      useCommandQueueStore().keepOutcomes()
+    })
+
+    afterEach(() => {
+      vi.mocked(activeScope.activeScopeId).mockRestore()
+    })
+
+    it("[SYNC-G-901] shows what another tab's refused delete had taken out of the cache", async () => {
+      outcome('rejected', {
+        kind: 'destroy',
+        removed: [
+          { object: makeEvent(), scopes: [scope] },
+          {
+            object: makeEvent({ id: 'evt-own' }),
+            scopes: [Scope.personal()],
+          },
+          {
+            object: makeEvent({ id: 'evt-other' }),
+            scopes: [Scope.workspace('ws-other')],
+          },
+        ],
+      })
+
+      await useCommandQueueStore().initialize()
+
+      const shown = useObjectPoolStore().getAll('event')
+      expect(shown.map(({ id }) => id)).toEqual(['evt-1', 'evt-own'])
+    })
+
+    it('[SYNC-G-901] ends what the queue still held when it was refused', async () => {
+      const optimistic = createRef(makeEvent(), [scope])
+      vi.mocked(getPendingCommands).mockImplementationOnce(async () => {
+        outcome('rejected', optimistic)
+        return [{ ...queuedPut, optimistic }]
+      })
+      sender = false
+
+      await useCommandQueueStore().initialize()
+
+      expect(useObjectPoolStore().get('event', 'evt-1')).toBeUndefined()
+      expect(useObjectPoolStore().hasUnconfirmedWork()).toBe(false)
+    })
+
+    it('[SYNC-G-901] stops hiding what the queue still held when it was confirmed', async () => {
+      const optimistic: OptimisticRef = {
+        kind: 'destroy',
+        removed: [{ object: makeEvent(), scopes: [scope] }],
+      }
+      vi.mocked(getPendingCommands).mockImplementationOnce(async () => {
+        outcome('confirmed', optimistic)
+        return [{ ...queuedPut, optimistic }]
+      })
+      sender = false
+
+      await useCommandQueueStore().initialize()
+
+      expect(useObjectPoolStore().get('event', 'evt-1')).toBeUndefined()
+      expect(useObjectPoolStore().hasUnconfirmedWork()).toBe(false)
+    })
+
+    it('[SYNC-G-106] shows nothing of it to the next user', async () => {
+      outcome('rejected', {
+        kind: 'destroy',
+        removed: [{ object: makeEvent(), scopes: [scope] }],
+      })
+      useCommandQueueStore().$reset()
+
+      await useCommandQueueStore().initialize()
+
+      expect(useObjectPoolStore().get('event', 'evt-1')).toBeUndefined()
+    })
   })
 
   it('[SYNC-G-901] leaves draining to the sender tab', async () => {

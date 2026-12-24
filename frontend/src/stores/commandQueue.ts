@@ -49,6 +49,8 @@ import {
   undoChange,
 } from './optimisticChanges'
 
+type OutcomeMessage = Extract<TabMessage, { type: 'outcome' }>
+
 export class CommandQueuedError extends Error {
   constructor() {
     super('Command queued for later execution')
@@ -173,15 +175,17 @@ export function labelForRefs(refs: OptimisticRef[]): string | null {
 }
 
 // The command was confirmed, and its response already brought the server
-// state in: its pending overlays have done their job (SYNC-G-403).
+// state in: its pending overlays have done their job (SYNC-G-403), and what
+// the server still has of deleted objects, it kept.
 function confirmOptimistic(
   optimistic: OptimisticRef | OptimisticRef[] | undefined
 ): void {
   const pool = useObjectPoolStore()
   for (const ref of optimisticRefs(optimistic)) {
-    // Stryker disable next-line ConditionalExpression: other refs carry no pending id, and confirmPending ignores a missing one
     if (ref.kind === 'update') {
       pool.confirmPending(ref.pendingId)
+    } else if (ref.kind === 'destroy') {
+      pool.showSetAside(destroyedIds(ref))
     }
   }
 }
@@ -659,14 +663,57 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       void resyncPendingCount()
       void refreshPending()
       void getRejections().then((stored) => (rejections.value = stored))
-    } else if (message.outcome === 'confirmed') {
-      const optimistic = message.optimistic as OptimisticRef | OptimisticRef[]
-      stopHidingDeleted(optimistic)
-      confirmOptimistic(optimistic)
     } else {
-      undoOptimistic(message.optimistic as OptimisticRef | OptimisticRef[])
+      outcomesAtStart?.push(message)
+      applyOutcome(message)
     }
   })
+
+  function applyOutcome({ outcome, optimistic }: OutcomeMessage): void {
+    const refs = optimistic as OptimisticRef | OptimisticRef[]
+    if (outcome === 'confirmed') {
+      stopHidingDeleted(refs)
+      confirmOptimistic(refs)
+    } else {
+      undoOptimistic(refs)
+    }
+  }
+
+  // What this tab heard while it starts. Until it has shown the queue, the
+  // cache and the queue it reads can be from before these.
+  let outcomesAtStart: OutcomeMessage[] | null = null
+
+  function keepOutcomes(): void {
+    outcomesAtStart = []
+  }
+
+  function applyOutcomesAgain(messages: OutcomeMessage[]): void {
+    for (const message of messages) {
+      applyOutcome(message)
+      if (message.outcome === 'rejected') {
+        restoreDeleted(message.optimistic as OptimisticRef | OptimisticRef[])
+      }
+    }
+  }
+
+  // Also what this tab never hid, as the cache it read didn't have it. Only
+  // where this tab shows it: other workspaces aren't in memory.
+  function restoreDeleted(optimistic: OptimisticRef | OptimisticRef[]): void {
+    const shown = [Scope.personal()]
+    const workspaceId = activeScopeId()
+    if (workspaceId) shown.push(Scope.workspace(workspaceId))
+    for (const ref of optimisticRefs(optimistic)) {
+      if (ref.kind === 'destroy') {
+        const removed = ref.removed.map(({ object, scopes }) => ({
+          object,
+          scopes: scopes.filter((scope) => shown.includes(scope)),
+        }))
+        useObjectPoolStore().restore(
+          removed.filter(({ scopes }) => scopes.length > 0)
+        )
+      }
+    }
+  }
 
   function announce(
     outcome: 'confirmed' | 'rejected',
@@ -869,6 +916,19 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   }
 
   async function initialize(): Promise<void> {
+    const outcomes = outcomesAtStart ?? []
+    outcomesAtStart = outcomes
+    try {
+      await showStored(outcomes)
+    } finally {
+      // Not those of a start that came after this one
+      if (outcomesAtStart === outcomes) {
+        outcomesAtStart = null
+      }
+    }
+  }
+
+  async function showStored(outcomes: OutcomeMessage[]): Promise<void> {
     const sessionChangedSince = watchForSessionChange()
     const storedRejections = await getRejections()
     // Else it isn't this user's to show any more, and a new sign-in reads it
@@ -879,7 +939,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       if (!sessionChangedSince()) {
         rejections.value = storedRejections
         if (knownClientId) useWebSocketStore().setClientId(knownClientId)
-        await showAndSend(stored)
+        await showAndSend(stored, outcomes)
       }
     }
   }
@@ -896,7 +956,10 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     }
   }
 
-  async function showAndSend(stored: StoredCommand[]): Promise<void> {
+  async function showAndSend(
+    stored: StoredCommand[],
+    outcomes: OutcomeMessage[]
+  ): Promise<void> {
     const commands = await sendableCommands(stored)
     pendingCount.value = commands.length
     for (const command of commands) {
@@ -909,6 +972,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     for (const command of commands) {
       showOptimistic(command)
     }
+    applyOutcomesAgain(outcomes)
     // Listed before the drain that follows ends (SYNC-G-508)
     showPending(commands)
 
@@ -1415,6 +1479,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
 
   function $reset(): void {
     session = {}
+    outcomesAtStart = null
     inFlightCommandIds.clear()
     pendingCount.value = 0
     isProcessing.value = false
@@ -1442,6 +1507,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     pendingCount,
     isProcessing,
     retryScheduled,
+    keepOutcomes,
     initialize,
     storedCount,
     storedRejectionCount,

@@ -274,6 +274,27 @@ describe('poolPersistence against IndexedDB', () => {
       expect(ws.cursors.size).toBe(0)
     })
 
+    it('[SYNC-G-601] leaves out a creation that is refused while it loads', async () => {
+      const refused = makeEvent({ id: 'evt-refused' })
+      await seed()
+      await store(WORKSPACE, [refused])
+      const load = poolDb.loadObjectsByType
+      vi.spyOn(poolDb, 'loadObjectsByType').mockImplementation(
+        async (scope, type) => {
+          const objects = await load(scope, type)
+          objectPool
+            .useObjectPoolStore()
+            .removeCached('event', refused.id, [WORKSPACE])
+          return objects
+        }
+      )
+
+      await poolPersistence.loadFromCache()
+
+      const pool = objectPool.useObjectPoolStore()
+      expect(pool.getAll('event').map(({ id }) => id)).toEqual(['e-1'])
+    })
+
     it('restores only pending overlays when the server synced first', async () => {
       await seed()
       await poolDb.savePendingUpdates(pendingFor('e-1'))

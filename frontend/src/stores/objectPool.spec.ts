@@ -1093,6 +1093,83 @@ describe('objectPool store', () => {
     })
   })
 
+  describe('what the server sends of a hidden object', () => {
+    const wsA = Scope.workspace('A')
+    const newer = makeEvent({
+      name: 'Newer',
+      updatedAt: '2026-02-01T00:00:00.000Z',
+    })
+    const newest = makeEvent({
+      name: 'Newest',
+      updatedAt: '2026-03-01T00:00:00.000Z',
+    })
+
+    it('is shown in its latest version, in every scope it came in', () => {
+      const pool = useObjectPoolStore()
+      pool.markPendingDestroy(['evt-1'])
+      pool.importObjects([newest], { scope: wsA })
+      pool.importObjects([newer], { scope: Scope.personal() })
+
+      pool.clearPendingDestroy(['evt-1'])
+      pool.showSetAside(['evt-1'])
+
+      expect(pool.get('event', 'evt-1')).toEqual(newest)
+      expect(pool.scopesOf('evt-1')).toEqual([wsA, Scope.personal()])
+    })
+
+    it('goes with the permissions of the latest whole load', () => {
+      const pool = useObjectPoolStore()
+      pool.markPendingDestroy(['evt-1'])
+      const mayDelete = makeEvent({
+        permissions: { delete: { allowed: true } },
+      })
+      const mayNot = makeEvent({ permissions: { delete: { allowed: false } } })
+      pool.replaceScope(wsA, [mayDelete])
+      pool.replaceScope(wsA, [mayNot])
+
+      pool.restore([{ object: mayDelete, scopes: [wsA] }])
+
+      expect(pool.get('event', 'evt-1')).toEqual(mayNot)
+    })
+
+    it('is stored, and removed from the cache when the server deletes it', () => {
+      const pool = useObjectPoolStore()
+      const seen: PoolChange[] = []
+      const listen = (change: PoolChange) => void seen.push(change)
+      onPoolChange(listen)
+      pool.markPendingDestroy(['evt-1'])
+
+      pool.importObjects([newer], { scope: wsA })
+      pool.cascadeRemove('event', 'evt-1')
+      offPoolChange(listen)
+
+      expect(seen).toEqual([
+        { type: 'import', scope: wsA, objects: [newer], fromCache: false },
+        { type: 'remove', objectType: 'event', id: 'evt-1', scopes: [wsA] },
+      ])
+    })
+
+    it.each([
+      ['a whole load without it', 'replace'],
+      ['leaving its workspace', 'clear'],
+    ])('is dropped by %s', (_, how) => {
+      const pool = useObjectPoolStore()
+      pool.markPendingDestroy(['evt-1'])
+      pool.importObjects([newer], { scope: wsA })
+
+      if (how === 'replace') {
+        pool.replaceScope(wsA, [])
+      } else {
+        pool.clearScope(wsA)
+      }
+      pool.clearPendingDestroy(['evt-1'])
+      expect(pool.hasUnconfirmedWork()).toBe(false)
+      pool.showSetAside(['evt-1'])
+
+      expect(pool.get('event', 'evt-1')).toBeUndefined()
+    })
+  })
+
   describe('restore', () => {
     // A queued delete can sit for hours (or across restarts) before its
     // replay is rejected; meanwhile the server may have re-delivered a newer

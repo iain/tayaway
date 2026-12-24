@@ -380,6 +380,31 @@ describe('switching workspaces', () => {
       expect(pool.get('taskItem', created)).toBeUndefined()
       expect(pool.hasUnconfirmedWork()).toBe(false)
     })
+
+    it('[SYNC-G-601] shows nothing of a creation refused while the workspace loads', async () => {
+      const created = await changeOffline()
+      await workspaces.switchWorkspace('ws-b')
+      await settle()
+      const load = poolDb.loadObjectsByType
+      vi.spyOn(poolDb, 'loadObjectsByType').mockImplementation(
+        async (scope, type) => {
+          const objects = await load(scope, type)
+          if (type === 'taskItem') {
+            expect(objects.map(({ id }) => id)).toContain(created)
+            change.mockRejectedValue({ status: 422, message: 'No' })
+            await queue.processQueue()
+          }
+          return objects
+        }
+      )
+
+      await workspaces.switchWorkspace('ws-a')
+      await settle()
+
+      expect(queue.rejections).toHaveLength(3)
+      expect(pool.get('taskItem', 'item-a')).toBeDefined()
+      expect(pool.get('taskItem', created)).toBeUndefined()
+    })
   })
 
   it('[SYNC-G-316] [SYNC-G-320] shows what arrived just before leaving, when coming straight back', async () => {

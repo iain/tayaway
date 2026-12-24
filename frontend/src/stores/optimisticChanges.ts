@@ -77,7 +77,7 @@ export function showChange(ref: OptimisticRef, mutationId: number | null) {
     pool.markPendingDestroy(destroyedIds(ref))
     // Only what was recorded, as undoing can't bring back anything else
     for (const { object } of ref.removed) {
-      pool.remove(object.objectType, object.id)
+      pool.hide(object)
     }
   }
 }

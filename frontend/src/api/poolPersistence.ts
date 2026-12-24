@@ -17,6 +17,7 @@ import {
   onSyncApplied,
   type SyncApplied,
 } from '@/api/syncEvents'
+import { watchRemovals } from '@/api/cachedScope'
 import type { PoolChange } from '@/stores/objectPool'
 import type { PoolObject, ObjectType, PendingUpdate } from '@/types/pool'
 import { OBJECT_TYPES, PRIORITY_TYPES } from '@/types/pool'
@@ -181,6 +182,7 @@ function dropIfOvertaken(loadingWorkspaceId: string): boolean {
 
 async function loadFromCache(): Promise<void> {
   const sessionChangedSince = watchForSessionChange()
+  const removals = watchRemovals()
   try {
     // Phase 1: Read lightweight metadata only. This is fast on all devices
     // and lets us validate the cache identity before reading any objects.
@@ -231,8 +233,9 @@ async function loadFromCache(): Promise<void> {
       if (dropIfOvertaken(workspaceId) || cacheIsOvertaken()) return
       await new Promise<void>((resolve) => setTimeout(resolve, 0))
       for (const scope of scopesToLoad) {
-        const objects = await poolDb.loadObjectsByType(scope, type)
+        const stored = await poolDb.loadObjectsByType(scope, type)
         if (cacheIsOvertaken()) return
+        const objects = removals.withoutRemoved(scope, stored)
         if (objects.length > 0 && !wsStore.hasArrived(scope)) {
           pool.importObjects(objects, { scope, fromCache: true })
           anyLoaded = true
@@ -259,6 +262,8 @@ async function loadFromCache(): Promise<void> {
     }
   } catch {
     // IndexedDB might be unavailable — proceed without cache
+  } finally {
+    removals.stop()
   }
 }
 

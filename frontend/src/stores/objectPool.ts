@@ -326,6 +326,59 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
   // goes through set()).
   const pendingDestroyIds = new Set<string>()
 
+  // What the server sent of those objects meanwhile. The cursor moves past
+  // it, so it doesn't come again when the object turns out to stay.
+  const setAside = new Map<string, RemovedEntry>()
+
+  function putAside(object: PoolObject, scope: Scope): void {
+    const earlier = setAside.get(object.id)
+    if (!earlier) {
+      setAside.set(object.id, { object, scopes: [scope] })
+    } else {
+      if (
+        isNewer(object.updatedAt, earlier.object.updatedAt) ||
+        resetsPermissions(object, earlier.object)
+      ) {
+        earlier.object = object
+      }
+      if (!earlier.scopes.includes(scope)) earlier.scopes.push(scope)
+    }
+  }
+
+  function dropAsideIn(scope: Scope): void {
+    for (const [id, entry] of setAside) {
+      entry.scopes = entry.scopes.filter((other) => other !== scope)
+      if (entry.scopes.length === 0) setAside.delete(id)
+    }
+  }
+
+  // Shows what the server still had of objects once their deletion is
+  // confirmed: those it kept
+  function showSetAside(objectIds: string[]): void {
+    for (const id of objectIds) {
+      const entry = setAside.get(id)
+      setAside.delete(id)
+      for (const scope of entry?.scopes ?? []) {
+        importObjects([entry!.object], { scope })
+      }
+    }
+  }
+
+  // Takes a deleted object out of view. A newer copy than the one the user
+  // deleted, such as from the cache, is still the server's latest.
+  function hide(deleted: PoolObject): void {
+    const { objectType, id } = deleted
+    const current = getServer(objectType, id)
+    if (current && isNewer(current.updatedAt, deleted.updatedAt)) {
+      for (const scope of forget(objectType, id)) {
+        putAside(current, scope)
+      }
+      bumpVersion(objectType)
+    } else {
+      remove(objectType, id)
+    }
+  }
+
   function markPendingDestroy(objectIds: string[]): void {
     for (const id of objectIds) {
       pendingDestroyIds.add(id)
@@ -485,9 +538,14 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     for (const obj of poolObjects) {
       const typeMap = objects.value.get(obj.objectType)
       if (!typeMap) continue
-      if (pendingDestroyIds.has(obj.id)) continue
 
       const scope = explicitScope ?? deriveScope(obj)
+      if (pendingDestroyIds.has(obj.id)) {
+        putAside(obj, scope)
+        // Stored, as a restart must not lose it either
+        fileUnder(scope, obj)
+        continue
+      }
       const existing = typeMap.get(obj.id)
       // Pending updates are never cleared here: server state arriving says
       // nothing about whether it includes them, and comparing the phone's
@@ -716,7 +774,8 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     return (
       pendingUpdates.value.size > 0 ||
       tempObjectIds.size > 0 ||
-      pendingDestroyIds.size > 0
+      pendingDestroyIds.size > 0 ||
+      setAside.size > 0
     )
   }
 
@@ -838,9 +897,10 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
   //
   // Entries can be stale: a queued delete's snapshot may be rolled back
   // hours later (or after a restart), by which time the server may have
-  // re-delivered a newer copy. Same-or-newer existing copies win.
+  // re-delivered a newer copy, or set one aside. Same-or-newer copies win.
   function restore(entries: RemovedEntry[]): void {
-    for (const entry of entries) {
+    for (const removed of entries) {
+      const entry = latestOf(removed)
       const existing = objects.value
         .get(entry.object.objectType)!
         .get(entry.object.id)
@@ -852,6 +912,19 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
       for (const scope of scopes) {
         set(entry.object, { scope })
       }
+    }
+  }
+
+  function latestOf(removed: RemovedEntry): RemovedEntry {
+    const aside = setAside.get(removed.object.id)
+    setAside.delete(removed.object.id)
+    if (aside && !isNewer(removed.object.updatedAt, aside.object.updatedAt)) {
+      return {
+        object: aside.object,
+        scopes: [...new Set([...removed.scopes, ...aside.scopes])],
+      }
+    } else {
+      return removed
     }
   }
 
@@ -931,6 +1004,14 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     for (const { object } of removed) {
       forget(object.objectType, object.id)
     }
+    // Deleted by the server too, so taking the user's own deletion back
+    // doesn't bring it back
+    pendingDestroyIds.delete(objectId)
+    const aside = setAside.get(objectId)
+    if (aside) {
+      setAside.delete(objectId)
+      removed.push(aside)
+    }
     bumpVersion(...removed.map(({ object }) => object.objectType))
     for (const { object, scopes } of removed) {
       notifyChange({
@@ -968,6 +1049,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
         clearPendingFor(dropped, id)
       }
     }
+    dropAsideIn(scope)
     bumpVersion(...changedTypes)
   }
 
@@ -1070,7 +1152,10 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     // Scope membership is recorded either way: the object is in this scope
     // per the server.
     function insertFromPayload(obj: PoolObject): void {
-      if (pendingDestroyIds.has(obj.id)) return
+      if (pendingDestroyIds.has(obj.id)) {
+        putAside(obj, scope)
+        return
+      }
       const typeMap = objects.value.get(obj.objectType)
       if (!typeMap) return
       const existing = typeMap.get(obj.id)
@@ -1085,6 +1170,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
       addObjectScope(obj.id, scope)
     }
 
+    dropAsideIn(scope)
     for (const obj of allObjects) {
       insertFromPayload(obj)
     }
@@ -1132,6 +1218,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     objectScopes.clear()
     scopeToIds.clear()
     pendingDestroyIds.clear()
+    setAside.clear()
     corrections.value = 0
     for (const parentMap of cascadeIndex.values()) {
       parentMap.clear()
@@ -1171,6 +1258,8 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     markPendingDestroy,
     clearPendingDestroy,
     isPendingDestroy,
+    hide,
+    showSetAside,
     restore,
     remove,
     cascadeOf,
