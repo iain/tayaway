@@ -4479,6 +4479,23 @@ describe('commandQueue store — several tabs', () => {
     expect(pool.get('event', 'evt-1')?.name).toBe('Newer')
   })
 
+  it("[SYNC-G-901] doesn't take in what another tab's rejected delete removed from a workspace this one doesn't show", () => {
+    useCommandQueueStore()
+
+    deliver({
+      type: 'outcome',
+      outcome: 'rejected',
+      optimistic: {
+        kind: 'destroy',
+        removed: [
+          { object: makeEvent(), scopes: [Scope.workspace('ws-other')] },
+        ],
+      },
+    })
+
+    expect(useObjectPoolStore().get('event', 'evt-1')).toBeUndefined()
+  })
+
   it('[SYNC-G-901] leaves draining to the sender tab', async () => {
     sender = false
     vi.mocked(getPendingCommands).mockResolvedValue([

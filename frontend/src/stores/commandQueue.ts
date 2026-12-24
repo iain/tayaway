@@ -173,25 +173,27 @@ export function labelForRefs(refs: OptimisticRef[]): string | null {
 }
 
 // The command was confirmed, and its response already brought the server
-// state in: its pending overlays have done their job (SYNC-G-403).
+// state in: its pending overlays have done their job (SYNC-G-403), and what
+// it deleted no longer has to be kept out.
 function confirmOptimistic(
   optimistic: OptimisticRef | OptimisticRef[] | undefined
 ): void {
   const pool = useObjectPoolStore()
   for (const ref of optimisticRefs(optimistic)) {
-    // Stryker disable next-line ConditionalExpression: other refs carry no pending id, and confirmPending ignores a missing one
     if (ref.kind === 'update') {
       pool.confirmPending(ref.pendingId)
+    } else if (ref.kind === 'destroy') {
+      pool.clearPendingDestroy(destroyedIds(ref))
     }
   }
 }
 
 function undoOptimistic(
   optimistic: OptimisticRef | OptimisticRef[] | undefined,
-  sessionEnded = false
+  evenIfNotHidden = false
 ): void {
   for (const ref of optimisticRefs(optimistic)) {
-    undoChange(ref, sessionEnded)
+    undoChange(ref, evenIfNotHidden)
   }
 }
 
@@ -204,18 +206,6 @@ function showOptimistic(command: QueuedCommand): void {
     } catch (error) {
       console.error('Could not show a queued change:', error)
       reportSyncEvent('unhandled', { messageType: 'queued_command' })
-    }
-  }
-}
-
-// The server deleted them, so a full sync has them no longer
-function clearPendingDestroysFor(
-  optimistic: OptimisticRef | OptimisticRef[] | undefined
-): void {
-  const pool = useObjectPoolStore()
-  for (const ref of optimisticRefs(optimistic)) {
-    if (ref.kind === 'destroy') {
-      pool.clearPendingDestroy(destroyedIds(ref))
     }
   }
 }
@@ -658,9 +648,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       void refreshPending()
       void getRejections().then((stored) => (rejections.value = stored))
     } else if (message.outcome === 'confirmed') {
-      const optimistic = message.optimistic as OptimisticRef | OptimisticRef[]
-      confirmOptimistic(optimistic)
-      clearPendingDestroysFor(optimistic)
+      confirmOptimistic(message.optimistic as OptimisticRef | OptimisticRef[])
     } else {
       undoOptimistic(message.optimistic as OptimisticRef | OptimisticRef[])
     }
@@ -843,9 +831,9 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   // undoing that shows them again
   async function undoInQueue(
     command: QueuedCommand,
-    sessionEnded = false
+    evenIfNotHidden = false
   ): Promise<void> {
-    undoOptimistic(command.optimistic, sessionEnded)
+    undoOptimistic(command.optimistic, evenIfNotHidden)
     const refs = optimisticRefs(command.optimistic)
     const { workspaceId } = command
     if (workspaceId && refs.some((ref) => ref.kind === 'destroy')) {
@@ -1089,7 +1077,6 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       settled(options)
       await removeAnswered(commandId)
       retryDelayMs = BASE_RETRY_DELAY_MS
-      clearPendingDestroysFor(optimistic)
       // Stryker disable next-line CallExpression: attempts are read only for rows still queued
       attempts.delete(commandId)
       awaitConfirmation(commandId, response, options, optimistic)
@@ -1147,7 +1134,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     announce('rejected', command.optimistic)
     // First, as it names an object that undoing takes away
     await recordRejection(command, error)
-    await undoInQueue(command, sessionChangedSince())
+    await undoInQueue(command, !sessionChangedSince())
     await removeAnswered(command.id)
   }
 
@@ -1300,7 +1287,6 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
             )
             if (drainedIn !== session) break
             settled(options)
-            clearPendingDestroysFor(command.optimistic)
             // Stryker disable next-line CallExpression: attempts are read only for rows still queued
             attempts.delete(command.id)
             awaitConfirmation(command.id, response, options, command.optimistic)

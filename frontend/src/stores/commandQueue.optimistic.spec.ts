@@ -8,6 +8,7 @@ import * as activeScope from '@/api/activeScope'
 import { PROTOCOL_VERSION } from '@/api/protocolVersion'
 import { Scope } from '@/api/scope'
 import { countSessionEnd } from '@/api/signIns'
+import { emitSyncApplied } from '@/api/syncEvents'
 import {
   makeEvent,
   makeTaskItem,
@@ -17,6 +18,7 @@ import {
 import { CommandQueuedError, useCommandQueueStore } from './commandQueue'
 import { useObjectPoolStore } from './objectPool'
 import { createRef, overlayRef } from './optimisticChanges'
+import { useWebSocketStore } from './websocket'
 
 const scope = Scope.workspace('ws-1')
 
@@ -187,6 +189,52 @@ describe('what the queue shows of its changes', () => {
     expect(await queue.cancelHeld(id)).toBe(true)
     expect(seen()).toEqual(before)
     expect(useObjectPoolStore().hasUnconfirmedWork()).toBe(false)
+  })
+
+  it("[SYNC-G-106] doesn't bring an object back when a deletion is taken back after signing out", async () => {
+    const pool = useObjectPoolStore()
+    const queue = useCommandQueueStore()
+    const id = await queue.hold('DELETE', '/x', 60_000, {}, changes()[2])
+    pool.$reset()
+    countSessionEnd()
+
+    await queue.cancelHeld(id)
+
+    expect(pool.get('taskList', 'list-gone')).toBeUndefined()
+  })
+
+  it('[SYNC-G-313] stops hiding a confirmed deletion, also when another is taken back while it is confirmed', async () => {
+    vi.spyOn(activeScope, 'activeScopeId').mockReturnValue('ws-1')
+    vi.spyOn(useWebSocketStore(), 'follows').mockReturnValue(true)
+    const pool = useObjectPoolStore()
+    const queue = useCommandQueueStore()
+    const [, rename, removal] = changes()
+    network.answer.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await queue.enqueue('DELETE', '/x', undefined, removal).catch(() => {})
+    const other: OptimisticRef = {
+      kind: 'destroy',
+      removed: pool.cascadeOf('event', 'evt-1'),
+    }
+    const held = await queue.hold('DELETE', '/y', 60_000, {}, [rename!, other])
+    network.answer.mockResolvedValue({
+      ...okResponse(null),
+      syncScopes: ['workspace:ws-1'],
+    })
+    const removeCommand = commandDb.removeCommand
+    vi.spyOn(commandDb, 'removeCommand').mockImplementationOnce(async (id) => {
+      await queue.cancelHeld(held)
+      await removeCommand(id)
+    })
+
+    await queue.processQueue()
+    emitSyncApplied({
+      scope: 'workspace:ws-1',
+      reset: false,
+      confirmedMutations: [1],
+    })
+
+    expect(pool.isPendingDestroy('list-gone')).toBe(false)
+    expect(pool.hasUnconfirmedWork()).toBe(false)
   })
 
   it('[SYNC-G-202] leaves what was added to an object after its deletion alone', async () => {

@@ -82,9 +82,10 @@ export function showChange(ref: OptimisticRef, mutationId: number | null) {
   }
 }
 
-// `sessionEnded`: since the command was sent. The pool may be another user's
-// now, so only what it still hides is put back (SYNC-G-106).
-export function undoChange(ref: OptimisticRef, sessionEnded = false): void {
+// Puts back only what this pool hides: it may be another user's since
+// (SYNC-G-106), or show another workspace. `evenIfNotHidden` is for the tab
+// that heard the refusal, as the one that made the change may be closed.
+export function undoChange(ref: OptimisticRef, evenIfNotHidden = false): void {
   const pool = useObjectPoolStore()
   if (ref.kind === 'create') {
     if (pool.get(ref.objectType, ref.objectId)) {
@@ -96,7 +97,7 @@ export function undoChange(ref: OptimisticRef, sessionEnded = false): void {
     pool.removePending(ref.pendingId)
   } else {
     const restorable = ref.removed.filter(
-      ({ object }) => !sessionEnded || pool.isPendingDestroy(object.id)
+      ({ object }) => evenIfNotHidden || pool.isPendingDestroy(object.id)
     )
     pool.clearPendingDestroy(destroyedIds(ref))
     pool.restore(restorable)
