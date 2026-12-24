@@ -4561,6 +4561,41 @@ describe('commandQueue store — several tabs', () => {
     expect(pool.hasUnconfirmedWork()).toBe(false)
   })
 
+  it('[SYNC-G-901] applies what it heard again once a slow read of the queue is shown', async () => {
+    vi.spyOn(activeScope, 'activeScopeId').mockReturnValue('ws-1')
+    vi.useFakeTimers()
+    const store = useCommandQueueStore()
+    const pool = useObjectPoolStore()
+    const scope = Scope.workspace('ws-1')
+    const first: OptimisticRef = {
+      kind: 'destroy',
+      removed: [{ object: makeEvent(), scopes: [scope] }],
+    }
+    const second: OptimisticRef = {
+      kind: 'destroy',
+      removed: [{ object: makeEvent({ id: 'evt-2' }), scopes: [scope] }],
+    }
+    vi.mocked(getPendingCommandsIn).mockImplementationOnce(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 7_000))
+      return [
+        { ...queuedPut, optimistic: first },
+        { ...queuedPut, id: 'cmd-y', optimistic: second },
+      ]
+    })
+
+    const shown = store.showWaiting('ws-1')
+    deliver({ type: 'outcome', outcome: 'rejected', optimistic: first })
+    await vi.advanceTimersByTimeAsync(6_000)
+    expect(pool.get('event', 'evt-1')).toBeDefined()
+    deliver({ type: 'outcome', outcome: 'rejected', optimistic: second })
+    await vi.advanceTimersByTimeAsync(1_000)
+    await shown
+    vi.mocked(activeScope.activeScopeId).mockRestore()
+
+    expect(pool.getAll('event').map(({ id }) => id)).toEqual(['evt-1', 'evt-2'])
+    expect(pool.hasUnconfirmedWork()).toBe(false)
+  })
+
   it("[SYNC-G-901] lets the server bring back what another tab's rejected delete removed", () => {
     useCommandQueueStore()
     const pool = useObjectPoolStore()

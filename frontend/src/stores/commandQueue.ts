@@ -702,6 +702,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       void getRejections().then((stored) => (rejections.value = stored))
     } else if (heldOutcomes) {
       heldOutcomes.messages.push(message)
+      if (heldOutcomes.tookLong) applyOutcomes([message])
     } else {
       applyOutcome(message)
     }
@@ -719,9 +720,11 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   }
 
   // What this tab hears while it reads the queue waits until it has shown
-  // it: what it reads, from the cache too, can be from before these
+  // it: what it reads, from the cache too, can be from before these. When
+  // that takes long they apply at once, and again after it.
   type HeldOutcomes = {
     messages: OutcomeMessage[]
+    tookLong: boolean
     sessionChangedSince: () => boolean
   }
   let heldOutcomes: HeldOutcomes | null = null
@@ -729,6 +732,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   function holdOutcomes(): HeldOutcomes {
     heldOutcomes = {
       messages: [],
+      tookLong: false,
       sessionChangedSince: watchForSessionChange(),
     }
     return heldOutcomes
@@ -746,26 +750,29 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     held: HeldOutcomes,
     show: () => Promise<void>
   ): Promise<void> {
-    const limit = setTimeout(() => release(held), HOLD_OUTCOMES_LIMIT_MS)
+    const limit = setTimeout(() => {
+      held.tookLong = true
+      applyHeldOutcomes(held)
+    }, HOLD_OUTCOMES_LIMIT_MS)
     try {
       await show()
     } finally {
       clearTimeout(limit)
-      release(held)
-    }
-  }
-
-  function release(held: HeldOutcomes): void {
-    // Else signing out or a later start replaced them
-    if (heldOutcomes === held) {
-      heldOutcomes = null
-      if (!held.sessionChangedSince()) {
-        applyHeldOutcomes(held.messages)
+      applyHeldOutcomes(held)
+      if (heldOutcomes === held) {
+        heldOutcomes = null
       }
     }
   }
 
-  function applyHeldOutcomes(messages: OutcomeMessage[]): void {
+  function applyHeldOutcomes(held: HeldOutcomes): void {
+    // Else signing out or a later start replaced them
+    if (heldOutcomes === held && !held.sessionChangedSince()) {
+      applyOutcomes(held.messages)
+    }
+  }
+
+  function applyOutcomes(messages: OutcomeMessage[]): void {
     for (const message of messages) {
       // First, while the pool still knows what the server deleted
       if (message.outcome === 'rejected') {
