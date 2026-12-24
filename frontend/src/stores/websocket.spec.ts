@@ -2042,6 +2042,29 @@ describe('useWebSocketStore — pulling scopes', () => {
       expect(await toasts()).toContain('You no longer have access to Beta.')
     })
 
+    it('[SYNC-G-701] forgets what it knew of the sync of a lost workspace', async () => {
+      await inWorkspaceBeta()
+      receive(
+        syncMessage({
+          objects: [
+            {
+              id: 'x-1',
+              objectType: 'hologram',
+              updatedAt: '2026-01-01T00:00:00Z',
+            },
+          ],
+        })
+      )
+      expect(store.isComplete('workspace:ws-1', 'event')).toBe(true)
+      expect(store.possiblyStale).toBe(true)
+
+      receive({ type: 'sync_error', scope: 'workspace:ws-1', message: 'nope' })
+
+      expect(store.isComplete('workspace:ws-1', 'event')).toBe(false)
+      expect(store.getCursor('workspace:ws-1')).toBeUndefined()
+      expect(store.possiblyStale).toBe(false)
+    })
+
     it('[SYNC-G-701] takes a lost workspace out of storage, not only out of memory', async () => {
       await inWorkspaceBeta()
       const { onPoolChange, offPoolChange } = await import('./objectPool')
