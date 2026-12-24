@@ -6,6 +6,7 @@ import { flushPromises } from '@vue/test-utils'
 import { useInboxStore } from './inbox'
 import { useObjectPoolStore } from './objectPool'
 import type { PoolNotification } from '@/types/pool'
+import { showingChange } from '@/test/fakeQueue'
 import type { ApiResponse } from '@/api/client'
 import { CommandQueuedError } from '@/stores/commandQueue'
 
@@ -67,11 +68,10 @@ vi.mock('@/stores/commandQueue', () => {
   return {
     CommandQueuedError: QueuedError,
     useCommandQueueStore: () => ({
-      enqueue: vi.fn().mockImplementation((...args: unknown[]) => {
+      enqueue: (...args: unknown[]) => {
         enqueued.push(args)
-        ;(args[4] as { onStored?: () => void } | undefined)?.onStored?.()
-        return enqueueImpl()
-      }),
+        return showingChange(args, enqueueImpl)
+      },
     }),
   }
 })

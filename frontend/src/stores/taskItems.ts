@@ -2,7 +2,6 @@ import { defineStore } from 'pinia'
 import { nowIso } from '@/utils/date'
 import { useMutation } from '@/composables/useMutation'
 import { useObjectPoolStore } from './objectPool'
-import { useCommandQueueStore, CommandQueuedError } from './commandQueue'
 import { useAuthStore } from './auth'
 import { positionBetween } from '@/utils/position'
 import { DateTime } from 'luxon'
@@ -16,7 +15,7 @@ import type {
 } from '@/types/pool'
 
 export const useTaskItemsStore = defineStore('taskItems', () => {
-  const { loading, error, create, update, destroy } = useMutation()
+  const { loading, error, mutate, create, update, destroy } = useMutation()
 
   async function addItem(
     taskListId: string,
@@ -249,38 +248,20 @@ export const useTaskItemsStore = defineStore('taskItems', () => {
     completedItemIds: string[]
   ) {
     const pool = useObjectPoolStore()
-    // Snapshot each item with its scope set so a rollback restores it to
-    // the same delivery channels.
-    const saved = completedItemIds.flatMap((id) => {
-      const item = pool.getServer('taskItem', id)
-      return item ? [{ object: item, scopes: pool.scopesOf(id) }] : []
-    })
-
-    // Optimistic: remove completed items from pool (single reactivity trigger)
-    pool.removeMany('taskItem', completedItemIds)
-
-    loading.value = true
-    error.value = null
-    try {
-      const commandQueue = useCommandQueueStore()
-      await commandQueue.enqueue(
+    // Without their reminders: the server moves that of a repeating task to
+    // its next occurrence
+    const removed = completedItemIds.flatMap((id) =>
+      pool.cascadeOf('taskItem', id).filter(({ object }) => object.id === id)
+    )
+    await mutate('Failed to clear completed items', (commandQueue) =>
+      commandQueue.enqueue(
         'POST',
         `/task-lists/${taskListId}/clear-completed`,
         // Only what the user saw: not a partner's, hidden by a filter
         { ids: completedItemIds },
-        { kind: 'destroy', removed: saved }
+        { kind: 'destroy', removed }
       )
-    } catch (e) {
-      if (e instanceof CommandQueuedError) {
-        // Request queued for later — keep items optimistically removed
-        return
-      }
-      pool.restore(saved)
-      error.value = 'Failed to clear completed items'
-      throw e
-    } finally {
-      loading.value = false
-    }
+    )
   }
 
   function $reset() {

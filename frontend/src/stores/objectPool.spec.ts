@@ -1337,21 +1337,6 @@ describe('objectPool store', () => {
       expect(pool.hasPending('datePoll', 'poll-1')).toBe(false)
     })
 
-    it('returns all removed objects for rollback', () => {
-      const pool = useObjectPoolStore()
-      pool.importObjects([makeEvent(), makeDatePoll(), makeDateRange()], {
-        scope: Scope.workspace('test'),
-      })
-
-      const removed = pool.cascadeRemove('event', 'evt-1')
-
-      expect(removed).toHaveLength(3)
-      const ids = removed.map((entry) => entry.object.id)
-      expect(ids).toContain('evt-1')
-      expect(ids).toContain('poll-1')
-      expect(ids).toContain('dr-1')
-    })
-
     it('handles cascading a nonexistent object without throwing', () => {
       const pool = useObjectPoolStore()
 
@@ -2251,7 +2236,6 @@ describe('objectPool store — what it tells and keeps', () => {
     const before = pool.getVersion('event')
 
     pool.cascadeRemove('event', 'nope')
-    pool.removeMany('event', [])
 
     expect(pool.getVersion('event')).toBe(before)
   })
@@ -2284,7 +2268,8 @@ describe('objectPool store — what it tells and keeps', () => {
     pool.set(makeTaskItem({ id: 't-2' }), { scope: ws1, isTemp: true })
     changes = []
 
-    pool.removeMany('taskItem', ['t-1', 't-2'])
+    pool.remove('taskItem', 't-1')
+    pool.remove('taskItem', 't-2')
     pool.removePending(pendingId)
 
     expect(changes).toEqual([
@@ -2584,7 +2569,9 @@ describe('objectPool store — what it tells and keeps', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     const pool = useObjectPoolStore()
 
-    expect(pool.cascadeRemove('hologram' as ObjectType, 'x-1')).toEqual([])
+    expect(() =>
+      pool.cascadeRemove('hologram' as ObjectType, 'x-1')
+    ).not.toThrow()
   })
 
   it('shows no pending change for an object it does not hold', () => {

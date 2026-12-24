@@ -15,23 +15,24 @@ import {
 } from '@/test/factories'
 import type { PoolObject } from '@/types/pool'
 
+// How the server answers a change
+const { change } = vi.hoisted(() => ({ change: vi.fn() }))
 vi.mock('@/api/client', () => ({
   rawApi: {
-    post: vi.fn(async () => ({ data: { ticket: 'ticket' }, status: 200 })),
+    post: vi.fn(async (path: string) => {
+      if (path.includes('ticket')) {
+        return { data: { ticket: 'ticket' }, status: 200 }
+      } else {
+        return change()
+      }
+    }),
+    put: change,
+    delete: change,
   },
 }))
 
 vi.mock('./auth', () => ({
   useAuthStore: () => ({ isAuthenticated: true, currentUserId: 'user-1' }),
-}))
-
-vi.mock('./commandQueue', () => ({
-  useCommandQueueStore: () => ({
-    rejections: [],
-    pendingList: [],
-    processQueue: vi.fn(),
-    reportBacklog: vi.fn(async () => {}),
-  }),
 }))
 
 const A = 'workspace:ws-a'
@@ -180,6 +181,10 @@ describe('switching workspaces', () => {
   let workspaces: ReturnType<
     (typeof import('./workspace'))['useWorkspaceStore']
   >
+  let queue: ReturnType<
+    (typeof import('./commandQueue'))['useCommandQueueStore']
+  >
+  let taskLists: ReturnType<(typeof import('./taskLists'))['useTaskListsStore']>
   let poolDb: typeof import('@/api/poolDb')
   let persistence: typeof import('@/api/poolPersistence').poolPersistence
 
@@ -189,6 +194,8 @@ describe('switching workspaces', () => {
     pool = (await import('./objectPool')).useObjectPoolStore()
     socket = (await import('./websocket')).useWebSocketStore()
     workspaces = (await import('./workspace')).useWorkspaceStore()
+    queue = (await import('./commandQueue')).useCommandQueueStore()
+    taskLists = (await import('./taskLists')).useTaskListsStore()
     poolDb = await import('@/api/poolDb')
     persistence = (await import('@/api/poolPersistence')).poolPersistence
     await persistence.loadFromCache()
@@ -261,6 +268,8 @@ describe('switching workspaces', () => {
     vi.restoreAllMocks()
     persistence.stopPersisting()
     socket.disconnect()
+    // Else its retry finds the next test's stores
+    queue.$reset()
     // A load from the cache ends at its next step; still running, it would
     // work on the next test's stores
     await later(20)
@@ -284,6 +293,96 @@ describe('switching workspaces', () => {
     await vi.waitFor(async () => {
       expect(await cached('list-a')).toBe(false)
       expect(await cached('item-a')).toBe(false)
+    })
+  })
+
+  describe('with changes that wait to be sent', () => {
+    // One of each kind, made in A while nothing gets through
+    async function changeOffline(): Promise<string> {
+      await store()
+      change.mockRejectedValue({ status: 503, message: 'Down' })
+      await taskLists.updateTaskList('list-a', 'Renamed')
+      const { useTaskItemsStore } = await import('./taskItems')
+      await useTaskItemsStore().deleteItem('list-a', 'item-a')
+      const created = await useTaskItemsStore().addItem('list-a', 'Tent')
+      await store()
+      return created.itemId
+    }
+
+    function expectChanges(created: string): void {
+      expect(pool.get('taskList', 'list-a')?.name).toBe('Renamed')
+      expect(pool.get('taskItem', 'item-a')).toBeUndefined()
+      expect(pool.get('taskItem', created)?.content).toBe('Tent')
+      expect(pool.isTemp(created)).toBe(true)
+    }
+
+    it('[SYNC-G-101] still shows them after a visit to another workspace', async () => {
+      const created = await changeOffline()
+
+      await workspaces.switchWorkspace('ws-b')
+      await settle()
+      await workspaces.switchWorkspace('ws-a')
+      await settle()
+
+      expectChanges(created)
+    })
+
+    it('[SYNC-G-402] keeps showing them when the workspace comes whole from the server', async () => {
+      const created = await changeOffline()
+
+      await workspaces.switchWorkspace('ws-b')
+      await settle()
+      await workspaces.switchWorkspace('ws-a')
+      await settle()
+      server.send({
+        scope: A,
+        from: null,
+        to: '5',
+        reset: true,
+        objects: [list, item],
+      })
+      await settle()
+
+      expectChanges(created)
+    })
+
+    it('[SYNC-G-304] shows a creation as confirmed when only its answer was lost', async () => {
+      change.mockRejectedValue({ status: 503, message: 'Down' })
+      const { useTaskItemsStore } = await import('./taskItems')
+      const { itemId } = await useTaskItemsStore().addItem('list-a', 'Tent')
+      server.put(
+        A,
+        makeTaskItem({ id: itemId, taskListId: 'list-a', content: 'Tent (2)' })
+      )
+      server.send({ scope: A, from: '6', to: '6', confirmedMutations: [1] })
+      expect(pool.isTemp(itemId)).toBe(false)
+      await store()
+
+      await workspaces.switchWorkspace('ws-b')
+      await settle()
+      await workspaces.switchWorkspace('ws-a')
+      await settle()
+
+      expect(pool.get('taskItem', itemId)?.content).toBe('Tent (2)')
+      expect(pool.isTemp(itemId)).toBe(false)
+    })
+
+    it('[SYNC-G-601] shows nothing of them once they were refused in the meantime', async () => {
+      const created = await changeOffline()
+      await workspaces.switchWorkspace('ws-b')
+      await settle()
+
+      change.mockRejectedValue({ status: 422, message: 'No' })
+      await queue.processQueue()
+      expect(queue.rejections).toHaveLength(3)
+      await store()
+      await workspaces.switchWorkspace('ws-a')
+      await settle()
+
+      expect(pool.get('taskList', 'list-a')?.name).toBe(list.name)
+      expect(pool.get('taskItem', 'item-a')).toBeDefined()
+      expect(pool.get('taskItem', created)).toBeUndefined()
+      expect(pool.hasUnconfirmedWork()).toBe(false)
     })
   })
 

@@ -6,6 +6,7 @@ import { useObjectPoolStore } from './objectPool'
 import { useWorkspaceStore } from './workspace'
 import { CommandQueuedError } from '@/stores/commandQueue'
 import { makeAttendance, makeGuest, okResponse } from '@/test/factories'
+import { showingChange } from '@/test/fakeQueue'
 import type { ApiResponse } from '@/api/client'
 import type { ObjectTypeMap } from '@/types/pool'
 
@@ -25,13 +26,12 @@ vi.mock('@/stores/commandQueue', async () => {
   return {
     ...actual,
     useCommandQueueStore: () => ({
-      // The real queue shows the change once stored, before sending
-      enqueue: vi.fn().mockImplementation((method, path, body, ...rest) => {
-        ;(rest[1] as { onStored?: () => void } | undefined)?.onStored?.()
+      enqueue: (...args: [string, string, ...unknown[]]) => {
+        const [method, path, body, , options] = args
         enqueueSpy(method, path, body)
-        queueOptionsSpy(rest[1])
-        return enqueueImpl(method, path, body)
-      }),
+        queueOptionsSpy(options)
+        return showingChange(args, () => enqueueImpl(method, path, body))
+      },
     }),
   }
 })

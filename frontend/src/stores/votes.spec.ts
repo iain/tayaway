@@ -7,6 +7,7 @@ import { useObjectPoolStore } from './objectPool'
 import { useWorkspaceStore } from './workspace'
 import { CommandQueuedError } from '@/stores/commandQueue'
 import type { ObjectTypeMap } from '@/types/pool'
+import { showingChange } from '@/test/fakeQueue'
 import type { ApiResponse } from '@/api/client'
 
 // Mutable handler so individual tests can swap out behaviour.
@@ -20,11 +21,7 @@ vi.mock('@/stores/commandQueue', async () => {
   return {
     ...actual,
     useCommandQueueStore: () => ({
-      // The real queue shows the change once stored, before sending
-      enqueue: vi.fn().mockImplementation((...args: unknown[]) => {
-        ;(args[4] as { onStored?: () => void } | undefined)?.onStored?.()
-        return enqueueImpl()
-      }),
+      enqueue: (...args: unknown[]) => showingChange(args, enqueueImpl),
     }),
   }
 })

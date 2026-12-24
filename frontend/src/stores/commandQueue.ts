@@ -16,6 +16,7 @@ import {
   addCommand,
   removeCommand,
   getPendingCommands,
+  getPendingCommandsIn,
   getCommand,
   setNotBefore,
   assignMutationId,
@@ -41,6 +42,12 @@ import { useWebSocketStore } from './websocket'
 import { activeScopeId } from '@/api/activeScope'
 import { EarlierSessionError, watchForSessionChange } from '@/api/signIns'
 import { useObjectPoolStore } from './objectPool'
+import {
+  destroyedIds,
+  optimisticRefs,
+  showChange,
+  undoChange,
+} from './optimisticChanges'
 
 export class CommandQueuedError extends Error {
   constructor() {
@@ -85,20 +92,6 @@ function isAuthError(e: unknown): boolean {
 // it would keep 426ing until the reload anyway.
 function isUpdateRequiredError(e: unknown): boolean {
   return statusOf(e) === 426
-}
-
-// Undo the optimistic state a permanently-failed replay left in the pool.
-// Without this the UI keeps showing a change the server rejected: temp
-// creates and pending overlays survive every full sync and restart.
-function rollbackOptimistic(ref: OptimisticRef): void {
-  const pool = useObjectPoolStore()
-  if (ref.kind === 'create') {
-    pool.cascadeRemove(ref.objectType, ref.objectId)
-  } else if (ref.kind === 'update') {
-    pool.removePending(ref.pendingId)
-  } else {
-    pool.restore(ref.removed)
-  }
 }
 
 // The server's message for a rejection, or a generic one
@@ -163,14 +156,6 @@ function describeTarget(refs: OptimisticRef[]): string | null {
   }
 }
 
-// A command's rollback refs as an array (composite linkages already are one).
-function optimisticRefs(
-  optimistic: OptimisticRef | OptimisticRef[] | undefined
-): OptimisticRef[] {
-  if (optimistic === undefined) return []
-  return Array.isArray(optimistic) ? optimistic : [optimistic]
-}
-
 // The object a command changes or creates, if any
 function targetOf(
   refs: OptimisticRef[]
@@ -187,18 +172,6 @@ export function labelForRefs(refs: OptimisticRef[]): string | null {
   return null
 }
 
-// Ids of the objects a command's destroy refs removed. While the command is
-// queued, these are suppressed in the pool so full syncs can't resurrect
-// the deleted objects before the replay lands.
-function destroyedIdsOf(refs: OptimisticRef[]): string[] {
-  return refs
-    .filter(
-      (ref): ref is Extract<OptimisticRef, { kind: 'destroy' }> =>
-        ref.kind === 'destroy'
-    )
-    .flatMap((ref) => ref.removed.map((entry) => entry.object.id))
-}
-
 // The command was confirmed, and its response already brought the server
 // state in: its pending overlays have done their job (SYNC-G-403).
 function confirmOptimistic(
@@ -209,6 +182,41 @@ function confirmOptimistic(
     // Stryker disable next-line ConditionalExpression: other refs carry no pending id, and confirmPending ignores a missing one
     if (ref.kind === 'update') {
       pool.confirmPending(ref.pendingId)
+    }
+  }
+}
+
+function undoOptimistic(
+  optimistic: OptimisticRef | OptimisticRef[] | undefined,
+  evenIfNotHidden = false
+): void {
+  for (const ref of optimisticRefs(optimistic)) {
+    undoChange(ref, evenIfNotHidden)
+  }
+}
+
+// Showing it is a courtesy: the command is sent either way, and a start that
+// stopped here would leave the app offline
+function showOptimistic(command: QueuedCommand): void {
+  for (const ref of optimisticRefs(command.optimistic)) {
+    try {
+      showChange(ref, command.mutationId ?? null)
+    } catch (error) {
+      console.error('Could not show a queued change:', error)
+      reportSyncEvent('unhandled', { messageType: 'queued_command' })
+    }
+  }
+}
+
+// From the server's answer on, an object it still sends is one it kept, such
+// as a cleared task that a partner had reopened
+function stopHidingDeleted(
+  optimistic: OptimisticRef | OptimisticRef[] | undefined
+): void {
+  const pool = useObjectPoolStore()
+  for (const ref of optimisticRefs(optimistic)) {
+    if (ref.kind === 'destroy') {
+      pool.clearPendingDestroy(destroyedIds(ref))
     }
   }
 }
@@ -225,66 +233,8 @@ function pendingIdsOf(commands: StoredCommand[]): Set<string> {
   return ids
 }
 
-// A queued create whose object the pool cache no longer holds, shown again
-// from its command (SYNC-G-101), filed where it was or where it derives
-function showLostCreate(ref: Extract<OptimisticRef, { kind: 'create' }>): void {
-  const pool = useObjectPoolStore()
-  if (ref.object && !pool.get(ref.objectType, ref.objectId)) {
-    const scopes = ref.scopes ?? [undefined]
-    for (const scope of scopes) {
-      pool.set(ref.object, { scope })
-    }
-  }
-}
-
-// A queued update whose overlay the pool cache no longer holds, shown again
-// from its command (SYNC-G-101)
-function showLostUpdate(ref: Extract<OptimisticRef, { kind: 'update' }>): void {
-  const pool = useObjectPoolStore()
-  if (ref.overlay && !pool.hasPendingUpdate(ref.pendingId)) {
-    pool.addPending(
-      ref.objectType,
-      ref.objectId,
-      ref.overlay.changes,
-      ref.overlay.intent,
-      ref.pendingId
-    )
-  }
-}
-
-// What a queued command did, shown again on start: tempObjectIds is
-// in-memory, so without the temp mark the next (reconciliation) full sync
-// would drop a create that is still waiting to replay. The mark carries
-// the number the create was sent with, if it was (SYNC-G-304).
-function showStored(ref: OptimisticRef, mutationId: number | null): void {
-  const pool = useObjectPoolStore()
-  if (ref.kind === 'create') {
-    showLostCreate(ref)
-    pool.markTemp(ref.objectId, mutationId)
-  } else if (ref.kind === 'update') {
-    showLostUpdate(ref)
-  } else {
-    // Suppress until the replay resolves, so a reconciliation full
-    // sync can't resurrect objects whose delete is still queued. The
-    // cache is written behind the pool, so it can still hold them.
-    pool.markPendingDestroy(ref.removed.map((entry) => entry.object.id))
-    for (const entry of ref.removed) {
-      pool.remove(entry.object.objectType, entry.object.id)
-    }
-  }
-}
-
-function clearPendingDestroysFor(
-  optimistic: OptimisticRef | OptimisticRef[] | undefined
-): void {
-  useObjectPoolStore().clearPendingDestroy(
-    destroyedIdsOf(optimisticRefs(optimistic))
-  )
-}
-
-// Only claim "undone" for changes that actually had a rollback linkage —
-// commands enqueued outside useMutation manage their own optimistic state
-// and nothing here reconciles them.
+// Only claim "undone" for changes that showed something: a command without
+// refs had nothing to undo
 export function replayFailureMessage(
   rolledBack: (string | null)[],
   unlinked: number
@@ -440,6 +390,23 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     pendingList.value = pendingList.value.filter((row) => row.id !== id)
   }
 
+  async function takeOffQueue(id: string): Promise<void> {
+    await removeQueued(id)
+    heldUntil.delete(id)
+    pendingCount.value--
+  }
+
+  // Once the server answered. A command that can't be deleted is sent again
+  // under its own number, so it isn't applied twice (SYNC-G-102).
+  async function removeAnswered(id: string): Promise<void> {
+    try {
+      await takeOffQueue(id)
+    } catch {
+      // Storage that can't delete may not count either
+      await resyncPendingCount().catch(() => {})
+    }
+  }
+
   // The current flush, measured against the commands there were when it
   // started (SYNC-G-1011); null when nothing is being sent
   const progress = ref<{ total: number; done: number } | null>(null)
@@ -554,6 +521,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     options: SendOptions,
     optimistic: OptimisticRef | OptimisticRef[] | undefined
   ): void {
+    stopHidingDeleted(optimistic)
     const websocket = useWebSocketStore()
     const mutationId = options.syncMutation.mutationId
     // Stryker disable next-line ArrayDeclaration: a made-up scope is never followed
@@ -692,13 +660,11 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       void refreshPending()
       void getRejections().then((stored) => (rejections.value = stored))
     } else if (message.outcome === 'confirmed') {
-      confirmOptimistic(message.optimistic as OptimisticRef | OptimisticRef[])
+      const optimistic = message.optimistic as OptimisticRef | OptimisticRef[]
+      stopHidingDeleted(optimistic)
+      confirmOptimistic(optimistic)
     } else {
-      const refs = optimisticRefs(
-        message.optimistic as OptimisticRef | OptimisticRef[]
-      )
-      for (const ref of refs) rollbackOptimistic(ref)
-      clearPendingDestroysFor(refs)
+      undoOptimistic(message.optimistic as OptimisticRef | OptimisticRef[])
     }
   })
 
@@ -752,7 +718,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   }
 
   // Drain again when the earliest held command's window closes.
-  function scheduleRelease(commands: StoredCommand[]): void {
+  function scheduleRelease(commands: Pick<StoredCommand, 'notBefore'>[]): void {
     const now = Date.now()
     const held = commands
       .map((c) => c.notBefore ?? 0)
@@ -813,34 +779,27 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   }
 
   // Right after a command is stored, and in one go: whatever counts or lists
-  // the queue must find it complete
-  function showQueued(
-    command: QueuedCommand,
-    onStored: (() => void) | undefined
-  ): void {
+  // the queue must find it complete. Not before: what the user sees must
+  // survive closing the app at once (SYNC-G-101).
+  function showQueued(command: QueuedCommand, onStored?: () => void): void {
     listQueued(command)
     if (command.notBefore !== undefined) {
       heldUntil.set(command.id, command.notBefore)
     }
     pendingCount.value++
     setState(command.id, 'queued')
+    showOptimistic(command)
     onStored?.()
-    // While a destroy is unresolved, suppress its objects in the pool so a
-    // full sync can't resurrect them; cleared once its outcome is known.
-    useObjectPoolStore().markPendingDestroy(
-      destroyedIdsOf(optimisticRefs(command.optimistic))
-    )
   }
 
   // Store a command now and send it after `delayMs`, unless cancelHeld
-  // takes it back first. onStored works as in enqueue.
+  // takes it back first
   async function hold(
     method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
     path: string,
     delayMs: number,
     body?: unknown,
-    optimistic?: OptimisticRef | OptimisticRef[],
-    queueOptions: { onStored?: () => void } = {}
+    optimistic?: OptimisticRef | OptimisticRef[]
   ): Promise<string> {
     const command = stamped({
       method,
@@ -851,10 +810,23 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       notBefore: Date.now() + delayMs,
     })
     const commandId = await addCommand(command)
-    showQueued({ ...command, id: commandId }, queueOptions.onStored)
-    scheduleRelease(await getPendingCommands())
+    const queued = { ...command, id: commandId }
+    showQueued(queued)
+    await scheduleReleaseOf(queued)
     if (!tabs.isSender()) tabs.post({ type: 'enqueued' })
     return commandId
+  }
+
+  // It is stored and shown, so failing to read the others must not look like
+  // failing to hold it. The drain it is released with looks at them again.
+  async function scheduleReleaseOf(command: QueuedCommand): Promise<void> {
+    let commands: Pick<StoredCommand, 'notBefore'>[] = [command]
+    try {
+      commands = await getPendingCommands()
+    } catch (error) {
+      console.error('Could not read the queue:', error)
+    }
+    scheduleRelease(commands)
   }
 
   // True when the held command was taken back before anything sent it.
@@ -864,11 +836,23 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     if (command === undefined || !isHeld(command)) {
       return false
     }
-    await removeQueued(commandId)
-    heldUntil.delete(commandId)
-    pendingCount.value--
-    clearPendingDestroysFor(command.optimistic)
+    await takeOffQueue(commandId)
+    await undoInQueue(command)
     return true
+  }
+
+  // Deleting an object took the changes that wait on it out of view too, so
+  // undoing that shows them again
+  async function undoInQueue(
+    command: QueuedCommand,
+    evenIfNotHidden = false
+  ): Promise<void> {
+    undoOptimistic(command.optimistic, evenIfNotHidden)
+    const refs = optimisticRefs(command.optimistic)
+    const { workspaceId } = command
+    if (workspaceId && refs.some((ref) => ref.kind === 'destroy')) {
+      await showWaiting(workspaceId).catch(() => {})
+    }
   }
 
   // Its undo is let go of before its window closed: the toast went, so the
@@ -923,22 +907,45 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     // overlay write was still debounced, then a reload) would never end.
     useObjectPoolStore().retainPending(pendingIdsOf(commands))
     for (const command of commands) {
-      for (const ref of optimisticRefs(command.optimistic)) {
-        // Showing it is a courtesy: the command is sent either way, and a
-        // start that stopped here would leave the app offline
-        try {
-          showStored(ref, command.mutationId ?? null)
-        } catch (error) {
-          console.error('Could not show a queued change:', error)
-          reportSyncEvent('unhandled', { messageType: 'queued_command' })
-        }
-      }
+      showOptimistic(command)
     }
     // Listed before the drain that follows ends (SYNC-G-508)
     showPending(commands)
 
     if (pendingCount.value > 0) {
       void processQueue()
+    }
+  }
+
+  // Leaving a workspace takes what was shown of its waiting changes out of
+  // memory, and its cache doesn't say which those were
+  async function showWaiting(workspaceId: string): Promise<void> {
+    const startedIn = session
+    const commands = await getPendingCommandsIn(workspaceId)
+    // Not when the user went on to another workspace meanwhile
+    if (startedIn === session && activeScopeId() === workspaceId) {
+      for (const command of commands) {
+        if (!hasOutcome(command)) {
+          showOptimistic(command)
+        }
+      }
+    }
+  }
+
+  // A command can still be stored after its outcome is known: it is about to
+  // be removed, or its answer was lost and a sync message told instead
+  function hasOutcome(command: StoredCommand): boolean {
+    const state = mutationState(command.id)
+    const awaiting = [...awaitingConfirmation.values()]
+    if (state === 'confirmed' || state === 'rejected') {
+      return true
+    } else if (awaiting.some(({ commandId }) => commandId === command.id)) {
+      return true
+    } else if (command.workspaceId && command.mutationId) {
+      const scope = Scope.workspace(command.workspaceId)
+      return alreadyConfirmed(scope, command.mutationId)
+    } else {
+      return false
     }
   }
 
@@ -1015,9 +1022,9 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     path: string,
     body?: unknown,
     optimistic?: OptimisticRef | OptimisticRef[],
-    // onStored runs as soon as the command is stored, before it is sent:
-    // where the caller shows the change (SYNC-G-101). workspaceId: the
-    // one the change was made in, for a retry made from another.
+    // onStored runs as soon as the command is stored, before it is sent.
+    // workspaceId: the one the change was made in, for a retry made from
+    // another.
     queueOptions: {
       contested?: boolean
       onStored?: () => void
@@ -1028,9 +1035,6 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     if (queueOptions.workspaceId !== undefined) {
       workspaceId = queueOptions.workspaceId
     }
-    // The rollback linkage is written atomically with the row — a linkage
-    // registered after the fact leaves a window where a raced replay can
-    // permanently fail with nothing to roll back.
     const command = stamped({
       method,
       path,
@@ -1066,6 +1070,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     // certain until its outcome (SYNC-G-508)
     void refreshPending()
     const sentIn = session
+    const sessionChangedSince = watchForSessionChange()
 
     let options: SendOptions | undefined
     // After a 401 or a 426 nothing more goes until the user signs in again
@@ -1087,13 +1092,11 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       )
       if (sentIn !== session) return response
       settled(options)
-      await removeQueued(commandId)
-      pendingCount.value--
-      retryDelayMs = BASE_RETRY_DELAY_MS
-      clearPendingDestroysFor(optimistic)
       // Stryker disable next-line CallExpression: attempts are read only for rows still queued
       attempts.delete(commandId)
       awaitConfirmation(commandId, response, options, optimistic)
+      await removeAnswered(commandId)
+      retryDelayMs = BASE_RETRY_DELAY_MS
       void refreshPending()
       return response
     } catch (e) {
@@ -1118,21 +1121,12 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
         stopped = true
         throw new CommandQueuedError()
       }
-      // Server error — remove from queue and rethrow; the caller rolls the
-      // optimistic state back, so the destroy suppression lifts too
       if (options) settled(options)
-      // Stryker disable next-line CallExpression: attempts are read only for rows still queued
-      attempts.delete(commandId)
-      setState(commandId, 'rejected')
-      await recordRejection(queued, e)
-      clearPendingDestroysFor(optimistic)
-      try {
-        await removeQueued(commandId)
-        pendingCount.value--
-      } catch {
-        // removeCommand failed — resync count from IndexedDB to avoid drift
-        await resyncPendingCount()
-      }
+      await refuse(
+        { ...queued, mutationId: options?.syncMutation.mutationId },
+        e,
+        sessionChangedSince
+      )
       throw e
     } finally {
       inFlightCommandIds.delete(commandId)
@@ -1143,6 +1137,22 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
         }
       }
     }
+  }
+
+  // The server won't have this change, however often it is sent
+  async function refuse(
+    command: QueuedCommand,
+    error: unknown,
+    sessionChangedSince: () => boolean
+  ): Promise<void> {
+    // Stryker disable next-line CallExpression: attempts are read only for rows still queued
+    attempts.delete(command.id)
+    setState(command.id, 'rejected')
+    announce('rejected', command.optimistic)
+    // First, as it names an object that undoing takes away
+    await recordRejection(command, error)
+    await undoInQueue(command, !sessionChangedSince())
+    await removeAnswered(command.id)
   }
 
   // Numbers the command on its first send (assignMutationId keeps them
@@ -1282,6 +1292,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
           // A reset started another session: the rest isn't its to send
           if (drainedIn !== session) break
           setState(command.id, 'sent')
+          const sessionChangedSince = watchForSessionChange()
           try {
             const response = await executeRequest(
               command.method,
@@ -1293,13 +1304,10 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
             )
             if (drainedIn !== session) break
             settled(options)
-            clearPendingDestroysFor(command.optimistic)
             // Stryker disable next-line CallExpression: attempts are read only for rows still queued
             attempts.delete(command.id)
             awaitConfirmation(command.id, response, options, command.optimistic)
-            await removeQueued(command.id)
-            heldUntil.delete(command.id)
-            pendingCount.value--
+            await removeAnswered(command.id)
             retryDelayMs = BASE_RETRY_DELAY_MS
             advanceProgress()
             sent++
@@ -1330,34 +1338,20 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
               break
             }
             settled(options)
-            // Permanent server rejection — undo whatever optimistic state
-            // the command registered and record the failure for the
-            // combined toast below. Counted per command (one user change),
-            // not per ref — a composite linkage still rolls back all of its
-            // refs.
             advanceProgress()
-            // Stryker disable next-line CallExpression: attempts are read only for rows still queued
-            attempts.delete(command.id)
-            setState(command.id, 'rejected')
-            announce('rejected', command.optimistic)
-            await recordRejection(command, e)
+            // Counted per command, for the combined toast below: one change
+            // of the user's, however many objects it touched
             const refs = optimisticRefs(command.optimistic)
             if (refs.length > 0) {
-              for (const ref of refs) {
-                rollbackOptimistic(ref)
-              }
-              clearPendingDestroysFor(refs)
               failedRollbacks.push(labelForRefs(refs))
             } else {
               unlinkedFailures++
             }
-            try {
-              await removeQueued(command.id)
-              heldUntil.delete(command.id)
-              pendingCount.value--
-            } catch {
-              // removeCommand failed — count will be resynced in finally block
-            }
+            await refuse(
+              { ...command, mutationId: options.syncMutation.mutationId },
+              e,
+              sessionChangedSince
+            )
           }
         }
       } while (
@@ -1468,6 +1462,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     processQueue,
     sendEverythingNow,
     reportBacklog,
+    showWaiting,
     reset,
     $reset,
   }

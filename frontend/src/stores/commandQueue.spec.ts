@@ -872,6 +872,7 @@ describe('commandQueue store', () => {
     it('restores the removed objects of a failed destroy', async () => {
       const store = useCommandQueueStore()
       const pool = useObjectPoolStore()
+      pool.markPendingDestroy(['evt-1'])
       vi.mocked(getPendingCommands).mockResolvedValueOnce([
         {
           id: 'cmd-a',
@@ -2101,6 +2102,44 @@ describe('commandQueue store', () => {
       expect(store.pendingCount).toBe(1)
     })
 
+    it('[SYNC-G-601] does not call an accepted change refused when its command cannot be deleted', async () => {
+      const store = useCommandQueueStore()
+      mockedApi.post.mockResolvedValueOnce(okResponse({ id: 'evt-1' }))
+      vi.mocked(removeCommand).mockRejectedValueOnce(new Error('IDB failure'))
+      vi.mocked(dbCount).mockResolvedValueOnce(1)
+
+      const response = await store.enqueue('POST', '/api/events', {})
+
+      expect(response.data).toEqual({ id: 'evt-1' })
+      expect(store.rejections).toEqual([])
+      const id = await vi.mocked(addCommand).mock.results[0]!.value
+      expect(store.mutationState(id)).toBe('confirmed')
+      expect(store.pendingCount).toBe(1)
+    })
+
+    it('[SYNC-G-601] does not call an accepted queued change refused when its command cannot be deleted', async () => {
+      const store = useCommandQueueStore()
+      const queued = (id: string) => ({
+        id,
+        method: 'POST' as const,
+        path: `/api/${id}`,
+        createdAt: 1,
+      })
+      vi.mocked(getPendingCommands).mockResolvedValueOnce([
+        queued('cmd-a'),
+        queued('cmd-b'),
+      ])
+      mockedApi.post.mockResolvedValue(okResponse(null))
+      vi.mocked(removeCommand).mockRejectedValueOnce(new Error('IDB failure'))
+
+      await store.processQueue()
+
+      expect(store.rejections).toEqual([])
+      expect(notificationMocks.showError).not.toHaveBeenCalled()
+      expect(store.mutationState('cmd-a')).toBe('confirmed')
+      expect(removeCommand).toHaveBeenCalledWith('cmd-b')
+    })
+
     it('resyncs pendingCount from db when an unexpected error escapes processQueue inner loop', async () => {
       const store = useCommandQueueStore()
       store.pendingCount = 3
@@ -2426,51 +2465,17 @@ describe('commandQueue store — held commands', () => {
     vi.mocked(getPendingCommands).mockImplementationOnce(
       () => new Promise(() => {})
     )
-    let listed: unknown[] = []
 
-    void store.hold(
-      'DELETE',
-      '/api/expenses/exp-1',
-      5_000,
-      undefined,
-      undefined,
-      {
-        onStored: () => {
-          listed = [...store.pendingList]
-        },
-      }
-    )
-    await vi.waitFor(() => expect(listed).toHaveLength(1))
+    void store.hold('DELETE', '/api/expenses/exp-1', 5_000)
+    await vi.waitFor(() => expect(store.pendingList).toHaveLength(1))
 
-    expect(listed[0]).toMatchObject({
+    expect(store.pendingList[0]).toMatchObject({
       id: 'cmd-held',
       method: 'DELETE',
       path: '/api/expenses/exp-1',
       state: 'queued',
       held: true,
     })
-  })
-
-  it('[SYNC-G-101] tells the caller once the held command is stored', async () => {
-    const store = useCommandQueueStore()
-    const order: string[] = []
-    vi.mocked(addCommand).mockImplementationOnce(async () => {
-      order.push('stored')
-      return 'cmd-held'
-    })
-
-    await store.hold(
-      'DELETE',
-      '/api/expenses/exp-1',
-      5_000,
-      undefined,
-      undefined,
-      {
-        onStored: () => order.push('shown'),
-      }
-    )
-
-    expect(order).toEqual(['stored', 'shown'])
   })
 
   it('files a held command under the workspace it was made in, as queued', async () => {
@@ -3612,6 +3617,7 @@ describe('commandQueue store — rejections', () => {
       body: { name: 'Mine' },
       objectType: 'event',
       objectId: 'evt-1',
+      mutationId: expect.any(Number),
       rejectedAt: expect.any(Number),
     }
     expect(addRejection).toHaveBeenCalledWith(rejection)
@@ -3629,6 +3635,35 @@ describe('commandQueue store — rejections', () => {
     await store.processQueue()
 
     expect(store.rejections[0]!.label).toBe('event “Weekend away”')
+  })
+
+  it('[SYNC-G-1104] keeps the number a change was refused under', async () => {
+    vi.mocked(assignMutationId).mockResolvedValueOnce({
+      clientId: 'client-1',
+      mutationId: 41,
+    })
+    mockedApi.put.mockRejectedValueOnce({ status: 403, message: 'Not yours' })
+    const store = useCommandQueueStore()
+
+    await expect(
+      store.enqueue('PUT', '/api/events/evt-1', { name: 'Mine' })
+    ).rejects.toMatchObject({ status: 403 })
+
+    expect(store.rejections[0]!.mutationId).toBe(41)
+  })
+
+  it('[SYNC-G-1104] keeps the number a queued change was refused under', async () => {
+    vi.mocked(getPendingCommands).mockResolvedValueOnce([queuedRename()])
+    vi.mocked(assignMutationId).mockResolvedValueOnce({
+      clientId: 'client-1',
+      mutationId: 42,
+    })
+    mockedApi.put.mockRejectedValueOnce({ status: 403, message: 'Not yours' })
+    const store = useCommandQueueStore()
+
+    await store.processQueue()
+
+    expect(store.rejections[0]!.mutationId).toBe(42)
   })
 
   it('[SYNC-G-112] drains a backlog of any size one change per request', async () => {
@@ -4405,6 +4440,23 @@ describe('commandQueue store — several tabs', () => {
     expect(pool.hasPending('event', 'evt-1')).toBe(false)
   })
 
+  it("[SYNC-G-901] no longer hides what another tab's confirmed delete removed", () => {
+    useCommandQueueStore()
+    const pool = useObjectPoolStore()
+    pool.markPendingDestroy(['evt-1'])
+
+    deliver({
+      type: 'outcome',
+      outcome: 'confirmed',
+      optimistic: {
+        kind: 'destroy',
+        removed: [{ object: makeEvent(), scopes: [] }],
+      },
+    })
+
+    expect(pool.isPendingDestroy('evt-1')).toBe(false)
+  })
+
   it("[SYNC-G-901] lets the server bring back what another tab's rejected delete removed", () => {
     useCommandQueueStore()
     const pool = useObjectPoolStore()
@@ -4425,6 +4477,23 @@ describe('commandQueue store — several tabs', () => {
     )
 
     expect(pool.get('event', 'evt-1')?.name).toBe('Newer')
+  })
+
+  it("[SYNC-G-901] doesn't take in what another tab's rejected delete removed from a workspace this one doesn't show", () => {
+    useCommandQueueStore()
+
+    deliver({
+      type: 'outcome',
+      outcome: 'rejected',
+      optimistic: {
+        kind: 'destroy',
+        removed: [
+          { object: makeEvent(), scopes: [Scope.workspace('ws-other')] },
+        ],
+      },
+    })
+
+    expect(useObjectPoolStore().get('event', 'evt-1')).toBeUndefined()
   })
 
   it('[SYNC-G-901] leaves draining to the sender tab', async () => {

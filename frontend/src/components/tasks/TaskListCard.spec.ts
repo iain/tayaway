@@ -263,6 +263,38 @@ describe('TaskListCard', () => {
       expect(clearCompleted).toHaveBeenCalledWith(taskList.id, ['mine'])
     })
 
+    it('shows cleared tasks again when the server refuses it later', async () => {
+      const taskList = makeTaskList()
+      const pool = useObjectPoolStore()
+      const done = makeTaskItem({
+        id: 'done',
+        completedAt: '2026-01-05T10:00:00.000Z',
+      })
+      seedPool(pool, taskList, done)
+      const removed = pool.cascadeOf('taskItem', 'done')
+      vi.spyOn(useTaskItemsStore(), 'clearCompleted').mockImplementation(
+        async () => pool.remove('taskItem', 'done')
+      )
+      const card = mount(TaskListCard, { props: { taskList } })
+      wrapper = card
+      const cleared = () =>
+        (
+          card.vm as unknown as { historyItems: { id: string }[] }
+        ).historyItems.map((item) => item.id)
+      expect(cleared()).toEqual(['done'])
+      await wrapper.get('[data-testid="list-menu-button"]').trigger('click')
+      await wrapper
+        .get('[data-testid="clear-completed-button"]')
+        .trigger('click')
+      await flushPromises()
+      expect(cleared()).toEqual([])
+
+      pool.restore(removed)
+      await flushPromises()
+
+      expect(cleared()).toEqual(['done'])
+    })
+
     it('assigns what you add to the person whose tasks it shows', async () => {
       const taskList = makeTaskList()
       seedPool(useObjectPoolStore(), taskList)

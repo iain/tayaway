@@ -3,11 +3,10 @@ import { useCommandQueueStore, CommandQueuedError } from '@/stores/commandQueue'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import type { OptimisticRef } from '@/api/commandDb'
 import type { ApiResponse } from '@/api/client'
-import type { ObjectType, ObjectTypeMap, PoolObject } from '@/types/pool'
-import { once } from '@/utils/once'
+import type { ObjectType, ObjectTypeMap } from '@/types/pool'
 import { plainCopy } from '@/utils/plainCopy'
 import type { Scope } from '@/api/scope'
-import { watchForSessionChange } from '@/api/signIns'
+import { createRef, overlayRef } from '@/stores/optimisticChanges'
 
 /**
  * The slice of the command queue handed to mutation callbacks. create/
@@ -21,9 +20,9 @@ export interface CommandEnqueuer {
     method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
     path: string,
     body?: unknown,
-    // For `mutate` callers that manage their own overlays; update and
-    // destroy supply theirs. Such callers show their change in onStored,
-    // as create, update and destroy do (SYNC-G-101)
+    // What the change does to the screen, for `mutate` callers; create,
+    // update and destroy supply theirs. The queue shows it once the command
+    // is stored, and undoes it when the server refuses it.
     optimistic?: OptimisticRef | OptimisticRef[],
     // contested: the change can be refused for someone else's change to
     // another object, so it shows as not certain until confirmed (SYNC-G-508)
@@ -36,23 +35,18 @@ export interface CommandEnqueuer {
   ): Promise<ApiResponse<T>>
 }
 
-// `onStored` applies the optimistic change once the command is stored, so
-// nothing the user sees is lost if the app closes at once (SYNC-G-101)
 function withOptimistic(
-  queue: ReturnType<typeof useCommandQueueStore>,
-  optimistic: OptimisticRef | OptimisticRef[],
-  onStored: () => void
+  optimistic: OptimisticRef | OptimisticRef[]
 ): CommandEnqueuer {
   return {
     enqueue: (method, path, body, _optimistic, queueOptions) =>
-      queue.enqueue(method, path, body, optimistic, {
-        contested: queueOptions?.contested,
-        workspaceId: queueOptions?.workspaceId,
-        onStored: () => {
-          onStored()
-          queueOptions?.onStored?.()
-        },
-      }),
+      useCommandQueueStore().enqueue(
+        method,
+        path,
+        body,
+        optimistic,
+        queueOptions
+      ),
   }
 }
 
@@ -70,25 +64,6 @@ function baseValues(
   return plainCopy(base)
 }
 
-// The object as well as the ids, so the queue can show it again before the
-// user's workspaces have loaded (SYNC-G-108)
-function createRef(object: PoolObject, scopes: Scope[]): OptimisticRef {
-  return {
-    kind: 'create',
-    objectType: object.objectType,
-    objectId: object.id,
-    object: plainCopy(object),
-    scopes,
-  }
-}
-
-// What a change does to the screen once its request ended
-interface Outcome {
-  onSuccess?: () => void
-  onQueued?: () => void
-  undo?: () => void
-}
-
 export type MutationResult<T> = { queued: false; data: T } | { queued: true }
 
 /**
@@ -102,23 +77,19 @@ export function useMutation() {
   const loading = ref(false)
   const error = ref<string | null>(null)
 
-  async function attempt<T>(
+  async function mutate<T>(
     errorMessage: string,
-    send: () => Promise<ApiResponse<T>>,
-    { onSuccess, onQueued, undo }: Outcome = {}
+    fn: (commandQueue: CommandEnqueuer) => Promise<ApiResponse<T>>
   ): Promise<MutationResult<T>> {
     loading.value = true
     error.value = null
     try {
-      const response = await send()
-      onSuccess?.()
+      const response = await fn(useCommandQueueStore())
       return { queued: false, data: response.data }
     } catch (e) {
       if (e instanceof CommandQueuedError) {
-        onQueued?.()
         return { queued: true }
       }
-      undo?.()
       error.value = errorMessage
       throw e
     } finally {
@@ -126,23 +97,11 @@ export function useMutation() {
     }
   }
 
-  function mutate<T>(
-    errorMessage: string,
-    fn: (commandQueue: CommandEnqueuer) => Promise<ApiResponse<T>>
-  ): Promise<MutationResult<T>> {
-    return attempt(errorMessage, () => fn(useCommandQueueStore()))
-  }
-
   /**
-   * Optimistic create: adds a temp object to the pool once the command is
-   * stored, then fires the API call.
-   * On success: the command queue imports the response, which replaces the temp.
-   * On queued: keeps optimistic state.
-   * On error: removes the temp object and rethrows.
+   * Optimistic create: shows a temp object until the server's arrives.
    *
    * Accepts an array when one command creates several objects at once (an
-   * attendance plus its inline guest) — all temps are inserted before the
-   * call and all roll back together on a hard error.
+   * attendance plus its inline guest): they show and roll back together.
    */
   async function create<T>(
     errorMessage: string,
@@ -154,56 +113,22 @@ export function useMutation() {
   ): Promise<MutationResult<T>> {
     const pool = useObjectPoolStore()
     const temps = Array.isArray(tempObject) ? tempObject : [tempObject]
-    function scopesFor(temp: PoolObject): Scope[] {
-      if (options.scopes) {
-        return [...options.scopes]
-      } else {
-        return [pool.deriveScope(temp)]
-      }
-    }
-    const show = once(() => {
-      for (const temp of temps) {
-        if (options.scopes) {
-          for (const scope of options.scopes) {
-            pool.set(temp, { isTemp: true, scope })
-          }
-        } else {
-          pool.set(temp, { isTemp: true })
-        }
-      }
-    })
 
-    function send(): Promise<ApiResponse<T>> {
-      const refs = temps.map((temp) => createRef(temp, scopesFor(temp)))
-      return fn(
-        withOptimistic(
-          useCommandQueueStore(),
-          refs.length === 1 ? refs[0]! : refs,
-          show.run
-        )
+    return mutate(errorMessage, () => {
+      const refs = temps.map((temp) =>
+        createRef(temp, options.scopes ?? [pool.deriveScope(temp)])
       )
-    }
-
-    return attempt(errorMessage, send, {
-      onSuccess: show.run,
-      onQueued: show.run,
-      undo: () => removeAll(temps),
+      if (refs.length === 1) {
+        return fn(withOptimistic(refs[0]!))
+      } else {
+        return fn(withOptimistic(refs))
+      }
     })
-  }
-
-  function removeAll(temps: PoolObject[]): void {
-    const pool = useObjectPoolStore()
-    for (const temp of temps) {
-      pool.cascadeRemove(temp.objectType, temp.id)
-    }
   }
 
   /**
-   * Optimistic update: adds pending changes to the pool once the command is
-   * stored, then fires the API call.
-   * On success: the response's server copy is imported, and the pending change dropped.
-   * On queued: keeps pending state.
-   * On error: removes pending changes and rethrows.
+   * Optimistic update: shows the new values on top of the server's copy
+   * until that includes them.
    *
    * `creates` are objects the same command makes (the next occurrence of
    * a repeating task once it's done): shown, stored and rolled back with
@@ -228,25 +153,14 @@ export function useMutation() {
     for (const key of unseen) {
       delete base[key]
     }
-    const pendingId = pool.newPendingId()
-    const show = once(() => {
-      pool.addPending(objectType, objectId, changes, undefined, pendingId)
-      for (const temp of creates) {
-        pool.set(temp, { isTemp: true })
-      }
-    })
-    const updateRef: OptimisticRef = {
-      kind: 'update',
-      objectType,
-      objectId,
-      pendingId,
+    const updateRef = {
+      ...overlayRef(objectType, objectId, { changes }),
       intent: {
         name: `${objectType}.update`,
         version: 1,
         args: plainCopy(changes),
       },
       base,
-      overlay: { changes: plainCopy(changes) },
     }
     const createRefs = creates.map((temp) =>
       createRef(temp, [pool.deriveScope(temp)])
@@ -258,67 +172,30 @@ export function useMutation() {
       optimistic = [updateRef, ...createRefs]
     }
 
-    function send(): Promise<ApiResponse<T>> {
-      return fn(withOptimistic(useCommandQueueStore(), optimistic, show.run))
-    }
-
-    return attempt(errorMessage, send, {
+    const result = await mutate(errorMessage, () =>
+      fn(withOptimistic(optimistic))
+    )
+    if (!result.queued) {
       // The command queue imported the response's server copy, which
       // already includes this change, so the overlay can go now. This ends
       // the overlay early but doesn't count as confirmation: the queue
       // tracks the mutation until a sync message includes it (SYNC-G-407).
-      onSuccess: () => pool.removePending(pendingId),
-      onQueued: show.run,
-      undo: () => {
-        pool.removePending(pendingId)
-        removeAll(creates)
-      },
-    })
+      pool.removePending(updateRef.pendingId)
+    }
+    return result
   }
 
-  /**
-   * Optimistic delete: removes the object from the pool once the command is
-   * stored, then fires the API call.
-   * On success: object stays removed.
-   * On queued: object stays removed.
-   * On error: restores the object and rethrows.
-   */
+  /** Optimistic delete: hides the object and its children. */
   async function destroy<T>(
     errorMessage: string,
     objectType: ObjectType,
     objectId: string,
     fn: (commandQueue: CommandEnqueuer) => Promise<ApiResponse<T>>
   ): Promise<MutationResult<T>> {
-    const pool = useObjectPoolStore()
-    // The parent and all its children, saved for rollback
-    const removedObjects = pool.cascadeOf(objectType, objectId)
-    const show = once(() => {
-      pool.cascadeRemove(objectType, objectId)
-    })
-
-    const sessionChangedSince = watchForSessionChange()
-
-    function send(): Promise<ApiResponse<T>> {
-      return fn(
-        withOptimistic(
-          useCommandQueueStore(),
-          { kind: 'destroy', removed: removedObjects },
-          show.run
-        )
-      )
-    }
-
-    return attempt(errorMessage, send, {
-      onSuccess: show.run,
-      onQueued: show.run,
-      undo: () => {
-        // Not when the session ended meanwhile: the pool may be another
-        // user's by now
-        if (!sessionChangedSince()) {
-          pool.restore(removedObjects)
-        }
-      },
-    })
+    const removed = useObjectPoolStore().cascadeOf(objectType, objectId)
+    return mutate(errorMessage, () =>
+      fn(withOptimistic({ kind: 'destroy', removed }))
+    )
   }
 
   return { loading, error, mutate, create, update, destroy }
