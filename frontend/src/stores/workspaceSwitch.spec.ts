@@ -219,11 +219,14 @@ describe('switching workspaces', () => {
     await start()
   })
 
-  afterEach(() => {
+  afterEach(async () => {
     vi.useRealTimers()
     vi.restoreAllMocks()
     persistence.stopPersisting()
     socket.disconnect()
+    // A load from the cache ends at its next step; still running, it would
+    // work on the next test's stores
+    await later(20)
     localStorage.clear()
     sessionStorage.clear()
     vi.unstubAllGlobals()

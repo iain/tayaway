@@ -134,6 +134,9 @@ async function checkHistory(steps: Step[]): Promise<void> {
       }
       case 'settle':
         await client.transport.deliverAll()
+        if (client.app.websocket.state === 'authenticated') {
+          await expectInStep()
+        }
         break
       case 'deliverOne':
         await client.transport.quiet()
@@ -163,14 +166,15 @@ async function checkHistory(steps: Step[]): Promise<void> {
 }
 
 describe('switching workspaces against the real server', () => {
-  it('[SYNC-G-303] keeps a list deleted while the user was in another workspace gone', async () => {
+  // The deletion had reached the app, which moved its cursor past it, but
+  // not yet its storage
+  it('[SYNC-G-303] keeps a list gone that was deleted right before the user went to another workspace', async () => {
     await checkHistory([
-      { kind: 'settle' },
       { kind: 'hideAndShow' },
-      { kind: 'switch' },
       { kind: 'settle' },
       { kind: 'deleteElsewhere', workspace: 0, pick: 0 },
       { kind: 'deleteElsewhere', workspace: 1, pick: 0 },
+      { kind: 'settle' },
       { kind: 'switch' },
       { kind: 'settle' },
       { kind: 'switch' },
