@@ -377,7 +377,7 @@ describe('switching workspaces', () => {
     vi.spyOn(poolDb, 'loadMeta').mockReturnValue(new Promise(() => {}))
     vi.useFakeTimers()
 
-    void workspaces.switchWorkspace('ws-a')
+    await workspaces.switchWorkspace('ws-a')
     await vi.advanceTimersByTimeAsync(5_000)
 
     expect(pool.get('taskList', 'list-a')).toBeDefined()
