@@ -6,9 +6,19 @@
 import { describe, expect, it } from 'vitest'
 import * as fc from 'fast-check'
 import { Scope } from '@/api/scope'
-import type { PoolObject, PoolTaskList } from '@/types/pool'
+import type { PoolTaskList } from '@/types/pool'
 import type { StoredCommand } from '@/api/commandDb'
 import { SimClient } from './client'
+import {
+  bodyOf,
+  byKey,
+  idDrawnBy,
+  listsIn,
+  picked,
+  tap,
+  taskListsOf,
+  until,
+} from './helpers'
 import { debug } from './transport'
 import type { Delivery } from './transport'
 import {
@@ -25,8 +35,6 @@ const RUNS = Number(process.env.SIM_RUNS ?? 15)
 // A run taking longer has hung; fast-check counts that as a failure
 const RUN_TIMEOUT_MS = 20_000
 const POOL_CACHE = 'tayaway-pool-cache'
-// How long the app may take to take something in once the network is quiet
-const EDIT_SHOWN_MS = 1_000
 
 // What the network and the app's own triggers do, which may happen at once
 type Event =
@@ -235,48 +243,8 @@ async function deleteElsewhere(
   }
 }
 
-function listsIn(objects: PoolObject[], workspaceId: string): PoolTaskList[] {
-  return objects
-    .filter(
-      (object): object is PoolTaskList => object.objectType === 'taskList'
-    )
-    .filter((list) => list.workspaceId === workspaceId)
-    .sort((a, b) => a.id.localeCompare(b.id))
-}
-
 function taskLists(client: SimClient, workspaceId: string): PoolTaskList[] {
   return listsIn(client.app.pool.getAll('taskList'), workspaceId)
-}
-
-function picked<T>(items: T[], pick: number): T | undefined {
-  if (items.length === 0) {
-    return undefined
-  }
-  return items[pick % items.length]
-}
-
-function bodyOf(command: StoredCommand): { id?: string; name?: string } {
-  return (command.body ?? {}) as { id?: string; name?: string }
-}
-
-// The id the app gives what `fn` creates: the first it draws, before its
-// first await
-function idDrawnBy(fn: () => void): string {
-  const draw = crypto.randomUUID.bind(crypto)
-  let drawn = ''
-  crypto.randomUUID = () => {
-    const id = draw()
-    if (drawn === '') {
-      drawn = id
-    }
-    return id
-  }
-  try {
-    fn()
-  } finally {
-    crypto.randomUUID = draw
-  }
-  return drawn
 }
 
 // One edit as the user made it: whether a state shows it, whether a stored
@@ -287,12 +255,6 @@ type Edit = {
   accept(): void
   // Checks how the stored command records the edit
   recordedIn?(commands: StoredCommand[]): void
-}
-
-// A tap's promise, which the app's components catch: the store shows a
-// refusal itself
-function tap(action: () => Promise<unknown>): void {
-  action().catch(() => {})
 }
 
 // User actions run as a tap does: the app takes them at once and settles
@@ -480,14 +442,6 @@ async function taken(
   )
 }
 
-// Waits until `done` holds, for at most EDIT_SHOWN_MS
-async function until(done: () => boolean | Promise<boolean>): Promise<void> {
-  const started = Date.now()
-  while (!(await done()) && Date.now() - started < EDIT_SHOWN_MS) {
-    await new Promise((resolve) => setTimeout(resolve, 5))
-  }
-}
-
 // The server's answer to a request the app is about to send, held back
 async function answerTo(client: SimClient, label: string): Promise<Delivery> {
   const find = () =>
@@ -534,10 +488,6 @@ async function checkDiagnostics(
   const text = JSON.stringify(snapshot)
   const typed = [...model.values()].filter((name) => /[^\x00-\x7f]/.test(name))
   expect(typed.filter((name) => text.includes(name))).toEqual([])
-}
-
-function byKey(objects: PoolObject[]): string[] {
-  return objects.map((object) => JSON.stringify(object)).sort()
 }
 
 // The names the user sees, as the server keeps them
@@ -626,9 +576,7 @@ async function checkHistory(steps: Step[]): Promise<void> {
   ).toEqual([])
   const server = await scopeState(elsewhere.user, scope)
   const serverLists = new Map(
-    server
-      .filter((object) => object.objectType === 'taskList')
-      .map((list) => [list.id, (list as PoolTaskList).name])
+    taskListsOf(server).map((list) => [list.id, list.name])
   )
   expect(serverLists).toEqual(withoutGone(model, elsewhere))
   expect(byKey(client.app.pool.serverObjectsIn(scope))).toEqual(byKey(server))
@@ -645,7 +593,7 @@ async function checkHistory(steps: Step[]): Promise<void> {
   // sync message that includes it, whatever its answer said, and is
   // confirmed once one arrives
   debug('phase: confirm')
-  client.run(() => void client.app.taskLists.createTaskList('Confirmed'))
+  client.run(() => tap(() => client.app.taskLists.createTaskList('Confirmed')))
   const answer = await answerTo(client, 'POST /api/task-lists')
   answer.deliver()
   await client.transport.quiet()

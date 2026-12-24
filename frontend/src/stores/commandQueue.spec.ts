@@ -18,7 +18,12 @@ import {
   type TabCoordinator,
   type TabMessage,
 } from '@/api/tabCoordinator'
-import { makeDatePoll, makeEvent, makeTaskItem } from '@/test/factories'
+import {
+  makeDatePoll,
+  makeEvent,
+  makeTaskItem,
+  okResponse,
+} from '@/test/factories'
 import type { ApiResponse } from '@/api/client'
 
 // Mock commandDb
@@ -158,10 +163,6 @@ const mockedApi = rawApi as unknown as {
   put: ReturnType<typeof vi.fn>
   patch: ReturnType<typeof vi.fn>
   delete: ReturnType<typeof vi.fn>
-}
-
-function okResponse<T>(data: T): ApiResponse<T> {
-  return { data, status: 200 }
 }
 
 describe('commandQueue store', () => {

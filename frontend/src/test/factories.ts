@@ -1,6 +1,7 @@
 import type { ObjectTypeMap } from '@/types/pool'
 import type { HydratedAttendance } from '@/composables/useHydratedEvent'
 import type { useObjectPoolStore } from '@/stores/objectPool'
+import type { ApiResponse } from '@/api/client'
 import { Scope } from '@/api/scope'
 
 // ============================================================================
@@ -137,8 +138,8 @@ export function makeVote(
   }
 }
 
-// `createdByUserId` defaults to `null` here too, for the same reason as
-// makeRsvp above.
+// `createdByUserId` defaults to `null` (unknown), so a test only shows who
+// filled it in for someone else when it asks for that
 export function makeAttendance(
   overrides: Partial<ObjectTypeMap['attendance']> = {}
 ): ObjectTypeMap['attendance'] {
@@ -399,6 +400,11 @@ export function makeWorkspaceInvite(
     updatedAt: '2026-01-01T00:00:00.000Z',
     ...overrides,
   }
+}
+
+// What the API client answers with when a request succeeds
+export function okResponse<T>(data: T): ApiResponse<T> {
+  return { data, status: 200 }
 }
 
 // ============================================================================

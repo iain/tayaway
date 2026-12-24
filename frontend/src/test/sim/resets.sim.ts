@@ -7,6 +7,7 @@ import * as fc from 'fast-check'
 import { Scope } from '@/api/scope'
 import type { PoolTaskList } from '@/types/pool'
 import { SimClient } from './client'
+import { idOfCreate, picked, tap, taskListsOf, until } from './helpers'
 import { api, forceReset, scopeState, signUp, type SimUser } from './server'
 
 const RUNS = Number(process.env.SIM_RUNS ?? 15)
@@ -75,48 +76,9 @@ type Outcome = {
   rejections: string[]
 }
 
-function picked(created: string[], pick: number): string | undefined {
-  if (created.length === 0) {
-    return undefined
-  }
-  return created[pick % created.length]
-}
-
-// The id of the list a tap creates
-function idOfCreate(client: SimClient, name: string): string {
-  const draw = crypto.randomUUID.bind(crypto)
-  let drawn = ''
-  crypto.randomUUID = () => {
-    const id = draw()
-    if (drawn === '') {
-      drawn = id
-    }
-    return id
-  }
-  try {
-    client.run(() => void client.app.taskLists.createTaskList(name))
-  } finally {
-    crypto.randomUUID = draw
-  }
-  return drawn
-}
-
-// How long the app may take to show a tap: it shows one once it has stored
-// its command, which under load takes a while
-const TAP_SHOWN_MS = 1_000
-
 function listShown(client: SimClient, id: string): PoolTaskList | undefined {
   const lists = client.app.pool.getAll('taskList') as PoolTaskList[]
   return lists.find((list) => list.id === id)
-}
-
-// Waits until the tap shows, or long enough that it never will (an edit of
-// a list the app no longer has)
-async function taken(shown: () => boolean): Promise<void> {
-  const started = Date.now()
-  while (!shown() && Date.now() - started < TAP_SHOWN_MS) {
-    await new Promise((resolve) => setTimeout(resolve, 5))
-  }
 }
 
 async function step(
@@ -129,22 +91,21 @@ async function step(
   if (current.kind === 'create') {
     const id = idOfCreate(client, current.name)
     created.push(id)
-    await taken(() => listShown(client, id) !== undefined)
+    await until(() => listShown(client, id) !== undefined)
   } else if (current.kind === 'rename') {
     const id = picked(created, current.pick)
     if (id) {
-      client.run(() => {
-        app.taskLists.updateTaskList(id, current.name).catch(() => {})
-      })
-      await taken(() => listShown(client, id)?.name === current.name)
+      client.run(() =>
+        tap(() => app.taskLists.updateTaskList(id, current.name))
+      )
+      // Never shows when the app no longer has the list
+      await until(() => listShown(client, id)?.name === current.name)
     }
   } else if (current.kind === 'delete') {
     const id = picked(created, current.pick)
     if (id) {
-      client.run(() => {
-        app.taskLists.deleteTaskList(id).catch(() => {})
-      })
-      await taken(() => listShown(client, id) === undefined)
+      client.run(() => tap(() => app.taskLists.deleteTaskList(id)))
+      await until(() => listShown(client, id) === undefined)
     }
   } else if (current.kind === 'deleteElsewhere') {
     const id = picked(created, current.pick)
@@ -190,10 +151,7 @@ async function outcomeOf(
       text
     )
   const server = await scopeState(user, Scope.workspace(workspaceId))
-  const lists = server
-    .filter(
-      (object): object is PoolTaskList => object.objectType === 'taskList'
-    )
+  const lists = taskListsOf(server)
     .map((list): [number, string] => [created.indexOf(list.id), list.name])
     .sort((a, b) => a[0] - b[0])
   const rejections = client.app.commandQueue.rejections

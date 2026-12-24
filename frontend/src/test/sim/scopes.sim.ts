@@ -2,13 +2,9 @@
 // server
 import { describe, expect, it } from 'vitest'
 import { Scope } from '@/api/scope'
-import type { PoolObject } from '@/types/pool'
 import { SimClient } from './client'
+import { byKey } from './helpers'
 import { scopeState, signUp } from './server'
-
-function byKey(objects: PoolObject[]): string[] {
-  return objects.map((object) => JSON.stringify(object)).sort()
-}
 
 describe('scopes', () => {
   // Found replaying a protocol 2 session:

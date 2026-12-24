@@ -1,32 +1,13 @@
 import { Scope } from '@/api/scope'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
+import { makeVote, okResponse } from '@/test/factories'
 import { useVotesStore } from './votes'
 import { useObjectPoolStore } from './objectPool'
 import { useWorkspaceStore } from './workspace'
 import { CommandQueuedError } from '@/stores/commandQueue'
 import type { ObjectTypeMap } from '@/types/pool'
 import type { ApiResponse } from '@/api/client'
-
-function makeVote(
-  overrides: Partial<ObjectTypeMap['vote']> = {}
-): ObjectTypeMap['vote'] {
-  return {
-    id: 'vote-1',
-    objectType: 'vote',
-    dateRangeId: 'dr-1',
-    userId: 'user-1',
-    response: 'yes',
-    comment: null,
-    createdAt: '2026-01-01T00:00:00.000Z',
-    updatedAt: '2026-01-01T00:00:00.000Z',
-    ...overrides,
-  }
-}
-
-function okResponse<T>(data: T): ApiResponse<T> {
-  return { data, status: 200 }
-}
 
 // Mutable handler so individual tests can swap out behaviour.
 let enqueueImpl: () => Promise<ApiResponse<unknown>> = async () =>

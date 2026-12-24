@@ -6,7 +6,7 @@ import { useObjectPoolStore } from './objectPool'
 import { CommandQueuedError } from '@/stores/commandQueue'
 import type { ObjectTypeMap } from '@/types/pool'
 import type { ApiResponse } from '@/api/client'
-import { makeChore } from '@/test/factories'
+import { makeChore, okResponse } from '@/test/factories'
 
 function makeAssignment(
   overrides: Partial<ObjectTypeMap['choreAssignment']> = {}
@@ -24,10 +24,6 @@ function makeAssignment(
     updatedAt: '2026-01-01T00:00:00.000Z',
     ...overrides,
   }
-}
-
-function okResponse<T>(data: T): ApiResponse<T> {
-  return { data, status: 200 }
 }
 
 // Mutable handler so individual tests can swap out behaviour. Receives the

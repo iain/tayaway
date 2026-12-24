@@ -2,21 +2,11 @@
 // versioning (0) to the current one, against the real server's gate: the
 // app, made to speak that version, comes back online with a change queued.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { readFileSync } from 'node:fs'
 import { Scope } from '@/api/scope'
 import { PROTOCOL_VERSION } from '@/api/protocolVersion'
-import type { PoolTaskList } from '@/types/pool'
 import { SimClient } from './client'
-import { scopeState, signUp } from './server'
-
-// Runs from frontend/, as every vitest config here does
-function minimumSupportedVersion(): number {
-  const source = readFileSync(
-    `${process.cwd()}/../backend/app/client_protocol.rb`,
-    'utf8'
-  )
-  return Number(/MIN_SUPPORTED_VERSION = (\d+)/.exec(source)![1])
-}
+import { tap, taskListsOf } from './helpers'
+import { minimumSupportedVersion, scopeState, signUp } from './server'
 
 // The start at that version runs whole, or dies just before one of its
 // first IndexedDB transactions and starts again
@@ -38,11 +28,7 @@ function speak(version: number): void {
 
 async function listNames(client: SimClient, workspaceId: string) {
   const server = await scopeState(client.user, Scope.workspace(workspaceId))
-  return server
-    .filter(
-      (object): object is PoolTaskList => object.objectType === 'taskList'
-    )
-    .map((list) => list.name)
+  return taskListsOf(server).map((list) => list.name)
 }
 
 async function updateRequired(client: SimClient): Promise<boolean> {
@@ -63,7 +49,7 @@ describe('every protocol version', () => {
       const { user, workspaceId } = await signUp()
       const client = await SimClient.start(user)
       await client.crash({ blockWrites: true })
-      client.run(() => void client.app.taskLists.createTaskList('Queued'))
+      client.run(() => tap(() => client.app.taskLists.createTaskList('Queued')))
       await client.transport.quiet()
       expect(await client.storedCommands()).toHaveLength(1)
 

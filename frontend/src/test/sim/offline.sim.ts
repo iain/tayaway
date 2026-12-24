@@ -5,8 +5,9 @@
 import { describe, expect, it } from 'vitest'
 import * as fc from 'fast-check'
 import { Scope } from '@/api/scope'
-import type { PoolObject, PoolTaskList } from '@/types/pool'
+import type { PoolObject } from '@/types/pool'
 import { SimClient } from './client'
+import { byKey, idOfCreate, tap, taskListsOf } from './helpers'
 import {
   api,
   compactChangeLog,
@@ -49,17 +50,7 @@ const absenceArb = fc.record({
 })
 
 function lists(objects: PoolObject[]): Map<string, string> {
-  return new Map(
-    objects
-      .filter(
-        (object): object is PoolTaskList => object.objectType === 'taskList'
-      )
-      .map((list) => [list.id, list.name])
-  )
-}
-
-function byKey(objects: PoolObject[]): string[] {
-  return objects.map((object) => JSON.stringify(object)).sort()
+  return new Map(taskListsOf(objects).map((list) => [list.id, list.name]))
 }
 
 async function createElsewhere(
@@ -110,8 +101,8 @@ async function checkAbsence({
     if (edit.kind === 'create') {
       expected.set(idOfCreate(client, edit.name), edit.name)
     } else {
-      client.run(
-        () => void client.app.taskLists.updateTaskList(mine, edit.name)
+      client.run(() =>
+        tap(() => client.app.taskLists.updateTaskList(mine, edit.name))
       )
       expected.set(mine, edit.name)
     }
@@ -142,25 +133,6 @@ async function checkAbsence({
   expect(lists(server)).toEqual(expected)
   expect(lists(server).get(kept)).toBe('Kept')
   expect(byKey(client.app.pool.serverObjectsIn(scope))).toEqual(byKey(server))
-}
-
-// The id of the list a tap creates
-function idOfCreate(client: SimClient, name: string): string {
-  const draw = crypto.randomUUID.bind(crypto)
-  let drawn = ''
-  crypto.randomUUID = () => {
-    const id = draw()
-    if (drawn === '') {
-      drawn = id
-    }
-    return id
-  }
-  try {
-    client.run(() => void client.app.taskLists.createTaskList(name))
-  } finally {
-    crypto.randomUUID = draw
-  }
-  return drawn
 }
 
 describe('a device away for any length of time', () => {

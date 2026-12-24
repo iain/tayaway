@@ -7,10 +7,16 @@ import { Scope } from '@/api/scope'
 import type { PoolObject, PoolTaskList } from '@/types/pool'
 import type { StoredCommand } from '@/api/commandDb'
 import { SimClient } from './client'
+import {
+  bodyOf,
+  byKey,
+  idDrawnBy,
+  listsIn,
+  picked,
+  tap,
+  until,
+} from './helpers'
 import { debug } from './transport'
-
-// How long the app may take to show an edit once the network is quiet
-const EDIT_SHOWN_MS = 1_000
 
 type OneStep =
   | { kind: 'create'; on: number; name: string }
@@ -134,59 +140,9 @@ type Edit = {
   accept(): void
 }
 
-export function picked<T>(items: T[], pick: number): T | undefined {
-  if (items.length === 0) {
-    return undefined
-  }
-  return items[pick % items.length]
-}
-
-export function listsIn(
-  objects: PoolObject[],
-  workspaceId: string
-): PoolTaskList[] {
-  return objects
-    .filter(
-      (object): object is PoolTaskList => object.objectType === 'taskList'
-    )
-    .filter((list) => list.workspaceId === workspaceId)
-    .sort((a, b) => a.id.localeCompare(b.id))
-}
-
-function bodyOf(command: StoredCommand): { id?: string; name?: string } {
-  return (command.body ?? {}) as { id?: string; name?: string }
-}
-
-export function byKey(objects: PoolObject[]): string[] {
-  return objects.map((object) => JSON.stringify(object)).sort()
-}
-
 // Without the permissions, which are each viewer's own
 export function withoutPermissions(objects: PoolObject[]): string[] {
   return byKey(objects.map((object) => ({ ...object, permissions: undefined })))
-}
-
-// The id the app gives what `fn` creates: the first it draws
-function idDrawnBy(fn: () => void): string {
-  const draw = crypto.randomUUID.bind(crypto)
-  let drawn = ''
-  crypto.randomUUID = () => {
-    const id = draw()
-    if (drawn === '') {
-      drawn = id
-    }
-    return id
-  }
-  try {
-    fn()
-  } finally {
-    crypto.randomUUID = draw
-  }
-  return drawn
-}
-
-function tap(action: () => Promise<unknown>): void {
-  action().catch(() => {})
 }
 
 function nameOf(model: Model, id: string, name: string): void {
@@ -251,13 +207,6 @@ function act(
     }
   }
   return null
-}
-
-async function until(done: () => boolean): Promise<void> {
-  const started = Date.now()
-  while (!done() && Date.now() - started < EDIT_SHOWN_MS) {
-    await new Promise((resolve) => setTimeout(resolve, 5))
-  }
 }
 
 // A step on one client, or several at once

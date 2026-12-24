@@ -5,13 +5,9 @@ import { useAttendancesStore } from './attendances'
 import { useObjectPoolStore } from './objectPool'
 import { useWorkspaceStore } from './workspace'
 import { CommandQueuedError } from '@/stores/commandQueue'
-import { makeAttendance, makeGuest } from '@/test/factories'
+import { makeAttendance, makeGuest, okResponse } from '@/test/factories'
 import type { ApiResponse } from '@/api/client'
 import type { ObjectTypeMap } from '@/types/pool'
-
-function okResponse<T>(data: T): ApiResponse<T> {
-  return { data, status: 200 }
-}
 
 let enqueueImpl: (
   method: string,

@@ -10,8 +10,9 @@
 import { describe, expect, it } from 'vitest'
 import * as fc from 'fast-check'
 import { Scope } from '@/api/scope'
-import type { PoolObject, PoolTaskList } from '@/types/pool'
+import type { PoolTaskList } from '@/types/pool'
 import { SimClient } from './client'
+import { byKey, picked, taskListsOf } from './helpers'
 import { debug } from './transport'
 import { api, scopeState, signUp } from './server'
 import type { SimUser } from './server'
@@ -180,13 +181,6 @@ function settledThenCorrupted(kind: Corruption['kind']): DivergentStep[] {
   ]
 }
 
-function picked<T>(items: T[], pick: number): T | undefined {
-  if (items.length === 0) {
-    return undefined
-  }
-  return items[pick % items.length]
-}
-
 // The server's history of each task list: every name it had, in order,
 // each name used once, so a name says which version of the list it is
 class ServerHistory {
@@ -316,11 +310,7 @@ function corrupt(
 }
 
 function listsHeld(client: SimClient, scope: Scope): PoolTaskList[] {
-  return client.app.pool
-    .serverObjectsIn(scope)
-    .filter(
-      (object): object is PoolTaskList => object.objectType === 'taskList'
-    )
+  return taskListsOf(client.app.pool.serverObjectsIn(scope))
 }
 
 // The newest version of each list the device has held, or 'gone' once it
@@ -381,10 +371,6 @@ async function comeBack(client: SimClient): Promise<void> {
   client.disarm()
   hideAndShow()
   await settleNetwork(client)
-}
-
-function byKey(objects: PoolObject[]): string[] {
-  return objects.map((object) => JSON.stringify(object)).sort()
 }
 
 async function expectServerState(
