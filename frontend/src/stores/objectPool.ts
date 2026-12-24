@@ -890,6 +890,15 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     })
   }
 
+  // Out of the cache too, for an object whose workspace isn't in memory
+  function removeCached(
+    objectType: ObjectType,
+    id: string,
+    scopes: Scope[]
+  ): void {
+    notifyChange({ type: 'remove', objectType, id, scopes })
+  }
+
   // What cascadeRemove would remove, leaving the pool as it is
   function cascadeOf(objectType: ObjectType, objectId: string): RemovedEntry[] {
     const found: RemovedEntry[] = []
@@ -1181,6 +1190,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     removeMany,
     cascadeOf,
     cascadeRemove,
+    removeCached,
     replaceScope,
     clearScope,
     forgetScope,

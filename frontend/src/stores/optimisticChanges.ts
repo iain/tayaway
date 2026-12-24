@@ -65,7 +65,11 @@ export function showChange(ref: OptimisticRef, mutationId: number | null) {
 export function undoChange(ref: OptimisticRef): void {
   const pool = useObjectPoolStore()
   if (ref.kind === 'create') {
-    pool.cascadeRemove(ref.objectType, ref.objectId)
+    if (pool.get(ref.objectType, ref.objectId)) {
+      pool.cascadeRemove(ref.objectType, ref.objectId)
+    } else {
+      pool.removeCached(ref.objectType, ref.objectId, ref.scopes ?? [])
+    }
   } else if (ref.kind === 'update') {
     pool.removePending(ref.pendingId)
   } else {

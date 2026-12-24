@@ -218,6 +218,12 @@ export const useWebSocketStore = defineStore('websocket', () => {
     const pool = useObjectPoolStore()
     const scope = Scope.workspace(workspaceId)
     const mine = ownMembership(workspaceId)
+    // Before the cache, so the values from before a change don't show for a
+    // moment. The workspace opens without them when the queue can't be read.
+    const { useCommandQueueStore } = await import('./commandQueue')
+    await useCommandQueueStore()
+      .showWaiting(workspaceId)
+      .catch(() => {})
     let hasCurrentRole = mine === undefined
     const stored = await loadCachedScope(
       scope,

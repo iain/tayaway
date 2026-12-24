@@ -885,6 +885,24 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     }
   }
 
+  // Leaving a workspace takes what was shown of its waiting changes out of
+  // memory, and the cache holds only the server's copies
+  async function showWaiting(workspaceId: string): Promise<void> {
+    const startedIn = session
+    const commands = await getPendingCommands()
+    // Not when the user went on to another workspace meanwhile
+    if (startedIn === session && activeScopeId() === workspaceId) {
+      for (const command of commands) {
+        const answered = ['confirmed', 'rejected'].includes(
+          mutationState(command.id) ?? 'queued'
+        )
+        if (command.workspaceId === workspaceId && !answered) {
+          showOptimistic(command)
+        }
+      }
+    }
+  }
+
   // Commands an older protocol queued are reported instead of sent: they
   // carry no mutation numbers, so the server couldn't tell whether one
   // already reached it (SYNC-G-807)
@@ -1409,6 +1427,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     processQueue,
     sendEverythingNow,
     reportBacklog,
+    showWaiting,
     reset,
     $reset,
   }

@@ -153,6 +153,7 @@ vi.mock('./workspace', () => ({
 const queue = vi.hoisted(() => ({
   processQueue: vi.fn(),
   reportBacklog: vi.fn(async () => {}),
+  showWaiting: vi.fn(async () => {}),
 }))
 vi.mock('./commandQueue', () => ({
   useCommandQueueStore: vi.fn(() => queue),
@@ -3933,6 +3934,9 @@ describe('useWebSocketStore — connection lifecycle', () => {
   it('[SYNC-G-305] forgets which workspace scopes it pulled when it connects again', async () => {
     const socket = await connected()
     store.openWorkspace('ws-2')
+    await vi.waitFor(() =>
+      expect(socket.send.mock.calls.join()).toContain('"workspace:ws-2"')
+    )
     socket.onclose!({ code: 1006, reason: '' } as CloseEvent)
     const next = await connected()
     next.send.mockClear()
