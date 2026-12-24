@@ -274,6 +274,58 @@ RSpec.describe Expenses::Create do
       expect(participant[:factor]).to eq(1.0)
     end
 
+    it "creates participants under the ids the client gave them" do
+      alice_row = SecureRandom.uuid
+      bob_row = SecureRandom.uuid
+
+      result = described_class.call(
+        **valid_params,
+        participants: [
+          { "id" => alice_row, "user_id" => alice[:id], "factor" => 2.0 },
+          { "id" => bob_row, "user_id" => bob[:id], "factor" => 1.0 }
+        ]
+      )
+
+      expect(result.success?).to be true
+      participants = result.value![:objects].select { |o| o[:objectType] == "expenseParticipant" }
+      expect(participants.to_h { |p| [p[:id], p[:userId]] }).to eq(alice_row => alice[:id], bob_row => bob[:id])
+    end
+
+    it "refuses participant ids that aren't UUIDs" do
+      result = described_class.call(**valid_params, participants: [{ id: "one", user_id: alice[:id] }])
+
+      expect(result.failure.message).to eq("Participant IDs are invalid")
+      expect(result.failure.http_status).to eq(400)
+    end
+
+    it "refuses the same id for two participants" do
+      id = SecureRandom.uuid
+
+      result = described_class.call(
+        **valid_params,
+        participants: [{ id: id, user_id: alice[:id] }, { id: id, user_id: bob[:id] }]
+      )
+
+      expect(result.failure.message).to eq("Participant IDs are invalid")
+    end
+
+    it "refuses the id of another expense's participant" do
+      id = SecureRandom.uuid
+      described_class.call(**valid_params, participants: [{ id: id, user_id: alice[:id] }])
+
+      result = described_class.call(**valid_params, participants: [{ id: id, user_id: bob[:id] }])
+
+      expect(result.failure.message).to eq("Participant IDs are invalid")
+      expect(DB[:expense_participants].where(id: id).get(:user_id)).to eq(alice[:id])
+    end
+
+    it "accepts a replay with the same participant ids" do
+      params = valid_params.merge(id: SecureRandom.uuid, participants: [{ id: SecureRandom.uuid, user_id: alice[:id] }])
+      first = described_class.call(**params)
+
+      expect(described_class.call(**params).value!).to eq(first.value!)
+    end
+
     it "legacy participant_ids payload defaults factors to 1" do
       result = described_class.call(**valid_params, participant_ids: [alice[:id]])
 

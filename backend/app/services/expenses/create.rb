@@ -27,6 +27,7 @@ module Expenses
             .bind { |valid| validate_date_range(valid, event_id) }
             .bind { |valid| validate_rsvp(valid, event_id, user_id) }
             .bind { |valid| validate_participants(valid, participants, participant_ids) }
+            .bind { |valid| validate_new_participant_ids(valid, id) }
             .bind { |valid| create_expense(event_id, membership, user_id, workspace_id, valid, id) }
         end
       end
@@ -120,15 +121,34 @@ module Expenses
         Success(valid)
       end
 
+      # Those of this same expense are fine: the request is a replay then
+      def validate_new_participant_ids(valid, expense_id)
+        ids = valid[:participants].map { |participant| participant[:id] }
+
+        if ids.uniq.length == ids.length && ids.all?(UUID::REGEX) && !used_by_another_expense?(ids, expense_id)
+          Success(valid)
+        else
+          Failure(ServiceError.validation("Participant IDs are invalid"))
+        end
+      end
+
+      def used_by_another_expense?(participant_ids, expense_id)
+        DB[:expense_participants].where(id: participant_ids).exclude(expense_id: expense_id).any?
+      end
+
       def normalize_participants(participants, participant_ids)
         return nil if (participants.nil? || participants.empty?) && (participant_ids.nil? || participant_ids.empty?)
 
         source = if participants && !participants.empty?
                    participants.map do |p|
-                     { user_id: (p[:user_id] || p["user_id"]).to_s, factor: (p[:factor] || p["factor"] || 1.0).to_f }
+                     {
+                       id: (p[:id] || p["id"] || SecureRandom.uuid).to_s,
+                       user_id: (p[:user_id] || p["user_id"]).to_s,
+                       factor: (p[:factor] || p["factor"] || 1.0).to_f
+                     }
                    end
                  else
-                   participant_ids.map { |uid| { user_id: uid.to_s, factor: 1.0 } }
+                   participant_ids.map { |uid| { id: SecureRandom.uuid, user_id: uid.to_s, factor: 1.0 } }
                  end
 
         source
@@ -218,16 +238,15 @@ module Expenses
 
         now = Time.now
         participants.each do |p|
-          participant_id = SecureRandom.uuid
           DB[:expense_participants].insert(
-            id: participant_id,
+            id: p[:id],
             expense_id: expense_id,
             user_id: p[:user_id],
             factor: p[:factor],
             created_at: now,
             updated_at: now
           )
-          Broadcaster.object_changed("expense_participant", participant_id)
+          Broadcaster.object_changed("expense_participant", p[:id])
         end
       end
     end
