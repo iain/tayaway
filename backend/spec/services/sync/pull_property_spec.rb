@@ -48,16 +48,19 @@ RSpec.describe Sync::Pull do
   # Cursors the server never issued for this scope's current epoch, or no
   # longer can serve: none, not a cursor, another scope's, ahead of the
   # counter, another epoch, an older policy digest
-  def unservable_cursors(scope, other_cursor, ahead_by, now)
+  def unservable_cursors(scope, viewer, other_cursor, ahead_by, now)
     state = DB[:sync_scopes].where(scope: scope).first
     due = now + 3600
+    role = WorkspaceMembership.find_by_workspace_and_user(Sync::Scope.workspace_id(scope), viewer[:id])&.role
     [
       nil,
       "not a cursor",
       other_cursor,
-      Sync::Cursor.encode(scope: scope, epoch: state[:epoch], seq: state[:seq] + 1 + ahead_by, full_at: now, full_due_at: due),
-      Sync::Cursor.encode(scope: scope, epoch: SecureRandom.uuid, seq: state[:seq], full_at: now, full_due_at: due),
-      Base64.urlsafe_encode64([Sync::Cursor::VERSION, scope, state[:epoch], state[:seq], 0, due.to_i, "0" * 16].to_json, padding: false)
+      Sync::Cursor.encode(scope: scope, epoch: state[:epoch], seq: state[:seq] + 1 + ahead_by, full_at: now, full_due_at: due,
+                          role: role
+      ),
+      Sync::Cursor.encode(scope: scope, epoch: SecureRandom.uuid, seq: state[:seq], full_at: now, full_due_at: due, role: role),
+      Base64.urlsafe_encode64([Sync::Cursor::VERSION, scope, state[:epoch], state[:seq], 0, due.to_i, "0" * 16, role].to_json, padding: false)
     ]
   end
 
@@ -112,7 +115,7 @@ RSpec.describe Sync::Pull do
 
     world[:scopes].each_with_index do |scope, index|
       other_scope = world[:scopes][1 - index]
-      unservable_cursors(scope, fresh[other_scope][:cursor], ahead_by, now).each do |cursor|
+      unservable_cursors(scope, world[:viewer], fresh[other_scope][:cursor], ahead_by, now).each do |cursor|
         expect(pull(scope, cursor, world[:viewer], now: now)[:reset]).to be(true)
       end
     end

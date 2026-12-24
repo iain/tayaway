@@ -160,6 +160,10 @@ RSpec.describe Sync::Pull do
       expect(pull(cursor)).to include(reset: true, resetCause: "epoch")
     end
 
+    it "that is unreadable, as from an earlier release" do
+      expect(pull("not a cursor")).to include(reset: true, resetCause: "unreadable")
+    end
+
     it "from behind the compaction horizon" do
       TestFactories.task_list(workspace: workspace, user: user)
       cursor = pull(nil)[:to]
@@ -181,7 +185,7 @@ RSpec.describe Sync::Pull do
     it "ahead of the scope's counter" do
       fields = Sync::Cursor.decode(pull(nil)[:to])
       ahead = Sync::Cursor.encode(scope: scope, epoch: fields.epoch, seq: fields.seq + 5,
-                                  full_at: fields.full_at, full_due_at: fields.full_due_at
+                                  full_at: fields.full_at, full_due_at: fields.full_due_at, role: "admin"
       )
 
       expect(pull(ahead)).to include(reset: true, resetCause: "ahead")
@@ -192,6 +196,18 @@ RSpec.describe Sync::Pull do
       stub_const("Sync::Cursor::POLICY_DIGEST", "policies-after-a-deploy")
 
       expect(pull(cursor)).to include(reset: true, resetCause: "policies")
+    end
+
+    it "[SYNC-G-702] from before a change to the user's role in the workspace" do
+      cursor = pull(nil)[:to]
+      event = TestFactories.event(workspace: workspace, user: TestFactories.user)
+      DB[:workspace_memberships].where(user_id: user[:id]).update(role: "member")
+
+      message = pull(cursor)
+
+      expect(message).to include(reset: true, resetCause: "role")
+      expect(object_ids(message, "event")).to eq([event[:id].to_s])
+      expect(pull(message[:to])[:reset]).to be(false)
     end
 
     it "for another scope" do
@@ -205,7 +221,7 @@ RSpec.describe Sync::Pull do
     it "naming another scope, even with this scope's epoch and number" do
       fields = Sync::Cursor.decode(pull(nil)[:to])
       elsewhere = Sync::Cursor.encode(scope: "workspace:#{SecureRandom.uuid}", epoch: fields.epoch, seq: fields.seq,
-                                      full_at: fields.full_at, full_due_at: fields.full_due_at
+                                      full_at: fields.full_at, full_due_at: fields.full_due_at, role: "admin"
       )
 
       expect(pull(elsewhere)).to include(reset: true, resetCause: "scope")
@@ -300,7 +316,7 @@ RSpec.describe Sync::Pull do
 
   it "sends a reset with the client's cursor as `from`, confirming nothing by name and naming nobody" do
     stale = Sync::Cursor.encode(scope: "workspace:#{SecureRandom.uuid}", epoch: SecureRandom.uuid, seq: 1,
-                                full_at: Time.now, full_due_at: Time.now + 3600
+                                full_at: Time.now, full_due_at: Time.now + 3600, role: "admin"
     )
     now = Time.at(1_800_000_000.123456r).utc
 

@@ -87,9 +87,9 @@ The client applies a message only if `from` equals its stored cursor, a string c
 
 ### The cursor
 
-An opaque string the server builds from a format version, the scope, the scope's epoch, the log number, and the server time of the last full sync. The client stores it and sends it back.
+An opaque string the server builds from a format version, the scope, the scope's epoch, the log number, the server times of the last full sync and of the next, a digest of the policy code, and the user's role in the workspace. The client stores it and sends it back.
 
-- **Reset** (`SYNC-G-309`) when the epoch differs, the number is ahead of the scope's counter, or the number is below the scope's horizon (section 6).
+- **Reset** (`SYNC-G-309`) when the epoch differs, the number is ahead of the scope's counter, or the number is below the scope's horizon (section 6). Also when the policy code or the user's role changed since, as permissions ride on every object (`SYNC-G-702`), when an operator asked for it (`SYNC-G-805`), and when the format version is another.
 - **Epoch.** Restoring a backup reuses log numbers for different changes, so the restore runbook rotates every epoch, and every client resets.
 - **Periodic full sync.** The server decides from the time inside the cursor, using only its own clock. This removes the phone's clock from the cadence (bug #8) without the client parsing anything.
 

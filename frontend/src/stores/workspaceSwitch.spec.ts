@@ -69,10 +69,6 @@ class FakeServer {
     this.connect(this.socket!)
   }
 
-  releaseNext(): void {
-    this.held?.shift()?.()
-  }
-
   put(scope: string, object: PoolObject): void {
     this.change(scope, { object })
   }
@@ -453,43 +449,6 @@ describe('switching workspaces', () => {
     })
   })
 
-  it('[SYNC-G-702] loads the workspace whole when the role changed while another was open', async () => {
-    await store()
-    await workspaces.switchWorkspace('ws-b')
-    await settle()
-    const promoted = {
-      ...me,
-      role: 'admin' as const,
-      updatedAt: '2026-02-01T00:00:00.000Z',
-    }
-    server.put(A, promoted)
-    server.put(PERSONAL, promoted)
-    server.pulls.length = 0
-
-    await workspaces.switchWorkspace('ws-a')
-    await settle()
-
-    expect(server.pulls).toEqual([{ scope: A, cursor: null }])
-  })
-
-  it('[SYNC-G-702] loads the workspace whole when the role changes while it opens', async () => {
-    await store()
-    await workspaces.switchWorkspace('ws-b')
-    await settle()
-    server.pulls.length = 0
-
-    await workspaces.switchWorkspace('ws-a')
-    const promoted = {
-      ...me,
-      role: 'admin' as const,
-      updatedAt: '2026-02-01T00:00:00.000Z',
-    }
-    server.put(PERSONAL, promoted)
-    await settle()
-
-    expect(server.pulls).toEqual([{ scope: A, cursor: null }])
-  })
-
   it('[SYNC-G-804] loads the workspace whole when a repair comes while it opens', async () => {
     await store()
     await workspaces.switchWorkspace('ws-b')
@@ -691,29 +650,6 @@ describe('switching workspaces', () => {
     expect(socket.isComplete(A)).toBe(false)
   })
 
-  it('[SYNC-G-702] still loads the workspace whole when the user leaves before the reload for a new role arrived', async () => {
-    await store()
-    server.held = []
-    const promoted = {
-      ...me,
-      role: 'admin' as const,
-      updatedAt: '2026-02-01T00:00:00.000Z',
-    }
-    server.put(A, promoted)
-    server.put(PERSONAL, promoted)
-    server.releaseNext()
-    server.releaseNext()
-    await workspaces.switchWorkspace('ws-b')
-    server.release()
-    await settle()
-    server.pulls.length = 0
-
-    await workspaces.switchWorkspace('ws-a')
-    await settle()
-
-    expect(server.pulls).toEqual([{ scope: A, cursor: null }])
-  })
-
   it('[SYNC-G-804] still loads the workspace whole when the user leaves before a repair is done', async () => {
     await store()
     server.stopAnswering()
@@ -741,25 +677,6 @@ describe('switching workspaces', () => {
 
     expect(pool.get('taskList', 'list-a')).toBeDefined()
     expect(pool.get('member', 'colleague-a')).toBeDefined()
-  })
-
-  it('[SYNC-G-201] counts the cached workspace as loaded offline, also after a role change', async () => {
-    await store()
-    await workspaces.switchWorkspace('ws-b')
-    await settle()
-    server.put(PERSONAL, {
-      ...me,
-      role: 'admin',
-      updatedAt: '2026-02-01T00:00:00.000Z',
-    })
-    server.stopAnswering()
-
-    await workspaces.switchWorkspace('ws-a')
-    await settle()
-
-    expect(pool.get('taskList', 'list-a')).toBeDefined()
-    expect(socket.isComplete(A)).toBe(true)
-    expect(socket.getCursor(A)).toBeUndefined()
   })
 
   it('loads a workspace once when it is opened twice', async () => {

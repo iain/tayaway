@@ -6,10 +6,8 @@ module Sync
   # poke, and to a reconnect alike: live updates and catch-up are the same
   # query (SYNC-G-304).
   #
-  # A cursor that can't be brought up to date (none, another scope, another
-  # epoch, behind the compaction horizon, ahead of the counter, or due for
-  # its periodic full sync) gets everything instead, marked `reset`
-  # (SYNC-G-309).
+  # A cursor that can't be brought up to date (reset_cause says why) gets
+  # everything instead, marked `reset` (SYNC-G-309).
   module Pull
     FULL_SYNC_INTERVAL = 24 * 60 * 60
     # Spreads the periodic full syncs of clients that synced together
@@ -60,7 +58,12 @@ module Sync
         DB.transaction(isolation: :repeatable) do
           state = DB[:sync_scopes].where(scope: scope).first
           fields = Cursor.decode(cursor)
-          cause = reset_cause(fields, scope, state, now, requester.fetch(:client_id))
+          cause = if cursor && fields.nil?
+                    # Such as one of an earlier Cursor::VERSION
+                    "unreadable"
+                  else
+                    reset_cause(fields, scope, state, membership, now, requester.fetch(:client_id))
+                  end
           message = if cause.nil?
                       partial(scope, cursor, fields, state.fetch(:seq), membership, requester.fetch(:client_id), now)
                     else
@@ -97,7 +100,7 @@ module Sync
 
       # Why a cursor can't be brought up to date, for operators (SYNC-G-1101);
       # nil when it can
-      def reset_cause(fields, scope, state, now, client_id)
+      def reset_cause(fields, scope, state, membership, now, client_id)
         if fields.nil?
           "none"
         # evilution:equivalent: scopes are Strings
@@ -113,6 +116,9 @@ module Sync
         # evilution:equivalent: digests are Strings
         elsif fields.policies != Cursor::POLICY_DIGEST
           "policies"
+        # evilution:equivalent: roles are Strings
+        elsif fields.role != membership&.role
+          "role"
         elsif now >= fields.full_due_at
           "due"
         elsif forced_reset_since?(fields.full_at, client_id)
@@ -126,7 +132,7 @@ module Sync
       # a client id.
       def forced_reset_since?(full_at, client_id)
         UUID::REGEX.match?(client_id) &&
-          DB[:sync_client_resets].where(client_id: client_id).where { created_at > full_at }.any?
+          DB[:sync_clients].where(client_id: client_id).where { reset_at > full_at }.any?
       end
 
       def partial(scope, cursor, fields, to, membership, client_id, now)
@@ -134,7 +140,7 @@ module Sync
         message(
           scope: scope, from: cursor, reset: false, now: now,
           to: Cursor.encode(scope: scope, epoch: fields.epoch, seq: to,
-                            full_at: fields.full_at, full_due_at: fields.full_due_at
+                            full_at: fields.full_at, full_due_at: fields.full_due_at, role: fields.role
           ),
           objects: changes.fetch(:objects), deleted: changes.fetch(:deleted),
           confirmed: confirmed_mutations(scope, client_id, fields.seq, to), changed_by: changes.fetch(:changed_by)
@@ -172,7 +178,7 @@ module Sync
         message(
           scope: scope, from: cursor, reset: true, now: now,
           to: Cursor.encode(scope: scope, epoch: state.fetch(:epoch), seq: state.fetch(:seq),
-                            full_at: now, full_due_at: full_due_at
+                            full_at: now, full_due_at: full_due_at, role: membership&.role
           ),
           objects: snapshot(scope, membership), deleted: [], confirmed: [], changed_by: {}
         )

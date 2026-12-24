@@ -15,7 +15,7 @@ import { statusOf } from '@/api/networkError'
 import { storageOwner } from '@/api/storageOwner'
 import { checksumOf } from '@/api/checksum'
 import { reportSyncEvent, flushSyncReports } from '@/api/syncReporter'
-import type { PoolMember, PoolObject } from '@/types/pool'
+import type { PoolObject } from '@/types/pool'
 import type { DeletedObject } from '@/types/poolUpdate'
 
 type ConnectionState = 'disconnected' | 'connecting' | 'authenticated'
@@ -217,21 +217,13 @@ export const useWebSocketStore = defineStore('websocket', () => {
   ): Promise<void> {
     const pool = useObjectPoolStore()
     const scope = Scope.workspace(workspaceId)
-    const mine = ownMembership(workspaceId)
     // Before the cache, so the values from before a change don't show for a
     // moment
     await showWaitingChanges(workspaceId)
-    let hasCurrentRole = mine === undefined
     const stored = await loadCachedScope(
       scope,
       () => load.overtaken,
-      (objects) => {
-        hasCurrentRole ||= objects.some(
-          (object) =>
-            object.id === mine!.id && (object as PoolMember).role === mine!.role
-        )
-        pool.importObjects(objects, { scope, fromCache: true })
-      }
+      (objects) => pool.importObjects(objects, { scope, fromCache: true })
     )
     if (stored) {
       if (stored.syncedAt) {
@@ -239,12 +231,10 @@ export const useWebSocketStore = defineStore('websocket', () => {
       }
       if (stored.cursor) {
         const { serverScope, cursor } = stored.cursor
-        // Cached permissions are those of the role the user had then. When
-        // that changed, the workspace is needed whole (SYNC-G-702).
-        if (hasCurrentRole && !load.needsWhole) {
-          restoreCursor(serverScope, cursor)
-        } else {
+        if (load.needsWhole) {
           restoreCursor(serverScope, null)
+        } else {
+          restoreCursor(serverScope, cursor)
         }
       }
     }
@@ -258,15 +248,6 @@ export const useWebSocketStore = defineStore('websocket', () => {
     } catch (error) {
       console.error('Could not show the waiting changes:', error)
     }
-  }
-
-  // The user's own membership, as the personal scope has it: that one is
-  // always followed, so it is current
-  function ownMembership(workspaceId: string): PoolMember | undefined {
-    const me = userId.value ?? connectingAs
-    return useObjectPoolStore()
-      .getAll('member')
-      .find((m) => m.userId === me && m.workspaceId === workspaceId)
   }
 
   // Ends a scope's load from the cache: the server's state is newer
@@ -957,9 +938,6 @@ export const useWebSocketStore = defineStore('websocket', () => {
       }
     }
 
-    // Read before the message applies, to compare with
-    const roleChangedIn = workspacesWithOwnRoleChanged(message.objects)
-
     // A change this client can't apply doesn't stop the rest (SYNC-G-317):
     // it is recorded, and the scope counts as possibly out of date until a
     // reset of it applies cleanly.
@@ -1004,7 +982,6 @@ export const useWebSocketStore = defineStore('websocket', () => {
     if (!wsId && useWorkspaceStore().currentWorkspaceId === null) {
       hasSynced.value = true
     }
-    reloadForRoles(message, roleChangedIn)
     if (message.checksum) {
       void verifyChecksum(message.scope, scope, message.checksum)
     }
@@ -1028,44 +1005,6 @@ export const useWebSocketStore = defineStore('websocket', () => {
         reset: message.reset,
         confirmedUpTo: message.confirmedUpTo,
       })
-    }
-  }
-
-  // The workspaces where the user's own role changes. A profile edit
-  // touches the user's membership rows too, and only the role matters
-  // here. A membership this client doesn't hold counts.
-  function workspacesWithOwnRoleChanged(objects: PoolObject[]): string[] {
-    const pool = useObjectPoolStore()
-    // Stryker disable next-line ArrayDeclaration: a scope with no cursor reloads nothing
-    const changed: string[] = []
-    for (const o of objects) {
-      // Stryker disable next-line ConditionalExpression: other types carry no role
-      if (o.objectType === 'member') {
-        const member = o as PoolMember
-        if (
-          member.userId === userId.value &&
-          pool.get('member', member.id)?.role !== member.role
-        ) {
-          changed.push(`workspace:${member.workspaceId}`)
-        }
-      }
-    }
-    return changed
-  }
-
-  // Permissions ride on every object and depend on the user's role in the
-  // workspace, so a change to it means reloading the workspace, whichever
-  // scope brought the change: the personal scope carries the user's own
-  // membership rows too, and may bring it first (SYNC-G-702). A workspace
-  // never loaded will load whole anyway.
-  function reloadForRoles(message: PullMessage, scopes: string[]): void {
-    for (const scope of scopes) {
-      const fresh = message.reset && message.scope === scope
-      const isKnown = cursors.has(scope) || cacheLoads.has(scope)
-      if (isKnown && !fresh) {
-        dropCursor(scope)
-        if (follows(scope)) pull(scope)
-      }
     }
   }
 

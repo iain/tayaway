@@ -116,33 +116,9 @@ RSpec.describe Sync::ForceReset do
       expect(pull(shared, cursor, old_client)[:reset]).to be(true)
     end
 
-    # The daily full sync covers those from before a reset, so pruning the
-    # reset after a day loses nothing
-    it "[SYNC-G-805] resets every cursor from before the reset once it is a day old" do
-      allow(Sync::Pull).to receive(:rand).and_return(0)
-      cursor = pull(shared, nil, old_client)[:to]
-      described_class.protocol(3)
-      marked_at = DB[:sync_client_resets].where(scope: shared).get(:created_at)
-      DB[:sync_client_resets].delete
-
-      expect(pull(shared, cursor, old_client, now: marked_at + (24 * 60 * 60))[:reset]).to be(true)
-    end
-
-    # They have no time of their last full sync
-    it "[SYNC-G-805] resets a cursor of version 2 when a reset is due, and only then" do
-      fields = Sync::Cursor.decode(pull(shared, nil, old_client)[:to])
-      payload = [2, shared, fields.epoch, fields.seq, fields.full_due_at.to_i, fields.policies]
-      cursor = Base64.urlsafe_encode64(payload.to_json, padding: false)
-      caught_up = pull(shared, cursor, old_client)
-      described_class.protocol(3)
-
-      expect(caught_up[:reset]).to be(false)
-      expect(pull(shared, caught_up[:to], old_client)).to include(reset: true, resetCause: "client")
-    end
-
     it "[SYNC-G-805] counts a full sync at the very moment of the reset as the due one" do
       described_class.protocol(3)
-      marked_at = DB[:sync_client_resets].where(scope: shared).get(:created_at)
+      marked_at = DB[:sync_clients].where(client_id: old_client).get(:reset_at)
 
       first = pull(shared, nil, old_client, now: marked_at)
 
@@ -173,7 +149,7 @@ RSpec.describe Sync::ForceReset do
       SyncProperty.assert(Pbt.array(Pbt.tuple(Pbt.integer(min: 3, max: 5), Pbt.integer(min: 0, max: 2)), min: 1, max: 5),
                           num_runs: 30
                          ) do |clients|
-        DB[:sync_client_resets].delete
+        DB[:sync_clients].delete
         ids = clients.map do |(version, _lost)|
           id = SecureRandom.uuid
           Sync::ClientVersion.record(client_id: id, user_id: user[:id], protocol_version: version)
@@ -211,9 +187,24 @@ RSpec.describe Sync::ForceReset do
       expect(pokes).to contain_exactly(own, shared)
     end
 
+    it "resets the others when one of the clients signs out meanwhile" do
+      cursor = pull(shared, nil, old_client)[:to]
+      leaver = TestFactories.user
+      Sync::ClientVersion.record(client_id: SecureRandom.uuid, user_id: leaver[:id], protocol_version: 3)
+      allow(DB).to receive(:[]).and_wrap_original do |original, *args|
+        dataset = original.call(*args)
+        original.call(:sync_clients).where(user_id: leaver[:id]).delete if args == [:workspace_memberships]
+        dataset
+      end
+
+      described_class.protocol(3)
+
+      expect(pull(shared, cursor, old_client)).to include(reset: true, resetCause: "client")
+    end
+
     it "selects nobody for a version no client is on" do
       expect(described_class.protocol(2)).to eq([])
-      expect(DB[:sync_client_resets].count).to eq(0)
+      expect(DB[:sync_clients].exclude(reset_at: nil).count).to eq(0)
     end
 
     it "records the version a client last connected with, and not for another user's client" do

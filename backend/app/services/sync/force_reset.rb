@@ -25,7 +25,7 @@ module Sync
       end
 
       def user(user_id)
-        reset(scopes_of(user_id))
+        reset(scopes_of([user_id]))
       end
 
       def everyone
@@ -36,30 +36,24 @@ module Sync
       # scope they sync, the next time they pull it; other clients of the same
       # users are left alone
       def protocol(version)
-        clients = DB[:sync_clients].where(protocol_version: version).as_hash(:client_id, :user_id)
-        # By the clock that times the full syncs it is compared with
-        now = Time.now
-        due = clients.flat_map do |client_id, user_id|
-          scopes_of(user_id).product([client_id], [now])
-        end
-        # Clients that had an earlier reset are due again
-        DB[:sync_client_resets].where(client_id: clients.keys).delete
-        DB[:sync_client_resets].import(%i[scope client_id created_at], due)
-        # evilution:equivalent: scopes are Strings, and due isn't used again
-        poke(due.map(&:first).uniq)
-        clients.keys
+        clients = DB[:sync_clients].where(protocol_version: version)
+                                   .returning(:client_id, :user_id)
+                                   # By the clock that times the full syncs it is compared with
+                                   .update(reset_at: Time.now)
+        poke(scopes_of(clients.map { |client| client.fetch(:user_id) }.uniq))
+        clients.map { |client| client.fetch(:client_id) }
       end
 
       # evilution:equivalent: visibility only
       private
 
-      def scopes_of(user_id)
-        workspace_ids = DB[:workspace_memberships].where(user_id: user_id).select_map(:workspace_id)
+      def scopes_of(user_ids)
+        workspace_ids = DB[:workspace_memberships].where(user_id: user_ids).distinct.select_map(:workspace_id)
         # evilution:equivalent: scopes are strings, and select_map's array is fresh
         workspace_scopes = workspace_ids.map do |id|
           Scope.workspace(id)
         end
-        [Scope.user(user_id)] + workspace_scopes
+        user_ids.map { |id| Scope.user(id) } + workspace_scopes
       end
 
       # Each poke goes out once the epoch change is committed, so a client
