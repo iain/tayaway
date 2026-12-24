@@ -1,0 +1,55 @@
+# Upgrades the database image production uses. The server runs
+# tayaway-db:production, and this workflow is the only thing that moves that tag.
+#
+# Always by hand, unlike :main for the app images: every merge builds a
+# database image, but a new one means a database restart, possibly on another
+# PostgreSQL version. Moving the tag changes nothing on the server by itself. It
+# takes a pull and a restart there, see the runbook in the infra repo.
+#
+# prune-ghcr.yml never deletes :production. The image it pointed at before is
+# pruned once it is no longer among the newest, so going back is only possible
+# for a while.
+name: Promote database image
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "40-char commit SHA whose tayaway-db image becomes :production"
+        required: true
+
+permissions:
+  packages: write
+
+# Never cancel a tag move mid-flight, and serialise overlapping promotions.
+concurrency:
+  group: promote-db
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/tayaway-db
+      SHA: ${{ inputs.sha }}
+    steps:
+      - name: Validate the SHA
+        run: |
+          if ! [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "refusing to promote a non-SHA value: '$SHA'" >&2
+            exit 1
+          fi
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Points the tag at the existing image, without a pull or a rebuild. Fails
+      # and leaves the tag alone when there is no image for this SHA.
+      - name: Promote :production
+        run: |
+          docker buildx imagetools create --tag "$IMAGE:production" "$IMAGE:$SHA"
+          docker buildx imagetools inspect "$IMAGE:production"
