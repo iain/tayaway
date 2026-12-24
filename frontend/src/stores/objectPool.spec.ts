@@ -1093,6 +1093,84 @@ describe('objectPool store', () => {
     })
   })
 
+  describe('what the server sends of a hidden object', () => {
+    const wsA = Scope.workspace('A')
+    const newer = makeEvent({
+      name: 'Newer',
+      updatedAt: '2026-02-01T00:00:00.000Z',
+    })
+    const newest = makeEvent({
+      name: 'Newest',
+      updatedAt: '2026-03-01T00:00:00.000Z',
+    })
+
+    it('is shown in its latest version, in every scope it came in', () => {
+      const pool = useObjectPoolStore()
+      pool.markPendingDestroy(['evt-1'])
+      pool.importObjects([newest], { scope: wsA })
+      pool.importObjects([newer], { scope: Scope.personal() })
+
+      pool.clearPendingDestroy(['evt-1'])
+      pool.showSetAside(['evt-1'])
+
+      expect(pool.get('event', 'evt-1')).toEqual(newest)
+      expect(pool.scopesOf('evt-1')).toEqual([wsA, Scope.personal()])
+    })
+
+    it('goes with the permissions of the latest whole load', () => {
+      const pool = useObjectPoolStore()
+      pool.markPendingDestroy(['evt-1'])
+      const mayDelete = makeEvent({
+        permissions: { delete: { allowed: true } },
+      })
+      const mayNot = makeEvent({ permissions: { delete: { allowed: false } } })
+      pool.replaceScope(wsA, [mayDelete])
+      pool.replaceScope(wsA, [mayNot])
+
+      pool.restore([{ object: mayDelete, scopes: [wsA] }])
+
+      expect(pool.get('event', 'evt-1')).toEqual(mayNot)
+    })
+
+    it.each([
+      ['a whole load without it', 'replace'],
+      ['losing its workspace', 'forget'],
+      ['its deletion in an answer', 'remove'],
+    ])('is dropped by %s', (_, how) => {
+      const pool = useObjectPoolStore()
+      pool.markPendingDestroy(['evt-1'])
+      pool.importObjects([newer], { scope: wsA })
+
+      if (how === 'replace') {
+        pool.replaceScope(wsA, [])
+      } else if (how === 'forget') {
+        pool.forgetScope(wsA)
+      } else {
+        pool.remove('event', 'evt-1')
+      }
+      pool.clearPendingDestroy(['evt-1'])
+      expect(pool.hasUnconfirmedWork()).toBe(false)
+      pool.showSetAside(['evt-1'])
+
+      expect(pool.get('event', 'evt-1')).toBeUndefined()
+    })
+
+    it('is kept with the permissions the cache has for it', () => {
+      const pool = useObjectPoolStore()
+      const mayDelete = makeEvent({
+        permissions: { delete: { allowed: true } },
+      })
+      const mayNot = makeEvent({ permissions: { delete: { allowed: false } } })
+      pool.importObjects([mayNot], { scope: wsA, fromCache: true })
+
+      pool.markPendingDestroy(['evt-1'])
+      pool.hide(mayDelete)
+      pool.restore([{ object: mayDelete, scopes: [wsA] }])
+
+      expect(pool.get('event', 'evt-1')).toEqual(mayNot)
+    })
+  })
+
   describe('restore', () => {
     // A queued delete can sit for hours (or across restarts) before its
     // replay is rejected; meanwhile the server may have re-delivered a newer
@@ -2000,6 +2078,35 @@ describe('objectPool store — what it tells and keeps', () => {
   function kinds(): string[] {
     return changes.map((c) => c.type)
   }
+
+  it('stores the latest copy of a hidden object, and removes it when the server deletes it', () => {
+    const pool = useObjectPoolStore()
+    const newer = makeEvent({ updatedAt: '2026-02-01T00:00:00.000Z' })
+    const version = pool.getVersion('event')
+    pool.markPendingDestroy(['evt-1'])
+
+    pool.importObjects([newer], { scope: ws1 })
+    pool.importObjects([makeEvent()], { scope: ws1 })
+    expect(pool.getVersion('event')).toBe(version)
+    pool.importObjects([makeEvent()], { scope: Scope.personal() })
+    pool.cascadeRemove('event', 'evt-1')
+
+    expect(changes).toEqual([
+      { type: 'import', scope: ws1, objects: [newer], fromCache: false },
+      {
+        type: 'import',
+        scope: Scope.personal(),
+        objects: [newer],
+        fromCache: false,
+      },
+      {
+        type: 'remove',
+        objectType: 'event',
+        id: 'evt-1',
+        scopes: [ws1, Scope.personal()],
+      },
+    ])
+  })
 
   it('tells listeners of an import once per scope, and nothing after they stop listening', () => {
     const pool = useObjectPoolStore()

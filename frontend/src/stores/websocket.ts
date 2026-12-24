@@ -8,7 +8,7 @@ import { useObjectPoolStore } from './objectPool'
 import { useWorkspaceStore } from './workspace'
 import { useNotificationsStore } from './notifications'
 import { Scope } from '@/api/scope'
-import { loadCachedScope } from '@/api/cachedScope'
+import { loadCachedScope, startReadingCache } from '@/api/cachedScope'
 import { emitCursorDropped, emitSyncApplied } from '@/api/syncEvents'
 import { restartPage } from '@/api/restartPage'
 import { statusOf } from '@/api/networkError'
@@ -217,14 +217,18 @@ export const useWebSocketStore = defineStore('websocket', () => {
   ): Promise<void> {
     const pool = useObjectPoolStore()
     const scope = Scope.workspace(workspaceId)
+    // Before the waiting changes, as one can be refused while they are read
+    const cache = startReadingCache()
     // Before the cache, so the values from before a change don't show for a
     // moment
     await showWaitingChanges(workspaceId)
     const stored = await loadCachedScope(
+      cache,
       scope,
       () => load.overtaken,
       (objects) => pool.importObjects(objects, { scope, fromCache: true })
     )
+    cache.stop()
     if (stored) {
       if (stored.syncedAt) {
         restoreSyncTimestamp(workspaceId, stored.syncedAt)

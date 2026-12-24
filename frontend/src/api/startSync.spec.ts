@@ -46,6 +46,17 @@ describe('startSync', () => {
     expect(connect).toHaveBeenCalledOnce()
   })
 
+  it("[SYNC-G-901] keeps other tabs' outcomes from before it reads the cache", async () => {
+    const keep = vi.spyOn(useCommandQueueStore(), 'holdOutcomes')
+    vi.spyOn(useWebSocketStore(), 'connect').mockResolvedValue()
+    const load = vi.spyOn(poolPersistence, 'loadFromCache').mockResolvedValue()
+
+    void startSync()
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(keep).toHaveBeenCalledBefore(load)
+  })
+
   it('connects as soon as the cache has loaded', async () => {
     vi.spyOn(poolPersistence, 'loadFromCache').mockResolvedValue()
     const connect = vi.spyOn(useWebSocketStore(), 'connect').mockResolvedValue()

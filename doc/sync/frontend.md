@@ -27,6 +27,8 @@ How the client works offline and catches up: changes go into a queue stored in I
 
 A change is described once, as data (`OptimisticRef`, made by `stores/optimisticChanges.ts`). The queue shows and undoes it from that, so a store doesn't have to. A deletion takes away and brings back only the objects it recorded.
 
+What the server sends of an object whose deletion waits isn't shown, but the pool keeps the newest copy aside and the cache stores it, since the cursor moves past it. That copy is what comes back when the deletion is undone, or once a sync message includes the deletion and the server kept the object (a cleared task that someone had reopened).
+
 Components read the pool as usual: `pool.get()` returns the server's copy with pending changes merged in.
 
 ## Command queue
@@ -51,7 +53,7 @@ A delete answered 404 or 410 counts as a success: the object is gone.
 
 **Undoable deletes** are stored at once but held while the undo toast shows.
 
-**Several tabs** share one queue. The tab holding a Web Lock does the sending; a BroadcastChannel tells the others the outcomes (`api/tabCoordinator.ts`).
+**Several tabs** share one queue. The tab holding a Web Lock does the sending; a BroadcastChannel tells the others the outcomes (`api/tabCoordinator.ts`). A tab that is starting applies those it hears once it has shown the queue, as the cache and queue it reads can be older.
 
 **Changing accounts** concerns every tab, as they share the session and the storage. localStorage holds whose the storage is, and only signing in sets that. When it changes or is cleared, a tab still showing the previous user loads again (`api/accountWatch.ts`), and until then writes nothing to the cache and takes no changes. An expired session leaves it as it is, since the queue is kept, and tells the other tabs separately; a start that finds the session refused while the storage is still someone's clears their cached data, keeps the queue, and says on the login page that the session ended. Clearing the previous account's data happens under a Web Lock, so two tabs can't both do it (`api/accountSwitch.ts`).
 

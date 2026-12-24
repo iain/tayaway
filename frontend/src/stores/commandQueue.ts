@@ -49,6 +49,8 @@ import {
   undoChange,
 } from './optimisticChanges'
 
+type OutcomeMessage = Extract<TabMessage, { type: 'outcome' }>
+
 export class CommandQueuedError extends Error {
   constructor() {
     super('Command queued for later execution')
@@ -186,6 +188,14 @@ function confirmOptimistic(
   }
 }
 
+function deletedIdsOf(
+  optimistic: OptimisticRef | OptimisticRef[] | undefined
+): string[] {
+  return optimisticRefs(optimistic).flatMap((ref) =>
+    ref.kind === 'destroy' ? destroyedIds(ref) : []
+  )
+}
+
 function undoOptimistic(
   optimistic: OptimisticRef | OptimisticRef[] | undefined,
   evenIfNotHidden = false
@@ -213,12 +223,7 @@ function showOptimistic(command: QueuedCommand): void {
 function stopHidingDeleted(
   optimistic: OptimisticRef | OptimisticRef[] | undefined
 ): void {
-  const pool = useObjectPoolStore()
-  for (const ref of optimisticRefs(optimistic)) {
-    if (ref.kind === 'destroy') {
-      pool.clearPendingDestroy(destroyedIds(ref))
-    }
-  }
+  useObjectPoolStore().clearPendingDestroy(deletedIdsOf(optimistic))
 }
 
 // Pending overlays every stored command still links to
@@ -291,6 +296,9 @@ const STUCK_AFTER_MS = 2 * 60 * 1000
 // it before the scope is pulled again (SYNC-G-407); after a second wait the
 // change is taken as confirmed, so nothing stays pending for ever.
 const CONFIRMATION_WAIT_MS = 10_000
+
+// A stuck IndexedDB must not keep other tabs' outcomes from applying
+const HOLD_OUTCOMES_LIMIT_MS = 5_000
 
 // Backoff for replays that fail while the WebSocket stays healthy. Without
 // a self-scheduled retry, a command queued by a fetch blip too short to
@@ -525,12 +533,14 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     const websocket = useWebSocketStore()
     const mutationId = options.syncMutation.mutationId
     // Stryker disable next-line ArrayDeclaration: a made-up scope is never followed
-    const scopes = (response.syncScopes ?? []).filter(
-      (scope) =>
-        websocket.follows(scope) && !alreadyConfirmed(scope, mutationId)
+    const followed = (response.syncScopes ?? []).filter((scope) =>
+      websocket.follows(scope)
+    )
+    const scopes = followed.filter(
+      (scope) => !alreadyConfirmed(scope, mutationId)
     )
     if (scopes.length === 0) {
-      markConfirmed(commandId, optimistic)
+      markConfirmed(commandId, optimistic, followed.length > 0)
     } else {
       const awaiting: Awaiting = {
         commandId,
@@ -588,20 +598,49 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     }
   }
 
-  function endAwaiting(mutationId: number, awaiting: Awaiting): void {
+  function endAwaiting(
+    mutationId: number,
+    awaiting: Awaiting,
+    synced = false
+  ): void {
     clearTimeout(awaiting.timer)
     awaitingConfirmation.delete(mutationId)
-    markConfirmed(awaiting.commandId, awaiting.optimistic)
+    markConfirmed(awaiting.commandId, awaiting.optimistic, synced)
     countAwaiting()
   }
 
+  // `synced`: this tab's sync messages include the request
   function markConfirmed(
     commandId: string,
-    optimistic: OptimisticRef | OptimisticRef[] | undefined
+    optimistic: OptimisticRef | OptimisticRef[] | undefined,
+    synced: boolean
   ): void {
     confirmOptimistic(optimistic)
+    showKept(optimistic, synced)
     setState(commandId, 'confirmed')
     announce('confirmed', optimistic)
+  }
+
+  // Shows what the server still has of deleted objects. That can be from
+  // before the deletion, until a sync message says what became of it.
+  function showKept(
+    optimistic: OptimisticRef | OptimisticRef[] | undefined,
+    synced: boolean
+  ): void {
+    const pool = useObjectPoolStore()
+    const websocket = useWebSocketStore()
+    const ids = deletedIdsOf(optimistic)
+    for (const scope of pool.showSetAsideAfterSync(ids)) {
+      const serverScope = websocket.serverScopeOf(scope)
+      if (!serverScope || !websocket.follows(serverScope)) {
+        // The cache has it for when its workspace is opened again
+        pool.dropAsideIn(scope, ids)
+      } else if (!synced && isOnline()) {
+        // Offline, reconnecting pulls it
+        websocket.pullScope(serverScope)
+      }
+    }
+    if (synced) pool.showSetAside(ids)
   }
 
   // How many applied requests still wait for their confirming sync message
@@ -642,9 +681,11 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
         awaiting.scopes.delete(event.scope)
       }
       if (awaiting.scopes.size === 0) {
-        endAwaiting(mutationId, awaiting)
+        endAwaiting(mutationId, awaiting, true)
       }
     }
+    const scope = Scope.fromServer(event.scope)
+    if (scope) useObjectPoolStore().showSyncedSetAside(scope)
   }
   onSyncApplied(confirmFromSync)
 
@@ -659,14 +700,112 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       void resyncPendingCount()
       void refreshPending()
       void getRejections().then((stored) => (rejections.value = stored))
-    } else if (message.outcome === 'confirmed') {
-      const optimistic = message.optimistic as OptimisticRef | OptimisticRef[]
-      stopHidingDeleted(optimistic)
-      confirmOptimistic(optimistic)
+    } else if (heldOutcomes) {
+      heldOutcomes.messages.push(message)
+      if (heldOutcomes.tookLong) applyOutcomes([message])
     } else {
-      undoOptimistic(message.optimistic as OptimisticRef | OptimisticRef[])
+      applyOutcome(message)
     }
   })
+
+  function applyOutcome({ outcome, optimistic }: OutcomeMessage): void {
+    if (outcome === 'confirmed') {
+      stopHidingDeleted(optimistic)
+      confirmOptimistic(optimistic)
+      // The other tab has its own connection, which can be ahead
+      showKept(optimistic, false)
+    } else {
+      undoOptimistic(optimistic)
+    }
+  }
+
+  // What this tab hears while it reads the queue waits until it has shown
+  // it: what it reads, from the cache too, can be from before these. When
+  // that takes long they apply at once, and again after it.
+  type HeldOutcomes = {
+    messages: OutcomeMessage[]
+    tookLong: boolean
+    sessionChangedSince: () => boolean
+  }
+  let heldOutcomes: HeldOutcomes | null = null
+
+  function holdOutcomes(): HeldOutcomes {
+    heldOutcomes = {
+      messages: [],
+      tookLong: false,
+      sessionChangedSince: watchForSessionChange(),
+    }
+    return heldOutcomes
+  }
+
+  function outcomesHeldNow(): HeldOutcomes | null {
+    if (heldOutcomes && !heldOutcomes.sessionChangedSince()) {
+      return heldOutcomes
+    } else {
+      return null
+    }
+  }
+
+  async function showThenApply(
+    held: HeldOutcomes,
+    show: () => Promise<void>
+  ): Promise<void> {
+    const limit = setTimeout(() => {
+      held.tookLong = true
+      applyHeldOutcomes(held)
+    }, HOLD_OUTCOMES_LIMIT_MS)
+    try {
+      await show()
+    } finally {
+      clearTimeout(limit)
+      applyHeldOutcomes(held)
+      if (heldOutcomes === held) {
+        heldOutcomes = null
+      }
+    }
+  }
+
+  function applyHeldOutcomes(held: HeldOutcomes): void {
+    // Else signing out or a later start replaced them
+    if (heldOutcomes === held && !held.sessionChangedSince()) {
+      applyOutcomes(held.messages)
+    }
+  }
+
+  function applyOutcomes(messages: OutcomeMessage[]): void {
+    for (const message of messages) {
+      // First, while the pool still knows what the server deleted
+      if (message.outcome === 'rejected') {
+        restoreDeleted(message.optimistic)
+      }
+      applyOutcome(message)
+    }
+  }
+
+  // Also what this tab never hid, as the cache it read didn't have it. Only
+  // where this tab shows it: other workspaces aren't in memory.
+  function restoreDeleted(
+    optimistic: OptimisticRef | OptimisticRef[] | undefined
+  ): void {
+    const pool = useObjectPoolStore()
+    const shown = [Scope.personal()]
+    const workspaceId = activeScopeId()
+    if (workspaceId) shown.push(Scope.workspace(workspaceId))
+    for (const ref of optimisticRefs(optimistic)) {
+      if (ref.kind === 'destroy') {
+        const removed = ref.removed.map(({ object, scopes }) => ({
+          object,
+          scopes: scopes.filter((scope) => shown.includes(scope)),
+        }))
+        pool.restore(
+          removed.filter(
+            ({ object, scopes }) =>
+              scopes.length > 0 && !pool.wasDeletedMeanwhile(object.id)
+          )
+        )
+      }
+    }
+  }
 
   function announce(
     outcome: 'confirmed' | 'rejected',
@@ -869,6 +1008,10 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   }
 
   async function initialize(): Promise<void> {
+    await showThenApply(outcomesHeldNow() ?? holdOutcomes(), showStored)
+  }
+
+  async function showStored(): Promise<void> {
     const sessionChangedSince = watchForSessionChange()
     const storedRejections = await getRejections()
     // Else it isn't this user's to show any more, and a new sign-in reads it
@@ -920,6 +1063,14 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   // Leaving a workspace takes what was shown of its waiting changes out of
   // memory, and its cache doesn't say which those were
   async function showWaiting(workspaceId: string): Promise<void> {
+    if (outcomesHeldNow()) {
+      await showStoredIn(workspaceId)
+    } else {
+      await showThenApply(holdOutcomes(), () => showStoredIn(workspaceId))
+    }
+  }
+
+  async function showStoredIn(workspaceId: string): Promise<void> {
     const startedIn = session
     const commands = await getPendingCommandsIn(workspaceId)
     // Not when the user went on to another workspace meanwhile
@@ -1415,6 +1566,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
 
   function $reset(): void {
     session = {}
+    heldOutcomes = null
     inFlightCommandIds.clear()
     pendingCount.value = 0
     isProcessing.value = false
@@ -1442,6 +1594,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     pendingCount,
     isProcessing,
     retryScheduled,
+    holdOutcomes,
     initialize,
     storedCount,
     storedRejectionCount,

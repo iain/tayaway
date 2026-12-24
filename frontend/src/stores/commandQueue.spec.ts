@@ -25,6 +25,9 @@ import {
   okResponse,
 } from '@/test/factories'
 import type { ApiResponse } from '@/api/client'
+import type { OptimisticRef } from '@/api/commandDb'
+import * as activeScope from '@/api/activeScope'
+import { createRef } from './optimisticChanges'
 
 // Mock commandDb
 vi.mock('@/api/commandDb', () => {
@@ -42,6 +45,7 @@ vi.mock('@/api/commandDb', () => {
       commandStore.delete(id)
     }),
     getPendingCommands: vi.fn(async () => []),
+    getPendingCommandsIn: vi.fn(async () => []),
     getCommand: vi.fn(async () => undefined),
     setNotBefore: vi.fn(async () => {}),
     currentClientId: vi.fn(async () => undefined),
@@ -114,6 +118,7 @@ vi.mock('./websocket', () => ({
     follows: (scope: string) => websocketMocks.followed.includes(scope),
     pullScope: websocketMocks.pullScope,
     setClientId: websocketMocks.setClientId,
+    serverScopeOf: (scope: string) => scope,
   }),
 }))
 
@@ -146,6 +151,7 @@ import {
   addCommand,
   removeCommand,
   getPendingCommands,
+  getPendingCommandsIn,
   getCommand,
   setNotBefore,
   assignMutationId,
@@ -4457,6 +4463,139 @@ describe('commandQueue store — several tabs', () => {
     expect(pool.isPendingDestroy('evt-1')).toBe(false)
   })
 
+  it("[SYNC-G-901] waits for this tab's own sync message before showing what a deletion left", () => {
+    websocketMocks.followed = ['workspace:ws-1']
+    websocketMocks.state = 'authenticated'
+    useCommandQueueStore()
+    const pool = useObjectPoolStore()
+    const scope = Scope.workspace('ws-1')
+    pool.markPendingDestroy(['evt-1'])
+    pool.importObjects([makeEvent()], { scope })
+
+    deliver({
+      type: 'outcome',
+      outcome: 'confirmed',
+      optimistic: {
+        kind: 'destroy',
+        removed: [{ object: makeEvent(), scopes: [scope] }],
+      },
+    })
+    expect(pool.get('event', 'evt-1')).toBeUndefined()
+    expect(websocketMocks.pullScope).toHaveBeenCalledWith('workspace:ws-1')
+
+    emitSyncApplied({
+      scope: 'user:user-1',
+      confirmedMutations: [],
+      reset: false,
+    })
+    expect(pool.get('event', 'evt-1')).toBeUndefined()
+    emitSyncApplied({
+      scope: 'workspace:ws-1',
+      confirmedMutations: [],
+      reset: false,
+    })
+    expect(pool.get('event', 'evt-1')).toBeDefined()
+  })
+
+  it('[SYNC-G-901] undoes a refused deletion that it was about to show again', async () => {
+    vi.spyOn(activeScope, 'activeScopeId').mockReturnValue('ws-1')
+    const store = useCommandQueueStore()
+    const pool = useObjectPoolStore()
+    const optimistic: OptimisticRef = {
+      kind: 'destroy',
+      removed: [{ object: makeEvent(), scopes: [Scope.workspace('ws-1')] }],
+    }
+    vi.mocked(getPendingCommandsIn).mockImplementationOnce(async () => {
+      deliver({ type: 'outcome', outcome: 'rejected', optimistic })
+      return [{ ...queuedPut, optimistic }]
+    })
+
+    await store.showWaiting('ws-1')
+    vi.mocked(activeScope.activeScopeId).mockRestore()
+
+    expect(pool.get('event', 'evt-1')).toBeDefined()
+    expect(pool.hasUnconfirmedWork()).toBe(false)
+  })
+
+  it('[SYNC-G-303] leaves away what the server deleted when it hears of the refusal while it reads the queue', async () => {
+    vi.spyOn(activeScope, 'activeScopeId').mockReturnValue('ws-1')
+    const store = useCommandQueueStore()
+    const pool = useObjectPoolStore()
+    const optimistic: OptimisticRef = {
+      kind: 'destroy',
+      removed: [{ object: makeEvent(), scopes: [Scope.workspace('ws-1')] }],
+    }
+    pool.markPendingDestroy(['evt-1'])
+    pool.cascadeRemove('event', 'evt-1')
+    vi.mocked(getPendingCommandsIn).mockImplementationOnce(async () => {
+      deliver({ type: 'outcome', outcome: 'rejected', optimistic })
+      return []
+    })
+
+    await store.showWaiting('ws-1')
+    vi.mocked(activeScope.activeScopeId).mockRestore()
+
+    expect(pool.get('event', 'evt-1')).toBeUndefined()
+    expect(pool.hasUnconfirmedWork()).toBe(false)
+  })
+
+  it('[SYNC-G-901] applies what it hears after a while, also when the queue cannot be read', async () => {
+    vi.useFakeTimers()
+    const store = useCommandQueueStore()
+    const pool = useObjectPoolStore()
+    pool.markPendingDestroy(['evt-1'])
+    vi.mocked(getPendingCommandsIn).mockReturnValueOnce(new Promise(() => {}))
+
+    void store.showWaiting('ws-1')
+    deliver({
+      type: 'outcome',
+      outcome: 'rejected',
+      optimistic: {
+        kind: 'destroy',
+        removed: [{ object: makeEvent(), scopes: [Scope.workspace('ws-1')] }],
+      },
+    })
+    await vi.advanceTimersByTimeAsync(5_000)
+
+    expect(pool.get('event', 'evt-1')).toBeDefined()
+    expect(pool.hasUnconfirmedWork()).toBe(false)
+  })
+
+  it('[SYNC-G-901] applies what it heard again once a slow read of the queue is shown', async () => {
+    vi.spyOn(activeScope, 'activeScopeId').mockReturnValue('ws-1')
+    vi.useFakeTimers()
+    const store = useCommandQueueStore()
+    const pool = useObjectPoolStore()
+    const scope = Scope.workspace('ws-1')
+    const first: OptimisticRef = {
+      kind: 'destroy',
+      removed: [{ object: makeEvent(), scopes: [scope] }],
+    }
+    const second: OptimisticRef = {
+      kind: 'destroy',
+      removed: [{ object: makeEvent({ id: 'evt-2' }), scopes: [scope] }],
+    }
+    vi.mocked(getPendingCommandsIn).mockImplementationOnce(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 7_000))
+      return [
+        { ...queuedPut, optimistic: first },
+        { ...queuedPut, id: 'cmd-y', optimistic: second },
+      ]
+    })
+
+    const shown = store.showWaiting('ws-1')
+    deliver({ type: 'outcome', outcome: 'rejected', optimistic: first })
+    await vi.advanceTimersByTimeAsync(6_000)
+    expect(pool.get('event', 'evt-1')).toBeDefined()
+    deliver({ type: 'outcome', outcome: 'rejected', optimistic: second })
+    await vi.advanceTimersByTimeAsync(1_000)
+    await shown
+    vi.mocked(activeScope.activeScopeId).mockRestore()
+
+    expect(pool.getAll('event').map(({ id }) => id)).toEqual(['evt-1', 'evt-2'])
+    expect(pool.hasUnconfirmedWork()).toBe(false)
+  })
+
   it("[SYNC-G-901] lets the server bring back what another tab's rejected delete removed", () => {
     useCommandQueueStore()
     const pool = useObjectPoolStore()
@@ -4494,6 +4633,118 @@ describe('commandQueue store — several tabs', () => {
     })
 
     expect(useObjectPoolStore().get('event', 'evt-1')).toBeUndefined()
+  })
+
+  describe('while this tab starts', () => {
+    const scope = Scope.workspace('ws-1')
+
+    function outcome(
+      outcome: 'confirmed' | 'rejected',
+      optimistic: OptimisticRef
+    ): void {
+      deliver({ type: 'outcome', outcome, optimistic })
+    }
+
+    beforeEach(() => {
+      vi.spyOn(activeScope, 'activeScopeId').mockReturnValue('ws-1')
+      useCommandQueueStore().holdOutcomes()
+    })
+
+    afterEach(() => {
+      vi.mocked(activeScope.activeScopeId).mockRestore()
+    })
+
+    it("[SYNC-G-901] shows what another tab's refused delete had taken out of the cache", async () => {
+      outcome('rejected', {
+        kind: 'destroy',
+        removed: [
+          { object: makeEvent(), scopes: [scope] },
+          {
+            object: makeEvent({ id: 'evt-own' }),
+            scopes: [Scope.personal()],
+          },
+          {
+            object: makeEvent({ id: 'evt-other' }),
+            scopes: [Scope.workspace('ws-other')],
+          },
+        ],
+      })
+
+      await useCommandQueueStore().initialize()
+
+      const shown = useObjectPoolStore().getAll('event')
+      expect(shown.map(({ id }) => id)).toEqual(['evt-1', 'evt-own'])
+    })
+
+    it('[SYNC-G-901] ends what the queue still held when it was refused', async () => {
+      const optimistic = createRef(makeEvent(), [scope])
+      vi.mocked(getPendingCommands).mockImplementationOnce(async () => {
+        outcome('rejected', optimistic)
+        return [{ ...queuedPut, optimistic }]
+      })
+      sender = false
+
+      await useCommandQueueStore().initialize()
+
+      expect(useObjectPoolStore().get('event', 'evt-1')).toBeUndefined()
+      expect(useObjectPoolStore().hasUnconfirmedWork()).toBe(false)
+    })
+
+    it('[SYNC-G-901] stops hiding what the queue still held when it was confirmed', async () => {
+      const optimistic: OptimisticRef = {
+        kind: 'destroy',
+        removed: [{ object: makeEvent(), scopes: [scope] }],
+      }
+      vi.mocked(getPendingCommands).mockImplementationOnce(async () => {
+        outcome('confirmed', optimistic)
+        return [{ ...queuedPut, optimistic }]
+      })
+      sender = false
+
+      await useCommandQueueStore().initialize()
+
+      expect(useObjectPoolStore().get('event', 'evt-1')).toBeUndefined()
+      expect(useObjectPoolStore().hasUnconfirmedWork()).toBe(false)
+    })
+
+    it('[SYNC-G-106] shows nothing of what it heard in an earlier session', async () => {
+      outcome('rejected', {
+        kind: 'destroy',
+        removed: [{ object: makeEvent(), scopes: [scope] }],
+      })
+      countSessionEnd()
+
+      await useCommandQueueStore().initialize()
+
+      expect(useObjectPoolStore().get('event', 'evt-1')).toBeUndefined()
+    })
+
+    it('[SYNC-G-106] shows nothing of it when the session ends meanwhile', async () => {
+      outcome('rejected', {
+        kind: 'destroy',
+        removed: [{ object: makeEvent(), scopes: [scope] }],
+      })
+      vi.mocked(getPendingCommands).mockImplementationOnce(async () => {
+        countSessionEnd()
+        return []
+      })
+
+      await useCommandQueueStore().initialize()
+
+      expect(useObjectPoolStore().get('event', 'evt-1')).toBeUndefined()
+    })
+
+    it('[SYNC-G-106] shows nothing of it to the next user', async () => {
+      outcome('rejected', {
+        kind: 'destroy',
+        removed: [{ object: makeEvent(), scopes: [scope] }],
+      })
+      useCommandQueueStore().$reset()
+
+      await useCommandQueueStore().initialize()
+
+      expect(useObjectPoolStore().get('event', 'evt-1')).toBeUndefined()
+    })
   })
 
   it('[SYNC-G-901] leaves draining to the sender tab', async () => {

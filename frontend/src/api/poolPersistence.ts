@@ -17,6 +17,7 @@ import {
   onSyncApplied,
   type SyncApplied,
 } from '@/api/syncEvents'
+import { startReadingCache } from '@/api/cachedScope'
 import type { PoolChange } from '@/stores/objectPool'
 import type { PoolObject, ObjectType, PendingUpdate } from '@/types/pool'
 import { OBJECT_TYPES, PRIORITY_TYPES } from '@/types/pool'
@@ -181,6 +182,7 @@ function dropIfOvertaken(loadingWorkspaceId: string): boolean {
 
 async function loadFromCache(): Promise<void> {
   const sessionChangedSince = watchForSessionChange()
+  const cache = startReadingCache()
   try {
     // Phase 1: Read lightweight metadata only. This is fast on all devices
     // and lets us validate the cache identity before reading any objects.
@@ -206,10 +208,7 @@ async function loadFromCache(): Promise<void> {
     // Whether a link's workspace is cached shows in the user's own list
     const workspaces = useWorkspaceStore()
     if (workspaces.linkedWorkspaceId !== null) {
-      const listed = await poolDb.loadObjectsByType(
-        Scope.personal(),
-        'workspace'
-      )
+      const listed = await cache.read(Scope.personal(), 'workspace')
       if (cacheIsOvertaken()) return
       pool.importObjects(listed, { scope: Scope.personal(), fromCache: true })
     }
@@ -231,7 +230,7 @@ async function loadFromCache(): Promise<void> {
       if (dropIfOvertaken(workspaceId) || cacheIsOvertaken()) return
       await new Promise<void>((resolve) => setTimeout(resolve, 0))
       for (const scope of scopesToLoad) {
-        const objects = await poolDb.loadObjectsByType(scope, type)
+        const objects = await cache.read(scope, type)
         if (cacheIsOvertaken()) return
         if (objects.length > 0 && !wsStore.hasArrived(scope)) {
           pool.importObjects(objects, { scope, fromCache: true })
@@ -259,6 +258,8 @@ async function loadFromCache(): Promise<void> {
     }
   } catch {
     // IndexedDB might be unavailable — proceed without cache
+  } finally {
+    cache.stop()
   }
 }
 
