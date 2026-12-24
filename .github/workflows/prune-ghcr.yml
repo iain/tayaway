@@ -8,6 +8,11 @@
 # rollback target. The toolchain package has neither :main nor :buildcache, so
 # the same excludes are simply no-ops there.
 #
+# PRODUCTION_DB_TAG is the tayaway-db image production runs. Unlike the app
+# images it is pinned and only moves when someone upgrades the database, so it
+# soon falls outside the newest N. Change it here BEFORE moving the pin in the
+# infra repo, or a rebuilt server may not be able to pull its database.
+#
 # Runs weekly. Trigger it by hand first with dry_run=true to preview exactly
 # what would be deleted before trusting the schedule.
 name: Prune GHCR images
@@ -31,6 +36,9 @@ concurrency:
   group: prune-ghcr
   cancel-in-progress: false
 
+env:
+  PRODUCTION_DB_TAG: 83466c0b946789ff3bdfb8dab166641642d774bb
+
 jobs:
   prune:
     runs-on: ubuntu-latest
@@ -51,7 +59,7 @@ jobs:
           package: ${{ matrix.package }}
           owner: ${{ github.repository_owner }}
           token: ${{ secrets.GITHUB_TOKEN }}
-          exclude-tags: main,buildcache
+          exclude-tags: main,buildcache,${{ env.PRODUCTION_DB_TAG }}
           keep-n-tagged: 20
           delete-untagged: true
           # Verify multi-arch / referrer integrity after pruning so a deleted
