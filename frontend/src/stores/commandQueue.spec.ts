@@ -872,6 +872,7 @@ describe('commandQueue store', () => {
     it('restores the removed objects of a failed destroy', async () => {
       const store = useCommandQueueStore()
       const pool = useObjectPoolStore()
+      pool.markPendingDestroy(['evt-1'])
       vi.mocked(getPendingCommands).mockResolvedValueOnce([
         {
           id: 'cmd-a',

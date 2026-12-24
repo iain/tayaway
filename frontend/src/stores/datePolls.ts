@@ -18,7 +18,7 @@ export const useDatePollsStore = defineStore('datePolls', () => {
 
   async function closePoll(eventId: string, selectedDateRangeId: string) {
     const pool = useObjectPoolStore()
-    const poll = pool.getAll('datePoll').find((dp) => dp.eventId === eventId)
+    const poll = pool.findBy('datePoll', 'eventId', eventId)
     if (!poll) throw new Error('Poll not found')
 
     await update(
@@ -43,7 +43,7 @@ export const useDatePollsStore = defineStore('datePolls', () => {
 
   async function reopenPoll(eventId: string, deadline: string) {
     const pool = useObjectPoolStore()
-    const poll = pool.getAll('datePoll').find((dp) => dp.eventId === eventId)
+    const poll = pool.findBy('datePoll', 'eventId', eventId)
     if (!poll) throw new Error('Poll not found')
 
     await update(
@@ -68,7 +68,7 @@ export const useDatePollsStore = defineStore('datePolls', () => {
     endDate: string
   ) {
     const pool = useObjectPoolStore()
-    const poll = pool.getAll('datePoll').find((dp) => dp.eventId === eventId)
+    const poll = pool.findBy('datePoll', 'eventId', eventId)
     if (!poll) throw new Error('Poll not found')
 
     const dateRange: PoolDateRange = {
@@ -103,7 +103,7 @@ export const useDatePollsStore = defineStore('datePolls', () => {
 
   async function removeDateRange(eventId: string, dateRangeId: string) {
     const pool = useObjectPoolStore()
-    const poll = pool.getAll('datePoll').find((dp) => dp.eventId === eventId)
+    const poll = pool.findBy('datePoll', 'eventId', eventId)
     if (!poll) throw new Error('Poll not found')
 
     await mutate('Failed to remove date range', (commandQueue) =>

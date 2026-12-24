@@ -268,6 +268,8 @@ describe('switching workspaces', () => {
     vi.restoreAllMocks()
     persistence.stopPersisting()
     socket.disconnect()
+    // Else its retry finds the next test's stores
+    queue.$reset()
     // A load from the cache ends at its next step; still running, it would
     // work on the next test's stores
     await later(20)

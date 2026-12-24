@@ -1,5 +1,9 @@
 import type { OptimisticRef } from '@/api/commandDb'
-import { showChange, undoChange } from '@/stores/optimisticChanges'
+import {
+  optimisticRefs,
+  showChange,
+  undoChange,
+} from '@/stores/optimisticChanges'
 
 // What the real queue does on screen around a request, for specs that fake
 // `enqueue`: shows the change once it is stored, and undoes a refused one.
@@ -8,9 +12,10 @@ export async function showingChange<T>(
   args: unknown[],
   send: () => Promise<T>
 ): Promise<T> {
-  const optimistic = args[3] as OptimisticRef | OptimisticRef[] | undefined
+  const refs = optimisticRefs(
+    args[3] as OptimisticRef | OptimisticRef[] | undefined
+  )
   const options = args[4] as { onStored?: () => void } | undefined
-  const refs = [optimistic ?? []].flat()
   for (const ref of refs) showChange(ref, null)
   options?.onStored?.()
   try {

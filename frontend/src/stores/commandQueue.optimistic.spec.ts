@@ -163,7 +163,7 @@ describe('what the queue shows of its changes', () => {
     expect(pool.get('taskList', 'list-gone')).toBeUndefined()
   })
 
-  it('[SYNC-G-601] still undoes what was shown when the user signed in again meanwhile', async () => {
+  it('[SYNC-G-601] still undoes a change when the user signed in again meanwhile', async () => {
     network.answer.mockImplementation(async () => {
       countSessionEnd()
       throw refused
@@ -173,7 +173,7 @@ describe('what the queue shows of its changes', () => {
       .enqueue('POST', '/x', {}, changes())
       .catch(() => {})
 
-    expect(seen()).toMatchObject({ created: undefined, renamed: 'Original' })
+    expect(seen()).toEqual(before)
   })
 
   it('[SYNC-G-101] shows a held change at once, and undoes it when it is taken back', async () => {

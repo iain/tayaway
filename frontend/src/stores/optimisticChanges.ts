@@ -4,6 +4,14 @@ import type { ObjectType, PoolObject } from '@/types/pool'
 import { plainCopy } from '@/utils/plainCopy'
 import { useObjectPoolStore } from './objectPool'
 
+// A command's refs as a list: it is stored with one, several or none
+export function optimisticRefs(
+  optimistic: OptimisticRef | OptimisticRef[] | undefined
+): OptimisticRef[] {
+  if (optimistic === undefined) return []
+  return Array.isArray(optimistic) ? optimistic : [optimistic]
+}
+
 // A new object. The object as well as its id, and where it is filed, so it
 // can be shown again before the user's workspaces have loaded (SYNC-G-108).
 export function createRef(object: PoolObject, scopes: Scope[]): OptimisticRef {
@@ -31,6 +39,12 @@ export function overlayRef(
   }
 }
 
+export function destroyedIds(
+  ref: Extract<OptimisticRef, { kind: 'destroy' }>
+): string[] {
+  return ref.removed.map((entry) => entry.object.id)
+}
+
 // Shows what a command did, once it is stored (SYNC-G-101). Again too: what
 // is still shown stays as it is. `mutationId` is the number a creation was
 // sent with, if it was (SYNC-G-304).
@@ -55,7 +69,7 @@ export function showChange(ref: OptimisticRef, mutationId: number | null) {
     }
   } else {
     // Until its outcome is known, a full sync still has what was deleted
-    pool.markPendingDestroy(ref.removed.map((entry) => entry.object.id))
+    pool.markPendingDestroy(destroyedIds(ref))
     for (const { object } of ref.removed) {
       pool.cascadeRemove(object.objectType, object.id)
     }
@@ -73,7 +87,12 @@ export function undoChange(ref: OptimisticRef): void {
   } else if (ref.kind === 'update') {
     pool.removePending(ref.pendingId)
   } else {
-    pool.clearPendingDestroy(ref.removed.map((entry) => entry.object.id))
-    pool.restore(ref.removed)
+    // Only what is still hidden: a session that ended took the marks along,
+    // and the pool may be another user's since (SYNC-G-106)
+    const hidden = ref.removed.filter((entry) =>
+      pool.isPendingDestroy(entry.object.id)
+    )
+    pool.clearPendingDestroy(destroyedIds(ref))
+    pool.restore(hidden)
   }
 }

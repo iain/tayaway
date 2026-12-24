@@ -206,6 +206,18 @@ export async function getPendingCommands(): Promise<StoredCommand[]> {
   return commands.sort(byQueueOrder)
 }
 
+export async function getPendingCommandsIn(
+  workspaceId: string
+): Promise<StoredCommand[]> {
+  const db = await getDb()
+  const commands = await db.getAllFromIndex(
+    'commands',
+    'workspaceId',
+    workspaceId
+  )
+  return commands.sort(byQueueOrder)
+}
+
 export async function getCommand(
   id: string
 ): Promise<StoredCommand | undefined> {

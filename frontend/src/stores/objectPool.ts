@@ -332,6 +332,10 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     }
   }
 
+  function isPendingDestroy(objectId: string): boolean {
+    return pendingDestroyIds.has(objectId)
+  }
+
   function clearPendingDestroy(objectIds: string[]): void {
     for (const id of objectIds) {
       pendingDestroyIds.delete(id)
@@ -795,9 +799,8 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
   }
 
   // Mark an object id as an unconfirmed optimistic create so replaceScope
-  // preserves it. Used on startup: tempObjectIds is in-memory, so a queued
-  // create's object hydrated from the cache would otherwise be dropped by
-  // the next full sync while its command is still waiting to replay.
+  // preserves it. The mark is in memory only, so the queue sets it again for
+  // what the cache brings back.
   function markTemp(objectId: string, mutationId: number | null = null): void {
     tempObjectIds.set(objectId, mutationId)
   }
@@ -872,22 +875,9 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
   // The emitted change carries those scopes so persistence can clean up
   // every IDB bucket the object lived in.
   function remove(objectType: ObjectType, objectId: string): void {
-    removeMany(objectType, [objectId])
-  }
-
-  function removeMany(objectType: ObjectType, objectIds: string[]): void {
-    const removedScopes = objectIds.map((id) => forget(objectType, id))
-    if (objectIds.length > 0) {
-      bumpVersion(objectType)
-    }
-    objectIds.forEach((id, i) => {
-      notifyChange({
-        type: 'remove',
-        objectType,
-        id,
-        scopes: removedScopes[i]!,
-      })
-    })
+    const scopes = forget(objectType, objectId)
+    bumpVersion(objectType)
+    notifyChange({ type: 'remove', objectType, id: objectId, scopes })
   }
 
   // Out of the cache too, for an object whose workspace isn't in memory
@@ -927,18 +917,14 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     return found
   }
 
-  // Removes an object and all its children, and returns what it removed with
-  // the scopes each was in, for `restore` to undo it
-  function cascadeRemove(
-    objectType: ObjectType,
-    objectId: string
-  ): RemovedEntry[] {
+  // Removes an object and all its children
+  function cascadeRemove(objectType: ObjectType, objectId: string): void {
     if (!isKnownType(objectType)) {
       // Dropping such a deletion silently is how snake_case sync tombstones
       // went unnoticed.
       // Stryker disable next-line CallExpression,StringLiteral: logging only
       console.warn(`[pool] dropping deletion for unknown type "${objectType}"`)
-      return []
+      return
     }
 
     const removed = cascadeOf(objectType, objectId)
@@ -954,7 +940,6 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
         scopes,
       })
     }
-    return removed
   }
 
   // Remove `scope` from every object that carries it. Objects that also
@@ -1185,9 +1170,9 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     forgetProcessedCreates,
     markPendingDestroy,
     clearPendingDestroy,
+    isPendingDestroy,
     restore,
     remove,
-    removeMany,
     cascadeOf,
     cascadeRemove,
     removeCached,
