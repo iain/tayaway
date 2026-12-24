@@ -7,7 +7,7 @@ import * as fc from 'fast-check'
 import { Scope } from '@/api/scope'
 import type { PoolObject } from '@/types/pool'
 import { SimClient } from './client'
-import { byKey, idOfCreate, taskListsOf } from './helpers'
+import { byKey, idOfCreate, tap, taskListsOf } from './helpers'
 import {
   api,
   compactChangeLog,
@@ -101,8 +101,8 @@ async function checkAbsence({
     if (edit.kind === 'create') {
       expected.set(idOfCreate(client, edit.name), edit.name)
     } else {
-      client.run(
-        () => void client.app.taskLists.updateTaskList(mine, edit.name)
+      client.run(() =>
+        tap(() => client.app.taskLists.updateTaskList(mine, edit.name))
       )
       expected.set(mine, edit.name)
     }

@@ -593,7 +593,7 @@ async function checkHistory(steps: Step[]): Promise<void> {
   // sync message that includes it, whatever its answer said, and is
   // confirmed once one arrives
   debug('phase: confirm')
-  client.run(() => void client.app.taskLists.createTaskList('Confirmed'))
+  client.run(() => tap(() => client.app.taskLists.createTaskList('Confirmed')))
   const answer = await answerTo(client, 'POST /api/task-lists')
   answer.deliver()
   await client.transport.quiet()

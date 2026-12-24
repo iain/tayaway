@@ -138,8 +138,8 @@ export function makeVote(
   }
 }
 
-// `createdByUserId` defaults to `null` here too, for the same reason as
-// makeRsvp above.
+// `createdByUserId` defaults to `null` (unknown), so a test only shows who
+// filled it in for someone else when it asks for that
 export function makeAttendance(
   overrides: Partial<ObjectTypeMap['attendance']> = {}
 ): ObjectTypeMap['attendance'] {

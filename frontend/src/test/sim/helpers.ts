@@ -62,7 +62,7 @@ export function idDrawnBy(fn: () => void): string {
 // The id of the list a tap creates
 export function idOfCreate(client: SimClient, name: string): string {
   return idDrawnBy(() =>
-    client.run(() => void client.app.taskLists.createTaskList(name))
+    client.run(() => tap(() => client.app.taskLists.createTaskList(name)))
   )
 }
 

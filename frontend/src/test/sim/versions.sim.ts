@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Scope } from '@/api/scope'
 import { PROTOCOL_VERSION } from '@/api/protocolVersion'
 import { SimClient } from './client'
-import { taskListsOf } from './helpers'
+import { tap, taskListsOf } from './helpers'
 import { minimumSupportedVersion, scopeState, signUp } from './server'
 
 // The start at that version runs whole, or dies just before one of its
@@ -49,7 +49,7 @@ describe('every protocol version', () => {
       const { user, workspaceId } = await signUp()
       const client = await SimClient.start(user)
       await client.crash({ blockWrites: true })
-      client.run(() => void client.app.taskLists.createTaskList('Queued'))
+      client.run(() => tap(() => client.app.taskLists.createTaskList('Queued')))
       await client.transport.quiet()
       expect(await client.storedCommands()).toHaveLength(1)
 
