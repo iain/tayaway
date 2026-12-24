@@ -241,6 +241,11 @@ export async function replaceScope(
   await tx.done
 }
 
+export async function deleteCursor(scope: Scope): Promise<void> {
+  const db = await getDb()
+  await db.delete('meta', `${CURSOR_META_PREFIX}${scope}`)
+}
+
 export async function clearScope(scope: Scope): Promise<void> {
   const db = await getDb()
   const tx = db.transaction(['objects', 'meta'], 'readwrite')

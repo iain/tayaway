@@ -192,7 +192,7 @@ function sendDelete(objectType: string, id: string): void {
     data: JSON.stringify({
       type: 'sync',
       scope: 'workspace:ws-1',
-      from: null,
+      from: 'c0',
       to: 'cursor-1',
       reset: false,
       syncedAt: '2026-07-12T10:00:00.000Z',
@@ -425,6 +425,7 @@ describe('[SYNC-G-303] websocket store — cascade delete', () => {
     const { useWebSocketStore } = await import('./websocket')
     const store = useWebSocketStore()
     await store.connect()
+    store.restoreCursor('workspace:ws-1', 'c0')
   })
 
   afterEach(() => {
@@ -1663,8 +1664,9 @@ describe('useWebSocketStore — pulling scopes', () => {
     const stop = onSyncApplied((event) => seen.push(event))
     await store.connect()
     authenticate()
+    store.restoreCursor('workspace:ws-1', 'c0')
 
-    receive(syncMessage({ reset: false, from: null, confirmedMutations: [4] }))
+    receive(syncMessage({ reset: false, from: 'c0', confirmedMutations: [4] }))
     stop()
 
     expect(seen).toEqual([

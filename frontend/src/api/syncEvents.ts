@@ -1,7 +1,7 @@
-// Tells listeners what each applied protocol 3 sync message confirmed. The
-// WebSocket store emits; the command queue listens to end pending changes
-// (SYNC-G-403). A module of its own keeps the two stores from importing
-// each other.
+// What the WebSocket store tells others about syncing: what each applied
+// protocol 3 message confirmed, for the command queue to end pending changes
+// (SYNC-G-403), and which cursors are no longer to be used, for the cache. A
+// module of its own keeps them from importing each other.
 
 export interface SyncApplied {
   scope: string
@@ -20,6 +20,23 @@ const listeners = new Set<Listener>()
 export function onSyncApplied(listener: Listener): () => void {
   listeners.add(listener)
   return () => listeners.delete(listener)
+}
+
+// A scope has to load whole again: its stored cursor would skip that, once
+// the app starts or the workspace opens from the cache
+type CursorListener = (serverScope: string) => void
+
+const cursorListeners = new Set<CursorListener>()
+
+export function onCursorDropped(listener: CursorListener): () => void {
+  cursorListeners.add(listener)
+  return () => cursorListeners.delete(listener)
+}
+
+export function emitCursorDropped(serverScope: string): void {
+  for (const listener of cursorListeners) {
+    listener(serverScope)
+  }
 }
 
 export function emitSyncApplied(event: SyncApplied): void {

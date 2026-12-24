@@ -17,19 +17,22 @@ export async function loadCachedScope(
   try {
     const { syncedAt, cursors } = await loadMeta()
     for (const type of OBJECT_TYPES) {
-      if (overtaken()) return null
-      const objects = await loadObjectsByType(scope, type)
-      if (overtaken()) return null
-      if (objects.length > 0) {
-        take(objects)
-        await new Promise<void>((resolve) => setTimeout(resolve, 0))
+      if (!overtaken()) {
+        const objects = await loadObjectsByType(scope, type)
+        if (!overtaken() && objects.length > 0) {
+          take(objects)
+          await new Promise<void>((resolve) => setTimeout(resolve, 0))
+        }
       }
     }
-    if (overtaken()) return null
-    return {
-      scope,
-      syncedAt: syncedAt.get(scope),
-      cursor: cursors.get(scope),
+    if (overtaken()) {
+      return null
+    } else {
+      return {
+        scope,
+        syncedAt: syncedAt.get(scope),
+        cursor: cursors.get(scope),
+      }
     }
   } catch {
     // IndexedDB unavailable: the server sends the scope whole

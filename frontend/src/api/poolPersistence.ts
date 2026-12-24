@@ -11,7 +11,11 @@ import { CACHE_VERSION } from '@/api/poolDb'
 import { Scope } from '@/api/scope'
 import { watchForSessionChange } from '@/api/signIns'
 import { storageOwner } from '@/api/storageOwner'
-import { onSyncApplied, type SyncApplied } from '@/api/syncEvents'
+import {
+  onCursorDropped,
+  onSyncApplied,
+  type SyncApplied,
+} from '@/api/syncEvents'
 import type { PoolChange } from '@/stores/objectPool'
 import type { PoolObject, ObjectType, PendingUpdate } from '@/types/pool'
 import { OBJECT_TYPES, PRIORITY_TYPES } from '@/types/pool'
@@ -271,6 +275,7 @@ function persistReplaceScope(scope: Scope, objects: PoolObject[]): void {
   // The websocket store recorded the sync time and cursor before applying
   // the reset
   const { syncedAt, cursor } = syncStateOf(scope)
+  const askedIn = timesStopped
   syncedScopes.delete(scope)
   inOrder(async () => {
     try {
@@ -280,17 +285,19 @@ function persistReplaceScope(scope: Scope, objects: PoolObject[]): void {
       // pool kept the newest copy of each (its replace insert is
       // newer-wins), so re-buffer whatever it holds now. Objects the
       // replace dropped entirely are gone from the pool and stay gone.
-      const pool = useObjectPoolStore()
-      for (const dropped of droppedSaves) {
-        const current = pool.getServer(
-          dropped.object.objectType,
-          dropped.object.id
-        )
-        if (current) {
-          pendingWrites.push({ kind: 'put', scope, object: current })
+      if (askedIn === timesStopped) {
+        const pool = useObjectPoolStore()
+        for (const dropped of droppedSaves) {
+          const current = pool.getServer(
+            dropped.object.objectType,
+            dropped.object.id
+          )
+          if (current) {
+            pendingWrites.push({ kind: 'put', scope, object: current })
+          }
         }
+        scheduleFlush()
       }
-      scheduleFlush()
     } catch (e) {
       scopesBehind.add(scope)
       // Stryker disable next-line StringLiteral: logging only
@@ -312,6 +319,21 @@ function persistForgetScope(scope: Scope): void {
       console.warn('Failed to delete a lost scope from IndexedDB', e)
     }
   })
+}
+
+// After the writes that were asked for with that cursor
+function persistCursorDropped(serverScope: string): void {
+  const scope = Scope.fromServer(serverScope)
+  if (scope) {
+    inOrder(async () => {
+      try {
+        await poolDb.deleteCursor(scope)
+      } catch (e) {
+        // Stryker disable next-line StringLiteral,CallExpression: logging only
+        console.warn('Failed to delete a cursor from IndexedDB', e)
+      }
+    })
+  }
 }
 
 function startPersisting(): void {
@@ -380,11 +402,13 @@ function startPersisting(): void {
 
   onPoolChange(onChange)
   const stopHearing = onSyncApplied(onSynced)
+  const stopHearingCursors = onCursorDropped(persistCursorDropped)
   document.addEventListener('visibilitychange', onHide)
   window.addEventListener('pagehide', onHide)
   stopListening = () => {
     offPoolChange(onChange)
     stopHearing()
+    stopHearingCursors()
     document.removeEventListener('visibilitychange', onHide)
     // Stryker disable next-line StringLiteral,CallExpression: a leftover listener flushes a buffer stop emptied
     window.removeEventListener('pagehide', onHide)

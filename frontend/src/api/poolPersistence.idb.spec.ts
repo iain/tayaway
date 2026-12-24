@@ -886,6 +886,38 @@ describe('poolPersistence against IndexedDB', () => {
       expect((await poolDb.loadMeta()).cursors.size).toBe(0)
     })
 
+    it('[SYNC-G-106] keeps nothing of a reset that ends after it is stopped for the next start', async () => {
+      poolPersistence.startPersisting()
+      pool().importObjects([makeEvent({ id: 'e-1' })], { scope: WORKSPACE })
+      pool().replaceScope(WORKSPACE, [makeEvent({ id: 'e-1' })])
+      // Until the reset is on its way to the database
+      for (let i = 0; i < 3; i++) await Promise.resolve()
+
+      poolPersistence.stopPersisting()
+      const write = vi.spyOn(poolDb, 'writeObjects')
+      await ticks()
+      poolPersistence.startPersisting()
+      await settle()
+
+      expect(write.mock.calls.flatMap(([writes]) => writes)).toEqual([])
+    })
+
+    it('[SYNC-G-804] forgets the stored cursor of a scope that has to load whole', async () => {
+      poolPersistence.startPersisting()
+      ws.cursors.set('workspace:ws-1', 'c1')
+      ws.syncedAt.set('ws-1', NEW)
+      pool().importObjects([makeEvent()], { scope: WORKSPACE })
+      pool().clearScope(Scope.workspace('ws-2'))
+
+      ws.cursors.delete('workspace:ws-1')
+      syncEvents.emitCursorDropped('workspace:ws-1')
+      await settle()
+
+      const meta = await poolDb.loadMeta()
+      expect(meta.cursors.get(WORKSPACE)).toBeUndefined()
+      expect(await poolDb.loadObjectsByType(WORKSPACE, 'event')).toHaveLength(1)
+    })
+
     it('starts once however often it is started, and writes again after a restart', async () => {
       poolPersistence.stopPersisting()
       poolPersistence.startPersisting()

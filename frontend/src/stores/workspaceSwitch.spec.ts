@@ -66,6 +66,10 @@ class FakeServer {
     this.connect(this.socket!)
   }
 
+  releaseNext(): void {
+    this.held?.shift()?.()
+  }
+
   put(scope: string, object: PoolObject): void {
     this.change(scope, { object })
   }
@@ -135,6 +139,11 @@ class FakeServer {
     } else {
       this.say(message)
     }
+  }
+
+  // A message from outside the log, such as one part of a first load
+  send(message: object): void {
+    this.say({ type: 'sync', objects: [], deleted: [], ...message })
   }
 
   private say(message: object): void {
@@ -561,6 +570,126 @@ describe('switching workspaces', () => {
     expect(written.filter((w) => w.scope === Scope.workspace('ws-a'))).toEqual(
       []
     )
+  })
+
+  it('[SYNC-G-1005] does not take the second part of a first load for the whole of it, after leaving and coming back', async () => {
+    server.stopAnswering()
+    await workspaces.switchWorkspace('ws-b')
+    await workspaces.switchWorkspace('ws-a')
+
+    server.send({
+      scope: A,
+      from: null,
+      to: '5',
+      reset: false,
+      syncedAt: '2026-01-01T00:00:00.000Z',
+      objects: [item],
+    })
+
+    expect(socket.getCursor(A)).toBeUndefined()
+    expect(socket.isComplete(A)).toBe(false)
+  })
+
+  it('[SYNC-G-702] still loads the workspace whole when the user leaves before the reload for a new role arrived', async () => {
+    await store()
+    server.held = []
+    const promoted = {
+      ...me,
+      role: 'admin' as const,
+      updatedAt: '2026-02-01T00:00:00.000Z',
+    }
+    server.put(A, promoted)
+    server.put(PERSONAL, promoted)
+    server.releaseNext()
+    server.releaseNext()
+    await workspaces.switchWorkspace('ws-b')
+    server.release()
+    await settle()
+    server.pulls.length = 0
+
+    await workspaces.switchWorkspace('ws-a')
+    await settle()
+
+    expect(server.pulls).toEqual([{ scope: A, cursor: null }])
+  })
+
+  it('[SYNC-G-804] still loads the workspace whole when the user leaves before a repair is done', async () => {
+    await store()
+    server.stopAnswering()
+    socket.rebuildFromServer()
+    await workspaces.switchWorkspace('ws-b')
+    server.release()
+    await settle()
+    server.pulls.length = 0
+
+    await workspaces.switchWorkspace('ws-a')
+    await settle()
+
+    expect(server.pulls).toEqual([{ scope: A, cursor: null }])
+  })
+
+  it('loads a workspace the user lost while offline, and got back, whole', async () => {
+    await store()
+    server.workspaceIds = []
+    server.reconnect()
+    expect(workspaces.currentWorkspaceId).toBeNull()
+    expect(socket.getCursor(A)).toBeUndefined()
+
+    await workspaces.switchWorkspace('ws-a')
+    await settle()
+
+    expect(pool.get('taskList', 'list-a')).toBeDefined()
+    expect(pool.get('member', 'colleague-a')).toBeDefined()
+  })
+
+  it('[SYNC-G-201] counts the cached workspace as loaded offline, also after a role change', async () => {
+    await store()
+    await workspaces.switchWorkspace('ws-b')
+    await settle()
+    server.put(PERSONAL, {
+      ...me,
+      role: 'admin',
+      updatedAt: '2026-02-01T00:00:00.000Z',
+    })
+    server.stopAnswering()
+
+    await workspaces.switchWorkspace('ws-a')
+    await settle()
+
+    expect(pool.get('taskList', 'list-a')).toBeDefined()
+    expect(socket.isComplete(A)).toBe(true)
+    expect(socket.getCursor(A)).toBeUndefined()
+  })
+
+  it('loads a workspace once when it is opened twice', async () => {
+    await store()
+    await workspaces.switchWorkspace('ws-b')
+    await settle()
+    const read = vi.spyOn(poolDb, 'loadMeta')
+    server.pulls.length = 0
+
+    await workspaces.switchWorkspace('ws-a')
+    const caughtUp = socket.catchUp(A)
+    await workspaces.switchWorkspace('ws-a')
+    await caughtUp
+
+    expect(read).toHaveBeenCalledTimes(1)
+  })
+
+  it('[SYNC-G-313] leaves a workspace alone whose check fails after the user left it', async () => {
+    server.pulls.length = 0
+    server.send({
+      scope: A,
+      from: '5',
+      to: '5',
+      reset: false,
+      syncedAt: '2026-01-01T00:00:00.000Z',
+      checksum: 'another',
+    })
+    await workspaces.switchWorkspace('ws-b')
+    await settle()
+
+    expect(server.pulls.filter(({ scope }) => scope === A)).toEqual([])
   })
 
   it('[SYNC-G-205] shows a workspace as loading until its data is back', async () => {
