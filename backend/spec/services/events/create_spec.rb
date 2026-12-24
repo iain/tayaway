@@ -222,6 +222,7 @@ RSpec.describe Events::Create do
     expect(result.failure.message).to eq("Something with this id already exists")
     expect(result.failure.http_status).to eq(409)
     expect(DB[:events].where(id: id).select_map(:name)).to eq(["Someone else's"])
+    expect(DB[:audit_log_entries].where(service: "Events::Create").select_map(:subject_id)).to eq([id])
   end
 
   describe "event_created notifications" do

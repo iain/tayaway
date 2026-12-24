@@ -21,6 +21,7 @@ module Events
           service: "Events::Create",
           actor: membership,
           subject_type: "event",
+          subject_id: id,
           workspace_id: workspace_id,
           context: { name: name }
         ) do
