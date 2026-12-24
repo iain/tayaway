@@ -186,12 +186,12 @@ vi.mock('@/router', () => ({
 
 // ---- Helpers ---------------------------------------------------------------
 
-/** Deliver a pull message that deletes one object from the test workspace. */
+/** Deliver a pull message that deletes one object from the workspace in view. */
 function sendDelete(objectType: string, id: string): void {
   lastSocket.onmessage!({
     data: JSON.stringify({
       type: 'sync',
-      scope: 'workspace:test',
+      scope: 'workspace:ws-1',
       from: null,
       to: 'cursor-1',
       reset: false,
@@ -1583,11 +1583,18 @@ describe('useWebSocketStore — pulling scopes', () => {
     authenticate()
     lastSocket.send.mockClear()
 
-    store.sendSwitchWorkspace('ws-2')
+    store.openWorkspace('ws-2')
 
-    expect(sent('pull')).toEqual([
-      { type: 'pull', scope: 'workspace:ws-2', cursor: null, firstLoad: true },
-    ])
+    await vi.waitFor(() =>
+      expect(sent('pull')).toEqual([
+        {
+          type: 'pull',
+          scope: 'workspace:ws-2',
+          cursor: null,
+          firstLoad: true,
+        },
+      ])
+    )
   })
 
   // Followed, every change there would still cost the server a pull
@@ -1595,7 +1602,7 @@ describe('useWebSocketStore — pulling scopes', () => {
     await store.connect()
     authenticate()
 
-    store.sendSwitchWorkspace('ws-2')
+    store.openWorkspace('ws-2')
 
     expect(sent('unfollow')).toEqual([
       { type: 'unfollow', scope: 'workspace:ws-1' },
@@ -2213,6 +2220,7 @@ describe('useWebSocketStore — pulling scopes', () => {
 
     it('[SYNC-G-701] says so again when a workspace it got back is lost again', async () => {
       await inWorkspaceBeta()
+      await viewingBeta()
       receive({ type: 'sync_error', scope: 'workspace:ws-2', message: 'nope' })
 
       receive(syncMessage({ scope: 'workspace:ws-2', to: 'b1' }))
@@ -3899,12 +3907,12 @@ describe('useWebSocketStore — connection lifecycle', () => {
 
   it('[SYNC-G-305] forgets which workspace scopes it pulled when it connects again', async () => {
     const socket = await connected()
-    store.sendSwitchWorkspace('ws-2')
+    store.openWorkspace('ws-2')
     socket.onclose!({ code: 1006, reason: '' } as CloseEvent)
     const next = await connected()
     next.send.mockClear()
 
-    store.sendSwitchWorkspace('ws-3')
+    store.openWorkspace('ws-3')
 
     const unfollowed = next.send.mock.calls
       .map(([data]) => JSON.parse(data as string))
@@ -4257,12 +4265,12 @@ describe('useWebSocketStore — while connected', () => {
   })
 
   it('sends nothing without an open socket', async () => {
-    expect(() => store.sendSwitchWorkspace('ws-2')).not.toThrow()
+    expect(() => store.openWorkspace('ws-2')).not.toThrow()
 
     const socket = await connected()
     socket.readyState = 3
     socket.send.mockClear()
-    store.sendSwitchWorkspace('ws-2')
+    store.openWorkspace('ws-2')
 
     expect(socket.send).not.toHaveBeenCalled()
   })
@@ -4271,12 +4279,13 @@ describe('useWebSocketStore — while connected', () => {
     const socket = await connected()
     store.hasSynced = true
 
-    store.sendSwitchWorkspace('ws-1')
+    store.openWorkspace('ws-1')
     expect(sentBy(socket, 'unfollow')).toEqual([])
     expect(store.hasSynced).toBe(false)
 
-    store.sendSwitchWorkspace('ws-2')
-    store.sendSwitchWorkspace('ws-3')
+    store.openWorkspace('ws-2')
+    await vi.advanceTimersByTimeAsync(0)
+    store.openWorkspace('ws-3')
 
     expect(sentBy(socket, 'unfollow')).toEqual([
       { type: 'unfollow', scope: 'workspace:ws-1' },

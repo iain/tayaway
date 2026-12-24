@@ -2031,16 +2031,19 @@ describe('objectPool store — what it tells and keeps', () => {
     expect(changes).toEqual([
       {
         type: 'import',
+        fromCache: false,
         scope: ws1,
         objects: [expect.objectContaining({ id: 'e-1' })],
       },
       {
         type: 'import',
+        fromCache: false,
         scope: ws1,
         objects: [expect.objectContaining({ id: 'e-2' })],
       },
       {
         type: 'import',
+        fromCache: false,
         scope: ws2,
         objects: [
           expect.objectContaining({ id: 'e-3' }),
@@ -2051,6 +2054,19 @@ describe('objectPool store — what it tells and keeps', () => {
     offPoolChange(listen)
     pool.importObjects([makeEvent({ id: 'e-5' })], { scope: ws1 })
     expect(changes).toHaveLength(3)
+  })
+
+  it('tells of an object that was known through another scope only', () => {
+    const pool = useObjectPoolStore()
+    const event = makeEvent({ id: 'e-1' })
+    pool.importObjects([event], { scope: ws1 })
+
+    pool.importObjects([event], { scope: ws2 })
+    pool.importObjects([event], { scope: ws2 })
+
+    expect(changes.slice(1)).toEqual([
+      { type: 'import', fromCache: false, scope: ws2, objects: [event] },
+    ])
   })
 
   it('[SYNC-G-802] ignores an object of a type it does not know, wherever it comes in', () => {

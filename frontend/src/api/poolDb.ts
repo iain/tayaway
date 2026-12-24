@@ -80,7 +80,9 @@ interface PoolCacheDB {
 // Bumped to 27 when task items gained `recurrenceRules` and `repeatFrom`.
 // Bumped to 28 when task items gained `description`, their note.
 // Bumped to 29 when the `fullSyncedAt` meta was dropped.
-const CACHE_VERSION = 29
+// Bumped to 30 when rows known through another scope came to be stored under
+// each scope they arrive in; older caches can lack them.
+const CACHE_VERSION = 30
 
 const CACHE_VERSION_META_KEY = 'cacheVersion'
 const SYNCED_AT_META_PREFIX = 'syncedAt:'
@@ -147,16 +149,37 @@ function stored(scope: Scope, object: PoolObject): StoredObject {
   }
 }
 
-// In order, in one transaction: an object removed and brought back before
-// a flush must end up stored
-export async function writeObjects(writes: ObjectWrite[]): Promise<void> {
+// How far a scope has synced
+export interface SyncState {
+  scope: Scope
+  syncedAt?: string
+  cursor?: StoredCursor
+}
+
+// In order: an object removed and brought back before a flush must end up
+// stored. With the sync state the objects are at in the same transaction, so
+// what is stored never claims more, or less, than it holds (SYNC-G-316).
+export async function writeObjects(
+  writes: ObjectWrite[],
+  syncStates: SyncState[] = []
+): Promise<void> {
   const db = await getDb()
-  const tx = db.transaction('objects', 'readwrite')
+  const tx = db.transaction(['objects', 'meta'], 'readwrite')
+  const objects = tx.objectStore('objects')
   for (const write of writes) {
     if (write.kind === 'put') {
-      void tx.store.put(stored(write.scope, write.object))
+      void objects.put(stored(write.scope, write.object))
     } else {
-      void tx.store.delete(toKey(write.scope, write.objectType, write.id))
+      void objects.delete(toKey(write.scope, write.objectType, write.id))
+    }
+  }
+  const meta = tx.objectStore('meta')
+  for (const { scope, syncedAt, cursor } of syncStates) {
+    if (syncedAt) {
+      void meta.put({ key: `${SYNCED_AT_META_PREFIX}${scope}`, syncedAt })
+    }
+    if (cursor) {
+      void meta.put({ key: `${CURSOR_META_PREFIX}${scope}`, ...cursor })
     }
   }
   await tx.done
@@ -301,30 +324,6 @@ export async function loadPendingUpdatesFromDb(): Promise<
 }
 
 export { CACHE_VERSION }
-
-export async function saveSyncedAt(
-  scope: Scope,
-  syncedAt: string
-): Promise<void> {
-  const db = await getDb()
-  await db.put('meta', {
-    key: `${SYNCED_AT_META_PREFIX}${scope}`,
-    syncedAt,
-  })
-}
-
-export async function saveCursor(
-  scope: Scope,
-  serverScope: string,
-  cursor: string
-): Promise<void> {
-  const db = await getDb()
-  await db.put('meta', {
-    key: `${CURSOR_META_PREFIX}${scope}`,
-    serverScope,
-    cursor,
-  })
-}
 
 // Server data and cursors only; pending overlays stay with the queue they
 // belong to (repair, SYNC-G-804). The cache version stays: without it the

@@ -11,6 +11,7 @@ import { CACHE_VERSION } from '@/api/poolDb'
 import { Scope } from '@/api/scope'
 import { watchForSessionChange } from '@/api/signIns'
 import { storageOwner } from '@/api/storageOwner'
+import { onSyncApplied, type SyncApplied } from '@/api/syncEvents'
 import type { PoolChange } from '@/stores/objectPool'
 import type { PoolObject, ObjectType, PendingUpdate } from '@/types/pool'
 import { OBJECT_TYPES, PRIORITY_TYPES } from '@/types/pool'
@@ -28,6 +29,14 @@ type PutWrite = Extract<poolDb.ObjectWrite, { kind: 'put' }>
 let flushTimer: ReturnType<typeof setTimeout> | undefined
 let pendingFlushTimer: ReturnType<typeof setTimeout> | undefined
 let pendingWrites: poolDb.ObjectWrite[] = []
+// Scopes that synced since the last flush, whether that brought objects or not
+const syncedScopes = new Set<Scope>()
+// Scopes a write failed for. What is stored of them misses changes, so their
+// stored cursor stays where it was: from there, the next load of the cache
+// gets those changes from the server again.
+const scopesBehind = new Set<Scope>()
+let lastWrite: Promise<void> = Promise.resolve()
+let timesStopped = 0
 let stopListening: (() => void) | null = null
 // Whose data this page writes
 let writingFor: string | null = null
@@ -39,38 +48,47 @@ function storageIsOurs(): boolean {
   return storageOwner() === writingFor
 }
 
-async function flushWrites(): Promise<void> {
+// One at a time, in the order they were asked for: a write that fails is
+// known before the next one stores a cursor
+function inOrder(work: () => Promise<void>): void {
+  const askedIn = timesStopped
+  lastWrite = lastWrite.then(async () => {
+    if (askedIn === timesStopped && storageIsOurs()) {
+      await work()
+    }
+  })
+}
+
+// The sync state is that of the buffered objects now: a message applied
+// while they are written moves the cursor, but its objects wait for the
+// next flush
+function flushWrites(): void {
   const writes = pendingWrites
+  const scopes = new Set([
+    ...syncedScopes,
+    ...writes.map((write) => write.scope),
+  ])
+  const syncStates = [...scopes].map(syncStateOf)
   pendingWrites = []
-  if (storageIsOurs()) {
-    await write(writes)
+  syncedScopes.clear()
+  if (scopes.size > 0) {
+    inOrder(() => write(writes, syncStates))
   }
 }
 
-async function write(writes: poolDb.ObjectWrite[]): Promise<void> {
+async function write(
+  writes: poolDb.ObjectWrite[],
+  syncStates: poolDb.SyncState[]
+): Promise<void> {
   try {
-    // As of these objects: a message applied while they are written moves
-    // the cursor, but its objects wait for the next flush
-    const writtenScopes = new Set(writes.map((write) => write.scope))
-    const syncState = [...writtenScopes].map((scope) => ({
-      scope,
-      syncedAt: syncedAtFor(scope),
-      cursor: storedCursorFor(scope),
-    }))
-
-    await poolDb.writeObjects(writes)
-
-    // Persist the sync cursor only after the objects it describes are
-    // written: the next start pulls only what came after it, and a cursor that
-    // ran ahead of the object flush (crash in the debounce window) would
-    // leave a cache claiming sync N while missing sync N's objects.
-    if (storageIsOurs()) {
-      for (const { scope, syncedAt, cursor } of syncState) {
-        persistSyncedAt(scope, syncedAt)
-        persistCursor(scope, cursor)
-      }
-    }
+    await poolDb.writeObjects(
+      writes,
+      syncStates.filter(({ scope }) => !scopesBehind.has(scope))
+    )
   } catch (e) {
+    for (const { scope } of writes) {
+      scopesBehind.add(scope)
+    }
     // Stryker disable next-line StringLiteral: logging only
     console.warn('Failed to persist pool objects to IndexedDB', e)
   }
@@ -113,8 +131,16 @@ function scheduleFlush(): void {
   if (flushTimer) return
   flushTimer = setTimeout(() => {
     flushTimer = undefined
-    whenIdle(() => void flushWrites())
+    whenIdle(flushWrites)
   }, 500)
+}
+
+function syncStateOf(scope: Scope): poolDb.SyncState {
+  return {
+    scope,
+    syncedAt: syncedAtFor(scope),
+    cursor: storedCursorFor(scope),
+  }
 }
 
 function syncedAtFor(scope: Scope): string | undefined {
@@ -124,28 +150,6 @@ function syncedAtFor(scope: Scope): string | undefined {
     return useWebSocketStore().getSyncedAt(wsId)
   }
   return undefined
-}
-
-function persistSyncedAt(scope: Scope, syncedAt: string | undefined): void {
-  if (!syncedAt) return
-  // Stryker disable next-line BlockStatement: logging only
-  poolDb.saveSyncedAt(scope, syncedAt).catch((e) => {
-    // Stryker disable next-line StringLiteral: logging only
-    console.warn('Failed to persist syncedAt to IndexedDB', e)
-  })
-}
-
-// The pull cursor, like syncedAt, only after the objects it describes
-function persistCursor(
-  scope: Scope,
-  cursor: poolDb.StoredCursor | undefined
-): void {
-  if (!cursor) return
-  // Stryker disable next-line BlockStatement: logging only
-  poolDb.saveCursor(scope, cursor.serverScope, cursor.cursor).catch((e) => {
-    // Stryker disable next-line StringLiteral: logging only
-    console.warn('Failed to persist the sync cursor to IndexedDB', e)
-  })
 }
 
 function storedCursorFor(scope: Scope): poolDb.StoredCursor | undefined {
@@ -225,7 +229,7 @@ async function loadFromCache(): Promise<void> {
       for (const scope of scopesToLoad) {
         const objects = await poolDb.loadObjectsByType(scope, type)
         if (cacheIsOvertaken()) return
-        if (objects.length > 0) {
+        if (objects.length > 0 && !wsStore.hasArrived(scope)) {
           pool.importObjects(objects, { scope, fromCache: true })
           anyLoaded = true
         }
@@ -245,7 +249,7 @@ async function loadFromCache(): Promise<void> {
     }
     for (const scope of scopesToLoad) {
       const stored = cursors.get(scope)
-      if (stored) {
+      if (stored && !wsStore.hasArrived(scope)) {
         wsStore.restoreCursor(stored.serverScope, stored.cursor)
       }
     }
@@ -265,10 +269,13 @@ function persistReplaceScope(scope: Scope, objects: PoolObject[]): void {
   pendingWrites = pendingWrites.filter((write) => write.scope !== scope)
 
   // The websocket store recorded the sync time and cursor before applying
-  // the reset: stored in one transaction with the objects they describe
-  void poolDb
-    .replaceScope(scope, objects, syncedAtFor(scope), storedCursorFor(scope))
-    .then(() => {
+  // the reset
+  const { syncedAt, cursor } = syncStateOf(scope)
+  syncedScopes.delete(scope)
+  inOrder(async () => {
+    try {
+      await poolDb.replaceScope(scope, objects, syncedAt, cursor)
+      scopesBehind.delete(scope)
       // Converge the cache to the pool for the saves dropped above: the
       // pool kept the newest copy of each (its replace insert is
       // newer-wins), so re-buffer whatever it holds now. Objects the
@@ -284,21 +291,26 @@ function persistReplaceScope(scope: Scope, objects: PoolObject[]): void {
         }
       }
       scheduleFlush()
-    })
-    .catch((e) => {
+    } catch (e) {
+      scopesBehind.add(scope)
       // Stryker disable next-line StringLiteral: logging only
       console.warn('Failed to replace scope in IndexedDB', e)
-    })
+    }
+  })
 }
 
 // The user lost the scope (SYNC-G-701): nothing of it may stay stored,
 // not even a write still waiting in the buffer
 function persistForgetScope(scope: Scope): void {
   pendingWrites = pendingWrites.filter((write) => write.scope !== scope)
-  // Stryker disable next-line BlockStatement: logging only
-  poolDb.clearScope(scope).catch((e) => {
-    // Stryker disable next-line StringLiteral,CallExpression: logging only
-    console.warn('Failed to delete a lost scope from IndexedDB', e)
+  syncedScopes.delete(scope)
+  inOrder(async () => {
+    try {
+      await poolDb.clearScope(scope)
+    } catch (e) {
+      // Stryker disable next-line StringLiteral,CallExpression: logging only
+      console.warn('Failed to delete a lost scope from IndexedDB', e)
+    }
   })
 }
 
@@ -308,9 +320,10 @@ function startPersisting(): void {
 
   const onChange = (change: PoolChange) => {
     if (change.type === 'replaceScope') {
-      if (storageIsOurs()) {
-        persistReplaceScope(change.scope, change.objects)
-      }
+      persistReplaceScope(change.scope, change.objects)
+    } else if (change.type === 'import' && change.fromCache) {
+      // In memory and in storage alike again, up to the stored cursor
+      scopesBehind.delete(change.scope)
     } else if (change.type === 'import') {
       for (const object of change.objects) {
         pendingWrites.push({ kind: 'put', scope: change.scope, object })
@@ -338,29 +351,40 @@ function startPersisting(): void {
       scheduleFlush()
       schedulePendingFlush()
     } else if (change.type === 'forgetScope') {
-      if (storageIsOurs()) {
-        persistForgetScope(change.scope)
-      }
+      persistForgetScope(change.scope)
+    } else if (change.type === 'clearScope') {
+      // A workspace switch only frees the memory. Coming back shows the
+      // workspace from the cache, so what is buffered goes there now, while
+      // the socket still has the cursor that goes with it.
+      flushWrites()
     }
-    // A clearScope leaves the cache alone: it frees the in-memory pool on a
-    // workspace switch, and the cache must survive so a switch-back can
-    // rehydrate without refetching everything that hasn't changed. Losing a
-    // workspace goes through forgetScope.
+  }
+
+  // Also when nothing changed: the user is told how old the cache is
+  const onSynced = (event: SyncApplied) => {
+    const scope = Scope.fromServer(event.scope)
+    // A reset stores its own sync state
+    if (scope && !event.reset) {
+      syncedScopes.add(scope)
+      scheduleFlush()
+    }
   }
 
   // Flush buffered writes when the page becomes hidden so they aren't lost
   // if the tab is backgrounded, frozen for bfcache, or closed
   const onHide = () => {
     if (document.visibilityState === 'hidden') {
-      void flushWrites()
+      flushWrites()
     }
   }
 
   onPoolChange(onChange)
+  const stopHearing = onSyncApplied(onSynced)
   document.addEventListener('visibilitychange', onHide)
   window.addEventListener('pagehide', onHide)
   stopListening = () => {
     offPoolChange(onChange)
+    stopHearing()
     document.removeEventListener('visibilitychange', onHide)
     // Stryker disable next-line StringLiteral,CallExpression: a leftover listener flushes a buffer stop emptied
     window.removeEventListener('pagehide', onHide)
@@ -377,6 +401,9 @@ function stopPersisting(): void {
   clearTimeout(pendingFlushTimer)
   pendingFlushTimer = undefined
   pendingWrites = []
+  syncedScopes.clear()
+  scopesBehind.clear()
+  timesStopped++
 }
 
 /**

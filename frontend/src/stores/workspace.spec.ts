@@ -4,15 +4,8 @@ import { nextTick } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { useWorkspaceStore, WORKSPACE_ID_STORAGE_KEY } from './workspace'
 import { useObjectPoolStore } from './objectPool'
-import * as poolDb from '@/api/poolDb'
 import type { PoolObject } from '@/types/pool'
 import { makeEvent, makeWorkspace } from '@/test/factories'
-
-vi.mock('@/api/poolDb', () => ({
-  PERSONAL_SCOPE: Scope.personal(),
-  workspaceScope: (id: string) => `workspace:${id}`,
-  loadObjectsByType: vi.fn().mockResolvedValue([]),
-}))
 
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({ currentUserId: 'user-1' }),
@@ -20,10 +13,10 @@ vi.mock('@/stores/auth', () => ({
 
 // Stand-in for the websocket store so switchWorkspace's dynamic import
 // resolves without dragging in the real WebSocket/auth/rawApi machinery.
-const sendSwitchWorkspaceMock = vi.fn()
+const openWorkspaceMock = vi.fn()
 vi.mock('./websocket', () => ({
   useWebSocketStore: () => ({
-    sendSwitchWorkspace: sendSwitchWorkspaceMock,
+    openWorkspace: openWorkspaceMock,
     hasCachedData: false,
   }),
 }))
@@ -33,8 +26,7 @@ describe('workspace store — switchWorkspace', () => {
     setActivePinia(createPinia())
     localStorage.clear()
     sessionStorage.clear()
-    vi.mocked(poolDb.loadObjectsByType).mockReset().mockResolvedValue([])
-    sendSwitchWorkspaceMock.mockReset()
+    openWorkspaceMock.mockReset()
   })
 
   it('asks the websocket to swap workspaces on the server', async () => {
@@ -45,39 +37,7 @@ describe('workspace store — switchWorkspace', () => {
 
     await store.switchWorkspace('ws-2')
 
-    expect(sendSwitchWorkspaceMock).toHaveBeenCalledWith('ws-2')
-  })
-
-  it('hydrates the new workspace cache into the pool so a switch-back shows data before the partial sync', async () => {
-    const cached: PoolObject = {
-      id: 'evt-cached',
-      objectType: 'event',
-      workspaceId: 'ws-2',
-      name: 'Cached Event',
-      eventDate: null,
-      datePollId: null,
-      createdAt: '2026-01-01T00:00:00.000Z',
-      updatedAt: '2026-01-01T00:00:00.000Z',
-    } as unknown as PoolObject
-
-    vi.mocked(poolDb.loadObjectsByType).mockImplementation(
-      async (scope, type) => {
-        if (scope === Scope.workspace('ws-2') && type === 'event')
-          return [cached]
-        return []
-      }
-    )
-
-    const store = useWorkspaceStore()
-    store.initialize(['ws-1', 'ws-2'])
-    expect(store.currentWorkspaceId).toBe('ws-1')
-
-    void store.switchWorkspace('ws-2')
-    // The hydration is asynchronous — wait for it to resolve.
-    await vi.waitFor(() => {
-      const pool = useObjectPoolStore()
-      expect(pool.get('event', 'evt-cached')).toBeDefined()
-    })
+    expect(openWorkspaceMock).toHaveBeenCalledWith('ws-2')
   })
 })
 
@@ -86,7 +46,6 @@ describe('workspace store — removed from current workspace', () => {
     setActivePinia(createPinia())
     localStorage.clear()
     sessionStorage.clear()
-    vi.mocked(poolDb.loadObjectsByType).mockReset().mockResolvedValue([])
   })
 
   it('redirects to the next remaining workspace when the current one disappears from the personal pool', () => {
@@ -149,7 +108,6 @@ describe('workspace store — administeredWorkspaces', () => {
     setActivePinia(createPinia())
     localStorage.clear()
     sessionStorage.clear()
-    vi.mocked(poolDb.loadObjectsByType).mockReset().mockResolvedValue([])
   })
 
   function workspace(id: string, name: string): PoolObject {
@@ -334,7 +292,7 @@ describe('workspace store — openFromLink', () => {
     setActivePinia(createPinia())
     localStorage.clear()
     sessionStorage.clear()
-    sendSwitchWorkspaceMock.mockReset()
+    openWorkspaceMock.mockReset()
   })
 
   function seedWorkspaces(...ids: string[]) {
@@ -352,7 +310,7 @@ describe('workspace store — openFromLink', () => {
     await store.openFromLink('ws-2')
 
     expect(store.currentWorkspaceId).toBe('ws-2')
-    expect(sendSwitchWorkspaceMock).toHaveBeenCalledWith('ws-2')
+    expect(openWorkspaceMock).toHaveBeenCalledWith('ws-2')
   })
 
   it("ignores a workspace the user doesn't belong to", async () => {
@@ -363,7 +321,7 @@ describe('workspace store — openFromLink', () => {
     await store.openFromLink('ws-other')
 
     expect(store.currentWorkspaceId).toBe('ws-1')
-    expect(sendSwitchWorkspaceMock).not.toHaveBeenCalled()
+    expect(openWorkspaceMock).not.toHaveBeenCalled()
   })
 
   it('ignores a workspace the user just lost, until it arrives again', async () => {
@@ -492,7 +450,7 @@ describe('workspace store — openFromLink', () => {
     seedWorkspaces('ws-1', 'ws-2')
     const store = useWorkspaceStore()
     store.initialize([])
-    sendSwitchWorkspaceMock.mockReset()
+    openWorkspaceMock.mockReset()
 
     useObjectPoolStore().remove('workspace', 'ws-1')
     useObjectPoolStore().remove('workspace', 'ws-2')
@@ -500,7 +458,7 @@ describe('workspace store — openFromLink', () => {
     await vi.dynamicImportSettled()
 
     expect(store.currentWorkspaceId).toBeNull()
-    expect(sendSwitchWorkspaceMock).not.toHaveBeenCalled()
+    expect(openWorkspaceMock).not.toHaveBeenCalled()
   })
 
   it('opens the first workspace of someone who had none, once the server has it', async () => {
