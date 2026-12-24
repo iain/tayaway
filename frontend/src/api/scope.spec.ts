@@ -5,15 +5,11 @@ describe('Scope', () => {
   describe('construction', () => {
     it('builds a workspace scope from an id', () => {
       const s = Scope.workspace('ws-1')
-      expect(Scope.isWorkspace(s)).toBe(true)
-      expect(Scope.isPersonal(s)).toBe(false)
       expect(Scope.workspaceId(s)).toBe('ws-1')
     })
 
     it('builds the personal scope', () => {
       const s = Scope.personal()
-      expect(Scope.isPersonal(s)).toBe(true)
-      expect(Scope.isWorkspace(s)).toBe(false)
       expect(Scope.workspaceId(s)).toBeNull()
     })
   })

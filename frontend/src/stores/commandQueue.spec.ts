@@ -4393,7 +4393,6 @@ describe('commandQueue store — several tabs', () => {
 
     deliver({
       type: 'outcome',
-      commandId: 'cmd-1',
       outcome: 'confirmed',
       optimistic: [
         { kind: 'create', objectType: 'event', objectId: 'temp-1' },
@@ -4413,7 +4412,6 @@ describe('commandQueue store — several tabs', () => {
 
     deliver({
       type: 'outcome',
-      commandId: 'cmd-1',
       outcome: 'rejected',
       optimistic: {
         kind: 'destroy',
@@ -4465,7 +4463,6 @@ describe('commandQueue store — several tabs', () => {
     expect(posted).toContainEqual(
       expect.objectContaining({
         type: 'outcome',
-        commandId: 'cmd-x',
         outcome: 'rejected',
       })
     )
@@ -4494,7 +4491,6 @@ describe('commandQueue store — several tabs', () => {
       syncScopes: ['workspace:ws-1'],
     })
     await store.enqueue('PUT', '/api/events/1', {})
-    const commandId = await vi.mocked(addCommand).mock.results[0]!.value
     expect(posted).toEqual([])
 
     emitSyncApplied({
@@ -4506,7 +4502,6 @@ describe('commandQueue store — several tabs', () => {
     expect(posted).toContainEqual(
       expect.objectContaining({
         type: 'outcome',
-        commandId,
         outcome: 'confirmed',
       })
     )
@@ -4565,7 +4560,6 @@ describe('commandQueue store — several tabs', () => {
 
     deliver({
       type: 'outcome',
-      commandId: 'cmd-1',
       outcome: 'rejected',
       optimistic: {
         kind: 'update',

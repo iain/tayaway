@@ -5,6 +5,7 @@ import type {
   RepeatFrom,
   Weekday,
 } from '@/types/pool'
+import { sameJson } from '@/utils/sameJson'
 
 // When a repeating task comes back, the twin of the backend's
 // TaskRecurrence (both check backend/spec/fixtures/
@@ -396,28 +397,16 @@ export function sameRule(
   a: RecurrenceRule | null | undefined,
   b: RecurrenceRule | null | undefined
 ): boolean {
-  return JSON.stringify(normalized(a)) === JSON.stringify(normalized(b))
+  return sameJson(normalized(a), normalized(b))
 }
 
-// The default interval left out and keys sorted at every level (the
-// database returns them in its own order), so rules compare by meaning
+// The default interval left out, so rules compare by meaning
 function normalized(rule: RecurrenceRule | null | undefined): unknown {
   if (!rule) {
     return null
   } else {
     const { interval, ...rest } = rule
-    return sortedKeys(withInterval(rest, interval ?? 1))
-  }
-}
-
-function sortedKeys(value: unknown): unknown {
-  if (Array.isArray(value)) {
-    return value.map(sortedKeys)
-  } else if (value !== null && typeof value === 'object') {
-    const entries = Object.entries(value).sort(([a], [b]) => a.localeCompare(b))
-    return entries.map(([key, inner]) => [key, sortedKeys(inner)])
-  } else {
-    return value
+    return withInterval(rest, interval ?? 1)
   }
 }
 

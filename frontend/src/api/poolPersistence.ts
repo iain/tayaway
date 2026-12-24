@@ -10,10 +10,11 @@ import * as poolDb from '@/api/poolDb'
 import { CACHE_VERSION } from '@/api/poolDb'
 import { Scope } from '@/api/scope'
 import { watchForSessionChange } from '@/api/signIns'
-import { STORAGE_NAMES } from '@/api/storageNames'
+import { storageOwner } from '@/api/storageOwner'
 import type { PoolChange } from '@/stores/objectPool'
 import type { PoolObject, ObjectType, PendingUpdate } from '@/types/pool'
 import { OBJECT_TYPES, PRIORITY_TYPES } from '@/types/pool'
+import { plainCopy } from '@/utils/plainCopy'
 
 // Remaining types, in a sensible dependency order so parent objects always
 // arrive in the pool before their children.
@@ -35,7 +36,7 @@ let writingFor: string | null = null
 // in, it isn't this page's any more (SYNC-G-106); accountWatch.ts starts the
 // page again.
 function storageIsOurs(): boolean {
-  return localStorage.getItem(STORAGE_NAMES.queueOwnerKey) === writingFor
+  return storageOwner() === writingFor
 }
 
 async function flushWrites(): Promise<void> {
@@ -60,7 +61,7 @@ async function write(writes: poolDb.ObjectWrite[]): Promise<void> {
     await poolDb.writeObjects(writes)
 
     // Persist the sync cursor only after the objects it describes are
-    // written: cold starts trust it for partial syncs, and a cursor that
+    // written: the next start pulls only what came after it, and a cursor that
     // ran ahead of the object flush (crash in the debounce window) would
     // leave a cache claiming sync N while missing sync N's objects.
     if (storageIsOurs()) {
@@ -75,11 +76,10 @@ async function write(writes: poolDb.ObjectWrite[]): Promise<void> {
   }
 }
 
-// The store's Map hands out Vue proxies, which IndexedDB refuses to clone
 function plainPendingUpdates(): Map<string, PendingUpdate[]> {
   const plain = new Map<string, PendingUpdate[]>()
   for (const [key, updates] of useObjectPoolStore().pendingUpdates) {
-    plain.set(key, JSON.parse(JSON.stringify(updates)) as PendingUpdate[])
+    plain.set(key, plainCopy(updates))
   }
   return plain
 }
@@ -176,8 +176,7 @@ async function loadFromCache(): Promise<void> {
   try {
     // Phase 1: Read lightweight metadata only. This is fast on all devices
     // and lets us validate the cache identity before reading any objects.
-    const { cacheVersion, syncedAt, fullSyncedAt, cursors } =
-      await poolDb.loadMeta()
+    const { cacheVersion, syncedAt, cursors } = await poolDb.loadMeta()
     if (cacheVersion !== CACHE_VERSION) {
       await poolDb.clearAll()
       return
@@ -237,16 +236,12 @@ async function loadFromCache(): Promise<void> {
 
     wsStore.hasCachedData = true
 
-    // Restore the cursors so the next sync can be partial. Only after a
-    // successful hydration: a partial sync is only sound against the cached
-    // baseline these cursors were saved with.
+    // Restore the cursors, so the next pull brings only what came after them.
+    // Only after a successful hydration: they describe the cached objects
+    // they were saved with.
     const workspaceSyncedAt = syncedAt.get(workspaceScope)
-    const workspaceFullSyncedAt = fullSyncedAt.get(workspaceScope)
     if (workspaceSyncedAt) {
       wsStore.restoreSyncTimestamp(workspaceId, workspaceSyncedAt)
-    }
-    if (workspaceFullSyncedAt) {
-      wsStore.restoreFullSyncTimestamp(workspaceId, workspaceFullSyncedAt)
     }
     for (const scope of scopesToLoad) {
       const stored = cursors.get(scope)
@@ -269,27 +264,10 @@ function persistReplaceScope(scope: Scope, objects: PoolObject[]): void {
   )
   pendingWrites = pendingWrites.filter((write) => write.scope !== scope)
 
-  // A replace comes from a full sync, whose timestamps the websocket store
-  // recorded before applying — persist them atomically with the objects so
-  // the cursors and the reconciliation cadence survive restarts.
-  let syncedAt: string | undefined
-  let fullSyncedAt: string | undefined
-  const wsId = Scope.workspaceId(scope)
-  // Stryker disable next-line ConditionalExpression: the socket store keeps no sync time for the personal scope
-  if (wsId) {
-    const wsStore = useWebSocketStore()
-    syncedAt = wsStore.getSyncedAt(wsId) ?? undefined
-    fullSyncedAt = wsStore.getFullSyncedAt(wsId) ?? undefined
-  }
-
+  // The websocket store recorded the sync time and cursor before applying
+  // the reset: stored in one transaction with the objects they describe
   void poolDb
-    .replaceScope(
-      scope,
-      objects,
-      syncedAt,
-      fullSyncedAt,
-      storedCursorFor(scope)
-    )
+    .replaceScope(scope, objects, syncedAtFor(scope), storedCursorFor(scope))
     .then(() => {
       // Converge the cache to the pool for the saves dropped above: the
       // pool kept the newest copy of each (its replace insert is

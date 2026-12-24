@@ -2,6 +2,7 @@ import { computed } from 'vue'
 import { defineStore } from 'pinia'
 import { useMutation } from '@/composables/useMutation'
 import { api } from '@/api/client'
+import { statusOf } from '@/api/networkError'
 import { useObjectPoolStore } from './objectPool'
 import { useWorkspaceStore } from './workspace'
 import type {
@@ -73,7 +74,7 @@ export const useMembersStore = defineStore('members', () => {
     try {
       await api.get(`/invites?workspace_id=${workspaceId}`)
     } catch (err) {
-      if ((err as { status?: number }).status === 403) {
+      if (statusOf(err) === 403) {
         // Silently fail — user may not be admin
         return
       }

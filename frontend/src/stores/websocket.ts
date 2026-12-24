@@ -10,7 +10,8 @@ import { useNotificationsStore } from './notifications'
 import { Scope } from '@/api/scope'
 import { emitSyncApplied } from '@/api/syncEvents'
 import { restartPage } from '@/api/restartPage'
-import { STORAGE_NAMES } from '@/api/storageNames'
+import { statusOf } from '@/api/networkError'
+import { storageOwner } from '@/api/storageOwner'
 import { checksumOf } from '@/api/checksum'
 import { reportSyncEvent, flushSyncReports } from '@/api/syncReporter'
 import type { PoolMember, PoolObject } from '@/types/pool'
@@ -55,15 +56,25 @@ interface AuthenticatedMessage {
   initialWorkspaceId?: string
 }
 
-interface ServerMessage {
-  type: string
-  workspaceId?: string
-  action?: string
-  data?: unknown
-  userId?: string
-  workspaceIds?: string[]
-  message?: string
+// The server refuses a scope the user may not follow
+interface SyncErrorMessage {
+  type: 'sync_error'
+  scope?: string
 }
+
+interface PongMessage {
+  type: 'pong'
+  gitSha?: string
+}
+
+type ServerMessage =
+  | AuthenticatedMessage
+  | PullMessage
+  | SyncErrorMessage
+  | PongMessage
+  | { type: 'session_revoked' }
+  | { type: 'update_required' }
+  | { type: 'error'; message?: string }
 
 export interface ConnectionEvent {
   at: number
@@ -76,7 +87,6 @@ const CONNECTION_HISTORY_LIMIT = 50
 // Stryker disable next-line StringLiteral: the id only names the store in devtools
 export const useWebSocketStore = defineStore('websocket', () => {
   const state = ref<ConnectionState>('disconnected')
-  const workspaceIds = ref<string[]>([])
   const hasSynced = ref(false)
   // Server changes this client couldn't apply (SYNC-G-317), for
   // diagnostics; while any remain, local state may be out of date
@@ -109,24 +119,19 @@ export const useWebSocketStore = defineStore('websocket', () => {
   // connection badge becomes visible even before a first successful sync.
   const connectionFailed = ref(false)
 
-  // Track last sync timestamp per workspace for partial sync
+  // When each workspace last synced, to say how old its data is
   const syncTimestamps = new Map<string, string>()
-  // Last *full* sync per workspace. A full sync is the only authoritative
-  // repair for drift — missed broadcasts, lost tombstones, leftover zombies
-  // — so partial syncs are only trusted while the last full sync is fresh.
-  const fullSyncTimestamps = new Map<string, string>()
 
   // Per server scope ("user:<id>", "workspace:<id>"): the cursor of the
   // last message applied. Only the server reads it (SYNC-G-318).
   const cursors = new Map<string, string>()
-  let userId: string | null = null
+  const userId = ref<string | null>(null)
   // Whose page this was when it connected
   let connectingAs: string | null = null
   // How long another tab's sign-in gets before this page looks into it
   const SIGN_IN_LIMIT_MS = 30_000
   // Since when the server has said the session is another user's
   let anothersSince: number | null = null
-  const currentUserId = ref<string | null>(null)
   // When a sync message last arrived, for the lost-poke check below
   let lastSyncMessageAt = 0
 
@@ -286,7 +291,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
 
   function followedScopes(): string[] {
     const scopes: string[] = []
-    if (userId) scopes.push(`user:${userId}`)
+    if (userId.value) scopes.push(`user:${userId.value}`)
     const wsId = useWorkspaceStore().currentWorkspaceId
     if (wsId) scopes.push(`workspace:${wsId}`)
     return scopes
@@ -321,7 +326,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
   function serverScopeOf(poolScope: Scope): string | null {
     const wsId = Scope.workspaceId(poolScope)
     if (wsId) return `workspace:${wsId}`
-    if (userId) return `user:${userId}`
+    if (userId.value) return `user:${userId.value}`
     return null
   }
 
@@ -377,17 +382,6 @@ export const useWebSocketStore = defineStore('websocket', () => {
 
   function restoreSyncTimestamp(workspaceId: string, syncedAt: string): void {
     syncTimestamps.set(workspaceId, syncedAt)
-  }
-
-  function getFullSyncedAt(workspaceId: string): string | undefined {
-    return fullSyncTimestamps.get(workspaceId)
-  }
-
-  function restoreFullSyncTimestamp(
-    workspaceId: string,
-    syncedAt: string
-  ): void {
-    fullSyncTimestamps.set(workspaceId, syncedAt)
   }
 
   async function getWebSocketUrl(): Promise<string> {
@@ -515,7 +509,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     recordConnection('disconnected', 'no ticket')
     // After a 401 the API client finds out whether the session ended. If so,
     // the reset that follows cancels the reconnect; if not, it is needed.
-    if ((e as { status?: unknown } | null | undefined)?.status !== 401) {
+    if (statusOf(e) !== 401) {
       // Surface the failure: exit the loading screen so the connection badge
       // is visible even when hasSynced and hasCachedData are both false.
       console.warn('[WebSocket] Ticket fetch failed', e)
@@ -543,10 +537,14 @@ export const useWebSocketStore = defineStore('websocket', () => {
       console.error('[WebSocket] Failed to handle a message', error)
       reportSyncEvent('unhandled', { messageType: message.type })
       if (message.type === 'sync') {
-        const { scope } = message as unknown as { scope: string }
         syncProblems.value = [
           ...syncProblems.value,
-          { scope, objectType: 'message', id: '', error: String(error) },
+          {
+            scope: message.scope,
+            objectType: 'message',
+            id: '',
+            error: String(error),
+          },
         ]
       }
     }
@@ -555,16 +553,16 @@ export const useWebSocketStore = defineStore('websocket', () => {
   function dispatch(message: ServerMessage): void {
     switch (message.type) {
       case 'authenticated':
-        authenticateAs(message as unknown as AuthenticatedMessage)
+        authenticateAs(message)
         break
       case 'sync':
-        handlePull(message as unknown as PullMessage)
+        handlePull(message)
         break
       case 'sync_error':
-        handleSyncError(message as unknown as { scope?: string })
+        handleSyncError(message)
         break
       case 'pong':
-        handlePong(message as unknown as { type: 'pong'; gitSha?: string })
+        handlePong(message)
         break
       case 'session_revoked':
         void handleSessionRevoked()
@@ -578,9 +576,8 @@ export const useWebSocketStore = defineStore('websocket', () => {
     }
   }
 
-  // The server refuses a scope the user may not follow; for a workspace
-  // that means access was lost
-  function handleSyncError(message: { scope?: string }): void {
+  // For a workspace, a refusal means access was lost
+  function handleSyncError(message: SyncErrorMessage): void {
     // Stryker disable next-line CallExpression,StringLiteral: logging only
     console.warn('[WebSocket] Sync refused:', message.scope)
     // Stryker disable next-line StringLiteral: an unknown scope names no workspace
@@ -592,7 +589,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     }
   }
 
-  function handlePong(message: { type: 'pong'; gitSha?: string }): void {
+  function handlePong(message: PongMessage): void {
     // Server is alive — clear any armed pong timeout before doing anything
     // else, so a slow gitSha handler can't accidentally let the timeout fire.
     clearTimeout(pongTimeout)
@@ -633,9 +630,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
   function authenticateAs(message: AuthenticatedMessage): void {
     if (connectingAs === null || connectingAs === message.userId) {
       handleAuthenticated(message)
-    } else if (
-      localStorage.getItem(STORAGE_NAMES.queueOwnerKey) === message.userId
-    ) {
+    } else if (storageOwner() === message.userId) {
       disconnect()
       void restartPage()
     } else {
@@ -661,7 +656,6 @@ export const useWebSocketStore = defineStore('websocket', () => {
     reconnectAttempts = 0
     caughtUpScopes.value = []
     gitSha.value = null
-    workspaceIds.value = message.workspaceIds
 
     // No workspaces → no workspace sync will ever arrive; the personal
     // sync is all there is, so don't hold the loading screen for more.
@@ -679,8 +673,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     if (after !== null && before !== after) {
       hasSynced.value = false
     }
-    userId = message.userId
-    currentUserId.value = message.userId
+    userId.value = message.userId
     lastSyncMessageAt = Date.now()
     lastReportFlushAt = Date.now()
     if (lastVerifyAt === 0) lastVerifyAt = Date.now()
@@ -747,7 +740,6 @@ export const useWebSocketStore = defineStore('websocket', () => {
     if (wsId) {
       useWorkspaceStore().markRegained(wsId)
       syncTimestamps.set(wsId, message.syncedAt)
-      if (message.reset) fullSyncTimestamps.set(wsId, message.syncedAt)
     }
 
     // The user's own data lists only workspaces they're in
@@ -809,7 +801,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
       hasSynced.value = true
     }
     for (const [lostId, name] of lostNames) {
-      loseAccess(lostId, name, message.changedBy?.[lostId] === userId)
+      loseAccess(lostId, name, message.changedBy?.[lostId] === userId.value)
     }
     // Left in no workspace, so no workspace sync is coming to wait for
     if (!wsId && useWorkspaceStore().currentWorkspaceId === null) {
@@ -856,7 +848,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
       if (o.objectType === 'member') {
         const member = o as PoolMember
         if (
-          member.userId === userId &&
+          member.userId === userId.value &&
           pool.get('member', member.id)?.role !== member.role
         ) {
           changed.push(`workspace:${member.workspaceId}`)
@@ -888,7 +880,6 @@ export const useWebSocketStore = defineStore('websocket', () => {
     useObjectPoolStore().forgetScope(Scope.workspace(workspaceId))
     cursors.delete(`workspace:${workspaceId}`)
     syncTimestamps.delete(workspaceId)
-    fullSyncTimestamps.delete(workspaceId)
     // Leaving the workspace in view also gets its next pull refused
     const workspaces = useWorkspaceStore()
     if (workspaces.markLost(workspaceId)) {
@@ -1148,7 +1139,6 @@ export const useWebSocketStore = defineStore('websocket', () => {
     stopConnecting()
     cleanup()
 
-    workspaceIds.value = []
     hasSynced.value = false
     hasCachedData.value = false
     connectionFailed.value = false
@@ -1157,7 +1147,6 @@ export const useWebSocketStore = defineStore('websocket', () => {
   function $reset(): void {
     disconnect()
     syncTimestamps.clear()
-    fullSyncTimestamps.clear()
     cursors.clear()
     syncProblems.value = []
     connectionHistory.value = []
@@ -1166,8 +1155,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     incomplete.value = {}
     // Stryker disable next-line ArrayDeclaration: no scope has that name
     loadedScopes.value = []
-    userId = null
-    currentUserId.value = null
+    userId.value = null
     clientId = null
     lastVisibilityPullAt = 0
     lastVerifyAt = 0
@@ -1175,7 +1163,6 @@ export const useWebSocketStore = defineStore('websocket', () => {
 
   return {
     state,
-    workspaceIds,
     hasSynced,
     hasCachedData,
     connectionFailed,
@@ -1186,8 +1173,6 @@ export const useWebSocketStore = defineStore('websocket', () => {
     sendSwitchWorkspace,
     getSyncedAt,
     restoreSyncTimestamp,
-    getFullSyncedAt,
-    restoreFullSyncTimestamp,
     syncProblems,
     possiblyStale,
     connectionHistory,
@@ -1197,7 +1182,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     lastContactAt,
     roundTripMs,
     changedBy,
-    userId: computed(() => currentUserId.value),
+    userId: computed(() => userId.value),
     getCursor,
     cursorEntries,
     restoreCursor,

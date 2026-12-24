@@ -5,14 +5,18 @@ import * as poolDb from './poolDb'
 import { Scope } from './scope'
 import type { ObjectType, PendingUpdate, PoolObject } from '@/types/pool'
 
-const SCOPES = [Scope.personal(), Scope.workspace('a'), Scope.workspace('b')]
+const SCOPES = [
+  Scope.personal(),
+  Scope.workspace('a'),
+  Scope.workspace('ab'),
+  Scope.workspace('b'),
+]
 const TYPES: ObjectType[] = ['taskList', 'event']
 
 interface Model {
   objects: Map<string, PoolObject>
   cursors: Map<Scope, poolDb.StoredCursor>
   syncedAt: Map<Scope, string>
-  fullSyncedAt: Map<Scope, string>
   pending: Map<string, PendingUpdate[]>
   cacheVersion: number | null
 }
@@ -22,7 +26,6 @@ function emptyModel(): Model {
     objects: new Map(),
     cursors: new Map(),
     syncedAt: new Map(),
-    fullSyncedAt: new Map(),
     pending: new Map(),
     cacheVersion: null,
   }
@@ -32,7 +35,6 @@ function dropServerData(model: Model) {
   model.objects.clear()
   model.cursors.clear()
   model.syncedAt.clear()
-  model.fullSyncedAt.clear()
 }
 
 const keyOf = (scope: Scope, o: { objectType: string; id: string }) =>
@@ -103,7 +105,6 @@ async function expectStoredToMatch(model: Model) {
   expect(await poolDb.loadMeta()).toEqual({
     cacheVersion: model.cacheVersion,
     syncedAt: model.syncedAt,
-    fullSyncedAt: model.fullSyncedAt,
     cursors: model.cursors,
   })
   expect(await poolDb.loadPendingUpdatesFromDb()).toEqual(model.pending)
@@ -144,30 +145,22 @@ const commands = [
     )
   ),
   fc
-    .tuple(
-      scopeArb,
-      fc.array(objectArb, { maxLength: 3 }),
-      timeArb,
-      timeArb,
-      cursorArb
-    )
-    .map(([scope, objects, syncedAt, fullSyncedAt, cursor]) =>
+    .tuple(scopeArb, fc.array(objectArb, { maxLength: 3 }), timeArb, cursorArb)
+    .map(([scope, objects, syncedAt, cursor]) =>
       command(
-        `replaceScope(${scope}, ${JSON.stringify(objects)}, ${syncedAt}, ${fullSyncedAt}, ${JSON.stringify(cursor)})`,
+        `replaceScope(${scope}, ${JSON.stringify(objects)}, ${syncedAt}, ${JSON.stringify(cursor)})`,
         (model) => {
           dropScope(model, scope)
           objects.forEach((o) => model.objects.set(keyOf(scope, o), o))
           model.cacheVersion = poolDb.CACHE_VERSION
           if (syncedAt) model.syncedAt.set(scope, syncedAt)
-          if (fullSyncedAt) model.fullSyncedAt.set(scope, fullSyncedAt)
           if (cursor) {
             model.cursors.set(scope, cursor)
           } else {
             model.cursors.delete(scope)
           }
         },
-        () =>
-          poolDb.replaceScope(scope, objects, syncedAt, fullSyncedAt, cursor)
+        () => poolDb.replaceScope(scope, objects, syncedAt, cursor)
       )
     ),
   fc.tuple(scopeArb, fc.constantFrom('t1', 't2')).map(([scope, time]) =>
@@ -214,7 +207,6 @@ const commands = [
         dropScope(model, scope)
         model.cursors.delete(scope)
         model.syncedAt.delete(scope)
-        model.fullSyncedAt.delete(scope)
       },
       () => poolDb.clearScope(scope)
     )

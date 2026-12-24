@@ -1,12 +1,8 @@
 import { useObjectPoolStore } from '@/stores'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { Scope } from '@/api/scope'
-import type { PoolObject, ObjectType } from '@/types/pool'
-
-interface DeletedObject {
-  objectType: ObjectType
-  id: string
-}
+import type { PoolObject } from '@/types/pool'
+import type { DeletedObject } from '@/types/poolUpdate'
 
 /**
  * Import pool objects and remove deletions from an API response body.

@@ -51,7 +51,6 @@ vi.mock('./objectPool', () => ({ useObjectPoolStore: () => pool }))
 
 const storage = vi.hoisted(() => ({
   checkStorage: vi.fn(async () => ({
-    persisted: true,
     atRisk: false,
     lost: false,
   })),
@@ -603,7 +602,6 @@ describe('syncStatus store', () => {
   describe('[SYNC-G-105] storage', () => {
     it('says when offline changes are at risk', async () => {
       storage.checkStorage.mockResolvedValueOnce({
-        persisted: false,
         atRisk: true,
         lost: false,
       })
@@ -621,7 +619,6 @@ describe('syncStatus store', () => {
 
     it('tells the user when the device deleted unsent changes', async () => {
       storage.checkStorage.mockResolvedValueOnce({
-        persisted: true,
         atRisk: false,
         lost: true,
       })

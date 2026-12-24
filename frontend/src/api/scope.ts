@@ -54,14 +54,6 @@ export const Scope = {
     return Scope.parse(raw)
   },
 
-  isPersonal(scope: Scope): boolean {
-    return scope === PERSONAL
-  },
-
-  isWorkspace(scope: Scope): boolean {
-    return scope.startsWith(WORKSPACE_PREFIX)
-  },
-
   // The workspace id this scope addresses, or null for the personal scope.
   workspaceId(scope: Scope): string | null {
     return scope.startsWith(WORKSPACE_PREFIX)

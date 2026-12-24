@@ -7,7 +7,7 @@ export interface SyncApplied {
   scope: string
   // The listening client's mutations the message includes
   confirmedMutations: number[]
-  // A reset includes everything, so it confirms every mutation in scope
+  // Whether it replaced the whole scope
   reset: boolean
   // How far a whole load includes the listening client's mutations
   confirmedUpTo?: number

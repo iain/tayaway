@@ -5,8 +5,6 @@ import { STORAGE_NAMES } from '@/api/storageNames'
 // risk, and notice when the platform deleted what was stored.
 
 export interface StorageHealth {
-  // Whether the browser promised not to evict storage; null if it can't say
-  persisted: boolean | null
   // Offline changes may not survive (can't write, or a tiny quota, as in
   // private browsing)
   atRisk: boolean
@@ -27,10 +25,7 @@ const MARKER_KEY = STORAGE_NAMES.storageMarkerKey
 export async function checkStorage(): Promise<StorageHealth> {
   // Missing outside secure contexts and in older browsers
   const storage = navigator.storage as StorageManager | undefined
-  let persisted: boolean | null = null
-  if (storage?.persist) {
-    persisted = (await storage.persisted?.()) || (await storage.persist())
-  }
+  void askToPersist(storage)
 
   let atRisk = false
   if (storage?.estimate) {
@@ -58,7 +53,18 @@ export async function checkStorage(): Promise<StorageHealth> {
     atRisk = true
   }
 
-  return { persisted, atRisk, lost }
+  return { atRisk, lost }
+}
+
+// Not waited for: Firefox answers once the user has, and the checks can't
+async function askToPersist(storage: StorageManager | undefined) {
+  try {
+    if (storage?.persist && !(await storage.persisted?.())) {
+      await storage.persist()
+    }
+  } catch (error) {
+    console.warn('Could not ask for persistent storage:', error)
+  }
 }
 
 // Stores the marker in both places, or in neither: remembering one the

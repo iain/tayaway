@@ -10,10 +10,12 @@
     "src/api/accountSwitch.ts",
     "src/api/client.ts",
     "src/api/commandDb.ts",
+    "src/api/networkError.ts",
     "src/api/poolDb.ts",
     "src/api/poolPersistence.ts",
     "src/api/processPoolResponse.ts",
     "src/api/sessionExpired.ts",
+    "src/api/storageOwner.ts",
     "src/api/teardownSession.ts",
     "src/components/sync/syncStatusText.ts",
     "src/components/tasks/taskItemMeta.ts",
@@ -27,7 +29,8 @@
     "src/stores/objectPool.ts",
     "src/stores/syncStatus.ts",
     "src/stores/websocket.ts",
-    "src/utils/once.ts"
+    "src/utils/once.ts",
+    "src/utils/plainCopy.ts"
   ],
   "reporters": ["clear-text", "json", "progress"],
   "jsonReporter": {
