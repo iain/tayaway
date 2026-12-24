@@ -4,6 +4,8 @@ import { createPinia, setActivePinia } from 'pinia'
 import { rawApi } from '@/api/client'
 import * as commandDb from '@/api/commandDb'
 import type { OptimisticRef } from '@/api/commandDb'
+import * as activeScope from '@/api/activeScope'
+import { PROTOCOL_VERSION } from '@/api/protocolVersion'
 import { Scope } from '@/api/scope'
 import { countSessionEnd } from '@/api/signIns'
 import {
@@ -187,8 +189,8 @@ describe('what the queue shows of its changes', () => {
     expect(useObjectPoolStore().hasUnconfirmedWork()).toBe(false)
   })
 
-  it('[SYNC-G-202] also removes what was added to an object while its deletion was stored', async () => {
-    network.answer.mockResolvedValue(okResponse(null))
+  it('[SYNC-G-202] leaves what was added to an object after its deletion alone', async () => {
+    network.answer.mockRejectedValue(new TypeError('Failed to fetch'))
     const pool = useObjectPoolStore()
     const refs = changes()
     pool.importObjects(
@@ -196,8 +198,93 @@ describe('what the queue shows of its changes', () => {
       { scope }
     )
 
-    await useCommandQueueStore().enqueue('DELETE', '/x', undefined, refs)
+    await useCommandQueueStore()
+      .enqueue('DELETE', '/x', undefined, refs)
+      .catch(() => {})
 
-    expect(pool.get('taskItem', 'late')).toBeUndefined()
+    expect(seen()).toEqual(after)
+    expect(pool.get('taskItem', 'late')).toBeDefined()
+  })
+
+  it('[SYNC-G-601] puts back what a tab that is closed by now deleted', async () => {
+    const pool = useObjectPoolStore()
+    await commandDb.addCommand({
+      method: 'DELETE',
+      path: '/x',
+      protocolVersion: PROTOCOL_VERSION,
+      optimistic: changes()[2],
+    })
+    pool.cascadeRemove('taskList', 'list-gone')
+    network.answer.mockRejectedValue(refused)
+
+    await useCommandQueueStore().processQueue()
+
+    expect(seen()).toEqual(before)
+  })
+
+  it('[SYNC-G-101] holds a stored change, also when the queue cannot be read after that', async () => {
+    const queue = useCommandQueueStore()
+    vi.spyOn(commandDb, 'getPendingCommands').mockRejectedValueOnce(
+      new Error('Disk error')
+    )
+
+    const id = await queue.hold('POST', '/x', 60_000, {}, changes())
+
+    expect(seen()).toEqual(after)
+    expect(await queue.cancelHeld(id)).toBe(true)
+  })
+
+  it('[SYNC-G-102] keeps an accepted change when the queue cannot be updated or counted', async () => {
+    network.answer.mockResolvedValue(okResponse(null))
+    vi.spyOn(commandDb, 'removeCommand').mockRejectedValue(new Error('Disk'))
+    vi.spyOn(commandDb, 'count').mockRejectedValue(new Error('Disk'))
+    const queue = useCommandQueueStore()
+
+    await queue.enqueue('POST', '/x', {}, changes())
+
+    // The answer has no new name for the event
+    expect(seen()).toEqual({ ...after, renamed: 'Original' })
+    expect(queue.rejections).toEqual([])
+  })
+
+  describe('with an earlier change to an object that is deleted after it', () => {
+    async function rename(): Promise<void> {
+      await useCommandQueueStore().hold(
+        'PUT',
+        '/x',
+        60_000,
+        {},
+        overlayRef('taskList', 'list-gone', { changes: { name: 'Renamed' } })
+      )
+    }
+
+    function nameOfList(): string | undefined {
+      return useObjectPoolStore().get('taskList', 'list-gone')?.name
+    }
+
+    beforeEach(async () => {
+      vi.spyOn(activeScope, 'activeScopeId').mockReturnValue('ws-1')
+      await rename()
+    })
+
+    it('[SYNC-G-101] shows it again when the deletion is taken back', async () => {
+      const queue = useCommandQueueStore()
+      const id = await queue.hold('DELETE', '/x', 60_000, {}, changes()[2])
+      expect(nameOfList()).toBeUndefined()
+
+      await queue.cancelHeld(id)
+
+      expect(nameOfList()).toBe('Renamed')
+    })
+
+    it('[SYNC-G-601] shows it again when the deletion is refused', async () => {
+      network.answer.mockRejectedValue(refused)
+
+      await useCommandQueueStore()
+        .enqueue('DELETE', '/x', undefined, changes()[2])
+        .catch(() => {})
+
+      expect(nameOfList()).toBe('Renamed')
+    })
   })
 })

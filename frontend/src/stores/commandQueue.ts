@@ -187,10 +187,11 @@ function confirmOptimistic(
 }
 
 function undoOptimistic(
-  optimistic: OptimisticRef | OptimisticRef[] | undefined
+  optimistic: OptimisticRef | OptimisticRef[] | undefined,
+  sessionEnded = false
 ): void {
   for (const ref of optimisticRefs(optimistic)) {
-    undoChange(ref)
+    undoChange(ref, sessionEnded)
   }
 }
 
@@ -400,7 +401,8 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     try {
       await takeOffQueue(id)
     } catch {
-      await resyncPendingCount()
+      // Storage that can't delete may not count either
+      await resyncPendingCount().catch(() => {})
     }
   }
 
@@ -656,7 +658,9 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       void refreshPending()
       void getRejections().then((stored) => (rejections.value = stored))
     } else if (message.outcome === 'confirmed') {
-      confirmOptimistic(message.optimistic as OptimisticRef | OptimisticRef[])
+      const optimistic = message.optimistic as OptimisticRef | OptimisticRef[]
+      confirmOptimistic(optimistic)
+      clearPendingDestroysFor(optimistic)
     } else {
       undoOptimistic(message.optimistic as OptimisticRef | OptimisticRef[])
     }
@@ -712,7 +716,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   }
 
   // Drain again when the earliest held command's window closes.
-  function scheduleRelease(commands: StoredCommand[]): void {
+  function scheduleRelease(commands: Pick<StoredCommand, 'notBefore'>[]): void {
     const now = Date.now()
     const held = commands
       .map((c) => c.notBefore ?? 0)
@@ -804,10 +808,23 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       notBefore: Date.now() + delayMs,
     })
     const commandId = await addCommand(command)
-    showQueued({ ...command, id: commandId })
-    scheduleRelease(await getPendingCommands())
+    const queued = { ...command, id: commandId }
+    showQueued(queued)
+    await scheduleReleaseOf(queued)
     if (!tabs.isSender()) tabs.post({ type: 'enqueued' })
     return commandId
+  }
+
+  // It is stored and shown, so failing to read the others must not look like
+  // failing to hold it. The drain it is released with looks at them again.
+  async function scheduleReleaseOf(command: QueuedCommand): Promise<void> {
+    let commands: Pick<StoredCommand, 'notBefore'>[] = [command]
+    try {
+      commands = await getPendingCommands()
+    } catch (error) {
+      console.error('Could not read the queue:', error)
+    }
+    scheduleRelease(commands)
   }
 
   // True when the held command was taken back before anything sent it.
@@ -818,8 +835,22 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       return false
     }
     await takeOffQueue(commandId)
-    undoOptimistic(command.optimistic)
+    await undoInQueue(command)
     return true
+  }
+
+  // Deleting an object took the changes that wait on it out of view too, so
+  // undoing that shows them again
+  async function undoInQueue(
+    command: QueuedCommand,
+    sessionEnded = false
+  ): Promise<void> {
+    undoOptimistic(command.optimistic, sessionEnded)
+    const refs = optimisticRefs(command.optimistic)
+    const { workspaceId } = command
+    if (workspaceId && refs.some((ref) => ref.kind === 'destroy')) {
+      await showWaiting(workspaceId).catch(() => {})
+    }
   }
 
   // Its undo is let go of before its window closed: the toast went, so the
@@ -892,11 +923,24 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     // Not when the user went on to another workspace meanwhile
     if (startedIn === session && activeScopeId() === workspaceId) {
       for (const command of commands) {
-        const state = mutationState(command.id)
-        if (state !== 'confirmed' && state !== 'rejected') {
+        if (!hasOutcome(command)) {
           showOptimistic(command)
         }
       }
+    }
+  }
+
+  // A command can still be stored after its outcome is known: it is about to
+  // be removed, or its answer was lost and a sync message told instead
+  function hasOutcome(command: StoredCommand): boolean {
+    const state = mutationState(command.id)
+    if (state === 'confirmed' || state === 'rejected') {
+      return true
+    } else if (command.workspaceId && command.mutationId) {
+      const scope = Scope.workspace(command.workspaceId)
+      return alreadyConfirmed(scope, command.mutationId)
+    } else {
+      return false
     }
   }
 
@@ -1021,6 +1065,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     // certain until its outcome (SYNC-G-508)
     void refreshPending()
     const sentIn = session
+    const sessionChangedSince = watchForSessionChange()
 
     let options: SendOptions | undefined
     // After a 401 or a 426 nothing more goes until the user signs in again
@@ -1075,7 +1120,8 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       if (options) settled(options)
       await refuse(
         { ...queued, mutationId: options?.syncMutation.mutationId },
-        e
+        e,
+        sessionChangedSince
       )
       throw e
     } finally {
@@ -1090,14 +1136,18 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   }
 
   // The server won't have this change, however often it is sent
-  async function refuse(command: QueuedCommand, error: unknown): Promise<void> {
+  async function refuse(
+    command: QueuedCommand,
+    error: unknown,
+    sessionChangedSince: () => boolean
+  ): Promise<void> {
     // Stryker disable next-line CallExpression: attempts are read only for rows still queued
     attempts.delete(command.id)
     setState(command.id, 'rejected')
     announce('rejected', command.optimistic)
     // First, as it names an object that undoing takes away
     await recordRejection(command, error)
-    undoOptimistic(command.optimistic)
+    await undoInQueue(command, sessionChangedSince())
     await removeAnswered(command.id)
   }
 
@@ -1238,6 +1288,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
           // A reset started another session: the rest isn't its to send
           if (drainedIn !== session) break
           setState(command.id, 'sent')
+          const sessionChangedSince = watchForSessionChange()
           try {
             const response = await executeRequest(
               command.method,
@@ -1295,7 +1346,8 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
             }
             await refuse(
               { ...command, mutationId: options.syncMutation.mutationId },
-              e
+              e,
+              sessionChangedSince
             )
           }
         }

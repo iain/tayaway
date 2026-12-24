@@ -118,7 +118,11 @@ export function useMutation() {
       const refs = temps.map((temp) =>
         createRef(temp, options.scopes ?? [pool.deriveScope(temp)])
       )
-      return fn(withOptimistic(refs.length === 1 ? refs[0]! : refs))
+      if (refs.length === 1) {
+        return fn(withOptimistic(refs[0]!))
+      } else {
+        return fn(withOptimistic(refs))
+      }
     })
   }
 

@@ -8,8 +8,13 @@ import { useObjectPoolStore } from './objectPool'
 export function optimisticRefs(
   optimistic: OptimisticRef | OptimisticRef[] | undefined
 ): OptimisticRef[] {
-  if (optimistic === undefined) return []
-  return Array.isArray(optimistic) ? optimistic : [optimistic]
+  if (optimistic === undefined) {
+    return []
+  } else if (Array.isArray(optimistic)) {
+    return optimistic
+  } else {
+    return [optimistic]
+  }
 }
 
 // A new object. The object as well as its id, and where it is filed, so it
@@ -70,13 +75,16 @@ export function showChange(ref: OptimisticRef, mutationId: number | null) {
   } else {
     // Until its outcome is known, a full sync still has what was deleted
     pool.markPendingDestroy(destroyedIds(ref))
+    // Only what was recorded, as undoing can't bring back anything else
     for (const { object } of ref.removed) {
-      pool.cascadeRemove(object.objectType, object.id)
+      pool.remove(object.objectType, object.id)
     }
   }
 }
 
-export function undoChange(ref: OptimisticRef): void {
+// `sessionEnded`: since the command was sent. The pool may be another user's
+// now, so only what it still hides is put back (SYNC-G-106).
+export function undoChange(ref: OptimisticRef, sessionEnded = false): void {
   const pool = useObjectPoolStore()
   if (ref.kind === 'create') {
     if (pool.get(ref.objectType, ref.objectId)) {
@@ -87,12 +95,10 @@ export function undoChange(ref: OptimisticRef): void {
   } else if (ref.kind === 'update') {
     pool.removePending(ref.pendingId)
   } else {
-    // Only what is still hidden: a session that ended took the marks along,
-    // and the pool may be another user's since (SYNC-G-106)
-    const hidden = ref.removed.filter((entry) =>
-      pool.isPendingDestroy(entry.object.id)
+    const restorable = ref.removed.filter(
+      ({ object }) => !sessionEnded || pool.isPendingDestroy(object.id)
     )
     pool.clearPendingDestroy(destroyedIds(ref))
-    pool.restore(hidden)
+    pool.restore(restorable)
   }
 }

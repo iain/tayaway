@@ -4440,6 +4440,23 @@ describe('commandQueue store — several tabs', () => {
     expect(pool.hasPending('event', 'evt-1')).toBe(false)
   })
 
+  it("[SYNC-G-901] no longer hides what another tab's confirmed delete removed", () => {
+    useCommandQueueStore()
+    const pool = useObjectPoolStore()
+    pool.markPendingDestroy(['evt-1'])
+
+    deliver({
+      type: 'outcome',
+      outcome: 'confirmed',
+      optimistic: {
+        kind: 'destroy',
+        removed: [{ object: makeEvent(), scopes: [] }],
+      },
+    })
+
+    expect(pool.isPendingDestroy('evt-1')).toBe(false)
+  })
+
   it("[SYNC-G-901] lets the server bring back what another tab's rejected delete removed", () => {
     useCommandQueueStore()
     const pool = useObjectPoolStore()

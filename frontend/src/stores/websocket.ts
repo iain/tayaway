@@ -219,11 +219,8 @@ export const useWebSocketStore = defineStore('websocket', () => {
     const scope = Scope.workspace(workspaceId)
     const mine = ownMembership(workspaceId)
     // Before the cache, so the values from before a change don't show for a
-    // moment. The workspace opens without them when the queue can't be read.
-    const { useCommandQueueStore } = await import('./commandQueue')
-    await useCommandQueueStore()
-      .showWaiting(workspaceId)
-      .catch(() => {})
+    // moment
+    await showWaitingChanges(workspaceId)
     let hasCurrentRole = mine === undefined
     const stored = await loadCachedScope(
       scope,
@@ -250,6 +247,16 @@ export const useWebSocketStore = defineStore('websocket', () => {
           restoreCursor(serverScope, null)
         }
       }
+    }
+  }
+
+  // The workspace opens without them when the queue can't be loaded or read
+  async function showWaitingChanges(workspaceId: string): Promise<void> {
+    try {
+      const { useCommandQueueStore } = await import('./commandQueue')
+      await useCommandQueueStore().showWaiting(workspaceId)
+    } catch (error) {
+      console.error('Could not show the waiting changes:', error)
     }
   }
 

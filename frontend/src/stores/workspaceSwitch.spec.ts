@@ -346,6 +346,27 @@ describe('switching workspaces', () => {
       expectChanges(created)
     })
 
+    it('[SYNC-G-304] shows a creation as confirmed when only its answer was lost', async () => {
+      change.mockRejectedValue({ status: 503, message: 'Down' })
+      const { useTaskItemsStore } = await import('./taskItems')
+      const { itemId } = await useTaskItemsStore().addItem('list-a', 'Tent')
+      server.put(
+        A,
+        makeTaskItem({ id: itemId, taskListId: 'list-a', content: 'Tent (2)' })
+      )
+      server.send({ scope: A, from: '6', to: '6', confirmedMutations: [1] })
+      expect(pool.isTemp(itemId)).toBe(false)
+      await store()
+
+      await workspaces.switchWorkspace('ws-b')
+      await settle()
+      await workspaces.switchWorkspace('ws-a')
+      await settle()
+
+      expect(pool.get('taskItem', itemId)?.content).toBe('Tent (2)')
+      expect(pool.isTemp(itemId)).toBe(false)
+    })
+
     it('[SYNC-G-601] shows nothing of them once they were refused in the meantime', async () => {
       const created = await changeOffline()
       await workspaces.switchWorkspace('ws-b')
