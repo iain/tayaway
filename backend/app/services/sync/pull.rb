@@ -6,11 +6,8 @@ module Sync
   # poke, and to a reconnect alike: live updates and catch-up are the same
   # query (SYNC-G-304).
   #
-  # A cursor that can't be brought up to date (none, another scope, another
-  # epoch, behind the compaction horizon, ahead of the counter, from before a
-  # change of the user's role, or due for its periodic full sync) gets
-  # everything instead, marked `reset`
-  # (SYNC-G-309).
+  # A cursor that can't be brought up to date (reset_cause says why) gets
+  # everything instead, marked `reset` (SYNC-G-309).
   module Pull
     FULL_SYNC_INTERVAL = 24 * 60 * 60
     # Spreads the periodic full syncs of clients that synced together

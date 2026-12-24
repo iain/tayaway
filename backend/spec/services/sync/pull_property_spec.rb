@@ -51,7 +51,7 @@ RSpec.describe Sync::Pull do
   def unservable_cursors(scope, viewer, other_cursor, ahead_by, now)
     state = DB[:sync_scopes].where(scope: scope).first
     due = now + 3600
-    role = DB[:workspace_memberships].where(workspace_id: Sync::Scope.workspace_id(scope), user_id: viewer[:id]).get(:role)
+    role = WorkspaceMembership.find_by_workspace_and_user(Sync::Scope.workspace_id(scope), viewer[:id])&.role
     [
       nil,
       "not a cursor",

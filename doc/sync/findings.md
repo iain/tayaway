@@ -117,7 +117,7 @@ Things learned while building Sync Engine v2 that aren't obvious from the code, 
 ## Visibility (workstream 6, part)
 
 - **Visibility is per workspace, which keeps it simple.** Every member sees all of a workspace's objects; roles only change what they may do. So "visibility changes" are membership changes, and the log already carries those in both scopes. What was missing was the client side: a workspace leaving the personal scope (or a refused pull) now clears that workspace from memory and IndexedDB and says so, "You left …" when the change was the user's own (from the attribution), "You no longer have access to …" otherwise.
-- **Permissions are recomputed by reloading.** Permissions ride on every object and depend on the viewer's role, so a change to the user's own membership reloads that workspace. Policy code is covered by a digest of `app/policies` in the cursor: any deploy that changes a policy resets every client on its next pull, without anyone remembering to bump a cache version.
+- **Permissions are recomputed by reloading.** Permissions ride on every object and depend on the viewer's role, so the cursor carries that role: a pull after it changed resets the workspace. Policy code is covered by a digest of `app/policies` in the cursor: any deploy that changes a policy resets every client on its next pull, without anyone remembering to bump a cache version.
 - **One command in flight exposed a test race.** A guests test read the server immediately after the UI updated optimistically; with commands now sent strictly one at a time, the second request could still be in flight. It now polls for the server state.
 
 ## Initial sync (workstream 6, part)

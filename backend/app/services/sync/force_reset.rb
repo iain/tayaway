@@ -25,7 +25,7 @@ module Sync
       end
 
       def user(user_id)
-        reset(scopes_of(user_id))
+        reset(scopes_of([user_id]))
       end
 
       def everyone
@@ -40,22 +40,20 @@ module Sync
                                    .returning(:client_id, :user_id)
                                    # By the clock that times the full syncs it is compared with
                                    .update(reset_at: Time.now)
-        user_ids = clients.map { |client| client.fetch(:user_id) }.uniq
-        # evilution:equivalent: scopes are Strings
-        poke(user_ids.flat_map { |user_id| scopes_of(user_id) }.uniq)
+        poke(scopes_of(clients.map { |client| client.fetch(:user_id) }.uniq))
         clients.map { |client| client.fetch(:client_id) }
       end
 
       # evilution:equivalent: visibility only
       private
 
-      def scopes_of(user_id)
-        workspace_ids = DB[:workspace_memberships].where(user_id: user_id).select_map(:workspace_id)
+      def scopes_of(user_ids)
+        workspace_ids = DB[:workspace_memberships].where(user_id: user_ids).distinct.select_map(:workspace_id)
         # evilution:equivalent: scopes are strings, and select_map's array is fresh
         workspace_scopes = workspace_ids.map do |id|
           Scope.workspace(id)
         end
-        [Scope.user(user_id)] + workspace_scopes
+        user_ids.map { |id| Scope.user(id) } + workspace_scopes
       end
 
       # Each poke goes out once the epoch change is committed, so a client

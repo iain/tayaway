@@ -69,10 +69,6 @@ class FakeServer {
     this.connect(this.socket!)
   }
 
-  releaseNext(): void {
-    this.held?.shift()?.()
-  }
-
   put(scope: string, object: PoolObject): void {
     this.change(scope, { object })
   }
