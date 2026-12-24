@@ -45,6 +45,9 @@ class FakeServer {
   private socket: WebSocket | null = null
   private followed = new Set<string>()
   readonly pulls: { scope: string; cursor: string | null }[] = []
+  // Scopes a checksum was asked for
+  readonly verified: string[] = []
+  workspaceIds = ['ws-a', 'ws-b']
   // Answers wait here while held
   held: (() => void)[] | null = null
 
@@ -57,6 +60,10 @@ class FakeServer {
     const answers = this.held ?? []
     this.held = null
     answers.forEach((answer) => answer())
+  }
+
+  reconnect(): void {
+    this.connect(this.socket!)
   }
 
   put(scope: string, object: PoolObject): void {
@@ -73,7 +80,7 @@ class FakeServer {
     this.say({
       type: 'authenticated',
       userId: 'user-1',
-      workspaceIds: ['ws-a', 'ws-b'],
+      workspaceIds: this.workspaceIds,
     })
   }
 
@@ -81,6 +88,7 @@ class FakeServer {
     const message = JSON.parse(raw)
     if (message.type === 'pull') {
       this.pulls.push({ scope: message.scope, cursor: message.cursor })
+      if (message.verify) this.verified.push(message.scope)
       this.followed.add(message.scope)
       this.answer(message.scope, message.cursor, message.requestId)
     } else if (message.type === 'unfollow') {
@@ -142,6 +150,19 @@ function later(ms = 0): Promise<void> {
 describe('switching workspaces', () => {
   const list = makeTaskList({ id: 'list-a', workspaceId: 'ws-a' })
   const item = makeTaskItem({ id: 'item-a', taskListId: 'list-a' })
+  const me = makeMember({ id: 'me-a', userId: 'user-1', workspaceId: 'ws-a' })
+  const meInB = makeMember({
+    id: 'me-b',
+    userId: 'user-1',
+    workspaceId: 'ws-b',
+    role: 'owner',
+  })
+  const colleague = makeMember({
+    id: 'colleague-a',
+    userId: 'user-2',
+    workspaceId: 'ws-a',
+    role: 'admin',
+  })
   let server: FakeServer
   let pool: ReturnType<(typeof import('./objectPool'))['useObjectPoolStore']>
   let socket: ReturnType<(typeof import('./websocket'))['useWebSocketStore']>
@@ -212,10 +233,15 @@ describe('switching workspaces', () => {
     const second = makeWorkspace({ id: 'ws-b', name: 'B' })
     server.put(PERSONAL, first)
     server.put(PERSONAL, second)
+    server.put(PERSONAL, meInB)
+    server.put(PERSONAL, me)
     server.put(A, first)
+    server.put(A, colleague)
+    server.put(A, me)
     server.put(A, list)
     server.put(A, item)
     server.put(B, second)
+    server.put(B, meInB)
     await start()
   })
 
@@ -284,7 +310,7 @@ describe('switching workspaces', () => {
     await workspaces.switchWorkspace('ws-a')
     await settle()
 
-    expect(server.pulls).toEqual([{ scope: A, cursor: '3' }])
+    expect(server.pulls).toEqual([{ scope: A, cursor: '5' }])
   })
 
   it('[SYNC-G-320] ends in the workspace the user went to last, with its data only', async () => {
@@ -313,19 +339,11 @@ describe('switching workspaces', () => {
     expect(pool.get('taskList', 'list-new')).toBeUndefined()
     expect(server.pulls.filter(({ scope }) => scope === A).at(-1)).toEqual({
       scope: A,
-      cursor: '4',
+      cursor: '6',
     })
   })
 
   it('[SYNC-G-702] loads the workspace whole when the role changed while another was open', async () => {
-    const me = makeMember({
-      id: 'me-a',
-      userId: 'user-1',
-      workspaceId: 'ws-a',
-      role: 'member',
-    })
-    server.put(PERSONAL, me)
-    server.put(A, me)
     await store()
     await workspaces.switchWorkspace('ws-b')
     await settle()
@@ -339,6 +357,24 @@ describe('switching workspaces', () => {
     server.pulls.length = 0
 
     await workspaces.switchWorkspace('ws-a')
+    await settle()
+
+    expect(server.pulls).toEqual([{ scope: A, cursor: null }])
+  })
+
+  it('[SYNC-G-702] loads the workspace whole when the role changes while it opens', async () => {
+    await store()
+    await workspaces.switchWorkspace('ws-b')
+    await settle()
+    server.pulls.length = 0
+
+    await workspaces.switchWorkspace('ws-a')
+    const promoted = {
+      ...me,
+      role: 'admin' as const,
+      updatedAt: '2026-02-01T00:00:00.000Z',
+    }
+    server.put(PERSONAL, promoted)
     await settle()
 
     expect(server.pulls).toEqual([{ scope: A, cursor: null }])
@@ -374,6 +410,17 @@ describe('switching workspaces', () => {
     await caughtUp
   })
 
+  it('[SYNC-G-1009] tells a link that waits for an answer that comes after the workspace was left', async () => {
+    await settle()
+    server.stopAnswering()
+    const caughtUp = socket.catchUp(A)
+    await workspaces.switchWorkspace('ws-b')
+
+    server.release()
+
+    await caughtUp
+  })
+
   it('[SYNC-G-320] opens the workspace from the server when the cache is stuck', async () => {
     await workspaces.switchWorkspace('ws-b')
     await settle()
@@ -385,6 +432,135 @@ describe('switching workspaces', () => {
 
     expect(pool.get('taskList', 'list-a')).toBeDefined()
     expect(socket.isComplete(A)).toBe(true)
+  })
+
+  it('[SYNC-G-303] ignores a stuck cache that answers after the server did', async () => {
+    await store()
+    await workspaces.switchWorkspace('ws-b')
+    server.remove(A, list)
+    const stored = await poolDb.loadMeta()
+    let answer!: (meta: typeof stored) => void
+    vi.spyOn(poolDb, 'loadMeta').mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve
+      })
+    )
+    vi.useFakeTimers()
+    await workspaces.switchWorkspace('ws-a')
+    await vi.advanceTimersByTimeAsync(5_000)
+    vi.useRealTimers()
+
+    answer(stored)
+    await settle()
+
+    expect(pool.get('taskItem', 'item-a')).toBeDefined()
+    expect(pool.get('taskList', 'list-a')).toBeUndefined()
+    expect(socket.getCursor(A)).toBe('6')
+  })
+
+  it('[SYNC-G-303] does not load the cache over the workspace that is open', async () => {
+    await store()
+    server.remove(A, list)
+    server.stopAnswering()
+
+    await workspaces.switchWorkspace('ws-a')
+    await settle()
+
+    expect(pool.get('taskList', 'list-a')).toBeUndefined()
+    expect(server.pulls.at(-1)).toEqual({ scope: A, cursor: '6' })
+  })
+
+  it('[SYNC-G-303] opens the workspace the server moves the user to from its own cache', async () => {
+    await store()
+    await workspaces.switchWorkspace('ws-b')
+    await settle()
+    server.remove(A, list)
+    server.pulls.length = 0
+
+    server.workspaceIds = ['ws-a']
+    server.reconnect()
+    await settle()
+
+    expect(workspaces.currentWorkspaceId).toBe('ws-a')
+    expect(server.pulls.filter(({ scope }) => scope === A)).toEqual([
+      { scope: A, cursor: '5' },
+    ])
+    expect(socket.getCursor(B)).toBeUndefined()
+    expect(pool.get('taskList', 'list-a')).toBeUndefined()
+    expect(pool.get('member', 'colleague-a')).toBeDefined()
+  })
+
+  it('stops loading a workspace when the user signs out', async () => {
+    await store()
+    await workspaces.switchWorkspace('ws-b')
+    await settle()
+
+    await workspaces.switchWorkspace('ws-a')
+    socket.$reset()
+    pool.$reset()
+    await settle()
+
+    expect(pool.get('taskList', 'list-a')).toBeUndefined()
+    expect(socket.getCursor(A)).toBeUndefined()
+    expect(socket.hasArrived(Scope.personal())).toBe(false)
+  })
+
+  it('forgets only what it knew of the workspace the user leaves', async () => {
+    expect(socket.hasArrived(Scope.workspace('ws-a'))).toBe(true)
+
+    await workspaces.switchWorkspace('ws-b')
+    await settle()
+
+    expect(socket.hasArrived(Scope.workspace('ws-a'))).toBe(false)
+    expect(socket.isComplete(PERSONAL)).toBe(true)
+    expect(socket.getCursor(PERSONAL)).toBe('4')
+    expect(socket.caughtUpScopes).toEqual([
+      Scope.personal(),
+      Scope.workspace('ws-b'),
+    ])
+  })
+
+  it('[SYNC-G-313] passes on a check that is asked for while the workspace opens', async () => {
+    await workspaces.switchWorkspace('ws-b')
+    await settle()
+
+    await workspaces.switchWorkspace('ws-a')
+    socket.verifyWorkspace()
+    await settle()
+
+    expect(server.verified).toEqual([A])
+  })
+
+  it('knows how old the data is, also when offline on the way back', async () => {
+    const synced = socket.getSyncedAt('ws-a')
+    await store()
+    await workspaces.switchWorkspace('ws-b')
+    await settle()
+    socket.restoreSyncTimestamp('ws-a', 'unknown')
+    server.stopAnswering()
+
+    await workspaces.switchWorkspace('ws-a')
+    await settle()
+
+    expect(synced).toBeDefined()
+    expect(socket.getSyncedAt('ws-a')).toBe(synced)
+  })
+
+  it('does not write what it reads from the cache back to it', async () => {
+    await store()
+    await workspaces.switchWorkspace('ws-b')
+    await settle()
+    server.stopAnswering()
+    const write = vi.spyOn(poolDb, 'writeObjects')
+
+    await workspaces.switchWorkspace('ws-a')
+    await settle()
+    await store()
+
+    const written = write.mock.calls.flatMap(([writes]) => writes)
+    expect(written.filter((w) => w.scope === Scope.workspace('ws-a'))).toEqual(
+      []
+    )
   })
 
   it('[SYNC-G-205] shows a workspace as loading until its data is back', async () => {

@@ -868,6 +868,24 @@ describe('poolPersistence against IndexedDB', () => {
       expect(await poolDb.loadPendingUpdatesFromDb()).toEqual(new Map())
     })
 
+    it('drops the writes that wait for their turn when it is stopped', async () => {
+      poolPersistence.startPersisting()
+      ws.cursors.set('workspace:ws-1', 'c1')
+      applied('workspace:ws-1')
+      pool().replaceScope(WORKSPACE, [makeEvent({ id: 'e-1' })])
+      pool().replaceScope(Scope.workspace('ws-2'), [makeEvent({ id: 'e-2' })])
+
+      poolPersistence.stopPersisting()
+      applied('workspace:ws-1')
+      poolPersistence.startPersisting()
+      await settle()
+      pool().clearScope(Scope.workspace('ws-3'))
+      await settle()
+
+      expect(await poolDb.loadObjectsByType(WORKSPACE, 'event')).toEqual([])
+      expect((await poolDb.loadMeta()).cursors.size).toBe(0)
+    })
+
     it('starts once however often it is started, and writes again after a restart', async () => {
       poolPersistence.stopPersisting()
       poolPersistence.startPersisting()
