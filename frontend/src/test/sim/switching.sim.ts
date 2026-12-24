@@ -7,8 +7,7 @@ import * as fc from 'fast-check'
 import { Scope } from '@/api/scope'
 import { SimClient } from './client'
 import { byKey, listsIn, picked } from './helpers'
-import { api, scopeState, signUp } from './server'
-import type { SimUser } from './server'
+import { api, createElsewhere, scopeState, signUp } from './server'
 import { debug } from './transport'
 
 const RUNS = Number(process.env.SIM_RUNS ?? 15)
@@ -52,19 +51,6 @@ const stepArb: fc.Arbitrary<Step> = fc.oneof(
   { weight: 1, arbitrary: fc.constant({ kind: 'crash' as const }) }
 )
 
-async function createElsewhere(
-  user: SimUser,
-  workspaceId: string
-): Promise<string> {
-  const id = crypto.randomUUID()
-  await api(user, 'POST', '/task-lists', {
-    id,
-    name: 'Packing',
-    workspace_id: workspaceId,
-  })
-  return id
-}
-
 async function switchTo(client: SimClient, workspaceId: string): Promise<void> {
   await client.run(() => client.app.workspace.switchWorkspace(workspaceId))
 }
@@ -85,8 +71,8 @@ async function checkHistory(steps: Step[]): Promise<void> {
   const lists = new Map<string, string[]>()
   for (const id of workspaces) {
     lists.set(id, [
-      await createElsewhere(user, id),
-      await createElsewhere(user, id),
+      await createElsewhere(user, id, 'Packing'),
+      await createElsewhere(user, id, 'Packing'),
     ])
   }
   const client = await SimClient.start(user)
@@ -115,7 +101,7 @@ async function checkHistory(steps: Step[]): Promise<void> {
         break
       case 'createElsewhere': {
         const id = workspaces[step.workspace]
-        lists.get(id)!.push(await createElsewhere(user, id))
+        lists.get(id)!.push(await createElsewhere(user, id, 'Packing'))
         client.transport.expectPush()
         break
       }

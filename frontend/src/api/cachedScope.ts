@@ -1,11 +1,6 @@
-import { loadMeta, loadObjectsByType, type StoredCursor } from '@/api/poolDb'
+import { loadMeta, loadObjectsByType, type SyncState } from '@/api/poolDb'
 import type { Scope } from '@/api/scope'
 import { OBJECT_TYPES, type PoolObject } from '@/types/pool'
-
-export interface StoredSync {
-  syncedAt: string | undefined
-  cursor: StoredCursor | undefined
-}
 
 // Hands over a scope's cached objects type by type, so the browser can paint
 // in between, and returns the sync state they were stored with: null once
@@ -18,7 +13,7 @@ export async function loadCachedScope(
   scope: Scope,
   overtaken: () => boolean,
   take: (objects: PoolObject[]) => void
-): Promise<StoredSync | null> {
+): Promise<SyncState | null> {
   try {
     const { syncedAt, cursors } = await loadMeta()
     for (const type of OBJECT_TYPES) {
@@ -31,7 +26,11 @@ export async function loadCachedScope(
       }
     }
     if (overtaken()) return null
-    return { syncedAt: syncedAt.get(scope), cursor: cursors.get(scope) }
+    return {
+      scope,
+      syncedAt: syncedAt.get(scope),
+      cursor: cursors.get(scope),
+    }
   } catch {
     // IndexedDB unavailable: the server sends the scope whole
     return null

@@ -159,12 +159,16 @@ export const useWebSocketStore = defineStore('websocket', () => {
   // until told otherwise
   const pulledWorkspaceScopes = new Set<string>()
 
-  // Scopes the server has sent something of since they came into memory, so
-  // what the cache holds of them is older
-  const arrivedScopes = new Set<Scope>()
-
+  // Whether memory holds something of the scope, if only the first part. A
+  // start that is still reading the cache asks this before it adds a scope:
+  // then the server was first, and what the cache holds is older.
   function hasArrived(scope: Scope): boolean {
-    return arrivedScopes.has(scope)
+    const serverScope = serverScopeOf(scope)
+    return (
+      serverScope !== null &&
+      (loadedScopes.value.includes(serverScope) ||
+        serverScope in incomplete.value)
+    )
   }
 
   // Workspaces loading from the cache, by server scope
@@ -177,7 +181,8 @@ export const useWebSocketStore = defineStore('websocket', () => {
   // cursor belongs to the objects in memory, so it comes from the cache with
   // them, and pulls wait for it: an answer that came before the objects
   // could not remove those deleted meanwhile (SYNC-G-303).
-  async function openScope(serverScope: string, scope: Scope): Promise<void> {
+  async function loadThenPull(workspaceId: string): Promise<void> {
+    const serverScope = `workspace:${workspaceId}`
     const load: CacheLoad = {
       holdsPulls: true,
       overtaken: false,
@@ -187,7 +192,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     cacheLoads.set(serverScope, load)
     let limit: ReturnType<typeof setTimeout> | undefined
     await Promise.race([
-      loadFromCache(serverScope, scope, load),
+      loadWorkspaceFromCache(workspaceId, load),
       new Promise<void>((resolve) => {
         limit = setTimeout(resolve, CACHE_LOAD_LIMIT_MS)
       }),
@@ -203,13 +208,12 @@ export const useWebSocketStore = defineStore('websocket', () => {
     }
   }
 
-  async function loadFromCache(
-    serverScope: string,
-    scope: Scope,
+  async function loadWorkspaceFromCache(
+    workspaceId: string,
     load: CacheLoad
   ): Promise<void> {
     const pool = useObjectPoolStore()
-    const workspaceId = Scope.workspaceId(scope)
+    const scope = Scope.workspace(workspaceId)
     const mine = ownMembership(workspaceId)
     let hasCurrentRole = mine === undefined
     const stored = await loadCachedScope(
@@ -224,20 +228,20 @@ export const useWebSocketStore = defineStore('websocket', () => {
       }
     )
     if (stored) {
-      if (workspaceId && stored.syncedAt) {
+      if (stored.syncedAt) {
         restoreSyncTimestamp(workspaceId, stored.syncedAt)
       }
       // Cached permissions are those of the role the user had then. When that
       // changed, the workspace is needed whole (SYNC-G-702).
       if (stored.cursor && hasCurrentRole) {
-        restoreCursor(serverScope, stored.cursor.cursor)
+        restoreCursor(`workspace:${workspaceId}`, stored.cursor.cursor)
       }
     }
   }
 
   // The user's own membership, as the personal scope has it: that one is
   // always followed, so it is current
-  function ownMembership(workspaceId: string | null): PoolMember | undefined {
+  function ownMembership(workspaceId: string): PoolMember | undefined {
     const me = userId.value ?? connectingAs
     return useObjectPoolStore()
       .getAll('member')
@@ -264,8 +268,11 @@ export const useWebSocketStore = defineStore('websocket', () => {
     cursors.delete(serverScope)
     loadedScopes.value = loadedScopes.value.filter((s) => s !== serverScope)
     const scope = Scope.fromServer(serverScope)
-    if (scope) arrivedScopes.delete(scope)
     caughtUpScopes.value = caughtUpScopes.value.filter((s) => s !== scope)
+    forgetIncomplete(serverScope)
+  }
+
+  function forgetIncomplete(serverScope: string): void {
     const rest = { ...incomplete.value }
     delete rest[serverScope]
     incomplete.value = rest
@@ -810,12 +817,11 @@ export const useWebSocketStore = defineStore('websocket', () => {
     userId.value = message.userId
     // Moved to another workspace, whose data is still to come
     if (after !== null && before !== after) {
-      hasSynced.value = false
-      // On a start, the cache has been loaded already
-      if (before !== null) {
-        const opened = `workspace:${after}`
-        leaveOtherWorkspaces(opened)
-        void openScope(opened, Scope.workspace(after))
+      if (before === null) {
+        // A start, which has loaded the cache already
+        hasSynced.value = false
+      } else {
+        openWorkspace(after)
       }
     }
     lastSyncMessageAt = Date.now()
@@ -861,7 +867,6 @@ export const useWebSocketStore = defineStore('websocket', () => {
 
     overtakeCacheLoad(message.scope)
     const scope = Scope.fromServer(message.scope) ?? Scope.personal()
-    arrivedScopes.add(scope)
     const wsId = Scope.workspaceId(scope)
 
     // Advance before applying, since persistence reads the cursor when the
@@ -885,9 +890,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     } else {
       markLoaded(message.scope)
       markCaughtUp(message.scope)
-      const rest = { ...incomplete.value }
-      delete rest[message.scope]
-      incomplete.value = rest
+      forgetIncomplete(message.scope)
     }
     // Stryker disable next-line ConditionalExpression: timestamps are only read by workspace id
     if (wsId) {
@@ -1128,13 +1131,12 @@ export const useWebSocketStore = defineStore('websocket', () => {
       // Never left, so it is still in memory
       pull(next)
     } else {
-      void openScope(next, Scope.workspace(workspaceId))
+      void loadThenPull(workspaceId)
     }
   }
 
   function leaveOtherWorkspaces(current: string): void {
     const known = new Set([
-      ...cursors.keys(),
       ...cacheLoads.keys(),
       ...loadedScopes.value,
       ...Object.keys(incomplete.value),
@@ -1325,7 +1327,6 @@ export const useWebSocketStore = defineStore('websocket', () => {
       leaveScope(serverScope)
     }
     cursors.clear()
-    arrivedScopes.clear()
     syncProblems.value = []
     connectionHistory.value = []
     overwrites.value = 0

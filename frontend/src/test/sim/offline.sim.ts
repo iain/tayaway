@@ -11,10 +11,10 @@ import { byKey, idOfCreate, tap, taskListsOf } from './helpers'
 import {
   api,
   compactChangeLog,
+  createElsewhere,
   scopeState,
   signIn,
   signUp,
-  type SimUser,
 } from './server'
 
 const RUNS = Number(process.env.SIM_RUNS ?? 15)
@@ -51,20 +51,6 @@ const absenceArb = fc.record({
 
 function lists(objects: PoolObject[]): Map<string, string> {
   return new Map(taskListsOf(objects).map((list) => [list.id, list.name]))
-}
-
-async function createElsewhere(
-  user: SimUser,
-  workspaceId: string,
-  name: string
-): Promise<string> {
-  const id = crypto.randomUUID()
-  await api(user, 'POST', '/task-lists', {
-    id,
-    name,
-    workspace_id: workspaceId,
-  })
-  return id
 }
 
 async function checkAbsence({

@@ -92,6 +92,21 @@ export async function signUp(name = 'Sim User'): Promise<{
   return { user, workspaceId: objects[0].id }
 }
 
+// A task list made on another device of the user
+export async function createElsewhere(
+  user: SimUser,
+  workspaceId: string,
+  name: string
+): Promise<string> {
+  const id = crypto.randomUUID()
+  await api(user, 'POST', '/task-lists', {
+    id,
+    name,
+    workspace_id: workspaceId,
+  })
+  return id
+}
+
 // What a client loading the scope from scratch receives
 export async function scopeState(
   user: SimUser,
