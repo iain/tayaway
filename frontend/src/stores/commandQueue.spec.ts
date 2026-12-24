@@ -4571,6 +4571,21 @@ describe('commandQueue store — several tabs', () => {
       expect(useObjectPoolStore().hasUnconfirmedWork()).toBe(false)
     })
 
+    it('[SYNC-G-106] shows nothing of it when the session ends meanwhile', async () => {
+      outcome('rejected', {
+        kind: 'destroy',
+        removed: [{ object: makeEvent(), scopes: [scope] }],
+      })
+      vi.mocked(getPendingCommands).mockImplementationOnce(async () => {
+        countSessionEnd()
+        return []
+      })
+
+      await useCommandQueueStore().initialize()
+
+      expect(useObjectPoolStore().get('event', 'evt-1')).toBeUndefined()
+    })
+
     it('[SYNC-G-106] shows nothing of it to the next user', async () => {
       outcome('rejected', {
         kind: 'destroy',

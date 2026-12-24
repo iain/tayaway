@@ -8,6 +8,7 @@
 // Where Web Locks are missing every tab sends (the lock-free fallback);
 // that is only safe with one tab open.
 
+import type { OptimisticRef } from '@/api/commandDb'
 import { STORAGE_NAMES } from '@/api/storageNames'
 
 export type TabMessage =
@@ -16,7 +17,7 @@ export type TabMessage =
   | {
       type: 'outcome'
       outcome: 'confirmed' | 'rejected'
-      optimistic: unknown
+      optimistic: OptimisticRef | OptimisticRef[] | undefined
     }
 
 export interface TabCoordinator {

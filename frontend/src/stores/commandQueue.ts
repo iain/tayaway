@@ -663,42 +663,44 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       void resyncPendingCount()
       void refreshPending()
       void getRejections().then((stored) => (rejections.value = stored))
+    } else if (outcomesAtStart) {
+      outcomesAtStart.push(message)
     } else {
-      outcomesAtStart?.push(message)
       applyOutcome(message)
     }
   })
 
   function applyOutcome({ outcome, optimistic }: OutcomeMessage): void {
-    const refs = optimistic as OptimisticRef | OptimisticRef[]
     if (outcome === 'confirmed') {
-      stopHidingDeleted(refs)
-      confirmOptimistic(refs)
+      stopHidingDeleted(optimistic)
+      confirmOptimistic(optimistic)
     } else {
-      undoOptimistic(refs)
+      undoOptimistic(optimistic)
     }
   }
 
-  // What this tab heard while it starts. Until it has shown the queue, the
-  // cache and the queue it reads can be from before these.
+  // What this tab hears while it starts waits until it has shown the queue:
+  // the cache and the queue it reads can be from before these
   let outcomesAtStart: OutcomeMessage[] | null = null
 
   function keepOutcomes(): void {
     outcomesAtStart = []
   }
 
-  function applyOutcomesAgain(messages: OutcomeMessage[]): void {
+  function applyKeptOutcomes(messages: OutcomeMessage[]): void {
     for (const message of messages) {
       applyOutcome(message)
       if (message.outcome === 'rejected') {
-        restoreDeleted(message.optimistic as OptimisticRef | OptimisticRef[])
+        restoreDeleted(message.optimistic)
       }
     }
   }
 
   // Also what this tab never hid, as the cache it read didn't have it. Only
   // where this tab shows it: other workspaces aren't in memory.
-  function restoreDeleted(optimistic: OptimisticRef | OptimisticRef[]): void {
+  function restoreDeleted(
+    optimistic: OptimisticRef | OptimisticRef[] | undefined
+  ): void {
     const shown = [Scope.personal()]
     const workspaceId = activeScopeId()
     if (workspaceId) shown.push(Scope.workspace(workspaceId))
@@ -918,17 +920,21 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   async function initialize(): Promise<void> {
     const outcomes = outcomesAtStart ?? []
     outcomesAtStart = outcomes
+    const sessionChangedSince = watchForSessionChange()
     try {
-      await showStored(outcomes)
+      await showStored()
     } finally {
-      // Not those of a start that came after this one
+      // Else signing out or a later start replaced them
       if (outcomesAtStart === outcomes) {
         outcomesAtStart = null
+        if (!sessionChangedSince()) {
+          applyKeptOutcomes(outcomes)
+        }
       }
     }
   }
 
-  async function showStored(outcomes: OutcomeMessage[]): Promise<void> {
+  async function showStored(): Promise<void> {
     const sessionChangedSince = watchForSessionChange()
     const storedRejections = await getRejections()
     // Else it isn't this user's to show any more, and a new sign-in reads it
@@ -939,7 +945,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       if (!sessionChangedSince()) {
         rejections.value = storedRejections
         if (knownClientId) useWebSocketStore().setClientId(knownClientId)
-        await showAndSend(stored, outcomes)
+        await showAndSend(stored)
       }
     }
   }
@@ -956,10 +962,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     }
   }
 
-  async function showAndSend(
-    stored: StoredCommand[],
-    outcomes: OutcomeMessage[]
-  ): Promise<void> {
+  async function showAndSend(stored: StoredCommand[]): Promise<void> {
     const commands = await sendableCommands(stored)
     pendingCount.value = commands.length
     for (const command of commands) {
@@ -972,7 +975,6 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     for (const command of commands) {
       showOptimistic(command)
     }
-    applyOutcomesAgain(outcomes)
     // Listed before the drain that follows ends (SYNC-G-508)
     showPending(commands)
 

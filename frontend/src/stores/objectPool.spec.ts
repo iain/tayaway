@@ -1132,23 +1132,6 @@ describe('objectPool store', () => {
       expect(pool.get('event', 'evt-1')).toEqual(mayNot)
     })
 
-    it('is stored, and removed from the cache when the server deletes it', () => {
-      const pool = useObjectPoolStore()
-      const seen: PoolChange[] = []
-      const listen = (change: PoolChange) => void seen.push(change)
-      onPoolChange(listen)
-      pool.markPendingDestroy(['evt-1'])
-
-      pool.importObjects([newer], { scope: wsA })
-      pool.cascadeRemove('event', 'evt-1')
-      offPoolChange(listen)
-
-      expect(seen).toEqual([
-        { type: 'import', scope: wsA, objects: [newer], fromCache: false },
-        { type: 'remove', objectType: 'event', id: 'evt-1', scopes: [wsA] },
-      ])
-    })
-
     it.each([
       ['a whole load without it', 'replace'],
       ['leaving its workspace', 'clear'],
@@ -2077,6 +2060,35 @@ describe('objectPool store — what it tells and keeps', () => {
   function kinds(): string[] {
     return changes.map((c) => c.type)
   }
+
+  it('stores the latest copy of a hidden object, and removes it when the server deletes it', () => {
+    const pool = useObjectPoolStore()
+    const newer = makeEvent({ updatedAt: '2026-02-01T00:00:00.000Z' })
+    const version = pool.getVersion('event')
+    pool.markPendingDestroy(['evt-1'])
+
+    pool.importObjects([newer], { scope: ws1 })
+    pool.importObjects([makeEvent()], { scope: ws1 })
+    expect(pool.getVersion('event')).toBe(version)
+    pool.importObjects([makeEvent()], { scope: Scope.personal() })
+    pool.cascadeRemove('event', 'evt-1')
+
+    expect(changes).toEqual([
+      { type: 'import', scope: ws1, objects: [newer], fromCache: false },
+      {
+        type: 'import',
+        scope: Scope.personal(),
+        objects: [newer],
+        fromCache: false,
+      },
+      {
+        type: 'remove',
+        objectType: 'event',
+        id: 'evt-1',
+        scopes: [ws1, Scope.personal()],
+      },
+    ])
+  })
 
   it('tells listeners of an import once per scope, and nothing after they stop listening', () => {
     const pool = useObjectPoolStore()

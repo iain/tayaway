@@ -6,11 +6,11 @@ import {
   onPoolChange,
   type PoolChange,
 } from '@/stores/objectPool'
-import { OBJECT_TYPES, type PoolObject } from '@/types/pool'
+import { OBJECT_TYPES, type ObjectType, type PoolObject } from '@/types/pool'
 
-// Objects read from the cache can have been removed since, such as a refused
-// creation. Listens until stopped, and leaves those out.
-export function watchRemovals() {
+// Reads the cache, leaving out what was removed since it started, such as a
+// refused creation. Listens for that until stopped.
+export function startReadingCache() {
   const removed = new Map<Scope, Set<string>>()
 
   function listen(change: PoolChange): void {
@@ -24,8 +24,9 @@ export function watchRemovals() {
   onPoolChange(listen)
 
   return {
-    withoutRemoved(scope: Scope, objects: PoolObject[]): PoolObject[] {
-      return objects.filter(({ id }) => !removed.get(scope)?.has(id))
+    async read(scope: Scope, type: ObjectType): Promise<PoolObject[]> {
+      const stored = await loadObjectsByType(scope, type)
+      return stored.filter(({ id }) => !removed.get(scope)?.has(id))
     },
     stop: () => offPoolChange(listen),
   }
@@ -43,14 +44,13 @@ export async function loadCachedScope(
   overtaken: () => boolean,
   take: (objects: PoolObject[]) => void
 ): Promise<SyncState | null> {
-  const removals = watchRemovals()
+  const cache = startReadingCache()
   try {
     await writesDone()
     const { syncedAt, cursors } = await loadMeta()
     for (const type of OBJECT_TYPES) {
       if (!overtaken()) {
-        const stored = await loadObjectsByType(scope, type)
-        const objects = removals.withoutRemoved(scope, stored)
+        const objects = await cache.read(scope, type)
         if (!overtaken() && objects.length > 0) {
           take(objects)
           await new Promise<void>((resolve) => setTimeout(resolve, 0))
@@ -70,6 +70,6 @@ export async function loadCachedScope(
     // IndexedDB unavailable: the server sends the scope whole
     return null
   } finally {
-    removals.stop()
+    cache.stop()
   }
 }

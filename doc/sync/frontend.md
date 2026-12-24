@@ -53,7 +53,7 @@ A delete answered 404 or 410 counts as a success: the object is gone.
 
 **Undoable deletes** are stored at once but held while the undo toast shows.
 
-**Several tabs** share one queue. The tab holding a Web Lock does the sending; a BroadcastChannel tells the others the outcomes (`api/tabCoordinator.ts`). A tab that is starting applies those it hears again once it has shown the queue, as the cache and queue it reads can be older.
+**Several tabs** share one queue. The tab holding a Web Lock does the sending; a BroadcastChannel tells the others the outcomes (`api/tabCoordinator.ts`). A tab that is starting applies those it hears once it has shown the queue, as the cache and queue it reads can be older.
 
 **Changing accounts** concerns every tab, as they share the session and the storage. localStorage holds whose the storage is, and only signing in sets that. When it changes or is cleared, a tab still showing the previous user loads again (`api/accountWatch.ts`), and until then writes nothing to the cache and takes no changes. An expired session leaves it as it is, since the queue is kept, and tells the other tabs separately; a start that finds the session refused while the storage is still someone's clears their cached data, keeps the queue, and says on the login page that the session ended. Clearing the previous account's data happens under a Web Lock, so two tabs can't both do it (`api/accountSwitch.ts`).
 
