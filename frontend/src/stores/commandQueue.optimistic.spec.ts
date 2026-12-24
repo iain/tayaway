@@ -304,6 +304,30 @@ describe('what the queue shows of its changes', () => {
       expect(pool.hasUnconfirmedWork()).toBe(false)
     })
 
+    it('[SYNC-G-303] forgets it when only another scope is open at the confirmation', async () => {
+      vi.spyOn(useWebSocketStore(), 'follows').mockImplementation(
+        (followed) => followed === 'user:me'
+      )
+      const pool = useObjectPoolStore()
+      network.answer.mockImplementation(async () => {
+        pool.importObjects([reopened], { scope })
+        return {
+          ...okResponse(null),
+          syncScopes: ['workspace:ws-1', 'user:me'],
+        }
+      })
+
+      await useCommandQueueStore().enqueue('POST', '/x', {}, changes()[2])
+      emitSyncApplied({
+        scope: 'user:me',
+        reset: false,
+        confirmedMutations: [1],
+      })
+
+      expect(pool.get('taskItem', 'item-gone')).toBeUndefined()
+      expect(pool.hasUnconfirmedWork()).toBe(false)
+    })
+
     it('[SYNC-G-303] leaves away what the server deleted when it refuses the rest', async () => {
       const pool = useObjectPoolStore()
       network.answer.mockImplementation(async () => {

@@ -297,6 +297,9 @@ const STUCK_AFTER_MS = 2 * 60 * 1000
 // change is taken as confirmed, so nothing stays pending for ever.
 const CONFIRMATION_WAIT_MS = 10_000
 
+// A stuck IndexedDB must not keep other tabs' outcomes from applying
+const HOLD_OUTCOMES_LIMIT_MS = 5_000
+
 // Backoff for replays that fail while the WebSocket stays healthy. Without
 // a self-scheduled retry, a command queued by a fetch blip too short to
 // drop the socket sits in IndexedDB until the next reconnect or app
@@ -613,33 +616,31 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     synced: boolean
   ): void {
     confirmOptimistic(optimistic)
-    if (synced) {
-      useObjectPoolStore().showSetAside(deletedIdsOf(optimistic))
-    } else {
-      showKeptAfterSync(optimistic)
-    }
+    showKept(optimistic, synced)
     setState(commandId, 'confirmed')
     announce('confirmed', optimistic)
   }
 
-  // The server's copy of a deleted object can be from before the deletion,
-  // until a sync message says what became of it
-  function showKeptAfterSync(
-    optimistic: OptimisticRef | OptimisticRef[] | undefined
+  // Shows what the server still has of deleted objects. That can be from
+  // before the deletion, until a sync message says what became of it.
+  function showKept(
+    optimistic: OptimisticRef | OptimisticRef[] | undefined,
+    synced: boolean
   ): void {
     const pool = useObjectPoolStore()
     const websocket = useWebSocketStore()
     const ids = deletedIdsOf(optimistic)
     for (const scope of pool.showSetAsideAfterSync(ids)) {
       const serverScope = websocket.serverScopeOf(scope)
-      if (serverScope && websocket.follows(serverScope)) {
-        // Offline, reconnecting pulls it
-        if (isOnline()) websocket.pullScope(serverScope)
-      } else {
+      if (!serverScope || !websocket.follows(serverScope)) {
         // The cache has it for when its workspace is opened again
         pool.dropAsideIn(scope, ids)
+      } else if (!synced && isOnline()) {
+        // Offline, reconnecting pulls it
+        websocket.pullScope(serverScope)
       }
     }
+    if (synced) pool.showSetAside(ids)
   }
 
   // How many applied requests still wait for their confirming sync message
@@ -711,7 +712,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       stopHidingDeleted(optimistic)
       confirmOptimistic(optimistic)
       // The other tab has its own connection, which can be ahead
-      showKeptAfterSync(optimistic)
+      showKept(optimistic, false)
     } else {
       undoOptimistic(optimistic)
     }
@@ -745,25 +746,32 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     held: HeldOutcomes,
     show: () => Promise<void>
   ): Promise<void> {
+    const limit = setTimeout(() => release(held), HOLD_OUTCOMES_LIMIT_MS)
     try {
       await show()
     } finally {
-      // Else signing out or a later start replaced them
-      if (heldOutcomes === held) {
-        heldOutcomes = null
-        if (!held.sessionChangedSince()) {
-          applyHeldOutcomes(held.messages)
-        }
+      clearTimeout(limit)
+      release(held)
+    }
+  }
+
+  function release(held: HeldOutcomes): void {
+    // Else signing out or a later start replaced them
+    if (heldOutcomes === held) {
+      heldOutcomes = null
+      if (!held.sessionChangedSince()) {
+        applyHeldOutcomes(held.messages)
       }
     }
   }
 
   function applyHeldOutcomes(messages: OutcomeMessage[]): void {
     for (const message of messages) {
-      applyOutcome(message)
+      // First, while the pool still knows what the server deleted
       if (message.outcome === 'rejected') {
         restoreDeleted(message.optimistic)
       }
+      applyOutcome(message)
     }
   }
 
@@ -772,6 +780,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   function restoreDeleted(
     optimistic: OptimisticRef | OptimisticRef[] | undefined
   ): void {
+    const pool = useObjectPoolStore()
     const shown = [Scope.personal()]
     const workspaceId = activeScopeId()
     if (workspaceId) shown.push(Scope.workspace(workspaceId))
@@ -781,8 +790,11 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
           object,
           scopes: scopes.filter((scope) => shown.includes(scope)),
         }))
-        useObjectPoolStore().restore(
-          removed.filter(({ scopes }) => scopes.length > 0)
+        pool.restore(
+          removed.filter(
+            ({ object, scopes }) =>
+              scopes.length > 0 && !pool.wasDeletedMeanwhile(object.id)
+          )
         )
       }
     }
