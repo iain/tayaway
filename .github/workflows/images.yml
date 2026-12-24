@@ -216,6 +216,9 @@ jobs:
           # never overlap — push is main-only, load is PR-only.
           load: ${{ github.event_name == 'pull_request' }}
           tags: ghcr.io/${{ github.repository_owner }}/tayaway-db:${{ github.sha }}
+          # The box runs :production, so this is what tells which build that is.
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
           # Same reason as backend: `apt-get upgrade` must not be served from
           # cache. Only the runtime stage — the slow cgo wal-g build still caches.
           no-cache-filters: db

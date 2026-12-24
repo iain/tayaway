@@ -83,7 +83,7 @@ jobs:
           done
 
       # Move :main onto the CI-passed :<sha>. db is intentionally excluded — it
-      # has no :main tag and its own SHA lifecycle (matches self-deploy.sh).
+      # has no :main tag, and promote-db.yml moves its :production by hand.
       - name: Promote :main
         env:
           OWNER: ${{ github.repository_owner }}

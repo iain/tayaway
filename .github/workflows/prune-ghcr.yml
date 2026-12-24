@@ -3,10 +3,10 @@
 # keeps the most recent N tagged versions and removes older ones.
 #
 # Never touched (exclude-tags): :main, the moving pointer the box's pull-based
-# self-deploy follows, and :buildcache, the registry layer cache. keep-n-tagged
-# leaves a generous run of recent SHAs so the box's self-deploy.sh always has a
-# rollback target. The toolchain package has neither :main nor :buildcache, so
-# the same excludes are simply no-ops there.
+# self-deploy follows, :production, the database image the box runs, and
+# :buildcache, the registry layer cache. keep-n-tagged leaves a generous run of
+# recent SHAs so the box's self-deploy.sh always has a rollback target. Not every
+# package has all of these tags; an exclude for a missing tag is simply a no-op.
 #
 # Runs weekly. Trigger it by hand first with dry_run=true to preview exactly
 # what would be deleted before trusting the schedule.
@@ -51,7 +51,7 @@ jobs:
           package: ${{ matrix.package }}
           owner: ${{ github.repository_owner }}
           token: ${{ secrets.GITHUB_TOKEN }}
-          exclude-tags: main,buildcache
+          exclude-tags: main,production,buildcache
           keep-n-tagged: 20
           delete-untagged: true
           # Verify multi-arch / referrer integrity after pruning so a deleted
