@@ -21,13 +21,15 @@ interface MetaEntry {
   syncedAt?: string
   cacheVersion?: number
   // Pull cursor (protocol 3) and the server scope it belongs to
-  cursor?: string
+  cursor?: string | null
   serverScope?: string
 }
 
+// Stored with a whole copy of the scope, not with a first part of it
 export interface StoredCursor {
   serverScope: string
-  cursor: string
+  // null when the copy can't be brought up to date, and has to load again
+  cursor: string | null
 }
 
 interface PoolCacheDB {
@@ -241,9 +243,15 @@ export async function replaceScope(
   await tx.done
 }
 
-export async function deleteCursor(scope: Scope): Promise<void> {
+// Only where there is one: a first part of a scope stays known as that
+export async function voidCursor(scope: Scope): Promise<void> {
   const db = await getDb()
-  await db.delete('meta', `${CURSOR_META_PREFIX}${scope}`)
+  const tx = db.transaction('meta', 'readwrite')
+  const entry = await tx.store.get(`${CURSOR_META_PREFIX}${scope}`)
+  if (entry) {
+    void tx.store.put({ ...entry, cursor: null })
+  }
+  await tx.done
 }
 
 export async function clearScope(scope: Scope): Promise<void> {
@@ -278,7 +286,7 @@ export async function loadMeta(): Promise<{
       cacheVersion = entry.cacheVersion ?? null
     } else if (
       entry.key.startsWith(CURSOR_META_PREFIX) &&
-      entry.cursor &&
+      entry.cursor !== undefined &&
       entry.serverScope
     ) {
       const scope = Scope.parse(entry.key.slice(CURSOR_META_PREFIX.length))

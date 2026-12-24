@@ -232,12 +232,13 @@ export const useWebSocketStore = defineStore('websocket', () => {
         restoreSyncTimestamp(workspaceId, stored.syncedAt)
       }
       if (stored.cursor) {
-        const serverScope = `workspace:${workspaceId}`
-        markLoaded(serverScope)
+        const { serverScope, cursor } = stored.cursor
         // Cached permissions are those of the role the user had then. When
         // that changed, the workspace is needed whole (SYNC-G-702).
         if (hasCurrentRole) {
-          restoreCursor(serverScope, stored.cursor.cursor)
+          restoreCursor(serverScope, cursor)
+        } else {
+          restoreCursor(serverScope, null)
         }
       }
     }
@@ -401,8 +402,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     const pool = useObjectPoolStore()
     if (pool.hasUnconfirmedWork()) return
     const local = await checksumOf(verifiedObjectsIn(scope))
-    // The user may have left the workspace meanwhile
-    if (local !== checksum && follows(serverScope)) {
+    if (local !== checksum) {
       // Stryker disable next-line CallExpression: logging only
       console.warn(
         // Stryker disable next-line StringLiteral: log text
@@ -410,7 +410,8 @@ export const useWebSocketStore = defineStore('websocket', () => {
       )
       reportSyncEvent('divergence', { scopeKind: serverScope.split(':')[0]! })
       dropCursor(serverScope)
-      pull(serverScope)
+      // The user may have left the workspace meanwhile
+      if (follows(serverScope)) pull(serverScope)
     }
   }
 
@@ -452,9 +453,6 @@ export const useWebSocketStore = defineStore('websocket', () => {
   // back whole and replaces the local copy
   function rebuildFromServer(): void {
     followedScopes().forEach(dropCursor)
-    for (const serverScope of cacheLoads.keys()) {
-      overtakeCacheLoad(serverScope)
-    }
     // Caught up again once each rebuild has arrived whole (SYNC-G-801)
     // Stryker disable next-line ArrayDeclaration: no scope has that name
     caughtUpScopes.value = []
@@ -495,14 +493,17 @@ export const useWebSocketStore = defineStore('websocket', () => {
   // So the next pull brings the scope whole, also when the user leaves the
   // workspace or the app before its answer
   function dropCursor(serverScope: string): void {
+    overtakeCacheLoad(serverScope)
     cursors.delete(serverScope)
     emitCursorDropped(serverScope)
   }
 
-  function restoreCursor(scope: string, cursor: string): void {
-    // Restored with the cached data it describes
+  // With the cached data it describes; null when that has to load again
+  function restoreCursor(scope: string, cursor: string | null): void {
     markLoaded(scope)
-    cursors.set(scope, cursor)
+    if (cursor !== null) {
+      cursors.set(scope, cursor)
+    }
   }
 
   let socket: WebSocket | null = null

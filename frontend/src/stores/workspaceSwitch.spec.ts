@@ -676,7 +676,8 @@ describe('switching workspaces', () => {
     expect(read).toHaveBeenCalledTimes(1)
   })
 
-  it('[SYNC-G-313] leaves a workspace alone whose check fails after the user left it', async () => {
+  it('[SYNC-G-313] loads a workspace whole on the way back whose check failed after the user left it', async () => {
+    await store()
     server.pulls.length = 0
     server.send({
       scope: A,
@@ -688,8 +689,50 @@ describe('switching workspaces', () => {
     })
     await workspaces.switchWorkspace('ws-b')
     await settle()
-
     expect(server.pulls.filter(({ scope }) => scope === A)).toEqual([])
+
+    await workspaces.switchWorkspace('ws-a')
+    await settle()
+
+    expect(server.pulls.filter(({ scope }) => scope === A)).toEqual([
+      { scope: A, cursor: null },
+    ])
+  })
+
+  it('[SYNC-G-313] loads a workspace whole whose check fails while it opens again', async () => {
+    await store()
+    server.pulls.length = 0
+    server.send({
+      scope: A,
+      from: '5',
+      to: '5',
+      reset: false,
+      syncedAt: '2026-01-01T00:00:00.000Z',
+      checksum: 'another',
+    })
+
+    void workspaces.switchWorkspace('ws-b')
+    void workspaces.switchWorkspace('ws-a')
+    await settle()
+
+    expect(server.pulls.filter(({ scope }) => scope === A).at(-1)).toEqual({
+      scope: A,
+      cursor: null,
+    })
+  })
+
+  it('[SYNC-G-201] counts the cached workspace as loaded offline, also when it has to load whole', async () => {
+    await store()
+    server.stopAnswering()
+    socket.rebuildFromServer()
+    await workspaces.switchWorkspace('ws-b')
+
+    await workspaces.switchWorkspace('ws-a')
+    await settle()
+
+    expect(pool.get('taskList', 'list-a')).toBeDefined()
+    expect(socket.isComplete(A)).toBe(true)
+    expect(socket.getCursor(A)).toBeUndefined()
   })
 
   it('[SYNC-G-205] shows a workspace as loading until its data is back', async () => {

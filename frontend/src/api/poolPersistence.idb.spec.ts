@@ -23,7 +23,7 @@ interface FakeSocketStore {
   restoreSyncTimestamp(workspaceId: string, at: string): void
   serverScopeOf(scope: Scope): string
   getCursor(serverScope: string): string | undefined
-  restoreCursor(serverScope: string, cursor: string): void
+  restoreCursor(serverScope: string, cursor: string | null): void
   arrived: Set<Scope>
   hasArrived(scope: Scope): boolean
 }
@@ -52,7 +52,7 @@ function fakeSocketStore(): FakeSocketStore {
       return this.cursors.get(serverScope)
     },
     restoreCursor(serverScope, cursor) {
-      this.cursors.set(serverScope, cursor)
+      if (cursor !== null) this.cursors.set(serverScope, cursor)
     },
     arrived: new Set(),
     hasArrived(scope) {
@@ -902,7 +902,7 @@ describe('poolPersistence against IndexedDB', () => {
       expect(write.mock.calls.flatMap(([writes]) => writes)).toEqual([])
     })
 
-    it('[SYNC-G-804] forgets the stored cursor of a scope that has to load whole', async () => {
+    it('[SYNC-G-804] keeps no cursor of a scope that has to load whole, but does know it was whole', async () => {
       poolPersistence.startPersisting()
       ws.cursors.set('workspace:ws-1', 'c1')
       ws.syncedAt.set('ws-1', NEW)
@@ -914,8 +914,22 @@ describe('poolPersistence against IndexedDB', () => {
       await settle()
 
       const meta = await poolDb.loadMeta()
-      expect(meta.cursors.get(WORKSPACE)).toBeUndefined()
+      expect(meta.cursors.get(WORKSPACE)).toEqual({
+        serverScope: 'workspace:ws-1',
+        cursor: null,
+      })
       expect(await poolDb.loadObjectsByType(WORKSPACE, 'event')).toHaveLength(1)
+    })
+
+    it('does not take a part of a scope for the whole when it has to load whole', async () => {
+      poolPersistence.startPersisting()
+      pool().replaceScope(WORKSPACE, [makeEvent()])
+
+      syncEvents.emitCursorDropped('workspace:ws-1')
+      await settle()
+
+      const meta = await poolDb.loadMeta()
+      expect(meta.cursors.get(WORKSPACE)).toBeUndefined()
     })
 
     it('starts once however often it is started, and writes again after a restart', async () => {

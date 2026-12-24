@@ -8,6 +8,7 @@ import { useWebSocketStore } from '@/stores/websocket'
 import { useWorkspaceStore } from '@/stores/workspace'
 import * as poolDb from '@/api/poolDb'
 import { CACHE_VERSION } from '@/api/poolDb'
+import { writeInOrder } from '@/api/cacheWrites'
 import { Scope } from '@/api/scope'
 import { watchForSessionChange } from '@/api/signIns'
 import { storageOwner } from '@/api/storageOwner'
@@ -39,7 +40,6 @@ const syncedScopes = new Set<Scope>()
 // stored cursor stays where it was: from there, the next load of the cache
 // gets those changes from the server again.
 const scopesBehind = new Set<Scope>()
-let lastWrite: Promise<void> = Promise.resolve()
 let timesStopped = 0
 let stopListening: (() => void) | null = null
 // Whose data this page writes
@@ -52,11 +52,11 @@ function storageIsOurs(): boolean {
   return storageOwner() === writingFor
 }
 
-// One at a time, in the order they were asked for: a write that fails is
-// known before the next one stores a cursor
+// Drops the work when its turn comes after persisting stopped, or after the
+// storage became another user's
 function inOrder(work: () => Promise<void>): void {
   const askedIn = timesStopped
-  lastWrite = lastWrite.then(async () => {
+  writeInOrder(async () => {
     if (askedIn === timesStopped && storageIsOurs()) {
       await work()
     }
@@ -327,10 +327,10 @@ function persistCursorDropped(serverScope: string): void {
   if (scope) {
     inOrder(async () => {
       try {
-        await poolDb.deleteCursor(scope)
+        await poolDb.voidCursor(scope)
       } catch (e) {
         // Stryker disable next-line StringLiteral,CallExpression: logging only
-        console.warn('Failed to delete a cursor from IndexedDB', e)
+        console.warn('Failed to void a cursor in IndexedDB', e)
       }
     })
   }
