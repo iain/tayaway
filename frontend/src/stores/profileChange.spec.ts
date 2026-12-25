@@ -9,14 +9,18 @@ import {
   setTabCoordinatorForTests,
   type TabMessage,
 } from '@/api/tabCoordinator'
-import { okResponse } from '@/test/factories'
+import { makeMember, okResponse } from '@/test/factories'
 
-const { put } = vi.hoisted(() => ({ put: vi.fn() }))
-vi.mock('@/api/client', () => ({ rawApi: { put } }))
+const { get, put } = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn() }))
+vi.mock('@/api/client', () => ({ rawApi: { get, put, post: vi.fn() } }))
+vi.mock('@/api/poolPersistence', () => ({
+  poolPersistence: { startPersisting: vi.fn(), stopPersisting: vi.fn() },
+}))
 vi.mock('./websocket', () => ({
   useWebSocketStore: () => ({
     state: 'disconnected',
     follows: () => false,
+    connect: vi.fn(),
     setClientId: vi.fn(),
   }),
 }))
@@ -39,7 +43,6 @@ const ME = {
   ibanHolderName: 'A. Alice',
   timezone: null,
 }
-const PATH = '/users/user-1'
 const NEW_IBAN = 'NL91ABNA0417164300'
 const NEW_IBAN_SHOWN = 'NL91 •••• •••• 4300'
 
@@ -128,6 +131,28 @@ describe("the user's own details", () => {
     })
   })
 
+  it('takes over what the server made of an accepted change', async () => {
+    const member = makeMember({
+      userId: 'user-1',
+      name: 'Alicia',
+      phoneNumber: '+31 6 1234',
+      locationName: null,
+    })
+    const colleague = makeMember({ id: 'other', userId: 'bob', name: 'Bob' })
+    put.mockResolvedValueOnce(okResponse({ objects: [colleague, member] }))
+
+    await auth.updateProfile({ name: 'Alicia', locationName: 'Nowhere' })
+
+    expect(auth.user).toMatchObject({
+      name: 'Alicia',
+      // Changed on another device
+      phoneNumber: '+31 6 1234',
+      // Refused without an error
+      locationName: null,
+      iban: ME.iban,
+    })
+  })
+
   it("isn't put back by an answer the server gave before it accepted the change", async () => {
     let answer = () => {}
     vi.mocked(fetch).mockImplementationOnce(async () => {
@@ -172,7 +197,7 @@ describe("the user's own details", () => {
 
     deliver({
       type: 'accepted',
-      change: { method: 'PUT', path: PATH, body: { name: 'Alicia' } },
+      change: { userId: 'user-1', fields: { name: 'Alicia' } },
     })
 
     expect(auth.account?.name).toBe('Alicia')
@@ -180,7 +205,7 @@ describe("the user's own details", () => {
   })
 
   describe('with several tabs', () => {
-    const change = { method: 'PUT' as const, path: PATH, body: { name: 'Al' } }
+    const change = { userId: 'user-1', fields: { name: 'Al' } }
 
     it('[SYNC-G-901] tells the others about a change sent at once', async () => {
       put.mockResolvedValueOnce(okResponse({ objects: [] }))
@@ -210,10 +235,67 @@ describe("the user's own details", () => {
       expect(auth.user?.name).toBe('Al')
     })
 
+    it("doesn't overwrite what a tab that knows more has cached", async () => {
+      const cache = JSON.parse(localStorage.getItem('tayaway_auth_user')!)
+      cache.user.timezone = 'Europe/Paris'
+      localStorage.setItem('tayaway_auth_user', JSON.stringify(cache))
+
+      deliver({ type: 'accepted', change })
+
+      const { user } = JSON.parse(localStorage.getItem('tayaway_auth_user')!)
+      expect(user).toMatchObject({ name: 'Al', timezone: 'Europe/Paris' })
+    })
+
+    it('[SYNC-G-901] hears of an accepted change while it is starting', async () => {
+      queue.$reset()
+      localStorage.removeItem('tayaway_auth_user')
+      let answer = () => {}
+      vi.mocked(fetch).mockImplementationOnce(async () => {
+        await new Promise<void>((resolve) => (answer = resolve))
+        return Response.json(ME)
+      })
+      setActivePinia(createPinia())
+      auth = useAuthStore()
+      const starting = auth.initialize()
+
+      deliver({ type: 'accepted', change })
+      answer()
+      await starting
+
+      expect(auth.user?.name).toBe('Al')
+    })
+
+    it('[SYNC-G-901] keeps an accepted change while signing in again', async () => {
+      get.mockImplementationOnce(async () => {
+        deliver({ type: 'accepted', change })
+        return { data: ME, status: 200 }
+      })
+
+      await auth.verifyToken('token')
+
+      expect(auth.user?.name).toBe('Al')
+    })
+
+    it('[SYNC-G-601] tells the others of a refusal before it sends the rest', async () => {
+      await auth.updateProfile({ name: 'Al' })
+      await auth.updateProfile({ timezone: 'Europe/Paris' })
+      await vi.waitFor(() => expect(queue.isProcessing).toBe(false))
+      posted = []
+      let postedBefore: TabMessage[] = []
+      put.mockImplementationOnce(refused).mockImplementationOnce(async () => {
+        postedBefore = [...posted]
+        return okResponse({ objects: [] })
+      })
+
+      await queue.processQueue()
+
+      expect(postedBefore).toContainEqual({ type: 'changed' })
+    })
+
     it('[SYNC-G-901] leaves the user alone when it was about someone else', async () => {
       const cached = localStorage.getItem('tayaway_auth_user')
 
-      deliver({ type: 'accepted', change: { ...change, path: '/users/bob' } })
+      deliver({ type: 'accepted', change: { ...change, userId: 'bob' } })
 
       expect(auth.user?.name).toBe('Alice')
       expect(localStorage.getItem('tayaway_auth_user')).toBe(cached)

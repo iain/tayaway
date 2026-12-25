@@ -7,10 +7,11 @@ import { useNotificationsStore } from './notifications'
 import { useWebSocketStore } from './websocket'
 import { useWorkspaceStore } from './workspace'
 import {
-  isProfileChangeOf,
   memberFields,
   profilePath,
+  withAcceptedProfiles,
   withProfileChanges,
+  type AcceptedProfile,
   type ProfileFields,
 } from './profileChanges'
 import { useMutation, type CommandEnqueuer } from '@/composables/useMutation'
@@ -33,7 +34,7 @@ import {
   watchForSessionChange,
   watchForSignIn,
 } from '@/api/signIns'
-import { onProfileChangeAccepted, type SentChange } from '@/api/syncEvents'
+import { onProfileChangeAccepted } from '@/api/syncEvents'
 import { handleUpdateRequired } from '@/api/updateRequired'
 import { PROTOCOL_VERSION } from '@/api/protocolVersion'
 import { startRegistration, startAuthentication } from '@simplewebauthn/browser'
@@ -199,21 +200,27 @@ export const useAuthStore = defineStore('auth', () => {
   // had agreed to lose with it
   let lostSignOut: Set<string> | null = null
   // Every profile change the server accepted since the page loaded
-  const acceptedChanges: SentChange[] = []
+  const acceptedChanges: AcceptedProfile[] = []
   onProfileChangeAccepted((change) => {
     acceptedChanges.push(change)
-    if (account.value && isProfileChangeOf(account.value.id, change)) {
-      account.value = withProfileChanges(account.value, [change])
-      cacheUser(account.value)
+    if (account.value) {
+      account.value = withAcceptedProfiles(account.value, [change])
+    }
+    // Not what this tab has: another one can know more of the rest
+    const cached = getCachedUser()
+    if (cached?.id === change.userId) {
+      cacheUser(withAcceptedProfiles(cached, [change]))
     }
   })
 
   // For asking the server who the user is: its answer can be from before a
   // change it accepted meanwhile
   function watchForAcceptedChanges(): (answered: AuthUser) => AuthUser {
+    // Which hears of those the other tabs sent
+    useCommandQueueStore()
     const countBefore = acceptedChanges.length
     return (answered) =>
-      withProfileChanges(answered, acceptedChanges.slice(countBefore))
+      withAcceptedProfiles(answered, acceptedChanges.slice(countBefore))
   }
 
   const loading = ref(false)
@@ -566,8 +573,9 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   async function adoptNewSession(): Promise<AuthUser> {
+    const withAccepted = watchForAcceptedChanges()
     const meResponse = await rawApi.get<MeResponse>('/auth/me')
-    const verifiedUser = mapMeResponseToAuthUser(meResponse.data)
+    const answered = mapMeResponseToAuthUser(meResponse.data)
 
     if (!(await clearedInTime())) {
       // Going on would let it clear the new session's data later. The browser
@@ -578,17 +586,18 @@ export const useAuthStore = defineStore('auth', () => {
       throw new Error("Couldn't clear the previous session in time")
     }
     const previousUserId = account.value?.id ?? storageOwner()
-    if (account.value && account.value.id !== verifiedUser.id) {
+    if (account.value && account.value.id !== answered.id) {
       // Or accountWatch.ts could take this for another tab's sign-in and
       // start the page again halfway
       forgetUser()
     }
-    await leavePreviousAccount(previousUserId, verifiedUser.id)
+    await leavePreviousAccount(previousUserId, answered.id)
 
     // Not before the previous account's queue is gone: a change of theirs
     // refused after this is sent again (SYNC-G-106)
     countSignIn()
     startFailed = false
+    const verifiedUser = withAccepted(answered)
     account.value = verifiedUser
     claimStorage(verifiedUser.id)
     cacheUser(verifiedUser)

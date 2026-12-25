@@ -1,8 +1,18 @@
-import type { SentChange } from '@/api/syncEvents'
+import type { StoredCommand } from '@/api/commandDb'
 import type { AuthUser } from '@/types'
-import type { PoolMember } from '@/types/pool'
+import type { PoolApiResponse, PoolMember } from '@/types/pool'
 
 export type ProfileFields = Partial<Omit<AuthUser, 'id' | 'email'>>
+
+export type SentChange = Pick<StoredCommand, 'method' | 'path' | 'body'>
+
+// What the server has of a user's details since it accepted a change to them
+export interface AcceptedProfile {
+  userId: string
+  fields: ProfileFields
+}
+
+const PATH_PREFIX = '/users/'
 
 /** Mask an IBAN for display: "NL02 •••• •••• 5678" */
 function maskIban(iban: string): string {
@@ -12,15 +22,11 @@ function maskIban(iban: string): string {
 }
 
 export function profilePath(userId: string): string {
-  return `/users/${userId}`
+  return `${PATH_PREFIX}${userId}`
 }
 
 export function isProfileChange({ method, path }: SentChange): boolean {
-  return method === 'PUT' && path.startsWith('/users/')
-}
-
-export function isProfileChangeOf(userId: string, change: SentChange): boolean {
-  return isProfileChange(change) && change.path === profilePath(userId)
+  return method === 'PUT' && path.startsWith(PATH_PREFIX)
 }
 
 // What the server makes of the fields sent to it: "" clears one
@@ -39,14 +45,14 @@ function savedFields(sent: ProfileFields): ProfileFields {
   return saved
 }
 
-// The user with those of these changes that are about their own details
+// The user with those of the waiting changes that are about their own details
 export function withProfileChanges(
   user: AuthUser,
   changes: SentChange[]
 ): AuthUser {
   let changed = user
   for (const change of changes) {
-    if (isProfileChangeOf(user.id, change)) {
+    if (isProfileChange(change) && change.path === profilePath(user.id)) {
       changed = { ...changed, ...savedFields(change.body as ProfileFields) }
     }
   }
@@ -60,4 +66,38 @@ export function memberFields(sent: ProfileFields): Partial<PoolMember> {
   delete shared.ibanHolderName
   delete shared.timezone
   return shared
+}
+
+// The answer has what others see of the user, as the server stored it. The
+// rest is only known from what was sent. An answer to a repeat has nothing.
+export function acceptedProfile(
+  { path, body }: SentChange,
+  answer: PoolApiResponse | null
+): AcceptedProfile {
+  const userId = path.slice(PATH_PREFIX.length)
+  const fields = savedFields(body as ProfileFields)
+  for (const object of answer?.objects ?? []) {
+    if (object.objectType === 'member' && object.userId === userId) {
+      fields.name = object.name
+      fields.phoneNumber = object.phoneNumber
+      fields.birthday = object.birthday
+      fields.locationName = object.locationName
+      fields.latitude = object.latitude
+      fields.longitude = object.longitude
+    }
+  }
+  return { userId, fields }
+}
+
+export function withAcceptedProfiles(
+  user: AuthUser,
+  accepted: AcceptedProfile[]
+): AuthUser {
+  let changed = user
+  for (const { userId, fields } of accepted) {
+    if (userId === user.id) {
+      changed = { ...changed, ...fields }
+    }
+  }
+  return changed
 }

@@ -12,12 +12,12 @@ import { watch } from 'vue'
 import type { OptimisticRef } from '@/api/commandDb'
 import { queueClosed } from '@/api/storageClosed'
 import { STORAGE_NAMES } from '@/api/storageNames'
-import type { SentChange } from '@/api/syncEvents'
+import type { AcceptedProfile } from '@/stores/profileChanges'
 
 export type TabMessage =
   | { type: 'enqueued' }
   | { type: 'changed' }
-  | { type: 'accepted'; change: SentChange }
+  | { type: 'accepted'; change: AcceptedProfile }
   | {
       type: 'outcome'
       outcome: 'confirmed' | 'rejected'

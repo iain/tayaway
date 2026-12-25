@@ -3,7 +3,7 @@
 // (SYNC-G-403), which cursors are no longer to be used, for the cache, and
 // which profile changes the server accepted, for what isn't in the pool. A
 // module of its own keeps them from importing each other.
-import type { StoredCommand } from '@/api/commandDb'
+import type { AcceptedProfile } from '@/stores/profileChanges'
 
 export interface SyncApplied {
   scope: string
@@ -47,9 +47,7 @@ export function emitSyncApplied(event: SyncApplied): void {
   }
 }
 
-export type SentChange = Pick<StoredCommand, 'method' | 'path' | 'body'>
-
-type AcceptedListener = (change: SentChange) => void
+type AcceptedListener = (change: AcceptedProfile) => void
 
 const acceptedListeners = new Set<AcceptedListener>()
 
@@ -60,7 +58,7 @@ export function onProfileChangeAccepted(
   return () => acceptedListeners.delete(listener)
 }
 
-export function emitProfileChangeAccepted(change: SentChange): void {
+export function emitProfileChangeAccepted(change: AcceptedProfile): void {
   for (const listener of acceptedListeners) {
     listener(change)
   }

@@ -40,18 +40,22 @@ import { storageOwner } from '@/api/storageOwner'
 import {
   emitProfileChangeAccepted,
   onSyncApplied,
-  type SentChange,
   type SyncApplied,
 } from '@/api/syncEvents'
 import { tabCoordinator, type TabMessage } from '@/api/tabCoordinator'
 import { reportSyncEvent } from '@/api/syncReporter'
 import { withinLimit } from '@/utils/withinLimit'
+import type { PoolApiResponse } from '@/types/pool'
 import { useAuthStore } from './auth'
 import { useWebSocketStore } from './websocket'
 import { activeScopeId } from '@/api/activeScope'
 import { EarlierSessionError, watchForSessionChange } from '@/api/signIns'
 import { useObjectPoolStore, type RemovedEntry } from './objectPool'
-import { isProfileChange } from './profileChanges'
+import {
+  acceptedProfile,
+  isProfileChange,
+  type SentChange,
+} from './profileChanges'
 import {
   idsOf,
   optimisticRefs,
@@ -484,10 +488,11 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   // after a restart only the queued command hides them. A stuck cache doesn't
   // hold up the queue.
   async function accepted(
-    { id, method, path, body, optimistic }: QueuedCommand,
+    command: QueuedCommand,
     response: ApiResponse<unknown>,
     options: SendOptions
   ): Promise<void> {
+    const { id, optimistic } = command
     const acceptedIn = session
     const removed = removedBy(optimistic)
     acceptDeletion(removed)
@@ -497,10 +502,13 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     // Else the queue is another session's by now
     if (acceptedIn === session) {
       awaitConfirmation(id, response, options, optimistic)
-      const change = { method, path, body }
-      if (isProfileChange(change)) {
-        handleAnswer('acceptance', () => emitProfileChangeAccepted(change))
-        tabs.post({ type: 'accepted', change })
+      if (isProfileChange(command)) {
+        handleAnswer('acceptance', () => {
+          const answer = response.data as PoolApiResponse | null
+          const change = acceptedProfile(command, answer)
+          emitProfileChangeAccepted(change)
+          tabs.post({ type: 'accepted', change })
+        })
       }
       await removeAnswered(id)
     }
@@ -1292,7 +1300,6 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
         throw new CommandQueuedError()
       } else if (result.kind === 'refused') {
         await refuse(result.command, result.error)
-        tabs.post({ type: 'changed' })
         throw result.error
       } else {
         throw result.error
@@ -1420,6 +1427,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     await recordRejection(command, error)
     undoOptimistic(command.optimistic)
     await removeAnswered(command.id)
+    tabs.post({ type: 'changed' })
   }
 
   // Numbers the command on its first send (assignMutationId keeps them
