@@ -253,6 +253,15 @@ export function replayFailureMessage(
 // What a queued command is sent with: always numbered
 type SendOptions = MutationOptions & { syncMutation: SyncMutationHeaders }
 
+// What became of a command that was sent: waiting and stopped keep it
+// queued, and after stopped nothing more goes until the user signs in again
+// or the app reloads (SYNC-G-108)
+type SendResult<T> =
+  | { kind: 'accepted'; response: ApiResponse<T> }
+  | { kind: 'waiting'; retryAfterMs?: number }
+  | { kind: 'stopped' }
+  | { kind: 'refused'; command: QueuedCommand; error: unknown }
+
 export type MutationState = 'queued' | 'sent' | 'confirmed' | 'rejected'
 
 export interface PendingSummary {
@@ -1189,60 +1198,27 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     void refreshPending()
     const sentIn = session
 
-    let options: SendOptions | undefined
     // After a 401 or a 426 nothing more goes until the user signs in again
     // or the app reloads (SYNC-G-108)
     let stopped = false
     try {
-      options = await sendOptionsFor({
-        id: commandId,
-        optimistic,
-        issuerUserId: command.issuerUserId,
-      })
-      const response = await executeRequest<T>(
-        method,
-        path,
-        body,
-        options,
-        workspaceId,
-        overtakenFor(options)
-      )
-      if (sentIn !== session) return response
-      settled(options)
-      // Stryker disable next-line CallExpression: attempts are read only for rows still queued
-      attempts.delete(commandId)
-      await accepted(commandId, response, options, optimistic)
-      retryDelayMs = BASE_RETRY_DELAY_MS
-      void refreshPending()
-      return response
-    } catch (e) {
-      if (sentIn !== session) throw e
-      if (isRetryableError(e)) {
-        checkWhoseSession(e)
-        failedAttempt(commandId)
-        scheduleRetry(retryAfterMsOf(e))
+      const result = await numberAndSend<T>(queued, sentIn)
+      if (result.kind === 'accepted') {
+        void refreshPending()
+        return result.response
+      } else if (result.kind === 'waiting') {
+        scheduleRetry(result.retryAfterMs)
         void refreshPending()
         throw new CommandQueuedError()
-      }
-      if (isAuthError(e)) {
-        // Session expired — keep command in queue for replay after re-auth
+      } else if (result.kind === 'stopped') {
         stopped = true
-        if (!(await sessionEndedAfter401())) {
-          scheduleRetry()
+        throw new CommandQueuedError()
+      } else {
+        if (sentIn === session) {
+          await refuse(result.command, result.error)
         }
-        throw new CommandQueuedError()
+        throw result.error
       }
-      if (isUpdateRequiredError(e)) {
-        // Kept queued for replay after the forced update's reload
-        stopped = true
-        throw new CommandQueuedError()
-      }
-      if (options) settled(options)
-      await refuse(
-        { ...queued, mutationId: options?.syncMutation.mutationId },
-        e
-      )
-      throw e
     } finally {
       inFlightCommandIds.delete(commandId)
       if (drainAfterInFlight) {
@@ -1251,6 +1227,81 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
           void processQueue()
         }
       }
+    }
+  }
+
+  // A change that can't be numbered fails like one that can't be sent
+  async function numberAndSend<T>(
+    command: QueuedCommand,
+    sentIn: object
+  ): Promise<SendResult<T>> {
+    let options: SendOptions
+    try {
+      options = await sendOptionsFor(command)
+    } catch (e) {
+      return failedSend(command, e, sentIn)
+    }
+    return send<T>(command, options, sentIn)
+  }
+
+  // Sends one command and settles what its answer means for it. In a session
+  // that ended meanwhile it settles nothing (SYNC-G-115).
+  async function send<T>(
+    command: QueuedCommand,
+    options: SendOptions,
+    sentIn: object
+  ): Promise<SendResult<T>> {
+    try {
+      const response = await executeRequest<T>(
+        command.method,
+        command.path,
+        command.body,
+        options,
+        command.workspaceId,
+        overtakenFor(options)
+      )
+      if (sentIn === session) {
+        settled(options)
+        // Stryker disable next-line CallExpression: attempts are read only for rows still queued
+        attempts.delete(command.id)
+        await accepted(command.id, response, options, command.optimistic)
+      }
+      if (sentIn === session) {
+        retryDelayMs = BASE_RETRY_DELAY_MS
+      }
+      return { kind: 'accepted', response }
+    } catch (e) {
+      const { mutationId } = options.syncMutation
+      const result = await failedSend({ ...command, mutationId }, e, sentIn)
+      if (result.kind === 'refused' && sentIn === session) {
+        settled(options)
+      }
+      return result
+    }
+  }
+
+  async function failedSend(
+    command: QueuedCommand,
+    error: unknown,
+    sentIn: object
+  ): Promise<Exclude<SendResult<never>, { kind: 'accepted' }>> {
+    if (sentIn !== session) {
+      return { kind: 'refused', command, error }
+    } else if (isRetryableError(error)) {
+      // Still offline, or the backend is mid-deploy
+      checkWhoseSession(error)
+      failedAttempt(command.id)
+      return { kind: 'waiting', retryAfterMs: retryAfterMsOf(error) }
+    } else if (isAuthError(error)) {
+      if (await sessionEndedAfter401()) {
+        return { kind: 'stopped' }
+      } else {
+        return { kind: 'waiting' }
+      }
+    } else if (isUpdateRequiredError(error)) {
+      return { kind: 'stopped' }
+    } else {
+      return { kind: 'refused', command, error }
     }
   }
 
@@ -1403,51 +1454,19 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
           // A reset started another session: the rest isn't its to send
           if (drainedIn !== session) break
           setState(command.id, 'sent')
-          try {
-            const response = await executeRequest(
-              command.method,
-              command.path,
-              command.body,
-              options,
-              command.workspaceId,
-              overtakenFor(options)
-            )
-            if (drainedIn !== session) break
-            settled(options)
-            // Stryker disable next-line CallExpression: attempts are read only for rows still queued
-            attempts.delete(command.id)
-            await accepted(command.id, response, options, command.optimistic)
-            if (drainedIn !== session) break
-            retryDelayMs = BASE_RETRY_DELAY_MS
+          const result = await send(command, options, drainedIn)
+          if (drainedIn !== session) break
+          if (result.kind === 'accepted') {
             advanceProgress()
             sent++
-          } catch (e) {
-            if (drainedIn !== session) break
-            if (isAuthError(e)) {
-              // Session expired — keep commands, redirect to login
-              if (await sessionEndedAfter401()) {
-                stopped = true
-              } else {
-                sawRetryableFailure = true
-              }
-              break
-            }
-            if (isUpdateRequiredError(e)) {
-              // Client too old — keep every row untouched; the forced
-              // update reloads the app and re-drains on the new version
-              stopped = true
-              break
-            }
-            if (isRetryableError(e)) {
-              // Still offline (or the backend is mid-deploy) — stop
-              // processing; the queue replays on the next trigger.
-              checkWhoseSession(e)
-              sawRetryableFailure = true
-              retryAfterMs = retryAfterMsOf(e)
-              failedAttempt(command.id)
-              break
-            }
-            settled(options)
+          } else if (result.kind === 'waiting') {
+            sawRetryableFailure = true
+            retryAfterMs = result.retryAfterMs
+            break
+          } else if (result.kind === 'stopped') {
+            stopped = true
+            break
+          } else {
             advanceProgress()
             // Counted per command, for the combined toast below: one change
             // of the user's, however many objects it touched
@@ -1457,10 +1476,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
             } else {
               unlinkedFailures++
             }
-            await refuse(
-              { ...command, mutationId: options.syncMutation.mutationId },
-              e
-            )
+            await refuse(result.command, result.error)
           }
         }
       } while (

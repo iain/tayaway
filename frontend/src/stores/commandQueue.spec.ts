@@ -1674,6 +1674,39 @@ describe('commandQueue store', () => {
         expect(store.retryScheduled).toBe(true)
       })
 
+      it('[SYNC-G-115] runs a drain asked for meanwhile at once', async () => {
+        const store = useCommandQueueStore()
+        let refuse!: (error: unknown) => void
+        mockedApi.post.mockReset()
+        mockedApi.post.mockImplementationOnce(
+          () => new Promise((_, reject) => (refuse = reject))
+        )
+        mockedApi.post.mockResolvedValue(okResponse(null))
+        vi.mocked(getPendingCommands).mockResolvedValue([
+          {
+            id: 'cmd-1',
+            method: 'POST' as const,
+            path: '/api/events/waiting',
+            body: {},
+            createdAt: 1,
+            protocolVersion: 3,
+          },
+        ])
+
+        const change = store.enqueue('POST', '/api/events', {})
+        await vi.waitFor(() => expect(mockedApi.post).toHaveBeenCalledOnce())
+        await store.processQueue()
+        refuse({ status: 401 })
+        await expect(change).rejects.toThrow(CommandQueuedError)
+        await vi.advanceTimersByTimeAsync(10)
+
+        expect(mockedApi.post).toHaveBeenLastCalledWith(
+          '/api/events/waiting',
+          {},
+          expect.anything()
+        )
+      })
+
       it('[SYNC-G-115] retries a stored change later', async () => {
         const store = useCommandQueueStore()
         vi.mocked(getPendingCommands).mockResolvedValue([
