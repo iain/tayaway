@@ -221,16 +221,19 @@ describe('auth store – initialize() error handling', () => {
     vi.useRealTimers()
   })
 
-  it("[SYNC-G-108] doesn't take a captive portal's page for the end of the session", async () => {
-    vi.mocked(fetch).mockResolvedValue(
-      new Response('<html></html>', { status: 200 })
-    )
-    const { useAuthStore } = await import('./auth')
-    const store = useAuthStore()
-    store.user = CACHED_USER as never
+  it.each([200, 401, 403])(
+    "[SYNC-G-108] doesn't take a captive portal's page with status %i for the end of the session",
+    async (status) => {
+      vi.mocked(fetch).mockResolvedValue(
+        new Response('<html></html>', { status })
+      )
+      const { useAuthStore } = await import('./auth')
+      const store = useAuthStore()
+      store.user = CACHED_USER as never
 
-    expect(await store.sessionHasEnded()).toBe(false)
-  })
+      expect(await store.sessionHasEnded()).toBe(false)
+    }
+  )
 
   it('sets initialized = true even after an unexpected error', async () => {
     vi.mocked(fetch).mockRejectedValue(new Error('boom'))
@@ -282,12 +285,9 @@ describe('auth store – protocol version gate', () => {
 
   it('switches into the update-required flow on 426 and keeps the cached session', async () => {
     seedCache()
-    vi.mocked(fetch).mockResolvedValue({
-      ok: false,
-      headers: new Headers(),
-      status: 426,
-      json: async () => ({ error: 'Client update required' }),
-    } as unknown as Response)
+    vi.mocked(fetch).mockResolvedValue(
+      Response.json({ error: 'Client update required' }, { status: 426 })
+    )
 
     const { useAuthStore } = await import('./auth')
     const store = useAuthStore()
@@ -336,11 +336,7 @@ describe('auth store – cached user TTL', () => {
     vi.useFakeTimers()
     vi.mocked(fetch)
       .mockRejectedValueOnce(new TypeError('Failed to fetch'))
-      .mockResolvedValueOnce({
-        ok: false,
-        status: 401,
-        headers: new Headers(),
-      } as Response)
+      .mockResolvedValueOnce(Response.json({}, { status: 401 }))
 
     const { useAuthStore } = await import('./auth')
     const store = useAuthStore()
@@ -358,11 +354,7 @@ describe('auth store – cached user TTL', () => {
     vi.useFakeTimers()
     vi.mocked(fetch)
       .mockRejectedValueOnce(new TypeError('Failed to fetch'))
-      .mockResolvedValueOnce({
-        ok: false,
-        status: 401,
-        headers: new Headers(),
-      } as Response)
+      .mockResolvedValueOnce(Response.json({}, { status: 401 }))
 
     const { useAuthStore } = await import('./auth')
     const store = useAuthStore()
@@ -603,13 +595,7 @@ describe('auth store – logout()', () => {
   })
 
   it('signs out locally when the server says the session is already gone', async () => {
-    vi.mocked(fetch).mockResolvedValue({
-      ok: false,
-      headers: new Headers(),
-      status: 401,
-      statusText: 'Unauthorized',
-      json: async () => ({}),
-    } as Response)
+    vi.mocked(fetch).mockResolvedValue(Response.json({}, { status: 401 }))
 
     const { useAuthStore } = await import('./auth')
     const store = useAuthStore()
@@ -824,7 +810,7 @@ describe('auth store – initialize() with cached user (background validation)',
     await store.initialize()
 
     // Simulate server returning 401 after navigation has already rendered
-    resolveFetch({ ok: false, status: 401, headers: new Headers() } as Response)
+    resolveFetch(Response.json({}, { status: 401 }))
 
     // Flush microtasks so the .then() chain inside checkSession runs
     await new Promise((resolve) => setTimeout(resolve, 0))
@@ -850,7 +836,7 @@ describe('auth store – initialize() with cached user (background validation)',
     const store = useAuthStore()
     await store.initialize()
 
-    resolveFetch({ ok: false, status: 403, headers: new Headers() } as Response)
+    resolveFetch(Response.json({}, { status: 403 }))
     await new Promise((resolve) => setTimeout(resolve, 0))
 
     expect(store.user).toBeNull()

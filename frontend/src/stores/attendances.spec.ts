@@ -205,6 +205,18 @@ describe('attendances store', () => {
       expect(pool.get('attendance', attendanceId)).toBeUndefined()
     })
 
+    // What the server answers a repeat whose outcome it no longer has
+    it('is saved when the answer holds no objects', async () => {
+      enqueueImpl = async () => okResponse({})
+
+      const { queued } = await useAttendancesStore().submitMemberAttendance(
+        'evt-1',
+        'going'
+      )
+
+      expect(queued).toBe(false)
+    })
+
     it('keeps the temp when queued offline', async () => {
       const pool = useObjectPoolStore()
       const store = useAttendancesStore()
