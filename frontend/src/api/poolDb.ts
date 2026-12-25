@@ -88,7 +88,9 @@ interface PoolCacheDB {
 // each scope they arrive in; older caches can lack them.
 // Bumped to 31 when the cache came to notice that it closed; its shape is
 // the same.
-const CACHE_VERSION = 31
+// Bumped to 32 when a cache that can't be opened came to be replaced; its
+// shape is the same.
+const CACHE_VERSION = 32
 
 const CACHE_VERSION_META_KEY = 'cacheVersion'
 const SYNCED_AT_META_PREFIX = 'syncedAt:'
@@ -98,22 +100,37 @@ let dbPromise: Promise<IDBPDatabase<PoolCacheDB>> | null = null
 
 function getDb(): Promise<IDBPDatabase<PoolCacheDB>> {
   if (!dbPromise) {
-    dbPromise = openCache().catch(startNewCache)
+    dbPromise = openOrReplaceCache()
     dbPromise.catch(noteCacheClosed)
   }
   return dbPromise
 }
 
-// It is damaged, or from a newer build than this one, and would stay so
-// after every reload. It only holds what the server has too.
-async function startNewCache(): Promise<IDBPDatabase<PoolCacheDB>> {
-  await deleteCache()
-  return openCache()
+// A cache can fail to open just once, so the user is asked to reload first.
+// When the next start can't open it either, it is damaged, or from a newer
+// build than this one, and would stay so. Everything in it is also at the
+// server or in the command queue.
+async function openOrReplaceCache(): Promise<IDBPDatabase<PoolCacheDB>> {
+  let cache: IDBPDatabase<PoolCacheDB>
+  try {
+    cache = await openCache()
+  } catch (error) {
+    if (localStorage.getItem(STORAGE_NAMES.cacheFailedKey) === null) {
+      localStorage.setItem(STORAGE_NAMES.cacheFailedKey, 'true')
+      throw error
+    } else {
+      console.warn("Starting a new cache, as the old one can't open:", error)
+      await deleteCache()
+      cache = await openCache()
+    }
+  }
+  localStorage.removeItem(STORAGE_NAMES.cacheFailedKey)
+  return cache
 }
 
 function deleteCache(): Promise<void> {
   return new Promise((resolve, reject) => {
-    // Else it would wait for as long as another tab has it open
+    // Else it would wait for as long as a tab that doesn't let go has it open
     const blocked = () => reject(new Error('Another tab uses the cache'))
     deleteDB(STORAGE_NAMES.poolDb, { blocked }).then(resolve, reject)
   })

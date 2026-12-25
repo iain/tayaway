@@ -17,6 +17,8 @@ export const STORAGE_NAMES = {
   sessionEndedKey: `${APP}_session_ended`,
   syncReportsKey: `${APP}_sync_reports`,
   storageMarkerKey: `${APP}_storage_marker`,
+  // Set by a start that couldn't open the pool cache, until one can
+  cacheFailedKey: `${APP}_cache_failed`,
   lastViewedKey: `${APP}_last_viewed`,
 } as const
 

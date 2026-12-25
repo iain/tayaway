@@ -16,6 +16,7 @@ describe('storage names', () => {
       sessionEndedKey: 'tayaway_session_ended',
       syncReportsKey: 'tayaway_sync_reports',
       storageMarkerKey: 'tayaway_storage_marker',
+      cacheFailedKey: 'tayaway_cache_failed',
       lastViewedKey: 'tayaway_last_viewed',
     })
   })
