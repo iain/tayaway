@@ -211,7 +211,10 @@ RSpec.describe Expenses::Revert do
       find.call(id)
     end
 
-    result = described_class.call(expense_id: expense_id, membership: membership, workspace_id: workspace[:id])
+    # As for a queued change, which runs in a transaction of its own
+    result = DB.transaction do
+      described_class.call(expense_id: expense_id, membership: membership, workspace_id: workspace[:id])
+    end
 
     expect(result.failure.message).to eq("This expense was just deleted")
     expect(DB[:audit_log_entries].where(service: "Expenses::Revert").select_map(:error_message))
