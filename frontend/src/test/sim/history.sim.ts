@@ -18,8 +18,7 @@ import {
   tap,
   taskListsOf,
   until,
-  simOptions,
-  simTimeout,
+  simRun,
 } from './helpers'
 import { debug } from './transport'
 import type { Delivery } from './transport'
@@ -33,9 +32,8 @@ import {
 } from './server'
 import { hideAndShow } from './setup'
 
-const RUNS = Number(process.env.SIM_RUNS ?? 15)
 // A run taking longer has hung; fast-check counts that as a failure
-const RUN_TIMEOUT_MS = 20_000
+const SIM = simRun(20_000)
 const POOL_CACHE = 'tayaway-pool-cache'
 
 // What the network and the app's own triggers do, which may happen at once
@@ -610,8 +608,6 @@ async function checkHistory(steps: Step[]): Promise<void> {
   expect(client.app.commandQueue.awaitingCount).toBe(0)
 }
 
-const PROPERTY_OPTIONS = simOptions(RUNS, RUN_TIMEOUT_MS)
-
 // SYNC-G-320: a create, so its temp copy waits to be flushed and its
 // confirmation is on its way, when the user leaves and the app dies after
 // the flush. Whether the confirmation lands during the flush depends on
@@ -630,10 +626,10 @@ describe('generated histories against the real server', () => {
     async () => {
       await fc.assert(
         fc.property(fc.array(stepArb, { maxLength: 25 }), checkHistory),
-        PROPERTY_OPTIONS
+        SIM.options
       )
     },
-    simTimeout(RUNS, RUN_TIMEOUT_MS)
+    SIM.testTimeoutMs
   )
 
   it(
@@ -641,9 +637,9 @@ describe('generated histories against the real server', () => {
     async () => {
       await fc.assert(
         fc.property(leaveAfterCreateArb, checkHistory),
-        PROPERTY_OPTIONS
+        SIM.options
       )
     },
-    simTimeout(RUNS, RUN_TIMEOUT_MS)
+    SIM.testTimeoutMs
   )
 })

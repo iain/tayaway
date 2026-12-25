@@ -7,14 +7,13 @@ import * as fc from 'fast-check'
 import { Scope } from '@/api/scope'
 import { PROTOCOL_VERSION } from '@/api/protocolVersion'
 import { SimClient } from './client'
-import { taskListsOf, simOptions, simTimeout } from './helpers'
+import { taskListsOf, simRun } from './helpers'
 import { api, scopeState, signUp } from './server'
 import type { SimUser } from './server'
 import { loadIndexedDb, memoryStorage } from './storage'
 import type { StoreShape } from './storage'
 
-const RUNS = Number(process.env.SIM_RUNS ?? 15)
-const RUN_TIMEOUT_MS = 20_000
+const SIM = simRun(20_000)
 const COMMAND_QUEUE = 'tayaway-command-queue'
 // Rows from before Sync Engine v2 carry no mutation numbers
 const OLDEST_SENDABLE = 3
@@ -224,11 +223,8 @@ describe('command queues left by older builds', () => {
   it(
     '[SYNC-G-807 property] sends or reports every command any older schema and protocol left, wherever the first start crashes',
     async () => {
-      await fc.assert(
-        fc.property(caseArb, checkUpgrade),
-        simOptions(RUNS, RUN_TIMEOUT_MS)
-      )
+      await fc.assert(fc.property(caseArb, checkUpgrade), SIM.options)
     },
-    simTimeout(RUNS, RUN_TIMEOUT_MS)
+    SIM.testTimeoutMs
   )
 })

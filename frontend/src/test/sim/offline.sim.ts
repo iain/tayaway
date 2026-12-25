@@ -7,14 +7,7 @@ import * as fc from 'fast-check'
 import { Scope } from '@/api/scope'
 import type { PoolObject } from '@/types/pool'
 import { SimClient } from './client'
-import {
-  byKey,
-  idOfCreate,
-  tap,
-  taskListsOf,
-  simOptions,
-  simTimeout,
-} from './helpers'
+import { byKey, idOfCreate, tap, taskListsOf, simRun } from './helpers'
 import {
   api,
   compactChangeLog,
@@ -24,8 +17,7 @@ import {
   signUp,
 } from './server'
 
-const RUNS = Number(process.env.SIM_RUNS ?? 15)
-const RUN_TIMEOUT_MS = 30_000
+const SIM = simRun(30_000)
 // How long a session lasts (Session::EXPIRY_DAYS) and the change log keeps
 // deletions (Sync::CompactChangeLog::RETENTION)
 const SESSION_DAYS = 30
@@ -132,11 +124,8 @@ describe('a device away for any length of time', () => {
   it(
     '[SYNC-G-803 property] sends what it queued once and holds what the server holds, however long it was away',
     async () => {
-      await fc.assert(
-        fc.property(absenceArb, checkAbsence),
-        simOptions(RUNS, RUN_TIMEOUT_MS)
-      )
+      await fc.assert(fc.property(absenceArb, checkAbsence), SIM.options)
     },
-    simTimeout(RUNS, RUN_TIMEOUT_MS)
+    SIM.testTimeoutMs
   )
 })

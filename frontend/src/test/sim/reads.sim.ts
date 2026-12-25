@@ -12,17 +12,14 @@ import * as fc from 'fast-check'
 import { Scope } from '@/api/scope'
 import type { PoolTaskList } from '@/types/pool'
 import { SimClient } from './client'
-import { byKey, picked, taskListsOf, simOptions, simTimeout } from './helpers'
+import { byKey, picked, taskListsOf, simRun } from './helpers'
 import { debug } from './transport'
 import { api, scopeState, signUp } from './server'
 import type { SimUser } from './server'
 import { hideAndShow } from './setup'
 
-const RUNS = Number(process.env.SIM_RUNS ?? 15)
 const POOL_CACHE = 'tayaway-pool-cache'
-const RUN_TIMEOUT_MS = 20_000
-const RUN_OPTIONS = simOptions(RUNS, RUN_TIMEOUT_MS)
-
+const SIM = simRun(20_000)
 type Event =
   | { kind: 'deliver'; pick: number }
   | { kind: 'replay'; pick: number }
@@ -411,10 +408,10 @@ describe('generated reads against the real server', () => {
           expectForward(client, scope, history, held)
           await expectServerState(client, user, scope)
         }),
-        { ...RUN_OPTIONS, examples: [[STALE_REPLAY]] }
+        { ...SIM.options, examples: [[STALE_REPLAY]] }
       )
     },
-    simTimeout(RUNS, RUN_TIMEOUT_MS)
+    SIM.testTimeoutMs
   )
 
   it(
@@ -455,11 +452,11 @@ describe('generated reads against the real server', () => {
           }
         ),
         {
-          ...RUN_OPTIONS,
+          ...SIM.options,
           examples: CORRUPTIONS.map((kind) => [settledThenCorrupted(kind)]),
         }
       )
     },
-    simTimeout(RUNS, RUN_TIMEOUT_MS)
+    SIM.testTimeoutMs
   )
 })
