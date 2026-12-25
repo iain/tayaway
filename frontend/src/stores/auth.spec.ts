@@ -209,7 +209,7 @@ describe('auth store – initialize() error handling', () => {
     vi.useFakeTimers()
     vi.mocked(fetch)
       .mockResolvedValueOnce(new Response('<html></html>', { status: 200 }))
-      .mockResolvedValueOnce(Response.json(CACHED_USER))
+      .mockResolvedValueOnce(Response.json({ user_id: 'user-1' }))
 
     const { useAuthStore } = await import('./auth')
     const store = useAuthStore()
@@ -217,7 +217,7 @@ describe('auth store – initialize() error handling', () => {
     await vi.runAllTimersAsync()
     await starting
 
-    expect(store.user).toMatchObject({ id: CACHED_USER.id })
+    expect(store.user).toMatchObject({ id: 'user-1' })
     vi.useRealTimers()
   })
 
