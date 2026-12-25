@@ -50,13 +50,17 @@ function resetsPermissions(
   )
 }
 
-// Whether a cached copy of a queued create is the server's, which another tab
-// can have cached, or the queued one. Only the server's has another time.
-function isServerCopy(
-  cached: PoolObject,
+// Whether the copy we have of a queued create is the server's, which another
+// tab can have cached, or the queued one. Only the server's has another time.
+export function isServerCopy(
+  copy: PoolObject | undefined,
   queued: PoolObject | undefined
 ): boolean {
-  return queued !== undefined && cached.updatedAt !== queued.updatedAt
+  return (
+    copy !== undefined &&
+    queued !== undefined &&
+    copy.updatedAt !== queued.updatedAt
+  )
 }
 
 // For copies that carry the user's permissions as they are now
@@ -579,8 +583,8 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
   // where the delivery channel is the authoritative scope. Omit it from
   // optimistic-create paths in stores; the pool will derive a scope from
   // each object via `deriveScope`. Pass `opts.fromCache` from IDB
-  // hydration paths — cache re-imports are not server confirmations and
-  // must not clear temp marks.
+  // hydration paths — the cache can hold a queued create itself, which is no
+  // server confirmation and must not clear its temp mark.
   function importObjects(
     poolObjects: PoolObject[],
     opts?: { scope?: Scope; fromCache?: boolean }
@@ -871,7 +875,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
   ): void {
     if (!getServer(object.objectType, object.id)) {
       for (const scope of scopes) {
-        set(object, { scope, memoryOnly: opts?.memoryOnly })
+        set(object, { ...opts, scope })
       }
     }
   }

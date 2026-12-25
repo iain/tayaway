@@ -4,9 +4,12 @@ import { Scope } from '@/api/scope'
 import { emitCursorDropped } from '@/api/syncEvents'
 import type { ObjectType, PoolObject } from '@/types/pool'
 import { plainCopy } from '@/utils/plainCopy'
-import { useObjectPoolStore, type RemovedEntry } from './objectPool'
+import {
+  isServerCopy,
+  useObjectPoolStore,
+  type RemovedEntry,
+} from './objectPool'
 
-type CreateRef = Extract<OptimisticRef, { kind: 'create' }>
 type DestroyRef = Extract<OptimisticRef, { kind: 'destroy' }>
 
 // A command's refs as a list: it is stored with one, several or none
@@ -79,30 +82,21 @@ export function idsOf(removed: RemovedEntry[]): string[] {
   return removed.map(({ object }) => object.id)
 }
 
-// Shows what a command did, once it is stored (SYNC-G-101)
-export function showChange(ref: OptimisticRef): void {
-  show(ref, null, { memoryOnly: false })
-}
-
-// Shows it again, after a restart or in a workspace that opens. What is still
-// shown stays as it is, and so does the cache, which can have a newer copy
-// from the server. `mutationId` is the number a creation was sent with, if it
-// was (SYNC-G-304).
-export function showChangeAgain(
+// Shows what a command did, once it is stored (SYNC-G-101). Again too: what
+// is still shown stays as it is. `mutationId` is the number a creation was
+// sent with, if it was (SYNC-G-304). `memoryOnly` keeps a creation out of the
+// cache, which can have the server's copy by the time it is shown again.
+export function showChange(
   ref: OptimisticRef,
-  mutationId: number | null
-): void {
-  show(ref, mutationId, { memoryOnly: true })
-}
-
-function show(
-  ref: OptimisticRef,
-  mutationId: number | null,
-  { memoryOnly }: { memoryOnly: boolean }
+  {
+    mutationId = null,
+    memoryOnly = false,
+  }: { mutationId?: number | null; memoryOnly?: boolean } = {}
 ): void {
   const pool = useObjectPoolStore()
   if (ref.kind === 'create') {
-    if (!holdsServerCopy(ref)) {
+    const held = pool.getServer(ref.objectType, ref.objectId)
+    if (!isServerCopy(held, ref.object)) {
       pool.markTemp(ref.objectId, mutationId)
     }
     if (ref.object) {
@@ -124,17 +118,6 @@ function show(
     if (!ref.cached) {
       importRemoved(ref.removed)
     }
-  }
-}
-
-// Another tab can have cached what the server made of a creation that is still
-// queued. Only the server gives it another time than the change itself did.
-function holdsServerCopy({ objectType, objectId, object }: CreateRef): boolean {
-  const held = useObjectPoolStore().getServer(objectType, objectId)
-  if (held && object) {
-    return held.updatedAt !== object.updatedAt
-  } else {
-    return false
   }
 }
 

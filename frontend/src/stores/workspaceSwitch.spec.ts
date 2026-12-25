@@ -202,10 +202,15 @@ describe('switching workspaces', () => {
   }
 
   async function restart(): Promise<void> {
+    stop()
+    await start()
+  }
+
+  function stop(): void {
     persistence.stopPersisting()
     socket.disconnect()
+    // Else its retry finds the stores of the next start
     queue.$reset()
-    await start()
   }
 
   // Leaving the app stores what is buffered
@@ -223,12 +228,12 @@ describe('switching workspaces', () => {
     await later(150)
   }
 
-  async function cached(id: string): Promise<boolean> {
+  async function cached(id: string): Promise<PoolObject | undefined> {
     const rows = await poolDb.loadObjectsByType(
       Scope.workspace('ws-a'),
       id.startsWith('list') ? 'taskList' : 'taskItem'
     )
-    return rows.some((row) => row.id === id)
+    return rows.find((row) => row.id === id)
   }
 
   beforeEach(async () => {
@@ -269,10 +274,7 @@ describe('switching workspaces', () => {
   afterEach(async () => {
     vi.useRealTimers()
     vi.restoreAllMocks()
-    persistence.stopPersisting()
-    socket.disconnect()
-    // Else its retry finds the next test's stores
-    queue.$reset()
+    stop()
     // A load from the cache ends at its next step; still running, it would
     // work on the next test's stores
     await later(20)
@@ -294,8 +296,8 @@ describe('switching workspaces', () => {
     expect(pool.get('taskItem', 'item-a')).toBeUndefined()
     await store()
     await vi.waitFor(async () => {
-      expect(await cached('list-a')).toBe(false)
-      expect(await cached('item-a')).toBe(false)
+      expect(await cached('list-a')).toBeUndefined()
+      expect(await cached('item-a')).toBeUndefined()
     })
   })
 
@@ -386,13 +388,6 @@ describe('switching workspaces', () => {
         )
       }
 
-      async function cachedCopy(
-        itemId: string
-      ): Promise<PoolObject | undefined> {
-        const rows = await poolDb.loadObjectsByType(scope, 'taskItem')
-        return rows.find(({ id }) => id === itemId)
-      }
-
       it('[SYNC-G-304] shows it as saved when its workspace opens', async () => {
         const created = await changeOffline()
         await workspaces.switchWorkspace('ws-b')
@@ -405,7 +400,7 @@ describe('switching workspaces', () => {
         expect(pool.get('taskItem', created)?.content).toBe('Tent (2)')
         expect(pool.isTemp(created)).toBe(false)
         await store()
-        expect(await cachedCopy(created)).toMatchObject({
+        expect(await cached(created)).toMatchObject({
           content: 'Tent (2)',
         })
       })
@@ -422,7 +417,7 @@ describe('switching workspaces', () => {
 
         expect(workspaces.currentWorkspaceId).toBe('ws-b')
         expect(queue.pendingCount).toBe(3)
-        expect(await cachedCopy(created)).toMatchObject({
+        expect(await cached(created)).toMatchObject({
           content: 'Tent (2)',
         })
       })
