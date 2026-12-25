@@ -1229,5 +1229,64 @@ test.describe('Expenses Feature', () => {
       expect(participants.length).toBe(1)
       expect(participants[0].userId).toBe(secondUserId)
     })
+
+    test('shows participants changed offline, and keeps them once back online', async ({
+      page,
+    }) => {
+      const created = await apiContext.post(`${API_BASE}/api/expenses`, {
+        data: {
+          event_id: eventId,
+          description: 'Taxi',
+          amount: 20,
+          start_date: DEFAULT_START,
+          end_date: DEFAULT_END,
+          participants: [{ user_id: secondUserId, factor: 1 }],
+        },
+      })
+      expect(created.status()).toBe(201)
+
+      await setupAuthenticatedPage(page, sessionToken)
+      await page.goto(`/events/${eventId}/expenses`)
+      const row = page.getByTestId('expense-row').filter({ hasText: 'Taxi' })
+      await expect(row).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
+
+      const me = page.getByRole('checkbox', { name: PARTICIPANT_NAME })
+      const second = page.getByRole('checkbox', { name: SECOND_NAME })
+      const openPeopleStep = async () => {
+        await row.getByTestId('edit-expense').click()
+        await expect(page.getByTestId('expense-description-input')).toHaveValue(
+          'Taxi'
+        )
+        await page.getByTestId('submit-button').click()
+        await expect(page.getByTestId('toggle-date-mode')).toBeVisible()
+        await page.getByTestId('submit-button').click()
+        await expect(page.getByTestId('toggle-people-mode')).toBeVisible()
+      }
+
+      await openPeopleStep()
+      await page.context().setOffline(true)
+      await expect(second).toBeChecked()
+      await me.check()
+      await second.uncheck()
+      await page.getByTestId('submit-button').click()
+      await expect(page.getByTestId('toggle-people-mode')).toBeHidden()
+
+      // Saving the form again sends what it shows
+      await openPeopleStep()
+      await expect(me).toBeChecked()
+      await expect(second).not.toBeChecked()
+      await page.getByTestId('submit-button').click()
+      await expect(page.getByTestId('toggle-people-mode')).toBeHidden()
+
+      await page.context().setOffline(false)
+      await expect(page.getByTestId('pending-changes-pill')).toBeHidden({
+        timeout: 30_000,
+      })
+      await page.reload()
+      await expect(row).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
+      await openPeopleStep()
+      await expect(me).toBeChecked()
+      await expect(second).not.toBeChecked()
+    })
   })
 })
