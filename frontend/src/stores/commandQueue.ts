@@ -38,8 +38,9 @@ import {
 import { PROTOCOL_VERSION } from '@/api/protocolVersion'
 import { storageOwner } from '@/api/storageOwner'
 import {
-  emitChangeAccepted,
+  emitProfileChangeAccepted,
   onSyncApplied,
+  type SentChange,
   type SyncApplied,
 } from '@/api/syncEvents'
 import { tabCoordinator, type TabMessage } from '@/api/tabCoordinator'
@@ -50,6 +51,7 @@ import { useWebSocketStore } from './websocket'
 import { activeScopeId } from '@/api/activeScope'
 import { EarlierSessionError, watchForSessionChange } from '@/api/signIns'
 import { useObjectPoolStore, type RemovedEntry } from './objectPool'
+import { isProfileChange } from './profileChanges'
 import {
   idsOf,
   optimisticRefs,
@@ -284,11 +286,9 @@ type SendResult<T> =
 
 export type MutationState = 'queued' | 'sent' | 'confirmed' | 'rejected'
 
-export interface PendingSummary {
+export interface PendingSummary extends SentChange {
   id: string
   label: string | null
-  method: StoredCommand['method']
-  path: string
   state: MutationState
   attempts: number
   // Kept failing with temporary errors; still queued (SYNC-G-110)
@@ -302,7 +302,6 @@ export interface PendingSummary {
   // The object it changes, when it has a rollback linkage
   objectType?: string
   objectId?: string
-  body?: unknown
 }
 
 const STUCK_AFTER_ATTEMPTS = 5
@@ -499,8 +498,10 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     if (acceptedIn === session) {
       awaitConfirmation(id, response, options, optimistic)
       const change = { method, path, body }
-      handleAnswer('acceptance', () => emitChangeAccepted(change))
-      tabs.post({ type: 'accepted', change })
+      if (isProfileChange(change)) {
+        handleAnswer('acceptance', () => emitProfileChangeAccepted(change))
+        tabs.post({ type: 'accepted', change })
+      }
       await removeAnswered(id)
     }
   }
@@ -789,7 +790,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       void refreshPending()
       void getRejections().then((stored) => (rejections.value = stored))
     } else if (message.type === 'accepted') {
-      emitChangeAccepted(message.change)
+      emitProfileChangeAccepted(message.change)
     } else if (heldOutcomes) {
       heldOutcomes.messages.push(message)
       if (heldOutcomes.tookLong) applyOutcome(message)

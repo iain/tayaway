@@ -7,7 +7,7 @@ import { useNotificationsStore } from './notifications'
 import { useWebSocketStore } from './websocket'
 import { useWorkspaceStore } from './workspace'
 import {
-  isProfileChange,
+  isProfileChangeOf,
   memberFields,
   profilePath,
   withProfileChanges,
@@ -33,7 +33,7 @@ import {
   watchForSessionChange,
   watchForSignIn,
 } from '@/api/signIns'
-import { onChangeAccepted, type SentChange } from '@/api/syncEvents'
+import { onProfileChangeAccepted, type SentChange } from '@/api/syncEvents'
 import { handleUpdateRequired } from '@/api/updateRequired'
 import { PROTOCOL_VERSION } from '@/api/protocolVersion'
 import { startRegistration, startAuthentication } from '@simplewebauthn/browser'
@@ -200,13 +200,11 @@ export const useAuthStore = defineStore('auth', () => {
   let lostSignOut: Set<string> | null = null
   // Every profile change the server accepted since the page loaded
   const acceptedChanges: SentChange[] = []
-  onChangeAccepted((change) => {
-    if (isProfileChange(change)) {
-      acceptedChanges.push(change)
-      if (account.value && change.path === profilePath(account.value.id)) {
-        account.value = withProfileChanges(account.value, [change])
-        cacheUser(account.value)
-      }
+  onProfileChangeAccepted((change) => {
+    acceptedChanges.push(change)
+    if (account.value && isProfileChangeOf(account.value.id, change)) {
+      account.value = withProfileChanges(account.value, [change])
+      cacheUser(account.value)
     }
   })
 

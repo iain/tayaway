@@ -1,8 +1,8 @@
 // What the stores tell each other about syncing: what each applied protocol 3
 // message confirmed, for the command queue to end pending changes
 // (SYNC-G-403), which cursors are no longer to be used, for the cache, and
-// which changes the server accepted, for what isn't in the pool. A module of
-// its own keeps them from importing each other.
+// which profile changes the server accepted, for what isn't in the pool. A
+// module of its own keeps them from importing each other.
 import type { StoredCommand } from '@/api/commandDb'
 
 export interface SyncApplied {
@@ -53,12 +53,14 @@ type AcceptedListener = (change: SentChange) => void
 
 const acceptedListeners = new Set<AcceptedListener>()
 
-export function onChangeAccepted(listener: AcceptedListener): () => void {
+export function onProfileChangeAccepted(
+  listener: AcceptedListener
+): () => void {
   acceptedListeners.add(listener)
   return () => acceptedListeners.delete(listener)
 }
 
-export function emitChangeAccepted(change: SentChange): void {
+export function emitProfileChangeAccepted(change: SentChange): void {
   for (const listener of acceptedListeners) {
     listener(change)
   }

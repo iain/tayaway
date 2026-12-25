@@ -19,6 +19,10 @@ export function isProfileChange({ method, path }: SentChange): boolean {
   return method === 'PUT' && path.startsWith('/users/')
 }
 
+export function isProfileChangeOf(userId: string, change: SentChange): boolean {
+  return isProfileChange(change) && change.path === profilePath(userId)
+}
+
 // What the server makes of the fields sent to it: "" clears one
 function savedFields(sent: ProfileFields): ProfileFields {
   const saved: Record<string, unknown> = {}
@@ -42,7 +46,7 @@ export function withProfileChanges(
 ): AuthUser {
   let changed = user
   for (const change of changes) {
-    if (isProfileChange(change) && change.path === profilePath(user.id)) {
+    if (isProfileChangeOf(user.id, change)) {
       changed = { ...changed, ...savedFields(change.body as ProfileFields) }
     }
   }
@@ -51,9 +55,9 @@ export function withProfileChanges(
 
 // Those of the fields that others see too, on the user as a member
 export function memberFields(sent: ProfileFields): Partial<PoolMember> {
-  const saved = savedFields(sent)
-  delete saved.iban
-  delete saved.ibanHolderName
-  delete saved.timezone
-  return saved as Partial<PoolMember>
+  const shared = savedFields(sent)
+  delete shared.iban
+  delete shared.ibanHolderName
+  delete shared.timezone
+  return shared
 }
