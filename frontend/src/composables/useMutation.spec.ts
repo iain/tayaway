@@ -11,6 +11,7 @@ import { showingChange } from '@/test/fakeQueue'
 import type { ApiResponse } from '@/api/client'
 import { useMutation, type CommandEnqueuer } from './useMutation'
 import { useObjectPoolStore } from '@/stores/objectPool'
+import { createRef } from '@/stores/optimisticChanges'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { CommandQueuedError } from '@/stores/commandQueue'
 
@@ -373,7 +374,7 @@ describe('useMutation', () => {
         'evt-1',
         { name: 'Done' },
         (q) => q.enqueue('PATCH', '/api/events/evt-1', { name: 'Done' }),
-        { creates: [next] }
+        { also: [createRef(next, [Scope.workspace('ws-2')])] }
       )
 
       const refs = enqueueMock.mock.calls[0]![3]

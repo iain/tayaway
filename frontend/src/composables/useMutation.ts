@@ -3,10 +3,10 @@ import { useCommandQueueStore, CommandQueuedError } from '@/stores/commandQueue'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import type { OptimisticRef } from '@/api/commandDb'
 import type { ApiResponse } from '@/api/client'
-import type { ObjectType, ObjectTypeMap, PoolObject } from '@/types/pool'
+import type { ObjectType, ObjectTypeMap } from '@/types/pool'
 import { plainCopy } from '@/utils/plainCopy'
 import type { Scope } from '@/api/scope'
-import { createRef, overlayRef } from '@/stores/optimisticChanges'
+import { createRef, destroyRef, overlayRef } from '@/stores/optimisticChanges'
 
 /**
  * The slice of the command queue handed to mutation callbacks. create/
@@ -130,15 +130,12 @@ export function useMutation() {
    * Optimistic update: shows the new values on top of the server's copy
    * until that includes them.
    *
-   * `creates` are objects the same command makes (the next occurrence of
-   * a repeating task once it's done): shown, stored and rolled back with
-   * the update, as `create` does for its own. So are the changes in
-   * `updates` and the deletions in `removes`, of other objects the command
-   * touches (the participants of an expense). `unseen` names fields the
-   * change sets without the user having looked at them (a done repeating
-   * task drops its rule), or that mean nothing to them (a list of ids):
-   * they stay out of the Sync-Base, so replacing a partner's value there
-   * isn't reported as overwriting it.
+   * `also` is what else the same command does (making the next occurrence
+   * of a repeating task once it's done): shown, stored and rolled back with
+   * the update. `unseen` names fields the change sets without the user
+   * having looked at them (a done repeating task drops its rule), or that
+   * mean nothing to them (a list of ids): they stay out of the Sync-Base,
+   * so replacing a partner's value there isn't reported as overwriting it.
    */
   async function update<T>(
     errorMessage: string,
@@ -147,16 +144,9 @@ export function useMutation() {
     changes: Partial<ObjectTypeMap[typeof objectType]>,
     fn: (commandQueue: CommandEnqueuer) => Promise<ApiResponse<T>>,
     {
-      creates = [],
-      updates = [],
-      removes = [],
+      also = [],
       unseen = [],
-    }: {
-      creates?: PoolObject[]
-      updates?: { object: PoolObject; changes: Record<string, unknown> }[]
-      removes?: PoolObject[]
-      unseen?: string[]
-    } = {}
+    }: { also?: OptimisticRef[]; unseen?: string[] } = {}
   ): Promise<MutationResult<T>> {
     const pool = useObjectPoolStore()
     const base = baseValues(pool.get(objectType, objectId), changes)
@@ -172,22 +162,11 @@ export function useMutation() {
       },
       base,
     }
-    const createRefs = creates.map((temp) =>
-      createRef(temp, [pool.deriveScope(temp)])
-    )
-    const updateRefs = updates.map(({ object, changes }) =>
-      overlayRef(object.objectType, object.id, { changes })
-    )
-    const destroyRefs = removes.map(({ objectType, id }) => ({
-      kind: 'destroy' as const,
-      removed: pool.cascadeOf(objectType, id),
-    }))
-    const others = [...createRefs, ...updateRefs, ...destroyRefs]
     let optimistic: OptimisticRef | OptimisticRef[]
-    if (others.length === 0) {
+    if (also.length === 0) {
       optimistic = updateRef
     } else {
-      optimistic = [updateRef, ...others]
+      optimistic = [updateRef, ...also]
     }
 
     const result = await mutate(errorMessage, () =>
@@ -198,8 +177,8 @@ export function useMutation() {
       // already includes this change, so its overlays can go now. This ends
       // them early but doesn't count as confirmation: the queue tracks the
       // mutation until a sync message includes it (SYNC-G-407).
-      for (const { pendingId } of [updateRef, ...updateRefs]) {
-        pool.removePending(pendingId)
+      for (const ref of [updateRef, ...also]) {
+        if (ref.kind === 'update') pool.removePending(ref.pendingId)
       }
     }
     return result
@@ -212,10 +191,8 @@ export function useMutation() {
     objectId: string,
     fn: (commandQueue: CommandEnqueuer) => Promise<ApiResponse<T>>
   ): Promise<MutationResult<T>> {
-    const removed = useObjectPoolStore().cascadeOf(objectType, objectId)
-    return mutate(errorMessage, () =>
-      fn(withOptimistic({ kind: 'destroy', removed }))
-    )
+    const optimistic = destroyRef(objectType, objectId)
+    return mutate(errorMessage, () => fn(withOptimistic(optimistic)))
   }
 
   return { loading, error, mutate, create, update, destroy }

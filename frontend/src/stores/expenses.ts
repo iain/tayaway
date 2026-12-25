@@ -3,6 +3,8 @@ import { nowIso } from '@/utils/date'
 import { useMutation } from '@/composables/useMutation'
 import { useAuthStore } from './auth'
 import { useObjectPoolStore } from './objectPool'
+import { createRef, destroyRef, overlayRef } from './optimisticChanges'
+import type { OptimisticRef } from '@/api/commandDb'
 import type {
   PoolApiResponse,
   PoolExpense,
@@ -106,41 +108,38 @@ export const useExpensesStore = defineStore('expenses', () => {
   // is on it already keeps their row.
   function changedParticipants(
     expenseId: string,
-    inputs: ExpenseParticipantInput[] | undefined
+    inputs: ExpenseParticipantInput[]
   ) {
     const pool = useObjectPoolStore()
+    const shown = (pool.get('expense', expenseId)?.participantIds ?? [])
+      .map((id) => pool.get('expenseParticipant', id))
+      .filter((row) => row !== undefined)
     const wanted: PoolExpenseParticipant[] = []
-    const creates: PoolExpenseParticipant[] = []
-    const updates: {
-      object: PoolExpenseParticipant
-      changes: { factor: number }
-    }[] = []
-    let removes: PoolExpenseParticipant[] = []
+    const refs: OptimisticRef[] = []
 
-    if (inputs) {
-      const shown = (pool.get('expense', expenseId)?.participantIds ?? [])
-        .map((id) => pool.get('expenseParticipant', id))
-        .filter((row): row is PoolExpenseParticipant => row !== undefined)
-      for (const input of inputs) {
-        const row = shown.find(({ userId }) => userId === input.userId)
-        if (row) {
-          const { factor } = input
-          wanted.push({ ...row, factor })
-          if (factor !== row.factor) {
-            updates.push({ object: row, changes: { factor } })
-          }
-        } else {
-          const created = newParticipant(expenseId, input)
-          wanted.push(created)
-          creates.push(created)
+    for (const input of inputs) {
+      const { userId, factor } = input
+      const row = shown.find((participant) => participant.userId === userId)
+      if (row) {
+        wanted.push({ ...row, factor })
+        if (factor !== row.factor) {
+          refs.push(
+            overlayRef('expenseParticipant', row.id, { changes: { factor } })
+          )
         }
+      } else {
+        const created = newParticipant(expenseId, input)
+        wanted.push(created)
+        refs.push(createRef(created, [pool.deriveScope(created)]))
       }
-      removes = shown.filter(
-        ({ userId }) => !inputs.some((input) => input.userId === userId)
-      )
+    }
+    for (const { id } of shown) {
+      if (!wanted.some((participant) => participant.id === id)) {
+        refs.push(destroyRef('expenseParticipant', id))
+      }
     }
 
-    return { wanted, creates, updates, removes }
+    return { wanted, refs }
   }
 
   async function updateExpense(
@@ -169,11 +168,15 @@ export const useExpensesStore = defineStore('expenses', () => {
       poolChanges.startDate = changes.startDate
     if (changes.endDate !== undefined) poolChanges.endDate = changes.endDate
 
-    const participants = changedParticipants(id, changes.participants)
-    if (changes.participants !== undefined)
-      apiChanges.participants = participantsForApi(participants.wanted)
-    if (participants.creates.length > 0 || participants.removes.length > 0)
-      poolChanges.participantIds = idsOf(participants.wanted)
+    let also: OptimisticRef[] = []
+    if (changes.participants !== undefined) {
+      const { wanted, refs } = changedParticipants(id, changes.participants)
+      apiChanges.participants = participantsForApi(wanted)
+      if (refs.some((ref) => ref.kind !== 'update')) {
+        poolChanges.participantIds = idsOf(wanted)
+      }
+      also = refs
+    }
 
     await update(
       'Failed to update expense',
@@ -186,12 +189,7 @@ export const useExpensesStore = defineStore('expenses', () => {
           `/expenses/${id}`,
           apiChanges
         ),
-      {
-        creates: participants.creates,
-        updates: participants.updates,
-        removes: participants.removes,
-        unseen: ['participantIds'],
-      }
+      { also, unseen: ['participantIds'] }
     )
   }
 

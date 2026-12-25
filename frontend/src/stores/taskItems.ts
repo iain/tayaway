@@ -2,6 +2,8 @@ import { defineStore } from 'pinia'
 import { nowIso } from '@/utils/date'
 import { useMutation } from '@/composables/useMutation'
 import { useObjectPoolStore } from './objectPool'
+import { createRef } from './optimisticChanges'
+import type { OptimisticRef } from '@/api/commandDb'
 import { useAuthStore } from './auth'
 import { positionBetween } from '@/utils/position'
 import { DateTime } from 'luxon'
@@ -83,7 +85,7 @@ export const useTaskItemsStore = defineStore('taskItems', () => {
     const item = pool.get('taskItem', itemId)
     const poolChanges: Partial<PoolTaskItem> = {}
     const body: Record<string, unknown> = {}
-    const creates: PoolTaskItem[] = []
+    const also: OptimisticRef[] = []
     const unseen: (keyof PoolTaskItem)[] = []
     if (changes.content !== undefined) {
       poolChanges.content = changes.content
@@ -97,7 +99,7 @@ export const useTaskItemsStore = defineStore('taskItems', () => {
       // no rule, so undoing it doesn't bring it back twice
       if (item?.recurrenceRules && item.due && !item.completedAt) {
         const next = nextOccurrence(item)
-        creates.push(next)
+        also.push(createRef(next, [pool.deriveScope(next)]))
         poolChanges.recurrenceRules = null
         poolChanges.repeatFrom = null
         unseen.push('recurrenceRules', 'repeatFrom')
@@ -154,7 +156,7 @@ export const useTaskItemsStore = defineStore('taskItems', () => {
           `/task-lists/${taskListId}/items/${itemId}`,
           body
         ),
-      { creates, unseen }
+      { also, unseen }
     )
   }
 

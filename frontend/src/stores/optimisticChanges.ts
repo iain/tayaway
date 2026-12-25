@@ -44,6 +44,17 @@ export function overlayRef(
   }
 }
 
+// A deletion, of the object and its children
+export function destroyRef(
+  objectType: ObjectType,
+  objectId: string
+): Extract<OptimisticRef, { kind: 'destroy' }> {
+  return {
+    kind: 'destroy',
+    removed: useObjectPoolStore().cascadeOf(objectType, objectId),
+  }
+}
+
 export function destroyedIds(
   ref: Extract<OptimisticRef, { kind: 'destroy' }>
 ): string[] {

@@ -23,7 +23,7 @@ module Expenses
           .bind { |wanted| validate_ids(wanted, current) }
       end
 
-      # Takes one as `validate` returns it
+      # @param participant [Hash] as `validate` returns them
       def insert(expense_id, participant)
         now = Time.now
         id = participant[:id] || SecureRandom.uuid
