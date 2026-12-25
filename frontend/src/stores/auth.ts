@@ -55,6 +55,7 @@ import type {
 } from '@/types'
 import type { PoolApiResponse } from '@/types/pool'
 import { claimStorage, storageIsKept, storageOwner } from '@/api/storageOwner'
+import { isNewer } from '@/utils/timestamps'
 
 const AUTH_USER_KEY = 'tayaway_auth_user'
 const AUTH_USER_TTL_MS = 24 * 60 * 60 * 1000 // 24 hours
@@ -243,14 +244,17 @@ export const useAuthStore = defineStore('auth', () => {
     }
   })
   watch(memberChangedAt, (changedAt, before) => {
-    if (changedAt && before && changedAt > before) {
-      checkSession()
+    if (changedAt && before && isNewer(changedAt, before)) {
+      void refreshDetails()
     }
   })
 
   const isAuthenticated = computed(() => account.value !== null)
 
   const currentUserId = computed(() => account.value?.id ?? null)
+
+  let timesAsked = 0
+  let latest: { asked: number; user: () => AuthUser } | null = null
 
   /**
    * Asks /api/auth/me whose session the browser has. Changes nothing here:
@@ -260,6 +264,8 @@ export const useAuthStore = defineStore('auth', () => {
     const signedInSince = watchForSignIn()
     const sessionChangedSince = watchForSessionChange()
     const withAccepted = watchForAcceptedChanges()
+    timesAsked++
+    const asked = timesAsked
     try {
       const response = await requestMe(limitMs)
       if (response === null) {
@@ -274,7 +280,11 @@ export const useAuthStore = defineStore('auth', () => {
           return { kind: 'unknown' }
         } else {
           const answered = mapMeResponseToAuthUser(data)
-          return { kind: 'user', user: withAccepted(answered) }
+          // Answers can arrive in another order than they were asked for
+          if (!latest || asked > latest.asked) {
+            latest = { asked, user: () => withAccepted(answered) }
+          }
+          return { kind: 'user', user: latest.user() }
         }
       } else if (response.status === 401 || response.status === 403) {
         if (signedInSince()) {
@@ -352,6 +362,34 @@ export const useAuthStore = defineStore('auth', () => {
       answer = await fetchMe(limitMs)
     }
     return answer
+  }
+
+  let refreshing = false
+  let detailsOutdated = false
+
+  // Only for the user's details: whatever ended a session says so itself, and
+  // a page that is signing out or changing the email address expects it
+  async function refreshDetails(): Promise<void> {
+    detailsOutdated = true
+    if (!refreshing) {
+      refreshing = true
+      try {
+        while (detailsOutdated) {
+          detailsOutdated = false
+          const answer = await askUntilAnswered()
+          if (
+            answer.kind === 'user' &&
+            answer.user.id === currentUserId.value
+          ) {
+            await adopt(answer.user)
+          }
+        }
+      } catch (e) {
+        console.error("[auth] Couldn't refresh the user's details:", e)
+      } finally {
+        refreshing = false
+      }
+    }
   }
 
   // Callers at the same time (the app and the router) share one start
@@ -498,16 +536,13 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  let checksAsked = 0
-  let latestAnswered = 0
-
   /**
    * Re-validate the cached session against /api/auth/me in the background.
    * Called after a cache-hit in initialize() so the UI renders immediately
-   * while we confirm the session is still live, by the socket when the
-   * session turns out to be another user's, and when the user's details
-   * changed. The WebSocket connects after cache hydration (startSync); the
-   * server rejects the ticket there if the session is invalid.
+   * while we confirm the session is still live, and by the socket when the
+   * session turns out to be another user's. The WebSocket connects
+   * after cache hydration (startSync); the server rejects the ticket there
+   * if the session is invalid.
    *
    * - 200: refresh user data
    * - 401/403: clear state and redirect to /login
@@ -515,19 +550,13 @@ export const useAuthStore = defineStore('auth', () => {
    */
   function checkSession(): void {
     const signedInSince = watchForSignIn()
-    checksAsked++
-    const asked = checksAsked
     fetchMe()
       .then(async (answer) => {
         await signingIn?.catch(() => {})
         if (signedInSince() || !account.value) {
           // The answer is about whoever was here before
         } else if (answer.kind === 'user') {
-          // Answers can arrive in another order than they were asked for
-          if (asked > latestAnswered) {
-            latestAnswered = asked
-            await adopt(answer.user)
-          }
+          await adopt(answer.user)
         } else if (answer.kind === 'signed-out') {
           // Session expired — full cleanup and redirect to login
           const { handleSessionExpired } = await import('@/api/sessionExpired')
