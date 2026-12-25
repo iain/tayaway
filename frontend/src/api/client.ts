@@ -11,6 +11,7 @@ import {
 import { handleUpdateRequired } from '@/api/updateRequired'
 import { PROTOCOL_VERSION } from '@/api/protocolVersion'
 import { deletesSomethingGone } from '@/api/deletesSomethingGone'
+import { requireOwnAnswer } from '@/api/networkError'
 
 export interface ApiResponse<T> {
   data: T
@@ -200,6 +201,8 @@ class RawApiClient {
       body: body ? JSON.stringify(body) : undefined,
       signal,
     })
+
+    requireOwnAnswer(response)
 
     if (!response.ok) {
       const queued = options?.syncMutation !== undefined

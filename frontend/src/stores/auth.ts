@@ -10,7 +10,12 @@ import { useMutation, type CommandEnqueuer } from '@/composables/useMutation'
 
 import { teardownSession, untilTornDown } from '@/api/teardownSession'
 import { leavePreviousAccount } from '@/api/accountSwitch'
-import { isNetworkError, isNotJson, statusOf } from '@/api/networkError'
+import {
+  isFromElsewhere,
+  isNetworkError,
+  requireOwnAnswer,
+  statusOf,
+} from '@/api/networkError'
 import { poolPersistence } from '@/api/poolPersistence'
 import { reloadAt } from '@/api/autoUpdate'
 import { restartPage } from '@/api/restartPage'
@@ -234,7 +239,7 @@ export const useAuthStore = defineStore('auth', () => {
         return { kind: 'unreachable' }
       }
     } catch (e) {
-      if (isNotJson(e)) {
+      if (isFromElsewhere(e)) {
         return { kind: 'intercepted' }
       } else {
         // A programming bug, logged so it doesn't disappear unnoticed
@@ -255,13 +260,14 @@ export const useAuthStore = defineStore('auth', () => {
         // result), so it must carry the protocol version header itself.
         headers: { 'X-Client-Version': String(PROTOCOL_VERSION) },
       })
+      requireOwnAnswer(response)
       if (response.status === 200) {
         return { status: 200, body: await response.json() }
       } else {
         return { status: response.status }
       }
     } catch (e) {
-      if (isNetworkError(e) && !isNotJson(e)) {
+      if (isNetworkError(e) && !isFromElsewhere(e)) {
         return null
       } else {
         throw e

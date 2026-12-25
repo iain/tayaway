@@ -49,7 +49,7 @@ const { useAuthStore, SignOutFailedError } = await import('@/stores/auth')
 const ME = { user_id: 'user-1', email: 'user@example.com', name: 'Test User' }
 
 function answer(status: number, body: unknown = {}): Response {
-  return new Response(JSON.stringify(body), { status })
+  return Response.json(body, { status })
 }
 
 // Answers each request by its path; `slow` paths wait to be answered by hand

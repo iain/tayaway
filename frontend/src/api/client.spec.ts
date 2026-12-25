@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { Scope } from './scope'
 import { provideActiveScopeId } from './activeScope'
 import type { ApiError } from './client'
+import { isNetworkError } from './networkError'
 
 const mockHandleSessionExpired = vi.fn()
 vi.mock('@/api/sessionExpired', () => ({
@@ -52,11 +53,71 @@ function mockFetchResponse(
     status,
     statusText: String(status),
     json: jsonFn,
-    headers: new Headers(headers),
+    headers: new Headers({ 'Content-Type': 'application/json', ...headers }),
   }
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response))
   return { jsonFn }
 }
+
+describe("an error page that isn't the app's", () => {
+  const page = (status: number, headers: Record<string, string> = {}) =>
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response('<html>Log in to the wifi</html>', {
+            status,
+            headers: { 'Content-Type': 'text/html', ...headers },
+          })
+      )
+    )
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    mockShowError.mockClear()
+    mockHandleSessionExpired.mockReset()
+    mockHandleUpdateRequired.mockReset()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it.each([401, 403, 404, 410, 426, 511])(
+    '[SYNC-G-104] is no answer to the request when its status is %i',
+    async (status) => {
+      page(status)
+
+      const error: unknown = await rawApi.delete('/events/1').catch((e) => e)
+
+      expect(isNetworkError(error)).toBe(true)
+      expect(error).not.toHaveProperty('status')
+      expect(mockShowError).not.toHaveBeenCalled()
+      expect(mockHandleSessionExpired).not.toHaveBeenCalled()
+      expect(mockHandleUpdateRequired).not.toHaveBeenCalled()
+    }
+  )
+
+  // Sending the same request again would only get the same answer
+  it.each([400, 413, 414, 431])(
+    'refuses the request itself when its status is %i',
+    async (status) => {
+      page(status)
+
+      await expect(rawApi.put('/events/1', {})).rejects.toMatchObject({
+        status,
+      })
+    }
+  )
+
+  it("tells the app's own answers without a body by their request id", async () => {
+    page(404, { 'Content-Type': '', 'X-Request-ID': 'request-1' })
+
+    await expect(rawApi.get('/nowhere')).rejects.toMatchObject({ status: 404 })
+  })
+})
 
 describe('toast suppression for a DELETE of something gone', () => {
   beforeEach(() => {
