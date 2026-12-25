@@ -17,14 +17,14 @@ RSpec.describe Events::OnCanceled do
     end
 
     it "notifies attending users except the actor" do
-      described_class.call(event: event, attending_user_ids: [owner[:id], attendee[:id]])
+      described_class.call(event: event, actor_user_id: owner[:id], attending_user_ids: [owner[:id], attendee[:id]])
 
       recipient_ids = DB[:notifications].where(kind: "event_canceled").select_map(:user_id)
       expect(recipient_ids).to contain_exactly(attendee[:id])
     end
 
     it "is silent when nobody else was attending" do
-      described_class.call(event: event, attending_user_ids: [owner[:id]])
+      described_class.call(event: event, actor_user_id: owner[:id], attending_user_ids: [owner[:id]])
 
       expect(DB[:notifications].where(kind: "event_canceled").count).to eq(0)
     end
