@@ -24,6 +24,10 @@ RSpec.describe Expenses::Create do
     }
   end
 
+  def member(name)
+    TestFactories.user(name: name).tap { |user| TestFactories.workspace_membership(workspace: workspace, user: user) }
+  end
+
   describe "input validation" do
     it "fails when description is nil" do
       result = described_class.call(**valid_params, description: nil)
@@ -190,8 +194,8 @@ RSpec.describe Expenses::Create do
   end
 
   describe "participant_ids" do
-    let(:alice) { TestFactories.user(name: "Alice") }
-    let(:bob) { TestFactories.user(name: "Bob") }
+    let(:alice) { member("Alice") }
+    let(:bob) { member("Bob") }
 
     before do
       TestFactories.attendance(event: event, user: user)
@@ -230,6 +234,22 @@ RSpec.describe Expenses::Create do
 
       expect(result.failure?).to be true
       expect(result.failure.message).to eq("One or more participant user IDs are invalid")
+    end
+
+    it "refuses a participant from outside the workspace" do
+      outsider = TestFactories.user(name: "Outsider")
+
+      result = described_class.call(**valid_params, participants: [{ user_id: outsider[:id] }])
+
+      expect(result.failure.message).to eq("One or more participant user IDs are invalid")
+      expect(result.failure.http_status).to eq(400)
+    end
+
+    it "refuses participant user ids that aren't UUIDs" do
+      result = described_class.call(**valid_params, participants: [{ user_id: "alice" }])
+
+      expect(result.failure.message).to eq("One or more participant user IDs are invalid")
+      expect(result.failure.http_status).to eq(400)
     end
 
     it "accepts participants with explicit factors" do

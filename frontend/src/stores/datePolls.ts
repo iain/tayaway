@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { nowIso } from '@/utils/date'
 import { useMutation } from '@/composables/useMutation'
 import { useObjectPoolStore } from './objectPool'
-import { createRef, overlayRef } from './optimisticChanges'
+import { createRef, destroyRef, overlayRef } from './optimisticChanges'
 import type { PoolApiResponse, PoolDateRange } from '@/types/pool'
 
 export const useDatePollsStore = defineStore('datePolls', () => {
@@ -112,10 +112,7 @@ export const useDatePollsStore = defineStore('datePolls', () => {
         `/events/${eventId}/poll/date-ranges/${dateRangeId}`,
         undefined,
         [
-          {
-            kind: 'destroy',
-            removed: pool.cascadeOf('dateRange', dateRangeId),
-          },
+          destroyRef('dateRange', dateRangeId),
           overlayRef('datePoll', poll.id, {
             changes: {
               dateRangeIds: poll.dateRangeIds.filter(

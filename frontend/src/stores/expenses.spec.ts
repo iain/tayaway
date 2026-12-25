@@ -1,6 +1,10 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { okResponse } from '@/test/factories'
+import {
+  makeExpense,
+  makeExpenseParticipant,
+  okResponse,
+} from '@/test/factories'
 import type { ApiResponse } from '@/api/client'
 import type { PoolExpense } from '@/types/pool'
 import { useExpensesStore } from './expenses'
@@ -124,5 +128,152 @@ describe('expenses store: createExpense', () => {
     )
 
     expect(body).not.toHaveProperty('participants')
+  })
+})
+
+describe('expenses store: updateExpense', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    useObjectPoolStore().importObjects([
+      makeExpense({ participantIds: ['row-1', 'row-2'] }),
+      makeExpenseParticipant({ id: 'row-1', userId: 'user-1', factor: 1 }),
+      makeExpenseParticipant({ id: 'row-2', userId: 'user-2', factor: 1 }),
+    ])
+  })
+
+  // Who the expense shows, with their factors
+  function shownParticipants() {
+    const pool = useObjectPoolStore()
+    return pool
+      .get('expense', 'exp-1')!
+      .participantIds.map((id) => pool.get('expenseParticipant', id))
+      .map((participant) => [participant?.userId, participant?.factor])
+  }
+
+  const changes = {
+    participants: [
+      { userId: 'user-2', factor: 2 },
+      { userId: 'user-3', factor: 1 },
+    ],
+  }
+
+  it('shows other participants before the change is sent', async () => {
+    let body: ExpenseBody = {}
+    enqueue = (args) => {
+      body = args[2] as ExpenseBody
+      return showingChange(args, async () => {
+        throw new CommandQueuedError()
+      })
+    }
+
+    await useExpensesStore().updateExpense('exp-1', changes)
+
+    const pool = useObjectPoolStore()
+    expect(shownParticipants()).toEqual([
+      ['user-2', 2],
+      ['user-3', 1],
+    ])
+    expect(pool.get('expenseParticipant', 'row-1')).toBeUndefined()
+    expect(body.participants).toEqual([
+      { id: 'row-2', user_id: 'user-2', factor: 2 },
+      {
+        id: pool.get('expense', 'exp-1')!.participantIds[1],
+        user_id: 'user-3',
+        factor: 1,
+      },
+    ])
+  })
+
+  it('shows the participants there were when the server refuses', async () => {
+    enqueue = (args) =>
+      showingChange(args, async () => {
+        throw new Error('Refused')
+      })
+
+    await expect(
+      useExpensesStore().updateExpense('exp-1', changes)
+    ).rejects.toThrow('Refused')
+
+    expect(shownParticipants()).toEqual([
+      ['user-1', 1],
+      ['user-2', 1],
+    ])
+    expect(useObjectPoolStore().getAll('expenseParticipant')).toHaveLength(2)
+  })
+
+  it('has no pending changes left once the server answered', async () => {
+    enqueue = (args) =>
+      showingChange(args, async () => okResponse({ objects: [] }))
+
+    await useExpensesStore().updateExpense('exp-1', changes)
+
+    const pool = useObjectPoolStore()
+    expect(pool.hasPending('expense', 'exp-1')).toBe(false)
+    expect(pool.hasPending('expenseParticipant', 'row-2')).toBe(false)
+  })
+
+  it('leaves the participants alone when only something else changes', async () => {
+    let args: unknown[] = []
+    enqueue = async (given) => {
+      args = given
+      return okResponse({ objects: [] })
+    }
+
+    await useExpensesStore().updateExpense('exp-1', { amount: 80 })
+
+    expect(args[2]).toEqual({ amount: 80 })
+    expect(args[3]).toMatchObject({ kind: 'update', base: { amount: 100 } })
+  })
+
+  it('says that everyone shares, also when it does not have the participants yet', async () => {
+    const pool = useObjectPoolStore()
+    pool.remove('expenseParticipant', 'row-1')
+    pool.remove('expenseParticipant', 'row-2')
+    let body: ExpenseBody = {}
+    enqueue = (args) => {
+      body = args[2] as ExpenseBody
+      return showingChange(args, async () => {
+        throw new CommandQueuedError()
+      })
+    }
+
+    await useExpensesStore().updateExpense('exp-1', { participants: [] })
+
+    expect(body).toEqual({ participants: [] })
+    expect(pool.get('expense', 'exp-1')!.participantIds).toEqual([])
+  })
+
+  it('keeps the order there was, whatever order they were chosen in', async () => {
+    enqueue = (args) =>
+      showingChange(args, async () => {
+        throw new CommandQueuedError()
+      })
+
+    await useExpensesStore().updateExpense('exp-1', {
+      participants: [
+        { userId: 'user-3', factor: 1 },
+        { userId: 'user-2', factor: 1 },
+        { userId: 'user-1', factor: 1 },
+      ],
+    })
+
+    expect(shownParticipants().map(([userId]) => userId)).toEqual([
+      'user-1',
+      'user-2',
+      'user-3',
+    ])
+  })
+
+  it('says nothing about participants as overwritten, as their ids mean nothing to people', async () => {
+    let args: unknown[] = []
+    enqueue = async (given) => {
+      args = given
+      return okResponse({ objects: [] })
+    }
+
+    await useExpensesStore().updateExpense('exp-1', { amount: 80, ...changes })
+
+    const [update] = args[3] as { base: object }[]
+    expect(update!.base).toEqual({ amount: 100 })
   })
 })

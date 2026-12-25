@@ -2,6 +2,9 @@ import { defineStore } from 'pinia'
 import { nowIso } from '@/utils/date'
 import { useMutation } from '@/composables/useMutation'
 import { useAuthStore } from './auth'
+import { useObjectPoolStore } from './objectPool'
+import { createRef, destroyRef, overlayRef } from './optimisticChanges'
+import type { OptimisticRef } from '@/api/commandDb'
 import type {
   PoolApiResponse,
   PoolExpense,
@@ -11,6 +14,34 @@ import type {
 export interface ExpenseParticipantInput {
   userId: string
   factor: number
+}
+
+function newParticipant(
+  expenseId: string,
+  { userId, factor }: ExpenseParticipantInput
+): PoolExpenseParticipant {
+  const now = nowIso()
+  return {
+    id: crypto.randomUUID(),
+    objectType: 'expenseParticipant',
+    expenseId,
+    userId,
+    factor,
+    createdAt: now,
+    updatedAt: now,
+  }
+}
+
+function participantsForApi(participants: PoolExpenseParticipant[]) {
+  return participants.map(({ id, userId, factor }) => ({
+    id,
+    user_id: userId,
+    factor,
+  }))
+}
+
+function idsOf(objects: { id: string }[]): string[] {
+  return objects.map(({ id }) => id)
 }
 
 export const useExpensesStore = defineStore('expenses', () => {
@@ -30,6 +61,9 @@ export const useExpensesStore = defineStore('expenses', () => {
     const actorUserId = useAuthStore().currentUserId ?? null
     const subjectUserId = onBehalfOfUserId ?? actorUserId
 
+    const tempParticipants = (participants ?? []).map((participant) =>
+      newParticipant(expenseId, participant)
+    )
     const tempExpense: PoolExpense = {
       id: expenseId,
       objectType: 'expense',
@@ -42,26 +76,10 @@ export const useExpensesStore = defineStore('expenses', () => {
       amount,
       startDate,
       endDate,
-      participantIds: [],
+      participantIds: idsOf(tempParticipants),
       createdAt: now,
       updatedAt: now,
     }
-
-    const tempParticipants: PoolExpenseParticipant[] = (participants ?? []).map(
-      (p) => {
-        const id = crypto.randomUUID()
-        tempExpense.participantIds.push(id)
-        return {
-          id,
-          objectType: 'expenseParticipant' as const,
-          expenseId,
-          userId: p.userId,
-          factor: p.factor,
-          createdAt: now,
-          updatedAt: now,
-        }
-      }
-    )
 
     const apiBody: Record<string, unknown> = {
       event_id: eventId,
@@ -73,11 +91,7 @@ export const useExpensesStore = defineStore('expenses', () => {
       id: expenseId,
     }
     if (tempParticipants.length > 0) {
-      apiBody.participants = tempParticipants.map((p) => ({
-        id: p.id,
-        user_id: p.userId,
-        factor: p.factor,
-      }))
+      apiBody.participants = participantsForApi(tempParticipants)
     }
 
     const result = await create(
@@ -90,6 +104,46 @@ export const useExpensesStore = defineStore('expenses', () => {
     return { expenseId, queued: result.queued }
   }
 
+  // What turns the participants an expense shows into the wanted ones. Who
+  // is on it already keeps their row and place.
+  function changedParticipants(
+    expenseId: string,
+    inputs: ExpenseParticipantInput[]
+  ) {
+    const pool = useObjectPoolStore()
+    const currentIds = pool.get('expense', expenseId)?.participantIds ?? []
+    const shown = currentIds
+      .map((id) => pool.get('expenseParticipant', id))
+      .filter((row) => row !== undefined)
+    const wanted: PoolExpenseParticipant[] = []
+    const refs: OptimisticRef[] = []
+
+    for (const row of shown) {
+      const input = inputs.find(({ userId }) => userId === row.userId)
+      if (input) {
+        const { factor } = input
+        wanted.push({ ...row, factor })
+        if (factor !== row.factor) {
+          refs.push(
+            overlayRef('expenseParticipant', row.id, { changes: { factor } })
+          )
+        }
+      } else {
+        refs.push(destroyRef('expenseParticipant', row.id))
+      }
+    }
+    for (const input of inputs) {
+      if (!shown.some(({ userId }) => userId === input.userId)) {
+        const created = newParticipant(expenseId, input)
+        wanted.push(created)
+        refs.push(createRef(created, [pool.deriveScope(created)]))
+      }
+    }
+
+    const otherPeople = idsOf(wanted).join() !== currentIds.join()
+    return { wanted, refs, otherPeople }
+  }
+
   async function updateExpense(
     id: string,
     changes: {
@@ -97,6 +151,8 @@ export const useExpensesStore = defineStore('expenses', () => {
       amount?: number
       startDate?: string
       endDate?: string
+      // Only when the user changed them: they replace those there are, also
+      // what a partner changed meanwhile
       participants?: ExpenseParticipantInput[]
     }
   ) {
@@ -107,11 +163,6 @@ export const useExpensesStore = defineStore('expenses', () => {
     if (changes.startDate !== undefined)
       apiChanges.start_date = changes.startDate
     if (changes.endDate !== undefined) apiChanges.end_date = changes.endDate
-    if (changes.participants !== undefined)
-      apiChanges.participants = changes.participants.map((p) => ({
-        user_id: p.userId,
-        factor: p.factor,
-      }))
 
     const poolChanges: Partial<PoolExpense> = {}
     if (changes.description !== undefined)
@@ -120,6 +171,19 @@ export const useExpensesStore = defineStore('expenses', () => {
     if (changes.startDate !== undefined)
       poolChanges.startDate = changes.startDate
     if (changes.endDate !== undefined) poolChanges.endDate = changes.endDate
+
+    let also: OptimisticRef[] = []
+    if (changes.participants !== undefined) {
+      const { wanted, refs, otherPeople } = changedParticipants(
+        id,
+        changes.participants
+      )
+      apiChanges.participants = participantsForApi(wanted)
+      if (otherPeople) {
+        poolChanges.participantIds = idsOf(wanted)
+      }
+      also = refs
+    }
 
     await update(
       'Failed to update expense',
@@ -131,7 +195,8 @@ export const useExpensesStore = defineStore('expenses', () => {
           'PUT',
           `/expenses/${id}`,
           apiChanges
-        )
+        ),
+      { also, unseen: ['participantIds'] }
     )
   }
 
