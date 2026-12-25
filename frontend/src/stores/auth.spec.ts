@@ -221,6 +221,17 @@ describe('auth store – initialize() error handling', () => {
     vi.useRealTimers()
   })
 
+  it("[SYNC-G-108] doesn't take a captive portal's page for the end of the session", async () => {
+    vi.mocked(fetch).mockResolvedValue(
+      new Response('<html></html>', { status: 200 })
+    )
+    const { useAuthStore } = await import('./auth')
+    const store = useAuthStore()
+    store.user = CACHED_USER as never
+
+    expect(await store.sessionHasEnded()).toBe(false)
+  })
+
   it('sets initialized = true even after an unexpected error', async () => {
     vi.mocked(fetch).mockRejectedValue(new Error('boom'))
 
