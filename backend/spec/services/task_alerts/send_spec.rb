@@ -31,6 +31,18 @@ RSpec.describe TaskAlerts::Send do
     )
   end
 
+  it "raises when sending fails, so the worker tries again, and leaves nothing behind for that" do
+    allow(APP_CONFIG).to receive(:test?).and_return(false)
+    allow(Notifications::Dispatch).to receive(:call) do
+      TestFactories.notification(workspace: workspace, user: user)
+      raise "Connection lost"
+    end
+
+    expect { described_class.call(task_alert_id: alert_id, fire_at: scheduled_for) }.to raise_error("Connection lost")
+
+    expect(DB[:notifications].count).to eq(0)
+  end
+
   it "links to the tasks of the reminder's own workspace" do
     described_class.call(task_alert_id: alert_id, fire_at: scheduled_for)
 

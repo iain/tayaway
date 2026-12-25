@@ -82,9 +82,11 @@ module ChoreRosters
         end
       end
 
+      # Raises when it fails, for the worker to try again. In a transaction, so
+      # that repeats nothing the failed attempt already did.
       def deliver(ctx)
         chore, event = ctx.values_at(:chore, :event)
-        Notifications::Safely.deliver(context: "ChoreRosters::SendReminder") do
+        DB.transaction do
           Notifications::Dispatch.call(
             kind: :chore_reminder,
             user_id: ctx[:recipient_user_id],

@@ -56,9 +56,11 @@ module TaskAlerts
         end
       end
 
+      # Raises when it fails, for the worker to try again. In a transaction, so
+      # that repeats nothing the failed attempt already did.
       def deliver(ctx)
         alert, item, list = ctx.values_at(:alert, :item, :list)
-        Notifications::Safely.deliver(context: "TaskAlerts::Send") do
+        DB.transaction do
           Notifications::Dispatch.call(
             kind: :task_reminder,
             user_id: alert.user_id.to_s,
