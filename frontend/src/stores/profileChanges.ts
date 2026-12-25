@@ -10,6 +10,8 @@ export type SentChange = Pick<StoredCommand, 'method' | 'path' | 'body'>
 export interface AcceptedProfile {
   userId: string
   fields: ProfileFields
+  // Of the member in the server's answer, when it had one
+  memberChangedAt?: string
 }
 
 const PATH_PREFIX = '/users/'
@@ -81,7 +83,11 @@ export function acceptedProfile(
     (object) => object.objectType === 'member' && object.userId === userId
   )
   const stored = Object.entries(member ?? {}).filter(([field]) => field in sent)
-  return { userId, fields: { ...sent, ...Object.fromEntries(stored) } }
+  return {
+    userId,
+    fields: { ...sent, ...Object.fromEntries(stored) },
+    memberChangedAt: member?.updatedAt,
+  }
 }
 
 export function withAcceptedProfiles(

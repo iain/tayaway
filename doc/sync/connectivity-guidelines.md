@@ -154,17 +154,17 @@ If the app freezes for more than 200ms or shows a spinner for more than 1 second
 
 ## Quick Reference
 
-| Operation                              | Timeout                                                            | Yield?                  | Cache?                                                       |
-| -------------------------------------- | ------------------------------------------------------------------ | ----------------------- | ------------------------------------------------------------ |
-| `/api/auth/me` at start                | 5s; without a cached user it retries with twice as long, up to 30s | N/A                     | The signed-in user is cached and rechecked in the background |
-| `/auth/ws-ticket`                      | 5s                                                                 | N/A                     | No                                                           |
-| `/api/auth/me` after a profile change  | 5s; it retries with twice as long, up to 30s                       | N/A                     | The signed-in user is cached                                 |
-| WebSocket handshake and authentication | 15s, then retry with backoff                                       | N/A                     | No                                                           |
-| Regular API reads                      | 15s                                                                | N/A                     | Object pool                                                  |
-| API mutations                          | 15s                                                                | N/A                     | Command queue                                                |
-| Command queue flush                    | 15s per cmd                                                        | Yes, between commands   | N/A                                                          |
-| `importObjects()`                      | N/A                                                                | One message in one step | Debounced persistence                                        |
-| `replaceScope()`                       | N/A                                                                | One message in one step | Atomic persistence                                           |
-| `cascadeRemove()`                      | N/A                                                                | In one step             | Debounced persistence                                        |
-| IndexedDB writes                       | N/A                                                                | `requestIdleCallback`   | N/A                                                          |
-| IndexedDB reads (startup)              | N/A                                                                | Progressive load        | N/A                                                          |
+| Operation                              | Timeout                                      | Yield?                  | Cache?                                                       |
+| -------------------------------------- | -------------------------------------------- | ----------------------- | ------------------------------------------------------------ |
+| `/api/auth/me` at start                | 5s; it retries with twice as long, up to 30s | N/A                     | The signed-in user is cached and rechecked in the background |
+| `/auth/ws-ticket`                      | 5s                                           | N/A                     | No                                                           |
+| `/api/auth/me` after a profile change  | 5s; it retries with twice as long, up to 30s | N/A                     | The signed-in user is cached                                 |
+| WebSocket handshake and authentication | 15s, then retry with backoff                 | N/A                     | No                                                           |
+| Regular API reads                      | 15s                                          | N/A                     | Object pool                                                  |
+| API mutations                          | 15s                                          | N/A                     | Command queue                                                |
+| Command queue flush                    | 15s per cmd                                  | Yes, between commands   | N/A                                                          |
+| `importObjects()`                      | N/A                                          | One message in one step | Debounced persistence                                        |
+| `replaceScope()`                       | N/A                                          | One message in one step | Atomic persistence                                           |
+| `cascadeRemove()`                      | N/A                                          | In one step             | Debounced persistence                                        |
+| IndexedDB writes                       | N/A                                          | `requestIdleCallback`   | N/A                                                          |
+| IndexedDB reads (startup)              | N/A                                          | Progressive load        | N/A                                                          |
