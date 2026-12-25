@@ -93,6 +93,39 @@ RSpec.describe DatePolls::Close do
     expect(results[:add].failure.message).to eq("Poll is not open for changes")
   end
 
+  it "[SYNC-G-506] doesn't deadlock with an answer whose request has it locked", :committed do
+    skip "not under mutation testing" if ENV.key?("MUTATION_RUN")
+
+    user = TestFactories.user
+    event = TestFactories.event(workspace: workspace, user: user)
+    DB[:events].where(id: event[:id]).update(start_date: Date.new(2026, 8, 1), end_date: Date.new(2026, 8, 2))
+    winner = TestFactories.date_range(date_poll: TestFactories.date_poll(event: event))
+    attendance = TestFactories.attendance(event: event, user: user)
+    shared = { event_id: event[:id], membership: membership_for(user) }
+    unused = { attendance_id: nil, guest_id: nil, guest: nil, days: nil, host_user_id: nil }
+    results = {}
+    interleaving = SyncInterleaving.new(
+      answer: lambda do |writer|
+        DB.transaction do
+          # As SyncOverwrites does for the answer its user saw
+          DB[:attendances].where(id: attendance[:id]).for_update.first
+          writer.pause
+          results[:answer] = Attendances::Upsert.call(**shared, **unused, user_id: user[:id], status: "going")
+        end
+      end,
+      close: lambda do |_writer|
+        results[:close] = described_class.call(**shared, selected_date_range_id: winner[:id])
+      end
+    )
+
+    interleaving.advance(:answer)
+    interleaving.advance(:close)
+    interleaving.finish
+
+    expect(results.transform_values(&:success?)).to eq(answer: true, close: true)
+    expect(DB[:attendances].where(event_id: event[:id]).select_map(:status)).to eq(["pending"])
+  end
+
   it "returns failure when user is not the event owner" do
     owner = TestFactories.user
     other_user = TestFactories.user

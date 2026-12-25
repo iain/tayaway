@@ -14,6 +14,7 @@ module DatePolls
           DB.transaction do
             Success()
               .bind { DatePoll.lock_for_event(event_id) }
+              .bind { Attendance.lock_for_event(event_id) }
               .bind { Event.lock_result(event_id) }
               .bind { |event| DatePoll.find_by_event_result(event.id).fmap { |poll| [event, poll] } }
               .bind { |(event, poll)| DatePollPolicy.enforce(:close, poll, membership: membership, event: event).fmap { |_| [event, poll] } }

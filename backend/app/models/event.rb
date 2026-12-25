@@ -11,8 +11,8 @@ class Event < Data.define(:id, :workspace_id, :user_id, :name, :description, :st
     end
 
     # Locks it until the transaction ends, so what is checked about the event
-    # still holds when it is written (SYNC-G-506). When its poll is locked
-    # too, that goes first.
+    # still holds when it is written (SYNC-G-506). When its poll or
+    # answers are locked too, those go first.
     def lock_result(id)
       event = dataset.where(id: id).for_update.first
       if event
