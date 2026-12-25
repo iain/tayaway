@@ -191,7 +191,7 @@ describe('auth store – initialize() error handling', () => {
 
   it('falls back to null and logs when there is no cached user and an unexpected error occurs', async () => {
     // No cache seeded
-    const bug = new SyntaxError('Unexpected token')
+    const bug = new Error('Odd data')
     vi.mocked(fetch).mockRejectedValue(bug)
 
     const { useAuthStore } = await import('./auth')
@@ -203,6 +203,22 @@ describe('auth store – initialize() error handling', () => {
       '[auth] initialize() caught unexpected error:',
       bug
     )
+  })
+
+  it('asks again when a captive portal answers instead of the server', async () => {
+    vi.useFakeTimers()
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(new Response('<html></html>', { status: 200 }))
+      .mockResolvedValueOnce(Response.json(CACHED_USER))
+
+    const { useAuthStore } = await import('./auth')
+    const store = useAuthStore()
+    const starting = store.initialize()
+    await vi.runAllTimersAsync()
+    await starting
+
+    expect(store.user).toMatchObject({ id: CACHED_USER.id })
+    vi.useRealTimers()
   })
 
   it('sets initialized = true even after an unexpected error', async () => {

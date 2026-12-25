@@ -43,7 +43,7 @@ import { useAuthStore } from './auth'
 import { useWebSocketStore } from './websocket'
 import { activeScopeId } from '@/api/activeScope'
 import { EarlierSessionError, watchForSessionChange } from '@/api/signIns'
-import { useObjectPoolStore } from './objectPool'
+import { useObjectPoolStore, type RemovedEntry } from './objectPool'
 import {
   idsOf,
   optimisticRefs,
@@ -66,8 +66,6 @@ export class CommandQueuedError extends Error {
 // original request reached the server (SYNC-G-102).
 function isRetryableError(e: unknown): boolean {
   if (isNetworkError(e)) return true
-  // An answer that isn't JSON, such as a captive portal's login page
-  if (e instanceof SyntaxError) return true
   // Gateway errors are what a deploy window looks like from the client —
   // the backend is restarting behind the proxy and will be back shortly.
   // 429 is overload, never a verdict on the command (SYNC-G-104).
@@ -188,9 +186,13 @@ function confirmOptimistic(
   for (const ref of optimisticRefs(optimistic)) {
     // Stryker disable next-line ConditionalExpression: other refs carry no pending id, and confirmPending ignores a missing one
     if (ref.kind === 'update') {
-      pool.confirmPending(ref.pendingId)
+      handleAnswer('confirmation', () => pool.confirmPending(ref.pendingId))
     }
   }
+}
+
+function acceptDeletion(removed: RemovedEntry[]): void {
+  handleAnswer('deletion', () => useObjectPoolStore().acceptDeletion(removed))
 }
 
 function undoOptimistic(
@@ -419,21 +421,19 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   // after a restart only the queued command hides them. A stuck cache doesn't
   // hold up the queue.
   async function accepted(
-    { id, method, optimistic }: QueuedCommand,
+    { id, optimistic }: QueuedCommand,
     response: ApiResponse<unknown>,
     options: SendOptions
   ): Promise<void> {
     const acceptedIn = session
     const removed = removedBy(optimistic)
-    handleAnswer(method, () => useObjectPoolStore().acceptDeletion(removed))
+    acceptDeletion(removed)
     if (removed.length > 0) {
       await withinLimit(writesDone(), CACHE_WRITE_LIMIT_MS, undefined)
     }
     // Else the queue is another session's by now
     if (acceptedIn === session) {
-      handleAnswer(method, () =>
-        awaitConfirmation(id, response, options, optimistic)
-      )
+      awaitConfirmation(id, response, options, optimistic)
       await removeAnswered(id)
     }
   }
@@ -638,7 +638,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     synced: boolean
   ): void {
     confirmOptimistic(optimistic)
-    showKept(optimistic, synced)
+    handleAnswer('confirmation', () => showKept(optimistic, synced))
     setState(commandId, 'confirmed')
     announce('confirmed', optimistic)
   }
@@ -731,10 +731,10 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
 
   function applyOutcome({ outcome, optimistic }: OutcomeMessage): void {
     if (outcome === 'confirmed') {
-      useObjectPoolStore().acceptDeletion(removedBy(optimistic))
+      acceptDeletion(removedBy(optimistic))
       confirmOptimistic(optimistic)
       // The other tab has its own connection, which can be ahead
-      showKept(optimistic, false)
+      handleAnswer('confirmation', () => showKept(optimistic, false))
     } else {
       undoOptimistic(optimistic)
     }
@@ -1675,12 +1675,12 @@ function digestedText(value: unknown): string {
 
 // The server has the change by now, so failing to handle its answer must not
 // undo the change or send it again. The sync message brings the same state.
-function handleAnswer(method: string, handle: () => void): void {
+function handleAnswer(step: string, handle: () => void): void {
   try {
     handle()
   } catch (error) {
     console.error('Could not handle the answer to a change:', error)
-    reportSyncEvent('apply_failure', { method })
+    reportSyncEvent('apply_failure', { messageType: step })
   }
 }
 
@@ -1722,7 +1722,7 @@ async function executeRequest<T>(
   // response into the new workspace's scope.
   const scope = workspaceId ? Scope.workspace(workspaceId) : undefined
   if (!sessionChangedSince()) {
-    handleAnswer(method, () =>
+    handleAnswer('answer', () =>
       processPoolResponse(response.data, scope, overtaken)
     )
   }

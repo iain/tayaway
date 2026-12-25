@@ -4126,6 +4126,7 @@ describe('commandQueue store — rejections', () => {
         rejectedAt: 1,
       },
     ])
+    mockedApi.put.mockResolvedValueOnce(okResponse(null))
     const store = useCommandQueueStore()
     await store.initialize()
 
@@ -5678,7 +5679,7 @@ describe('commandQueue store — draining', () => {
         expect(removeCommand).toHaveBeenCalledWith(commandId)
         expect(store.rejections).toEqual([])
         expect(reporter.reportSyncEvent).toHaveBeenCalledWith('apply_failure', {
-          method: 'PUT',
+          messageType: 'answer',
         })
       }
     )
@@ -5723,6 +5724,60 @@ describe('commandQueue store — draining', () => {
         expect(store.rejections).toEqual([])
       }
     )
+  })
+
+  describe('when showing a confirmed change fails', () => {
+    const update = {
+      kind: 'update' as const,
+      objectType: 'event' as const,
+      objectId: 'evt-1',
+      pendingId: 'pending-1',
+    }
+
+    function failOnce() {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      return vi
+        .spyOn(useObjectPoolStore(), 'confirmPending')
+        .mockImplementationOnce(() => {
+          throw new Error('Odd data')
+        })
+    }
+
+    it('[SYNC-G-111] still ends the other parts and calls it confirmed', async () => {
+      const store = useCommandQueueStore()
+      const confirmPending = failOnce()
+      mockedApi.put.mockResolvedValueOnce(okResponse(null))
+
+      await store.enqueue('PUT', '/api/events/a', {}, [
+        update,
+        { ...update, pendingId: 'pending-2' },
+      ])
+
+      const commandId = await vi.mocked(addCommand).mock.results[0]!.value
+      expect(confirmPending).toHaveBeenCalledWith('pending-2')
+      expect(store.mutationState(commandId)).toBe('confirmed')
+    })
+
+    it('[SYNC-G-111] ends the wait for its sync message', async () => {
+      const store = useCommandQueueStore()
+      failOnce()
+      websocketMocks.followed = ['workspace:ws-1']
+      mockedApi.put.mockResolvedValueOnce({
+        ...okResponse(null),
+        syncScopes: ['workspace:ws-1'],
+      })
+      await store.enqueue('PUT', '/api/events/a', {}, update)
+      expect(store.awaitingCount).toBe(1)
+
+      emitSyncApplied({
+        scope: 'workspace:ws-1',
+        reset: false,
+        confirmedMutations: [syncMutationOf(0).mutationId],
+      })
+
+      expect(store.awaitingCount).toBe(0)
+      websocketMocks.followed = []
+    })
   })
 
   // Such as a captive portal's login page: the server never saw the change,
