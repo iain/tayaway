@@ -1074,26 +1074,7 @@ describe('objectPool store', () => {
     })
   })
 
-  describe('pending-destroy suppression', () => {
-    // A queued offline destroy already removed the object; imports (full
-    // syncs, broadcasts) must not resurrect it until the replay resolves.
-    it('suppresses imports and replace re-inserts while marked', async () => {
-      const pool = useObjectPoolStore()
-      pool.markPendingDestroy(['evt-1'])
-
-      pool.importObjects([makeEvent()], { scope: Scope.workspace('A') })
-      expect(pool.get('event', 'evt-1')).toBeUndefined()
-
-      pool.replaceScope(Scope.workspace('A'), [makeEvent()])
-      expect(pool.get('event', 'evt-1')).toBeUndefined()
-
-      pool.clearPendingDestroy(['evt-1'])
-      pool.importObjects([makeEvent()], { scope: Scope.workspace('A') })
-      expect(pool.get('event', 'evt-1')).toBeDefined()
-    })
-  })
-
-  describe('what the server sends of a hidden object', () => {
+  describe('an object whose deletion waits', () => {
     const wsA = Scope.workspace('A')
     const newer = makeEvent({
       name: 'Newer',
@@ -1104,30 +1085,50 @@ describe('objectPool store', () => {
       updatedAt: '2026-03-01T00:00:00.000Z',
     })
 
-    it('is shown in its latest version, in every scope it came in', () => {
+    const removed = [{ object: makeEvent(), scopes: [wsA] }]
+
+    function poolWithDeleted() {
       const pool = useObjectPoolStore()
-      pool.markPendingDestroy(['evt-1'])
-      pool.importObjects([newest], { scope: wsA })
-      pool.importObjects([newer], { scope: Scope.personal() })
+      pool.importObjects([makeEvent()], { scope: wsA })
+      pool.hide([makeEvent()])
+      return pool
+    }
 
-      pool.clearPendingDestroy(['evt-1'])
-      pool.showSetAside(['evt-1'])
+    it('is hidden, whatever the server or the cache brings of it', () => {
+      const pool = poolWithDeleted()
+      expect(pool.getAll('event')).toEqual([])
 
-      expect(pool.get('event', 'evt-1')).toEqual(newest)
-      expect(pool.scopesOf('evt-1')).toEqual([wsA, Scope.personal()])
+      pool.importObjects([newer], { scope: wsA })
+      expect(pool.get('event', 'evt-1')).toBeUndefined()
+      pool.importObjects([newer], { scope: wsA, fromCache: true })
+      expect(pool.get('event', 'evt-1')).toBeUndefined()
+      pool.replaceScope(wsA, [newest])
+      expect(pool.get('event', 'evt-1')).toBeUndefined()
+      expect(pool.getServer('event', 'evt-1')).toEqual(newest)
     })
 
-    it('goes with the permissions of the latest whole load', () => {
-      const pool = useObjectPoolStore()
-      pool.markPendingDestroy(['evt-1'])
-      const mayDelete = makeEvent({
-        permissions: { delete: { allowed: true } },
-      })
+    it('comes back in its latest version, in every scope it came in', () => {
+      const pool = poolWithDeleted()
+      pool.importObjects([newest], { scope: wsA })
+      pool.importObjects([newer], { scope: Scope.personal() })
+      expect(pool.getAll('event')).toEqual([])
+
+      pool.unhide(['evt-1'])
+
+      expect(pool.getAll('event')).toEqual([newest])
+      expect(pool.scopesOf('evt-1')).toEqual([wsA, Scope.personal()])
+      expect(pool.hasUnconfirmedWork()).toBe(false)
+    })
+
+    it('comes back with the permissions of the latest whole load', () => {
+      const pool = poolWithDeleted()
       const mayNot = makeEvent({ permissions: { delete: { allowed: false } } })
-      pool.replaceScope(wsA, [mayDelete])
+      pool.replaceScope(wsA, [
+        makeEvent({ permissions: { delete: { allowed: true } } }),
+      ])
       pool.replaceScope(wsA, [mayNot])
 
-      pool.restore([{ object: mayDelete, scopes: [wsA] }])
+      pool.unhide(['evt-1'])
 
       expect(pool.get('event', 'evt-1')).toEqual(mayNot)
     })
@@ -1136,10 +1137,8 @@ describe('objectPool store', () => {
       ['a whole load without it', 'replace'],
       ['losing its workspace', 'forget'],
       ['its deletion in an answer', 'remove'],
-    ])('is dropped by %s', (_, how) => {
-      const pool = useObjectPoolStore()
-      pool.markPendingDestroy(['evt-1'])
-      pool.importObjects([newer], { scope: wsA })
+    ])('stays away after %s', (_, how) => {
+      const pool = poolWithDeleted()
 
       if (how === 'replace') {
         pool.replaceScope(wsA, [])
@@ -1148,71 +1147,91 @@ describe('objectPool store', () => {
       } else {
         pool.remove('event', 'evt-1')
       }
-      pool.clearPendingDestroy(['evt-1'])
-      expect(pool.hasUnconfirmedWork()).toBe(false)
-      pool.showSetAside(['evt-1'])
+      pool.unhide(['evt-1'])
 
       expect(pool.get('event', 'evt-1')).toBeUndefined()
+      expect(pool.hasUnconfirmedWork()).toBe(false)
     })
 
-    it('is kept with the permissions the cache has for it', () => {
-      const pool = useObjectPoolStore()
-      const mayDelete = makeEvent({
-        permissions: { delete: { allowed: true } },
-      })
-      const mayNot = makeEvent({ permissions: { delete: { allowed: false } } })
-      pool.importObjects([mayNot], { scope: wsA, fromCache: true })
+    it.each([
+      ['a change', 'merge'],
+      ['a whole load', 'replace'],
+    ] as const)(
+      'shows again when the server sends it in %s after accepting the deletion',
+      (_, kind) => {
+        const pool = poolWithDeleted()
+        pool.acceptDeletion(removed)
+        pool.importObjects([makeEvent()], { scope: wsA, fromCache: true })
+        expect(pool.get('event', 'evt-1')).toBeUndefined()
 
-      pool.markPendingDestroy(['evt-1'])
-      pool.hide(mayDelete)
-      pool.restore([{ object: mayDelete, scopes: [wsA] }])
+        pool.applyUpdate(wsA, { kind, objects: [makeEvent()] })
 
-      expect(pool.get('event', 'evt-1')).toEqual(mayNot)
+        expect(pool.getAll('event')).toEqual([makeEvent()])
+        expect(pool.hasUnconfirmedWork()).toBe(false)
+      }
+    )
+
+    it('stays hidden while its deletion is queued or being confirmed', () => {
+      const pool = poolWithDeleted()
+
+      pool.retainHidden(new Set(['evt-1']))
+      expect(pool.getAll('event')).toEqual([])
+      pool.importObjects([newer], { scope: wsA })
+      pool.acceptDeletion(removed)
+      pool.retainHidden(new Set())
+      expect(pool.getAll('event')).toEqual([])
     })
-  })
 
-  describe('restore', () => {
-    // A queued delete can sit for hours (or across restarts) before its
-    // replay is rejected; meanwhile the server may have re-delivered a newer
-    // copy of the object. Rolling back must not clobber that with the stale
-    // pre-delete snapshot.
-    it('does not overwrite a newer copy with the restored snapshot', () => {
-      const pool = useObjectPoolStore()
+    it('goes once the server accepts its deletion, unless a newer version arrived meanwhile', () => {
+      const pool = poolWithDeleted()
+      pool.hide([makeEvent({ id: 'evt-2' })])
       pool.importObjects(
-        [
-          makeEvent({
-            name: 'Edited elsewhere',
-            updatedAt: '2026-02-01T00:00:00.000Z',
-          }),
-        ],
-        { scope: Scope.workspace('A') }
+        [makeEvent({ id: 'evt-2' }), makeEvent({ id: 'not-hidden' })],
+        { scope: wsA }
+      )
+      pool.importObjects([newer], { scope: wsA })
+
+      pool.acceptDeletion(
+        ['evt-1', 'evt-2', 'not-hidden'].map((id) => ({
+          object: makeEvent({ id }),
+          scopes: [wsA],
+        }))
       )
 
-      pool.restore([
-        {
-          object: makeEvent({
-            name: 'Stale snapshot',
-            updatedAt: '2026-01-01T00:00:00.000Z',
-          }),
-          scopes: [Scope.workspace('A')],
-        },
-      ])
-
-      expect(pool.get('event', 'evt-1')?.name).toBe('Edited elsewhere')
+      expect(pool.getServer('event', 'evt-1')).toEqual(newer)
+      expect(pool.getServer('event', 'evt-2')).toBeUndefined()
+      expect(pool.getAll('event').map(({ id }) => id)).toEqual(['not-hidden'])
+      expect(pool.hasUnconfirmedWork()).toBe(true)
     })
 
-    it('restores the snapshot when the object is absent', () => {
+    it('leaves what depends on other types alone when nothing new is hidden', () => {
+      const pool = poolWithDeleted()
+      const version = pool.getVersion('event')
+
+      pool.hide([makeEvent()])
+
+      expect(pool.getVersion('event')).toBe(version)
+    })
+
+    it('shows when its deletion is no longer queued', () => {
+      const pool = poolWithDeleted()
+
+      pool.retainHidden(new Set())
+
+      expect(pool.getAll('event')).toHaveLength(1)
+    })
+
+    it('is not part of what deleting its parent takes along', () => {
       const pool = useObjectPoolStore()
+      const attendance = makeAttendance({ eventId: 'evt-1' })
+      pool.importObjects([makeEvent(), attendance], { scope: wsA })
+      pool.hide([attendance])
 
-      pool.restore([
-        {
-          object: makeEvent({ name: 'Deleted offline' }),
-          scopes: [Scope.workspace('A')],
-        },
-      ])
+      const removed = pool.cascadeOf('event', 'evt-1')
+      expect(removed.map(({ object }) => object.id)).toEqual(['evt-1'])
 
-      expect(pool.get('event', 'evt-1')?.name).toBe('Deleted offline')
-      expect(pool.scopesOf('evt-1')).toEqual([Scope.workspace('A')])
+      pool.cascadeRemove('event', 'evt-1')
+      expect(pool.getServer('attendance', attendance.id)).toBeUndefined()
     })
   })
 
@@ -2079,31 +2098,37 @@ describe('objectPool store — what it tells and keeps', () => {
     return changes.map((c) => c.type)
   }
 
-  it('stores the latest copy of a hidden object, and removes it when the server deletes it', () => {
+  it('stores what the server sends of a hidden object, and removes it when the server deletes it', () => {
     const pool = useObjectPoolStore()
     const newer = makeEvent({ updatedAt: '2026-02-01T00:00:00.000Z' })
-    const version = pool.getVersion('event')
-    pool.markPendingDestroy(['evt-1'])
+    pool.importObjects([makeEvent()], { scope: ws1, fromCache: true })
+    changes.length = 0
+    pool.hide([makeEvent()])
 
     pool.importObjects([newer], { scope: ws1 })
     pool.importObjects([makeEvent()], { scope: ws1 })
-    expect(pool.getVersion('event')).toBe(version)
-    pool.importObjects([makeEvent()], { scope: Scope.personal() })
     pool.cascadeRemove('event', 'evt-1')
 
     expect(changes).toEqual([
       { type: 'import', scope: ws1, objects: [newer], fromCache: false },
+      { type: 'remove', objectType: 'event', id: 'evt-1', scopes: [ws1] },
+    ])
+  })
+
+  it('has the cache let go of an accepted deletion, wherever the object is filed', () => {
+    const pool = useObjectPoolStore()
+    const event = makeEvent()
+    pool.importObjects([event], { scope: ws1, fromCache: true })
+    pool.importObjects([event], { scope: Scope.personal(), fromCache: true })
+    pool.hide([event])
+    changes.length = 0
+
+    pool.acceptDeletion([{ object: event, scopes: [ws1] }])
+
+    expect(changes).toEqual([
       {
-        type: 'import',
-        scope: Scope.personal(),
-        objects: [newer],
-        fromCache: false,
-      },
-      {
-        type: 'remove',
-        objectType: 'event',
-        id: 'evt-1',
-        scopes: [ws1, Scope.personal()],
+        type: 'acceptDeletion',
+        removed: [{ object: event, scopes: [ws1, Scope.personal()] }],
       },
     ])
   })
@@ -2468,7 +2493,7 @@ describe('objectPool store — what it tells and keeps', () => {
     pool.importObjects([makeEvent()], { scope: ws1 })
     expect(pool.hasUnconfirmedWork()).toBe(false)
 
-    pool.markPendingDestroy(['evt-1'])
+    pool.hide([makeEvent()])
     expect(pool.hasUnconfirmedWork()).toBe(true)
   })
 
@@ -2559,18 +2584,6 @@ describe('objectPool store — what it tells and keeps', () => {
     expect(pool.get('event', 'evt-1')!.name).toBe('Allowed')
   })
 
-  it('restores a removed object to where it was, or where it belongs', () => {
-    const pool = useObjectPoolStore()
-
-    pool.restore([
-      { object: makeEvent({ id: 'e-1', workspaceId: 'ws-1' }), scopes: [ws2] },
-      { object: makeEvent({ id: 'e-2', workspaceId: 'ws-1' }), scopes: [] },
-    ])
-
-    expect(pool.scopesOf('e-1')).toEqual([ws2])
-    expect(pool.scopesOf('e-2')).toEqual([ws1])
-  })
-
   it('reads through a transform once one is set, even for a list it already built', () => {
     const pool = useObjectPoolStore()
     pool.importObjects([makeEvent({ name: 'plain' })], { scope: ws1 })
@@ -2633,7 +2646,7 @@ describe('objectPool store — what it tells and keeps', () => {
     expect(pool.getAll('event').map((e) => e.id)).toEqual(['e-1'])
     pool.set(makeTaskItem(), { scope: ws1, isTemp: true })
     const pendingId = pool.addPending('event', 'e-1', { name: 'Draft' })
-    pool.markPendingDestroy(['e-9'])
+    pool.hide([makeEvent({ id: 'e-9' })])
 
     pool.$reset()
 

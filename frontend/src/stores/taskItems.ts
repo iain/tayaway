@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { nowIso } from '@/utils/date'
 import { useMutation } from '@/composables/useMutation'
 import { useObjectPoolStore } from './objectPool'
-import { createRef } from './optimisticChanges'
+import { createRef, destroyOf } from './optimisticChanges'
 import type { OptimisticRef } from '@/api/commandDb'
 import { useAuthStore } from './auth'
 import { positionBetween } from '@/utils/position'
@@ -261,7 +261,7 @@ export const useTaskItemsStore = defineStore('taskItems', () => {
         `/task-lists/${taskListId}/clear-completed`,
         // Only what the user saw: not a partner's, hidden by a filter
         { ids: completedItemIds },
-        { kind: 'destroy', removed }
+        destroyOf(removed)
       )
     )
   }

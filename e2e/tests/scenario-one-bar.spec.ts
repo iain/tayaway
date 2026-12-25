@@ -3,8 +3,9 @@ import { impair, test, expect, pageLoadTimeout } from '../fixtures'
 import { API_BASE, addTaskItem, createTaskList, getObjectsByType } from '../helpers'
 import { addListItem, listItem, storedText } from '../scenarios'
 
-// Most requests are lost, the rest slow, and the socket keeps stalling
-const ONE_BAR = { latencyMs: 1_000, jitterMs: 1_000, lossRate: 0.6, stallRate: 0.2, stallMs: 4_000 }
+// Most requests are lost, the rest slow, and the socket keeps stalling. There
+// and back always takes over 3 s, from where the app calls a connection poor.
+const ONE_BAR = { latencyMs: 1_550, jitterMs: 700, lossRate: 0.6, stallRate: 0.2, stallMs: 4_000 }
 
 async function itemsOnServer(api: APIRequestContext, workspaceId: string): Promise<string[]> {
   const response = await api.get(`${API_BASE}/api/task-lists?workspace_id=${workspaceId}`)

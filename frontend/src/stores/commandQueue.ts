@@ -7,6 +7,7 @@ import {
   type MutationOptions,
   type SyncMutationHeaders,
 } from '@/api/client'
+import { writesDone } from '@/api/cacheWrites'
 import { sha256Hex } from '@/api/checksum'
 import { deletesSomethingGone } from '@/api/deletesSomethingGone'
 import { isNetworkError, statusOf } from '@/api/networkError'
@@ -37,14 +38,16 @@ import { storageOwner } from '@/api/storageOwner'
 import { onSyncApplied, type SyncApplied } from '@/api/syncEvents'
 import { tabCoordinator, type TabMessage } from '@/api/tabCoordinator'
 import { reportSyncEvent } from '@/api/syncReporter'
+import { withinLimit } from '@/utils/withinLimit'
 import { useAuthStore } from './auth'
 import { useWebSocketStore } from './websocket'
 import { activeScopeId } from '@/api/activeScope'
 import { EarlierSessionError, watchForSessionChange } from '@/api/signIns'
 import { useObjectPoolStore } from './objectPool'
 import {
-  destroyedIds,
+  idsOf,
   optimisticRefs,
+  removedBy,
   showChange,
   undoChange,
 } from './optimisticChanges'
@@ -188,20 +191,11 @@ function confirmOptimistic(
   }
 }
 
-function deletedIdsOf(
-  optimistic: OptimisticRef | OptimisticRef[] | undefined
-): string[] {
-  return optimisticRefs(optimistic).flatMap((ref) =>
-    ref.kind === 'destroy' ? destroyedIds(ref) : []
-  )
-}
-
 function undoOptimistic(
-  optimistic: OptimisticRef | OptimisticRef[] | undefined,
-  evenIfNotHidden = false
+  optimistic: OptimisticRef | OptimisticRef[] | undefined
 ): void {
   for (const ref of optimisticRefs(optimistic)) {
-    undoChange(ref, evenIfNotHidden)
+    undoChange(ref)
   }
 }
 
@@ -216,14 +210,6 @@ function showOptimistic(command: QueuedCommand): void {
       reportSyncEvent('unhandled', { messageType: 'queued_command' })
     }
   }
-}
-
-// From the server's answer on, an object it still sends is one it kept, such
-// as a cleared task that a partner had reopened
-function stopHidingDeleted(
-  optimistic: OptimisticRef | OptimisticRef[] | undefined
-): void {
-  useObjectPoolStore().clearPendingDestroy(deletedIdsOf(optimistic))
 }
 
 // Pending overlays every stored command still links to
@@ -296,6 +282,8 @@ const STUCK_AFTER_MS = 2 * 60 * 1000
 // it before the scope is pulled again (SYNC-G-407); after a second wait the
 // change is taken as confirmed, so nothing stays pending for ever.
 const CONFIRMATION_WAIT_MS = 10_000
+
+const CACHE_WRITE_LIMIT_MS = 1_000
 
 // A stuck IndexedDB must not keep other tabs' outcomes from applying
 const HOLD_OUTCOMES_LIMIT_MS = 5_000
@@ -415,6 +403,28 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     }
   }
 
+  // The server applied the command. Its deletions leave the cache first, as
+  // after a restart only the queued command hides them. A stuck cache doesn't
+  // hold up the queue.
+  async function accepted(
+    commandId: string,
+    response: ApiResponse<unknown>,
+    options: SendOptions,
+    optimistic: OptimisticRef | OptimisticRef[] | undefined
+  ): Promise<void> {
+    const acceptedIn = session
+    const removed = removedBy(optimistic)
+    useObjectPoolStore().acceptDeletion(removed)
+    if (removed.length > 0) {
+      await withinLimit(writesDone(), CACHE_WRITE_LIMIT_MS, undefined)
+    }
+    // Else the queue is another session's by now
+    if (acceptedIn === session) {
+      awaitConfirmation(commandId, response, options, optimistic)
+      await removeAnswered(commandId)
+    }
+  }
+
   // The current flush, measured against the commands there were when it
   // started (SYNC-G-1011); null when nothing is being sent
   const progress = ref<{ total: number; done: number } | null>(null)
@@ -529,7 +539,6 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     options: SendOptions,
     optimistic: OptimisticRef | OptimisticRef[] | undefined
   ): void {
-    stopHidingDeleted(optimistic)
     const websocket = useWebSocketStore()
     const mutationId = options.syncMutation.mutationId
     // Stryker disable next-line ArrayDeclaration: a made-up scope is never followed
@@ -629,18 +638,17 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   ): void {
     const pool = useObjectPoolStore()
     const websocket = useWebSocketStore()
-    const ids = deletedIdsOf(optimistic)
-    for (const scope of pool.showSetAsideAfterSync(ids)) {
+    const ids = idsOf(removedBy(optimistic))
+    for (const scope of pool.showKeptAfterSync(ids)) {
       const serverScope = websocket.serverScopeOf(scope)
       if (!serverScope || !websocket.follows(serverScope)) {
-        // The cache has it for when its workspace is opened again
-        pool.dropAsideIn(scope, ids)
+        pool.dropHiddenIn(scope, ids)
       } else if (!synced && isOnline()) {
         // Offline, reconnecting pulls it
         websocket.pullScope(serverScope)
       }
     }
-    if (synced) pool.showSetAside(ids)
+    if (synced) pool.unhide(ids)
   }
 
   // How many applied requests still wait for their confirming sync message
@@ -685,7 +693,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       }
     }
     const scope = Scope.fromServer(event.scope)
-    if (scope) useObjectPoolStore().showSyncedSetAside(scope)
+    if (scope) useObjectPoolStore().showSynced(scope)
   }
   onSyncApplied(confirmFromSync)
 
@@ -702,7 +710,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       void getRejections().then((stored) => (rejections.value = stored))
     } else if (heldOutcomes) {
       heldOutcomes.messages.push(message)
-      if (heldOutcomes.tookLong) applyOutcomes([message])
+      if (heldOutcomes.tookLong) applyOutcome(message)
     } else {
       applyOutcome(message)
     }
@@ -710,7 +718,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
 
   function applyOutcome({ outcome, optimistic }: OutcomeMessage): void {
     if (outcome === 'confirmed') {
-      stopHidingDeleted(optimistic)
+      useObjectPoolStore().acceptDeletion(removedBy(optimistic))
       confirmOptimistic(optimistic)
       // The other tab has its own connection, which can be ahead
       showKept(optimistic, false)
@@ -768,41 +776,8 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   function applyHeldOutcomes(held: HeldOutcomes): void {
     // Else signing out or a later start replaced them
     if (heldOutcomes === held && !held.sessionChangedSince()) {
-      applyOutcomes(held.messages)
-    }
-  }
-
-  function applyOutcomes(messages: OutcomeMessage[]): void {
-    for (const message of messages) {
-      // First, while the pool still knows what the server deleted
-      if (message.outcome === 'rejected') {
-        restoreDeleted(message.optimistic)
-      }
-      applyOutcome(message)
-    }
-  }
-
-  // Also what this tab never hid, as the cache it read didn't have it. Only
-  // where this tab shows it: other workspaces aren't in memory.
-  function restoreDeleted(
-    optimistic: OptimisticRef | OptimisticRef[] | undefined
-  ): void {
-    const pool = useObjectPoolStore()
-    const shown = [Scope.personal()]
-    const workspaceId = activeScopeId()
-    if (workspaceId) shown.push(Scope.workspace(workspaceId))
-    for (const ref of optimisticRefs(optimistic)) {
-      if (ref.kind === 'destroy') {
-        const removed = ref.removed.map(({ object, scopes }) => ({
-          object,
-          scopes: scopes.filter((scope) => shown.includes(scope)),
-        }))
-        pool.restore(
-          removed.filter(
-            ({ object, scopes }) =>
-              scopes.length > 0 && !pool.wasDeletedMeanwhile(object.id)
-          )
-        )
+      for (const message of held.messages) {
+        applyOutcome(message)
       }
     }
   }
@@ -976,22 +951,9 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       return false
     }
     await takeOffQueue(commandId)
-    await undoInQueue(command)
+    announce('rejected', command.optimistic)
+    undoOptimistic(command.optimistic)
     return true
-  }
-
-  // Deleting an object took the changes that wait on it out of view too, so
-  // undoing that shows them again
-  async function undoInQueue(
-    command: QueuedCommand,
-    evenIfNotHidden = false
-  ): Promise<void> {
-    undoOptimistic(command.optimistic, evenIfNotHidden)
-    const refs = optimisticRefs(command.optimistic)
-    const { workspaceId } = command
-    if (workspaceId && refs.some((ref) => ref.kind === 'destroy')) {
-      await showWaiting(workspaceId).catch(() => {})
-    }
   }
 
   // Its undo is let go of before its window closed: the toast went, so the
@@ -1049,6 +1011,11 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     // An overlay whose command is gone (confirmed or rejected while its
     // overlay write was still debounced, then a reload) would never end.
     useObjectPoolStore().retainPending(pendingIdsOf(commands))
+    useObjectPoolStore().retainHidden(
+      new Set(
+        commands.flatMap((command) => idsOf(removedBy(command.optimistic)))
+      )
+    )
     for (const command of commands) {
       showOptimistic(command)
     }
@@ -1221,7 +1188,6 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     // certain until its outcome (SYNC-G-508)
     void refreshPending()
     const sentIn = session
-    const sessionChangedSince = watchForSessionChange()
 
     let options: SendOptions | undefined
     // After a 401 or a 426 nothing more goes until the user signs in again
@@ -1245,8 +1211,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       settled(options)
       // Stryker disable next-line CallExpression: attempts are read only for rows still queued
       attempts.delete(commandId)
-      awaitConfirmation(commandId, response, options, optimistic)
-      await removeAnswered(commandId)
+      await accepted(commandId, response, options, optimistic)
       retryDelayMs = BASE_RETRY_DELAY_MS
       void refreshPending()
       return response
@@ -1275,8 +1240,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       if (options) settled(options)
       await refuse(
         { ...queued, mutationId: options?.syncMutation.mutationId },
-        e,
-        sessionChangedSince
+        e
       )
       throw e
     } finally {
@@ -1291,18 +1255,14 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   }
 
   // The server won't have this change, however often it is sent
-  async function refuse(
-    command: QueuedCommand,
-    error: unknown,
-    sessionChangedSince: () => boolean
-  ): Promise<void> {
+  async function refuse(command: QueuedCommand, error: unknown): Promise<void> {
     // Stryker disable next-line CallExpression: attempts are read only for rows still queued
     attempts.delete(command.id)
     setState(command.id, 'rejected')
     announce('rejected', command.optimistic)
     // First, as it names an object that undoing takes away
     await recordRejection(command, error)
-    await undoInQueue(command, !sessionChangedSince())
+    undoOptimistic(command.optimistic)
     await removeAnswered(command.id)
   }
 
@@ -1443,7 +1403,6 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
           // A reset started another session: the rest isn't its to send
           if (drainedIn !== session) break
           setState(command.id, 'sent')
-          const sessionChangedSince = watchForSessionChange()
           try {
             const response = await executeRequest(
               command.method,
@@ -1457,8 +1416,8 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
             settled(options)
             // Stryker disable next-line CallExpression: attempts are read only for rows still queued
             attempts.delete(command.id)
-            awaitConfirmation(command.id, response, options, command.optimistic)
-            await removeAnswered(command.id)
+            await accepted(command.id, response, options, command.optimistic)
+            if (drainedIn !== session) break
             retryDelayMs = BASE_RETRY_DELAY_MS
             advanceProgress()
             sent++
@@ -1500,8 +1459,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
             }
             await refuse(
               { ...command, mutationId: options.syncMutation.mutationId },
-              e,
-              sessionChangedSince
+              e
             )
           }
         }

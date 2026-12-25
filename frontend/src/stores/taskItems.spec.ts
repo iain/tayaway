@@ -831,6 +831,7 @@ describe('taskItems store', () => {
               object: expect.objectContaining({ id: 'item-1' }),
             }),
           ],
+          cached: true,
         }
       )
     })

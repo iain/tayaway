@@ -1,8 +1,12 @@
 import type { OptimisticRef, PendingOverlay } from '@/api/commandDb'
-import type { Scope } from '@/api/scope'
+import { activeScopeId } from '@/api/activeScope'
+import { Scope } from '@/api/scope'
+import { emitCursorDropped } from '@/api/syncEvents'
 import type { ObjectType, PoolObject } from '@/types/pool'
 import { plainCopy } from '@/utils/plainCopy'
-import { useObjectPoolStore } from './objectPool'
+import { useObjectPoolStore, type RemovedEntry } from './objectPool'
+
+type DestroyRef = Extract<OptimisticRef, { kind: 'destroy' }>
 
 // A command's refs as a list: it is stored with one, several or none
 export function optimisticRefs(
@@ -48,17 +52,30 @@ export function overlayRef(
 export function destroyRef(
   objectType: ObjectType,
   objectId: string
-): Extract<OptimisticRef, { kind: 'destroy' }> {
-  return {
-    kind: 'destroy',
-    removed: useObjectPoolStore().cascadeOf(objectType, objectId),
-  }
+): DestroyRef {
+  return destroyOf(useObjectPoolStore().cascadeOf(objectType, objectId))
 }
 
-export function destroyedIds(
-  ref: Extract<OptimisticRef, { kind: 'destroy' }>
-): string[] {
-  return ref.removed.map((entry) => entry.object.id)
+// A deletion of exactly these
+export function destroyOf(removed: RemovedEntry[]): DestroyRef {
+  return { kind: 'destroy', removed, cached: true }
+}
+
+// What a command deleted
+export function removedBy(
+  optimistic: OptimisticRef | OptimisticRef[] | undefined
+): RemovedEntry[] {
+  return optimisticRefs(optimistic).flatMap((ref) => {
+    if (ref.kind === 'destroy') {
+      return ref.removed
+    } else {
+      return []
+    }
+  })
+}
+
+export function idsOf(removed: RemovedEntry[]): string[] {
+  return removed.map(({ object }) => object.id)
 }
 
 // Shows what a command did, once it is stored (SYNC-G-101). Again too: what
@@ -68,10 +85,8 @@ export function showChange(ref: OptimisticRef, mutationId: number | null) {
   const pool = useObjectPoolStore()
   if (ref.kind === 'create') {
     pool.markTemp(ref.objectId, mutationId)
-    if (ref.object && !pool.get(ref.objectType, ref.objectId)) {
-      for (const scope of ref.scopes ?? [undefined]) {
-        pool.set(ref.object, { scope })
-      }
+    if (ref.object) {
+      pool.addIfMissing(ref.object, ref.scopes ?? [undefined])
     }
   } else if (ref.kind === 'update') {
     if (ref.overlay && !pool.hasPendingUpdate(ref.pendingId)) {
@@ -84,22 +99,46 @@ export function showChange(ref: OptimisticRef, mutationId: number | null) {
       )
     }
   } else {
-    // Until its outcome is known, a full sync still has what was deleted
-    pool.markPendingDestroy(destroyedIds(ref))
-    // Only what was recorded, as undoing can't bring back anything else
-    for (const { object } of ref.removed) {
-      pool.hide(object)
+    // First, so that putting back what an older build took out isn't seen
+    pool.hide(ref.removed.map(({ object }) => object))
+    if (!ref.cached) {
+      importRemoved(ref.removed)
     }
   }
 }
 
-// Puts back only what this pool hides: it may be another user's since
-// (SYNC-G-106), or show another workspace. `evenIfNotHidden` is for the tab
-// that heard the refusal, as the one that made the change may be closed.
-export function undoChange(ref: OptimisticRef, evenIfNotHidden = false): void {
+// Not into another workspace, whose cache can have a newer version. Opening
+// that one shows its waiting changes again.
+function importRemoved(removed: RemovedEntry[]): void {
+  for (const { object, scopes } of removed) {
+    useObjectPoolStore().addIfMissing(
+      object,
+      scopes.filter((scope) => !isOfClosedWorkspace(scope))
+    )
+  }
+}
+
+function isOfClosedWorkspace(scope: Scope): boolean {
+  const open = activeScopeId()
+  const workspaceId = Scope.workspaceId(scope)
+  return open !== null && workspaceId !== null && workspaceId !== open
+}
+
+// An older build took these out of the cache, and its cursor is past them:
+// their workspace has to load whole when it opens
+function reloadClosedWorkspaces(removed: RemovedEntry[]): void {
+  const closed = removed
+    .flatMap(({ scopes }) => scopes)
+    .filter(isOfClosedWorkspace)
+  for (const scope of new Set(closed)) {
+    emitCursorDropped(`workspace:${Scope.workspaceId(scope)}`)
+  }
+}
+
+export function undoChange(ref: OptimisticRef): void {
   const pool = useObjectPoolStore()
   if (ref.kind === 'create') {
-    if (pool.get(ref.objectType, ref.objectId)) {
+    if (pool.getServer(ref.objectType, ref.objectId)) {
       pool.cascadeRemove(ref.objectType, ref.objectId)
     } else {
       pool.removeCached(ref.objectType, ref.objectId, ref.scopes ?? [])
@@ -107,12 +146,9 @@ export function undoChange(ref: OptimisticRef, evenIfNotHidden = false): void {
   } else if (ref.kind === 'update') {
     pool.removePending(ref.pendingId)
   } else {
-    const restorable = ref.removed.filter(
-      ({ object }) =>
-        !pool.wasDeletedMeanwhile(object.id) &&
-        (evenIfNotHidden || pool.isPendingDestroy(object.id))
-    )
-    pool.clearPendingDestroy(destroyedIds(ref))
-    pool.restore(restorable)
+    pool.unhide(idsOf(ref.removed))
+    if (!ref.cached) {
+      reloadClosedWorkspaces(ref.removed)
+    }
   }
 }

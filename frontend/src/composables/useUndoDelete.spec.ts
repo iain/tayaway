@@ -116,6 +116,7 @@ describe('useUndoDelete', () => {
             object: expect.objectContaining({ id: 'item-1' }),
           }),
         ],
+        cached: true,
       }
     )
   })

@@ -271,9 +271,8 @@ describe('TaskListCard', () => {
         completedAt: '2026-01-05T10:00:00.000Z',
       })
       seedPool(pool, taskList, done)
-      const removed = pool.cascadeOf('taskItem', 'done')
       vi.spyOn(useTaskItemsStore(), 'clearCompleted').mockImplementation(
-        async () => pool.remove('taskItem', 'done')
+        async () => pool.hide([done])
       )
       const card = mount(TaskListCard, { props: { taskList } })
       wrapper = card
@@ -289,7 +288,7 @@ describe('TaskListCard', () => {
       await flushPromises()
       expect(cleared()).toEqual([])
 
-      pool.restore(removed)
+      pool.unhide(['done'])
       await flushPromises()
 
       expect(cleared()).toEqual(['done'])
