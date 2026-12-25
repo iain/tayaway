@@ -106,7 +106,7 @@ module Expenses
             created_at: now,
             updated_at: now
           )
-          insert_participants(expense_id, valid[:participants])
+          valid[:participants].each { |participant| Participants.insert(expense_id, participant) }
           Broadcaster.object_changed("expense", expense_id)
         end
 
@@ -122,22 +122,6 @@ module Expenses
         pool.add(:expense, [Expense.find(expense_id)])
 
         Success({ objects: pool.to_a })
-      end
-
-      def insert_participants(expense_id, participants)
-        now = Time.now
-        participants.each do |p|
-          participant_id = p[:id] || SecureRandom.uuid
-          DB[:expense_participants].insert(
-            id: participant_id,
-            expense_id: expense_id,
-            user_id: p[:user_id],
-            factor: p[:factor] || 1.0,
-            created_at: now,
-            updated_at: now
-          )
-          Broadcaster.object_changed("expense_participant", participant_id)
-        end
       end
     end
   end

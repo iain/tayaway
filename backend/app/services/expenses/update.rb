@@ -121,39 +121,26 @@ module Expenses
         Success({ objects: pool.to_a })
       end
 
+      # A person keeps their row, unless the client shows them under another
+      # id: it added them while someone else did too
       def sync_participants(expense_id, participants)
-        desired_by_user = participants.to_h { |p| [p[:user_id], p[:factor]] }
-        desired_user_ids = desired_by_user.keys
-
-        existing = ExpenseParticipant.for_expense(expense_id)
-        existing_by_user = existing.to_h { |p| [p.user_id.to_s, p] }
-
-        to_remove = existing.reject { |p| desired_user_ids.include?(p.user_id.to_s) }
-        unless to_remove.empty?
-          DB[:expense_participants].where(id: to_remove.map(&:id)).delete
+        wanted_by_user = participants.to_h { |participant| [participant[:user_id], participant] }
+        kept, removed = ExpenseParticipant.for_expense(expense_id).partition do |row|
+          wanted = wanted_by_user[row.user_id.to_s]
+          wanted && [nil, row.id.to_s].include?(wanted[:id])
         end
+        DB[:expense_participants].where(id: removed.map(&:id)).delete
 
-        now = Time.now
-        desired_by_user.each do |user_id, factor|
-          if (existing_row = existing_by_user[user_id])
-            effective_factor = factor.nil? ? existing_row.factor : factor
-            if existing_row.factor != effective_factor
-              DB[:expense_participants].where(id: existing_row.id).update(factor: effective_factor, updated_at: now)
-              Broadcaster.object_changed("expense_participant", existing_row.id)
-            end
-          else
-            effective_factor = factor.nil? ? 1.0 : factor
-            pid = SecureRandom.uuid
-            DB[:expense_participants].insert(
-              id: pid,
-              expense_id: expense_id,
-              user_id: user_id,
-              factor: effective_factor,
-              created_at: now,
-              updated_at: now
-            )
-            Broadcaster.object_changed("expense_participant", pid)
-          end
+        kept.each { |row| change_factor(row, wanted_by_user[row.user_id.to_s][:factor]) }
+
+        kept_user_ids = kept.map { |row| row.user_id.to_s }
+        wanted_by_user.except(*kept_user_ids).each_value { |participant| Participants.insert(expense_id, participant) }
+      end
+
+      def change_factor(row, factor)
+        if factor && factor != row.factor
+          DB[:expense_participants].where(id: row.id).update(factor: factor, updated_at: Time.now)
+          Broadcaster.object_changed("expense_participant", row.id)
         end
       end
     end

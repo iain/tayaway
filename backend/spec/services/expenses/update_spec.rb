@@ -469,6 +469,41 @@ RSpec.describe Expenses::Update do
       expect(result.failure.http_status).to eq(400)
     end
 
+    it "adds participants under the ids the client gave them" do
+      carol = member("Carol")
+      id = SecureRandom.uuid
+
+      update_participants([{ user_id: alice[:id] }, { "id" => id, "user_id" => carol[:id], "factor" => 2.0 }])
+
+      expect(participants_by_row[id]).to eq([carol[:id], 2.0])
+    end
+
+    it "keeps the rows of participants sent with the ids they have" do
+      before = participants_by_row
+
+      result = update_participants(before.map { |id, (user_id, _factor)| { id: id, user_id: user_id } })
+
+      expect(result.success?).to be true
+      expect(participants_by_row).to eq(before)
+    end
+
+    it "takes the client's id for someone added meanwhile, as that is the row it shows" do
+      id = SecureRandom.uuid
+
+      update_participants([{ id: id, user_id: alice[:id], factor: 2.0 }])
+
+      expect(participants_by_row).to eq(id => [alice[:id], 2.0])
+    end
+
+    it "refuses a participant id that is taken by someone else's row" do
+      alice_row = participants_by_row.key([alice[:id], 1.0])
+
+      result = update_participants([{ id: alice_row, user_id: bob[:id] }])
+
+      expect(result.failure.message).to eq("Something with this id already exists")
+      expect(result.failure.http_status).to eq(409)
+    end
+
     it "rejects an invalid factor" do
       result = described_class.call(
         expense_id: expense_id,

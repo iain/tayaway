@@ -20,7 +20,22 @@ module Expenses
           .bind { read(participants, participant_ids) }
           .bind { |wanted| validate_people(wanted, workspace_id, current) }
           .bind { |wanted| validate_factors(wanted) }
-          .bind { |wanted| validate_ids(wanted) }
+          .bind { |wanted| validate_ids(wanted, current) }
+      end
+
+      # Takes one as `validate` returns it
+      def insert(expense_id, participant)
+        now = Time.now
+        id = participant[:id] || SecureRandom.uuid
+        DB[:expense_participants].insert(
+          id: id,
+          expense_id: expense_id,
+          user_id: participant[:user_id],
+          factor: participant[:factor] || 1.0,
+          created_at: now,
+          updated_at: now
+        )
+        Broadcaster.object_changed("expense_participant", id)
       end
 
       private
@@ -41,7 +56,7 @@ module Expenses
 
       def read_participant(participant)
         {
-          id: participant[:id],
+          id: participant[:id]&.to_s&.downcase,
           user_id: participant[:user_id].to_s.downcase,
           factor: (participant[:factor] || 1.0).to_f
         }
@@ -78,12 +93,15 @@ module Expenses
         factor.between?(FACTOR_MIN, FACTOR_MAX) && (factor % FACTOR_STEP).zero?
       end
 
-      def validate_ids(wanted)
+      # An id is new, or that of the row the person already has
+      def validate_ids(wanted, current)
         ids = wanted.filter_map { |participant| participant[:id] }
+        kept = current.map { |participant| [participant.id.to_s, participant.user_id.to_s] }
+        added = wanted.reject { |participant| kept.include?([participant[:id], participant[:user_id]]) }
 
         if ids.uniq.length == ids.length
-          ids.reduce(Success(wanted)) do |result, id|
-            result.bind { ClientId.unused(ExpenseParticipant, id, field: "Participant id").fmap { wanted } }
+          added.reduce(Success(wanted)) do |result, participant|
+            result.bind { ClientId.unused(ExpenseParticipant, participant[:id], field: "Participant id").fmap { wanted } }
           end
         else
           Failure(ServiceError.validation("Participant ids must be unique"))
