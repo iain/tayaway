@@ -22,6 +22,8 @@ test('[SYNC-S-005] removed while offline: the workspace leaves the device, and t
 
   await bob.goOnline()
   await expect(listCard(phone, 'Club kit')).toHaveCount(0, { timeout: 30_000 })
-  await expect(phone.getByText(/2 changes? (couldn't|could not|weren't|were not)/)).toBeVisible({ timeout: 30_000 })
+  await expect(phone.getByTestId('pending-changes-pill')).toHaveText(/2 changes couldn't be saved/, {
+    timeout: 30_000,
+  })
   await expect.poll(async () => (await storedText(phone)).includes('Club kit'), { timeout: 30_000 }).toBe(false)
 })
