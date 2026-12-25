@@ -197,6 +197,7 @@ describe('switching workspaces', () => {
     await persistence.loadFromCache()
     workspaces.restoreFromCache()
     persistence.startPersisting()
+    await queue.initialize()
     await socket.connect()
     await vi.waitFor(() => expect(socket.hasSynced).toBe(true))
   }

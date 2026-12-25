@@ -1062,12 +1062,35 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     }
   }
 
-  async function initialize(): Promise<void> {
-    await showThenApply(outcomesHeldNow() ?? holdOutcomes(), showStored)
+  // Nothing is sent before the session's queue was read: a new change would
+  // overtake the stored ones (SYNC-G-401), and a refused one is undone in
+  // what is read from the cache first
+  let maySend = (): boolean => false
+  let askedToSend = false
+
+  function startSending(sessionChangedSince: () => boolean): void {
+    if (!sessionChangedSince()) {
+      maySend = () => !sessionChangedSince()
+      if (pendingCount.value > 0 || askedToSend) {
+        askedToSend = false
+        void processQueue()
+      }
+    }
   }
 
-  async function showStored(): Promise<void> {
+  async function initialize(): Promise<void> {
     const sessionChangedSince = watchForSessionChange()
+    try {
+      await showThenApply(outcomesHeldNow() ?? holdOutcomes(), () =>
+        showStored(sessionChangedSince)
+      )
+    } finally {
+      // Also when reading it failed, or later changes would never go
+      startSending(sessionChangedSince)
+    }
+  }
+
+  async function showStored(sessionChangedSince: () => boolean): Promise<void> {
     const storedRejections = await getRejections()
     // Else it isn't this user's to show any more, and a new sign-in reads it
     if (!sessionChangedSince()) {
@@ -1077,7 +1100,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       if (!sessionChangedSince()) {
         rejections.value = storedRejections
         if (knownClientId) useWebSocketStore().setClientId(knownClientId)
-        await showAndSend(stored)
+        await showSendable(stored)
       }
     }
   }
@@ -1094,7 +1117,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     }
   }
 
-  async function showAndSend(stored: StoredCommand[]): Promise<void> {
+  async function showSendable(stored: StoredCommand[]): Promise<void> {
     const commands = await sendableCommands(stored)
     pendingCount.value = commands.length
     for (const command of commands) {
@@ -1114,10 +1137,6 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     }
     // Listed before the drain that follows ends (SYNC-G-508)
     showPending(commands)
-
-    if (pendingCount.value > 0) {
-      void processQueue()
-    }
   }
 
   // Leaving a workspace takes what was shown of its waiting changes out of
@@ -1269,7 +1288,9 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     // one would make the earlier one look like a duplicate. Anything
     // queued, draining or in flight goes first (SYNC-G-401).
     // A command in flight is still pending, so it counts here too.
-    if (pendingCount.value - heldCount() > 1 || isProcessing.value) {
+    const othersGoFirst =
+      pendingCount.value - heldCount() > 1 || isProcessing.value
+    if (othersGoFirst || !maySend()) {
       void processQueue()
       void refreshPending()
       throw new CommandQueuedError()
@@ -1521,6 +1542,10 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       tabs.post({ type: 'enqueued' })
       return
     }
+    if (!maySend()) {
+      askedToSend = true
+      return
+    }
     if (isProcessing.value) {
       retryRequested.value = true
       return
@@ -1663,6 +1688,8 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
 
   function $reset(): void {
     session = {}
+    maySend = () => false
+    askedToSend = false
     heldOutcomes = null
     inFlightCommandIds.clear()
     pendingCount.value = 0
