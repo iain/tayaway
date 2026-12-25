@@ -197,11 +197,10 @@ function deletedIdsOf(
 }
 
 function undoOptimistic(
-  optimistic: OptimisticRef | OptimisticRef[] | undefined,
-  evenIfNotHidden = false
+  optimistic: OptimisticRef | OptimisticRef[] | undefined
 ): void {
   for (const ref of optimisticRefs(optimistic)) {
-    undoChange(ref, evenIfNotHidden)
+    undoChange(ref)
   }
 }
 
@@ -220,10 +219,19 @@ function showOptimistic(command: QueuedCommand): void {
 
 // From the server's answer on, an object it still sends is one it kept, such
 // as a cleared task that a partner had reopened
-function stopHidingDeleted(
+function acceptDeletion(
   optimistic: OptimisticRef | OptimisticRef[] | undefined
 ): void {
-  useObjectPoolStore().clearPendingDestroy(deletedIdsOf(optimistic))
+  useObjectPoolStore().acceptDeletion(deletedIdsOf(optimistic))
+}
+
+function removeDeletedFromCache(
+  optimistic: OptimisticRef | OptimisticRef[] | undefined
+): void {
+  const pool = useObjectPoolStore()
+  for (const ref of optimisticRefs(optimistic)) {
+    if (ref.kind === 'destroy') pool.removeDeletedFromCache(ref.removed)
+  }
 }
 
 // Pending overlays every stored command still links to
@@ -529,7 +537,8 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     options: SendOptions,
     optimistic: OptimisticRef | OptimisticRef[] | undefined
   ): void {
-    stopHidingDeleted(optimistic)
+    acceptDeletion(optimistic)
+    removeDeletedFromCache(optimistic)
     const websocket = useWebSocketStore()
     const mutationId = options.syncMutation.mutationId
     // Stryker disable next-line ArrayDeclaration: a made-up scope is never followed
@@ -630,17 +639,16 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     const pool = useObjectPoolStore()
     const websocket = useWebSocketStore()
     const ids = deletedIdsOf(optimistic)
-    for (const scope of pool.showSetAsideAfterSync(ids)) {
+    for (const scope of pool.showKeptAfterSync(ids)) {
       const serverScope = websocket.serverScopeOf(scope)
       if (!serverScope || !websocket.follows(serverScope)) {
-        // The cache has it for when its workspace is opened again
-        pool.dropAsideIn(scope, ids)
+        pool.dropHiddenIn(scope, ids)
       } else if (!synced && isOnline()) {
         // Offline, reconnecting pulls it
         websocket.pullScope(serverScope)
       }
     }
-    if (synced) pool.showSetAside(ids)
+    if (synced) pool.showKept(ids)
   }
 
   // How many applied requests still wait for their confirming sync message
@@ -685,7 +693,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       }
     }
     const scope = Scope.fromServer(event.scope)
-    if (scope) useObjectPoolStore().showSyncedSetAside(scope)
+    if (scope) useObjectPoolStore().showSynced(scope)
   }
   onSyncApplied(confirmFromSync)
 
@@ -710,7 +718,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
 
   function applyOutcome({ outcome, optimistic }: OutcomeMessage): void {
     if (outcome === 'confirmed') {
-      stopHidingDeleted(optimistic)
+      acceptDeletion(optimistic)
       confirmOptimistic(optimistic)
       // The other tab has its own connection, which can be ahead
       showKept(optimistic, false)
@@ -774,36 +782,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
 
   function applyOutcomes(messages: OutcomeMessage[]): void {
     for (const message of messages) {
-      // First, while the pool still knows what the server deleted
-      if (message.outcome === 'rejected') {
-        restoreDeleted(message.optimistic)
-      }
       applyOutcome(message)
-    }
-  }
-
-  // Also what this tab never hid, as the cache it read didn't have it. Only
-  // where this tab shows it: other workspaces aren't in memory.
-  function restoreDeleted(
-    optimistic: OptimisticRef | OptimisticRef[] | undefined
-  ): void {
-    const pool = useObjectPoolStore()
-    const shown = [Scope.personal()]
-    const workspaceId = activeScopeId()
-    if (workspaceId) shown.push(Scope.workspace(workspaceId))
-    for (const ref of optimisticRefs(optimistic)) {
-      if (ref.kind === 'destroy') {
-        const removed = ref.removed.map(({ object, scopes }) => ({
-          object,
-          scopes: scopes.filter((scope) => shown.includes(scope)),
-        }))
-        pool.restore(
-          removed.filter(
-            ({ object, scopes }) =>
-              scopes.length > 0 && !pool.wasDeletedMeanwhile(object.id)
-          )
-        )
-      }
     }
   }
 
@@ -976,22 +955,8 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       return false
     }
     await takeOffQueue(commandId)
-    await undoInQueue(command)
+    undoOptimistic(command.optimistic)
     return true
-  }
-
-  // Deleting an object took the changes that wait on it out of view too, so
-  // undoing that shows them again
-  async function undoInQueue(
-    command: QueuedCommand,
-    evenIfNotHidden = false
-  ): Promise<void> {
-    undoOptimistic(command.optimistic, evenIfNotHidden)
-    const refs = optimisticRefs(command.optimistic)
-    const { workspaceId } = command
-    if (workspaceId && refs.some((ref) => ref.kind === 'destroy')) {
-      await showWaiting(workspaceId).catch(() => {})
-    }
   }
 
   // Its undo is let go of before its window closed: the toast went, so the
@@ -1049,6 +1014,9 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     // An overlay whose command is gone (confirmed or rejected while its
     // overlay write was still debounced, then a reload) would never end.
     useObjectPoolStore().retainPending(pendingIdsOf(commands))
+    useObjectPoolStore().retainHidden(
+      new Set(commands.flatMap(({ optimistic }) => deletedIdsOf(optimistic)))
+    )
     for (const command of commands) {
       showOptimistic(command)
     }
@@ -1221,7 +1189,6 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     // certain until its outcome (SYNC-G-508)
     void refreshPending()
     const sentIn = session
-    const sessionChangedSince = watchForSessionChange()
 
     let options: SendOptions | undefined
     // After a 401 or a 426 nothing more goes until the user signs in again
@@ -1275,8 +1242,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       if (options) settled(options)
       await refuse(
         { ...queued, mutationId: options?.syncMutation.mutationId },
-        e,
-        sessionChangedSince
+        e
       )
       throw e
     } finally {
@@ -1291,18 +1257,14 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   }
 
   // The server won't have this change, however often it is sent
-  async function refuse(
-    command: QueuedCommand,
-    error: unknown,
-    sessionChangedSince: () => boolean
-  ): Promise<void> {
+  async function refuse(command: QueuedCommand, error: unknown): Promise<void> {
     // Stryker disable next-line CallExpression: attempts are read only for rows still queued
     attempts.delete(command.id)
     setState(command.id, 'rejected')
     announce('rejected', command.optimistic)
     // First, as it names an object that undoing takes away
     await recordRejection(command, error)
-    await undoInQueue(command, !sessionChangedSince())
+    undoOptimistic(command.optimistic)
     await removeAnswered(command.id)
   }
 
@@ -1443,7 +1405,6 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
           // A reset started another session: the rest isn't its to send
           if (drainedIn !== session) break
           setState(command.id, 'sent')
-          const sessionChangedSince = watchForSessionChange()
           try {
             const response = await executeRequest(
               command.method,
@@ -1500,8 +1461,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
             }
             await refuse(
               { ...command, mutationId: options.syncMutation.mutationId },
-              e,
-              sessionChangedSince
+              e
             )
           }
         }

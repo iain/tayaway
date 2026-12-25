@@ -22,12 +22,12 @@ How the client works offline and catches up: changes go into a queue stored in I
 | --------- | -------------------------------------------- | --------------------------- |
 | `create`  | A temporary object                           | Removing it                 |
 | `update`  | A pending change on top of the server's copy | Dropping the pending change |
-| `destroy` | The object and its children gone             | Putting them all back       |
+| `destroy` | The object and its children hidden           | Showing them all again      |
 | `mutate`  | What the refs passed to `enqueue` say        | The same refs               |
 
-A change is described once, as data (`OptimisticRef`, made by `stores/optimisticChanges.ts`). The queue shows and undoes it from that, so a store doesn't have to. A deletion takes away and brings back only the objects it recorded.
+A change is described once, as data (`OptimisticRef`, made by `stores/optimisticChanges.ts`). The queue shows and undoes it from that, so a store doesn't have to. A deletion hides and shows only the objects it recorded.
 
-What the server sends of an object whose deletion waits isn't shown, but the pool keeps the newest copy aside and the cache stores it, since the cursor moves past it. That copy is what comes back when the deletion is undone, or once a sync message includes the deletion and the server kept the object (a cleared task that someone had reopened).
+An object whose deletion waits stays in the pool and in the cache, and what the server sends of it merges as usual. Only `get`, `getAll` and `findBy` leave it out, so undoing the deletion is showing it again, and what the server deleted meanwhile stays gone. A start reads the queue before the cache, or the object would show until the queue starts. Once the server accepts the deletion, the cache lets go of it. When a sync message then includes the deletion and the object is still in the pool, the server kept it (a cleared task that someone had reopened), and it shows again.
 
 Components read the pool as usual: `pool.get()` returns the server's copy with pending changes merged in.
 

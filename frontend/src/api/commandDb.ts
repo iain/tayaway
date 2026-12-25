@@ -39,7 +39,13 @@ export type OptimisticRef =
       // cache is gone. Absent on rows from before the field existed.
       overlay?: PendingOverlay
     }
-  | { kind: 'destroy'; removed: RemovedEntry[] }
+  | {
+      kind: 'destroy'
+      removed: RemovedEntry[]
+      // The cache keeps them until the server accepts the deletion. Absent on
+      // rows from before it did, whose objects are only here.
+      cached?: true
+    }
 
 export interface StoredCommand {
   id: string

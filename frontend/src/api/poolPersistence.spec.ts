@@ -69,6 +69,7 @@ vi.mock('@/stores/objectPool', () => ({
     pendingUpdates: new Map(),
     importObjects: vi.fn(),
     restorePendingUpdates: vi.fn(),
+    hide: vi.fn(),
     getServer: vi.fn(() => undefined),
   })),
   onPoolChange: vi.fn(),
@@ -591,6 +592,7 @@ describe('poolPersistence — multi-workspace scope routing', () => {
       pendingUpdates: new Map(),
       importObjects: vi.fn(),
       restorePendingUpdates: vi.fn(),
+      hide: vi.fn(),
       getServer: vi.fn(() => newer),
     } as unknown as ReturnType<typeof useObjectPoolStore>)
 
@@ -729,6 +731,7 @@ describe('poolPersistence — progressive cache loading', () => {
       pendingUpdates: new Map(),
       importObjects: vi.fn(),
       restorePendingUpdates: vi.fn(),
+      hide: vi.fn(),
       clearScope: clearPoolScope,
     } as unknown as ReturnType<typeof useObjectPoolStore>)
 

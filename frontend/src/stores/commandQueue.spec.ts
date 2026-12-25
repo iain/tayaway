@@ -26,6 +26,7 @@ import {
 } from '@/test/factories'
 import type { ApiResponse } from '@/api/client'
 import type { OptimisticRef } from '@/api/commandDb'
+import type { PoolEvent } from '@/types/pool'
 import * as activeScope from '@/api/activeScope'
 import { createRef } from './optimisticChanges'
 
@@ -169,6 +170,13 @@ const mockedApi = rawApi as unknown as {
   put: ReturnType<typeof vi.fn>
   patch: ReturnType<typeof vi.fn>
   delete: ReturnType<typeof vi.fn>
+}
+
+// As this tab shows it once its user deleted it
+function deleteHere(event: PoolEvent): void {
+  const pool = useObjectPoolStore()
+  pool.importObjects([event], { scope: Scope.workspace('ws-1') })
+  pool.hide([event])
 }
 
 describe('commandQueue store', () => {
@@ -878,7 +886,7 @@ describe('commandQueue store', () => {
     it('restores the removed objects of a failed destroy', async () => {
       const store = useCommandQueueStore()
       const pool = useObjectPoolStore()
-      pool.markPendingDestroy(['evt-1'])
+      deleteHere(makeEvent({ name: 'Deleted offline' }))
       vi.mocked(getPendingCommands).mockResolvedValueOnce([
         {
           id: 'cmd-a',
@@ -4449,7 +4457,7 @@ describe('commandQueue store — several tabs', () => {
   it("[SYNC-G-901] no longer hides what another tab's confirmed delete removed", () => {
     useCommandQueueStore()
     const pool = useObjectPoolStore()
-    pool.markPendingDestroy(['evt-1'])
+    deleteHere(makeEvent())
 
     deliver({
       type: 'outcome',
@@ -4460,7 +4468,7 @@ describe('commandQueue store — several tabs', () => {
       },
     })
 
-    expect(pool.isPendingDestroy('evt-1')).toBe(false)
+    expect(pool.hasUnconfirmedWork()).toBe(false)
   })
 
   it("[SYNC-G-901] waits for this tab's own sync message before showing what a deletion left", () => {
@@ -4469,7 +4477,7 @@ describe('commandQueue store — several tabs', () => {
     useCommandQueueStore()
     const pool = useObjectPoolStore()
     const scope = Scope.workspace('ws-1')
-    pool.markPendingDestroy(['evt-1'])
+    deleteHere(makeEvent())
     pool.importObjects([makeEvent()], { scope })
 
     deliver({
@@ -4525,7 +4533,7 @@ describe('commandQueue store — several tabs', () => {
       kind: 'destroy',
       removed: [{ object: makeEvent(), scopes: [Scope.workspace('ws-1')] }],
     }
-    pool.markPendingDestroy(['evt-1'])
+    deleteHere(makeEvent())
     pool.cascadeRemove('event', 'evt-1')
     vi.mocked(getPendingCommandsIn).mockImplementationOnce(async () => {
       deliver({ type: 'outcome', outcome: 'rejected', optimistic })
@@ -4543,7 +4551,7 @@ describe('commandQueue store — several tabs', () => {
     vi.useFakeTimers()
     const store = useCommandQueueStore()
     const pool = useObjectPoolStore()
-    pool.markPendingDestroy(['evt-1'])
+    deleteHere(makeEvent())
     vi.mocked(getPendingCommandsIn).mockReturnValueOnce(new Promise(() => {}))
 
     void store.showWaiting('ws-1')
@@ -4567,6 +4575,8 @@ describe('commandQueue store — several tabs', () => {
     const store = useCommandQueueStore()
     const pool = useObjectPoolStore()
     const scope = Scope.workspace('ws-1')
+    deleteHere(makeEvent())
+    deleteHere(makeEvent({ id: 'evt-2' }))
     const first: OptimisticRef = {
       kind: 'destroy',
       removed: [{ object: makeEvent(), scopes: [scope] }],
@@ -4600,7 +4610,7 @@ describe('commandQueue store — several tabs', () => {
     useCommandQueueStore()
     const pool = useObjectPoolStore()
     const scope = Scope.workspace('ws-1')
-    pool.markPendingDestroy(['evt-1'])
+    deleteHere(makeEvent())
 
     deliver({
       type: 'outcome',
@@ -4654,26 +4664,42 @@ describe('commandQueue store — several tabs', () => {
       vi.mocked(activeScope.activeScopeId).mockRestore()
     })
 
-    it("[SYNC-G-901] shows what another tab's refused delete had taken out of the cache", async () => {
+    it("[SYNC-G-901] shows what another tab's refused delete hid", async () => {
+      deleteHere(makeEvent())
       outcome('rejected', {
         kind: 'destroy',
-        removed: [
-          { object: makeEvent(), scopes: [scope] },
-          {
-            object: makeEvent({ id: 'evt-own' }),
-            scopes: [Scope.personal()],
-          },
-          {
-            object: makeEvent({ id: 'evt-other' }),
-            scopes: [Scope.workspace('ws-other')],
-          },
-        ],
+        removed: [{ object: makeEvent(), scopes: [scope] }],
+        cached: true,
       })
 
       await useCommandQueueStore().initialize()
 
-      const shown = useObjectPoolStore().getAll('event')
-      expect(shown.map(({ id }) => id)).toEqual(['evt-1', 'evt-own'])
+      expect(useObjectPoolStore().get('event', 'evt-1')).toBeDefined()
+    })
+
+    it('[SYNC-G-601] shows what the cache has of a deletion that is no longer queued', async () => {
+      deleteHere(makeEvent())
+
+      await useCommandQueueStore().initialize()
+
+      expect(useObjectPoolStore().get('event', 'evt-1')).toBeDefined()
+    })
+
+    it('[SYNC-G-807] hides what an older build took out of the cache, and brings it back when that is refused', async () => {
+      const optimistic: OptimisticRef = {
+        kind: 'destroy',
+        removed: [{ object: makeEvent(), scopes: [scope] }],
+      }
+      vi.mocked(getPendingCommands).mockResolvedValueOnce([
+        { ...queuedPut, optimistic },
+      ])
+      sender = false
+
+      await useCommandQueueStore().initialize()
+      expect(useObjectPoolStore().get('event', 'evt-1')).toBeUndefined()
+      outcome('rejected', optimistic)
+
+      expect(useObjectPoolStore().get('event', 'evt-1')).toEqual(makeEvent())
     })
 
     it('[SYNC-G-901] ends what the queue still held when it was refused', async () => {
@@ -5498,7 +5524,7 @@ describe('commandQueue store — draining', () => {
   it('[SYNC-G-303] lets the server bring back an object whose delete it rejected', async () => {
     const pool = useObjectPoolStore()
     const removed = [{ object: makeEvent(), scopes: [Scope.workspace('ws-1')] }]
-    pool.markPendingDestroy(['evt-1'])
+    deleteHere(makeEvent())
     vi.mocked(getPendingCommands).mockResolvedValueOnce([
       queued('a', {
         method: 'DELETE',

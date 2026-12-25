@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
 import { createPinia, setActivePinia } from 'pinia'
+import { PROTOCOL_VERSION } from './protocolVersion'
 import { Scope } from './scope'
 import { WORKSPACE_ID_STORAGE_KEY } from '@/stores/workspace'
 import {
@@ -295,6 +296,41 @@ describe('poolPersistence against IndexedDB', () => {
       expect(pool.getAll('event').map(({ id }) => id)).toEqual(['e-1'])
     })
 
+    it("[SYNC-G-305] doesn't show what the user deleted while it loads", async () => {
+      await seed()
+      const event = makeEvent({ id: 'e-1' })
+      const commandDb = await import('./commandDb')
+      await commandDb.addCommand({
+        method: 'DELETE',
+        path: '/events/e-1',
+        protocolVersion: PROTOCOL_VERSION,
+        optimistic: {
+          kind: 'destroy',
+          removed: [{ object: event, scopes: [WORKSPACE] }],
+          cached: true,
+        },
+      })
+
+      await poolPersistence.loadFromCache()
+
+      const pool = objectPool.useObjectPoolStore()
+      expect(pool.getServer('event', 'e-1')).toBeDefined()
+      expect(pool.getAll('event')).toEqual([])
+    })
+
+    it('shows the cache when the queue cannot be read', async () => {
+      await seed()
+      const commandDb = await import('./commandDb')
+      vi.spyOn(commandDb, 'getPendingCommands').mockRejectedValue(
+        new Error('Disk error')
+      )
+
+      await poolPersistence.loadFromCache()
+
+      const pool = objectPool.useObjectPoolStore()
+      expect(pool.get('event', 'e-1')).toBeDefined()
+    })
+
     it('restores only pending overlays when the server synced first', async () => {
       await seed()
       await poolDb.savePendingUpdates(pendingFor('e-1'))
@@ -464,6 +500,22 @@ describe('poolPersistence against IndexedDB', () => {
           [WORKSPACE, { serverScope: 'workspace:ws-1', cursor: 'ws-cursor' }],
         ])
       )
+    })
+
+    it('[SYNC-G-601] keeps what the user deleted until the server accepts it', async () => {
+      const event = makeEvent()
+      const removed = [{ object: event, scopes: [WORKSPACE] }]
+      const stored = () => poolDb.loadObjectsByType(WORKSPACE, 'event')
+      poolPersistence.startPersisting()
+      pool().importObjects([event], { scope: WORKSPACE })
+      pool().hide([event])
+      await settle()
+      expect(await stored()).toEqual([event])
+
+      pool().removeDeletedFromCache(removed)
+      await settle()
+
+      expect(await stored()).toEqual([])
     })
 
     it('waits for the debounce before writing', async () => {

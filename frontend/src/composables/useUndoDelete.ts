@@ -1,4 +1,4 @@
-import { useObjectPoolStore } from '@/stores/objectPool'
+import { destroyRef } from '@/stores/optimisticChanges'
 import { useCommandQueueStore } from '@/stores/commandQueue'
 import { useNotificationsStore } from '@/stores/notifications'
 import type { ObjectType } from '@/types/pool'
@@ -27,11 +27,8 @@ export function useUndoDelete() {
     const notifications = useNotificationsStore()
     const commandQueue = useCommandQueueStore()
 
-    const removed = useObjectPoolStore().cascadeOf(
-      options.objectType,
-      options.objectId
-    )
-    if (removed.length === 0) return
+    const deletion = destroyRef(options.objectType, options.objectId)
+    if (deletion.removed.length === 0) return
 
     let commandId: string
     try {
@@ -40,7 +37,7 @@ export function useUndoDelete() {
         options.apiPath,
         HOLD_LIMIT_MS,
         undefined,
-        { kind: 'destroy', removed }
+        deletion
       )
     } catch {
       notifications.showError(

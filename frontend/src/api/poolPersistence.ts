@@ -18,6 +18,8 @@ import {
   type SyncApplied,
 } from '@/api/syncEvents'
 import { startReadingCache } from '@/api/cachedScope'
+import { getPendingCommands, type StoredCommand } from '@/api/commandDb'
+import { optimisticRefs } from '@/stores/optimisticChanges'
 import type { PoolChange } from '@/stores/objectPool'
 import type { PoolObject, ObjectType, PendingUpdate } from '@/types/pool'
 import { OBJECT_TYPES, PRIORITY_TYPES } from '@/types/pool'
@@ -180,6 +182,13 @@ function dropIfOvertaken(loadingWorkspaceId: string): boolean {
   return overtaken
 }
 
+function deletedObjectsOf(commands: StoredCommand[]): PoolObject[] {
+  return commands
+    .flatMap(({ optimistic }) => optimisticRefs(optimistic))
+    .flatMap((ref) => (ref.kind === 'destroy' ? ref.removed : []))
+    .map(({ object }) => object)
+}
+
 async function loadFromCache(): Promise<void> {
   const sessionChangedSince = watchForSessionChange()
   const cache = startReadingCache()
@@ -204,6 +213,11 @@ async function loadFromCache(): Promise<void> {
     const pendingUpdates = await poolDb.loadPendingUpdatesFromDb()
     if (sessionChangedSince()) return
     pool.restorePendingUpdates(pendingUpdates)
+    // Else what the user deleted shows until the queue starts. The cache
+    // shows without the queue too.
+    const commands = await getPendingCommands().catch(() => [])
+    if (sessionChangedSince()) return
+    pool.hide(deletedObjectsOf(commands))
 
     // Whether a link's workspace is cached shows in the user's own list
     const workspaces = useWorkspaceStore()
