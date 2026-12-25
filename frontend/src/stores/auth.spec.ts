@@ -465,6 +465,19 @@ describe('auth store – logout()', () => {
     expect(init!.headers).toMatchObject({ 'Sync-Client-ID': 'client-9' })
   })
 
+  // The session would end, but the user's data couldn't be deleted
+  it('[SYNC-G-106] refuses to sign out while the storage is closed', async () => {
+    const { storageClosed } = await import('@/api/storageClosed')
+    storageClosed.value = true
+
+    const { useAuthStore, StorageClosedError } = await import('./auth')
+
+    await expect(
+      useAuthStore().logout({ discardUnsent: true })
+    ).rejects.toThrow(StorageClosedError)
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
   it('[SYNC-G-106] refuses to sign out while changes are still unsent', async () => {
     queueMocks.storedCount.mockResolvedValueOnce(2)
 

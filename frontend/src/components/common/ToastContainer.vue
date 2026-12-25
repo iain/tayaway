@@ -2,6 +2,8 @@
 import { onBeforeUnmount, onMounted } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useNotificationsStore } from '@/stores'
+import { storageClosed } from '@/api/storageClosed'
+import StorageClosedNotice from './StorageClosedNotice.vue'
 import ToastNotification from './ToastNotification.vue'
 
 const notificationsStore = useNotificationsStore()
@@ -46,6 +48,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', undoFromKeyboard))
   <div
     class="pointer-events-none fixed inset-0 z-50 flex flex-col items-end justify-end px-4 pt-6 pb-32 sm:justify-start sm:p-6"
   >
+    <StorageClosedNotice v-if="storageClosed" class="mb-4" />
     <TransitionGroup
       tag="div"
       enter-active-class="transform ease-out duration-300 transition"

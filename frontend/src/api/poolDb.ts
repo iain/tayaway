@@ -2,6 +2,7 @@ import { openDB, type IDBPDatabase } from 'idb'
 import type { PoolObject, ObjectType, PendingUpdate } from '@/types/pool'
 import { Scope } from '@/api/scope'
 import { STORAGE_NAMES } from '@/api/storageNames'
+import { whenClosed } from '@/api/storageClosed'
 import { isNewer } from '@/utils/timestamps'
 
 interface StoredObject {
@@ -85,7 +86,9 @@ interface PoolCacheDB {
 // Bumped to 29 when the `fullSyncedAt` meta was dropped.
 // Bumped to 30 when rows known through another scope came to be stored under
 // each scope they arrive in; older caches can lack them.
-const CACHE_VERSION = 30
+// Bumped to 31 when the cache came to notice that it closed; its shape is
+// the same.
+const CACHE_VERSION = 31
 
 const CACHE_VERSION_META_KEY = 'cacheVersion'
 const SYNCED_AT_META_PREFIX = 'syncedAt:'
@@ -124,6 +127,7 @@ function getDb(): Promise<IDBPDatabase<PoolCacheDB>> {
         }
         objectsStore.createIndex('scopeAndType', ['scope', 'objectType'])
       },
+      ...whenClosed,
     })
   }
   return dbPromise

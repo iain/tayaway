@@ -14,6 +14,7 @@ import { isNetworkError, isNotJson, statusOf } from '@/api/networkError'
 import { poolPersistence } from '@/api/poolPersistence'
 import { reloadAt } from '@/api/autoUpdate'
 import { restartPage } from '@/api/restartPage'
+import { storageClosed } from '@/api/storageClosed'
 import {
   countSignIn,
   watchForSessionChange,
@@ -142,6 +143,13 @@ export class SignOutFailedError extends Error {
   constructor() {
     super("Couldn't reach the server to sign out")
     this.name = 'SignOutFailedError'
+  }
+}
+
+export class StorageClosedError extends Error {
+  constructor() {
+    super('The storage of this device is closed')
+    this.name = 'StorageClosedError'
   }
 }
 
@@ -572,6 +580,11 @@ export const useAuthStore = defineStore('auth', () => {
   // Signing out deletes the queue, so it first tries to send it; whatever
   // is left needs the user's say-so (SYNC-G-106).
   async function logout(options: LogoutOptions = {}): Promise<void> {
+    // What this user stored couldn't be deleted afterwards (SYNC-G-106)
+    if (storageClosed.value) {
+      throw new StorageClosedError()
+    }
+
     if (!options.discardUnsent) {
       const commandQueue = useCommandQueueStore()
       await commandQueue.sendEverythingNow()

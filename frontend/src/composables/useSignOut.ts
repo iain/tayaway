@@ -1,6 +1,7 @@
 import { useRouter } from 'vue-router'
 import {
   SignOutFailedError,
+  StorageClosedError,
   useAuthStore,
   UnsentChangesError,
 } from '@/stores/auth'
@@ -8,6 +9,9 @@ import { useNotificationsStore } from '@/stores/notifications'
 
 const STILL_SIGNED_IN =
   "Couldn't reach the server, so you're still signed in and nothing was deleted. Connect to the internet and try again."
+
+const RELOAD_FIRST =
+  "You're still signed in: reload the app first, so your data can be deleted from this device."
 
 function unsentChangesQuestion(count: number): string {
   let changes = `${count} changes haven't`
@@ -29,6 +33,8 @@ export function useSignOut() {
     } catch (e) {
       if (e instanceof SignOutFailedError) {
         useNotificationsStore().showError(STILL_SIGNED_IN)
+      } else if (e instanceof StorageClosedError) {
+        useNotificationsStore().showError(RELOAD_FIRST)
       } else {
         throw e
       }

@@ -18,12 +18,17 @@ vi.mock('@/stores/auth', async () => {
   return {
     UnsentChangesError: actual.UnsentChangesError,
     SignOutFailedError: actual.SignOutFailedError,
+    StorageClosedError: actual.StorageClosedError,
     useAuthStore: () => ({ logout }),
   }
 })
 
 import { useSignOut } from './useSignOut'
-import { SignOutFailedError, UnsentChangesError } from '@/stores/auth'
+import {
+  SignOutFailedError,
+  StorageClosedError,
+  UnsentChangesError,
+} from '@/stores/auth'
 
 describe('useSignOut', () => {
   beforeEach(() => {
@@ -78,6 +83,17 @@ describe('useSignOut', () => {
       "1 change hasn't been sent yet. If you sign out now, they will be lost. Sign out anyway?"
     )
     expect(logout).toHaveBeenCalledOnce()
+    expect(push).not.toHaveBeenCalled()
+  })
+
+  it('[SYNC-G-106] asks for a reload first when the storage is closed', async () => {
+    logout.mockRejectedValueOnce(new StorageClosedError())
+
+    await useSignOut().signOut()
+
+    expect(showError).toHaveBeenCalledWith(
+      "You're still signed in: reload the app first, so your data can be deleted from this device."
+    )
     expect(push).not.toHaveBeenCalled()
   })
 
