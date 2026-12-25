@@ -20,6 +20,7 @@ import {
   getPendingCommandsIn,
   getCommand,
   setNotBefore,
+  setServerErrors,
   assignMutationId,
   currentClientId,
   ensureClientId,
@@ -204,8 +205,25 @@ function acceptDeletion(removed: RemovedEntry[]): void {
 function undoOptimistic(
   optimistic: OptimisticRef | OptimisticRef[] | undefined
 ): void {
-  for (const ref of optimisticRefs(optimistic)) {
+  const refs = optimisticRefs(optimistic)
+  const isAboutUser = refs.some(changesOwnMember)
+  for (const ref of refs) {
     undoChange(ref)
+  }
+  // The auth store has its own copy of the user's details
+  if (isAboutUser) {
+    useAuthStore().checkSession()
+  }
+}
+
+function changesOwnMember(ref: OptimisticRef): boolean {
+  if (ref.kind === 'update' && ref.objectType === 'member') {
+    const member = useObjectPoolStore().get('member', ref.objectId)
+    return (
+      member !== undefined && member.userId === useAuthStore().currentUserId
+    )
+  } else {
+    return false
   }
 }
 
@@ -248,17 +266,17 @@ export function replayFailureMessage(
     if (total === 1) {
       const label = rolledBack[0]
       return label
-        ? `Your offline ${label} change couldn't be saved and was undone.`
-        : "An offline change couldn't be saved and was undone."
+        ? `Your ${label} change couldn't be saved and was undone.`
+        : "A change couldn't be saved and was undone."
     }
-    return `${total} offline changes couldn't be saved and were undone.`
+    return `${total} changes couldn't be saved and were undone.`
   }
   if (rolledBack.length === 0) {
     return total === 1
-      ? "An offline change couldn't be saved."
-      : `${total} offline changes couldn't be saved.`
+      ? "A change couldn't be saved."
+      : `${total} changes couldn't be saved.`
   }
-  return `${total} offline changes couldn't be saved; ${rolledBack.length} ${
+  return `${total} changes couldn't be saved; ${rolledBack.length} ${
     rolledBack.length === 1 ? 'was' : 'were'
   } undone.`
 }
@@ -367,32 +385,39 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     }
   }
 
-  // Per command the server failed on: how many tries it was given since, and
-  // when the last of those is due
-  const serverErrors = new Map<string, { tries: number; dueAt: number }>()
+  // Signing out deletes the queue, so nothing can wait for another try
+  let isLastChance = false
+
   // How long to wait before trying again, or undefined to refuse it. Something
-  // else can have sent it before it was due, which doesn't use up a try.
-  function delayAfterServerError(
-    id: string,
+  // else can have sent it before it was due, which doesn't use up a try. A due
+  // time that is far off comes from a clock that was set back since.
+  async function delayAfterServerError(
+    command: QueuedCommand,
     error: unknown
-  ): number | undefined {
+  ): Promise<number | undefined> {
     const now = Date.now()
-    const { tries, dueAt } = serverErrors.get(id) ?? { tries: 0, dueAt: 0 }
+    const { tries, dueAt: lastDueAt } = command.serverErrors ?? {
+      tries: 0,
+      dueAt: now,
+    }
+    const untilDue = lastDueAt - now
     const delay = SERVER_ERROR_DELAYS_MS[tries]
-    if (!isServerError(error)) {
+    if (!isServerError(error) || isLastChance) {
       return undefined
-    } else if (now < dueAt) {
-      return dueAt - now
+    } else if (untilDue > 0 && untilDue <= MAX_RETRY_DELAY_MS) {
+      return untilDue
     } else if (delay === undefined) {
       return undefined
     } else {
-      serverErrors.set(id, { tries: tries + 1, dueAt: now + delay })
-      return delay
+      const spreadDelay = delay * (0.8 + 0.4 * Math.random())
+      const dueAt = now + spreadDelay
+      try {
+        await setServerErrors(command.id, { tries: tries + 1, dueAt })
+      } catch (error) {
+        console.error('Could not count a try of a queued change:', error)
+      }
+      return spreadDelay
     }
-  }
-  function forgetFailures(id: string): void {
-    attempts.delete(id)
-    serverErrors.delete(id)
   }
 
   function isStuck(id: string): boolean {
@@ -1330,8 +1355,8 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     }
     if (sentIn === session) {
       settled(options)
-      // Stryker disable next-line CallExpression: failures are read only for rows still queued
-      forgetFailures(command.id)
+      // Stryker disable next-line CallExpression: attempts are read only for rows still queued
+      attempts.delete(command.id)
       await accepted(command, response, options)
     }
     if (sentIn === session) {
@@ -1366,8 +1391,10 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     } else if (isUpdateRequiredError(error)) {
       return { kind: 'stopped' }
     } else {
-      const retryAfterMs = delayAfterServerError(command.id, error)
-      if (retryAfterMs === undefined) {
+      const retryAfterMs = await delayAfterServerError(command, error)
+      if (sentIn !== session) {
+        return { kind: 'sessionEnded', error }
+      } else if (retryAfterMs === undefined) {
         settled(options)
         const { mutationId } = options.syncMutation
         return { kind: 'refused', command: { ...command, mutationId }, error }
@@ -1380,8 +1407,8 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
 
   // The server won't have this change, however often it is sent
   async function refuse(command: QueuedCommand, error: unknown): Promise<void> {
-    // Stryker disable next-line CallExpression: failures are read only for rows still queued
-    forgetFailures(command.id)
+    // Stryker disable next-line CallExpression: attempts are read only for rows still queued
+    attempts.delete(command.id)
     setState(command.id, 'rejected')
     announce('rejected', command.optimistic)
     // First, as it names an object that undoing takes away
@@ -1458,9 +1485,14 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   // Signing out deletes the queue, so everything goes now: commands still
   // in their undo window too, after any send already under way
   async function sendEverythingNow(): Promise<void> {
-    await untilIdle()
-    await processQueue({ includeHeld: true })
-    await untilIdle()
+    isLastChance = true
+    try {
+      await untilIdle()
+      await processQueue({ includeHeld: true })
+      await untilIdle()
+    } finally {
+      isLastChance = false
+    }
   }
 
   async function untilIdle(): Promise<void> {

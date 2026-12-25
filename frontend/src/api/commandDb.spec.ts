@@ -102,6 +102,18 @@ describe('commandDb', () => {
   })
 
   describe('commands', () => {
+    it('keeps how often the server failed on a command', async () => {
+      const id = await db.addCommand({ method: 'POST', path: '/x' })
+      const serverErrors = { tries: 1, dueAt: 5_000 }
+
+      await db.setServerErrors(id, serverErrors)
+
+      expect(await db.getCommand(id)).toMatchObject({
+        path: '/x',
+        serverErrors,
+      })
+    })
+
     it('keeps a command with its own id, the time it was queued and its place', async () => {
       vi.useFakeTimers({ toFake: ['Date'] })
       vi.setSystemTime(1_000)

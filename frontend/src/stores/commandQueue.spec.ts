@@ -21,14 +21,15 @@ import {
 import {
   makeDatePoll,
   makeEvent,
+  makeMember,
   makeTaskItem,
   okResponse,
 } from '@/test/factories'
 import type { ApiResponse } from '@/api/client'
-import type { OptimisticRef } from '@/api/commandDb'
+import type { OptimisticRef, StoredCommand } from '@/api/commandDb'
 import type { PoolEvent } from '@/types/pool'
 import * as activeScope from '@/api/activeScope'
-import { createRef } from './optimisticChanges'
+import { createRef, overlayRef } from './optimisticChanges'
 
 // Mock commandDb
 vi.mock('@/api/commandDb', () => {
@@ -49,6 +50,7 @@ vi.mock('@/api/commandDb', () => {
     getPendingCommandsIn: vi.fn(async () => []),
     getCommand: vi.fn(async () => undefined),
     setNotBefore: vi.fn(async () => {}),
+    setServerErrors: vi.fn(async () => {}),
     currentClientId: vi.fn(async () => undefined),
     ensureClientId: vi.fn(async () => 'client-1'),
     addRejection: vi.fn(async () => {}),
@@ -155,6 +157,7 @@ import {
   getPendingCommandsIn,
   getCommand,
   setNotBefore,
+  setServerErrors,
   assignMutationId,
   currentClientId,
   ensureClientId,
@@ -959,7 +962,7 @@ describe('commandQueue store', () => {
       expect(pool.get('event', 'evt-temp')).toBeUndefined()
       expect(pool.hasPending('event', 'evt-1')).toBe(false)
       expect(notificationMocks.showError).toHaveBeenCalledExactlyOnceWith(
-        "Your offline event change couldn't be saved and was undone."
+        "Your event change couldn't be saved and was undone."
       )
     })
 
@@ -988,7 +991,7 @@ describe('commandQueue store', () => {
       // Neither command carried a rollback linkage — nothing was undone,
       // so the toast must not say so.
       expect(notificationMocks.showError).toHaveBeenCalledExactlyOnceWith(
-        "2 offline changes couldn't be saved."
+        "2 changes couldn't be saved."
       )
     })
 
@@ -1023,7 +1026,7 @@ describe('commandQueue store', () => {
       expect(removeCommand).toHaveBeenCalledWith('cmd-list')
       expect(removeCommand).toHaveBeenCalledWith('cmd-item')
       expect(notificationMocks.showError).toHaveBeenCalledExactlyOnceWith(
-        "2 offline changes couldn't be saved."
+        "2 changes couldn't be saved."
       )
     })
 
@@ -1071,7 +1074,7 @@ describe('commandQueue store', () => {
 
       expect(pool.hasPending('event', 'evt-1')).toBe(false)
       expect(notificationMocks.showError).toHaveBeenCalledExactlyOnceWith(
-        "2 offline changes couldn't be saved and were undone."
+        "2 changes couldn't be saved and were undone."
       )
     })
   })
@@ -6029,22 +6032,14 @@ describe('replayFailureMessage', () => {
     [
       ['task item'],
       0,
-      "Your offline task item change couldn't be saved and was undone.",
+      "Your task item change couldn't be saved and was undone.",
     ],
-    [[null], 0, "An offline change couldn't be saved and was undone."],
-    [
-      ['event', 'vote'],
-      0,
-      "2 offline changes couldn't be saved and were undone.",
-    ],
-    [[], 1, "An offline change couldn't be saved."],
-    [[], 2, "2 offline changes couldn't be saved."],
-    [['event'], 1, "2 offline changes couldn't be saved; 1 was undone."],
-    [
-      ['event', 'vote'],
-      1,
-      "3 offline changes couldn't be saved; 2 were undone.",
-    ],
+    [[null], 0, "A change couldn't be saved and was undone."],
+    [['event', 'vote'], 0, "2 changes couldn't be saved and were undone."],
+    [[], 1, "A change couldn't be saved."],
+    [[], 2, "2 changes couldn't be saved."],
+    [['event'], 1, "2 changes couldn't be saved; 1 was undone."],
+    [['event', 'vote'], 1, "3 changes couldn't be saved; 2 were undone."],
   ] as const)('says %j undone and %i not', (rolledBack, unlinked, message) => {
     expect(replayFailureMessage([...rolledBack], unlinked)).toBe(message)
   })
@@ -6106,6 +6101,8 @@ describe('commandQueue store — more of the queue', () => {
     vi.clearAllMocks()
     vi.mocked(getPendingCommands).mockReset().mockResolvedValue([])
     vi.mocked(dbCount).mockReset().mockResolvedValue(0)
+    vi.mocked(removeCommand).mockReset()
+    vi.mocked(setServerErrors).mockReset()
     mockedApi.put.mockReset()
     mockedApi.delete.mockReset()
     websocketMocks.state = 'authenticated'
@@ -6245,6 +6242,7 @@ describe('commandQueue store — more of the queue', () => {
 
   describe('when the server fails on a change', () => {
     const path = '/api/events/fails'
+    let rows: StoredCommand[]
 
     async function drain(): Promise<void> {
       void useCommandQueueStore().processQueue()
@@ -6253,9 +6251,26 @@ describe('commandQueue store — more of the queue', () => {
 
     beforeEach(() => {
       vi.useFakeTimers()
-      vi.spyOn(Math, 'random').mockReturnValue(0)
-      vi.mocked(getPendingCommands).mockResolvedValue([queued('a', { path })])
+      // The middle of the spread, so each try comes at its own time plus the
+      // half second a known time gets
+      vi.spyOn(Math, 'random').mockReturnValue(0.5)
+      rows = [queued('a', { path })]
+      vi.mocked(getPendingCommands).mockImplementation(async () => rows)
       vi.mocked(dbCount).mockResolvedValue(1)
+      vi.mocked(removeCommand).mockImplementation(async (id) => {
+        rows = rows.filter((row) => row.id !== id)
+      })
+      vi.mocked(setServerErrors).mockImplementation(
+        async (id, serverErrors) => {
+          rows = rows.map((row) => {
+            if (row.id === id) {
+              return { ...row, serverErrors }
+            } else {
+              return row
+            }
+          })
+        }
+      )
     })
 
     it.each([500, 501, 520])(
@@ -6274,17 +6289,17 @@ describe('commandQueue store — more of the queue', () => {
       }
     )
 
-    it('[SYNC-G-104] gives up after three more tries in 35 seconds', async () => {
+    it('[SYNC-G-104] gives up after three more tries in about 35 seconds', async () => {
       mockedApi.put.mockRejectedValue({ status: 500, message: 'Failed' })
       const store = useCommandQueueStore()
 
       await drain()
       expect(sendsTo(path)).toBe(1)
-      await vi.advanceTimersByTimeAsync(5_010)
+      await vi.advanceTimersByTimeAsync(5_510)
       expect(sendsTo(path)).toBe(2)
-      await vi.advanceTimersByTimeAsync(10_010)
+      await vi.advanceTimersByTimeAsync(10_510)
       expect(sendsTo(path)).toBe(3)
-      await vi.advanceTimersByTimeAsync(19_000)
+      await vi.advanceTimersByTimeAsync(19_500)
       expect(sendsTo(path)).toBe(3)
       expect(store.rejections).toEqual([])
       await vi.advanceTimersByTimeAsync(1_100)
@@ -6303,19 +6318,37 @@ describe('commandQueue store — more of the queue', () => {
       expect(sendsTo(path)).toBe(6)
       await vi.advanceTimersByTimeAsync(34_000)
       expect(store.rejections).toEqual([])
-      await vi.advanceTimersByTimeAsync(1_100)
+      await vi.advanceTimersByTimeAsync(3_000)
 
       expect(store.rejections).toHaveLength(1)
     })
 
+    it('[SYNC-G-104] counts the tries before a restart', async () => {
+      mockedApi.put.mockRejectedValue({ status: 500, message: 'Failed' })
+
+      for (let i = 0; i < 4; i++) {
+        setActivePinia(createPinia())
+        await drain()
+        useCommandQueueStore().$reset()
+        await vi.advanceTimersByTimeAsync(30_000)
+      }
+
+      expect(sendsTo(path)).toBe(4)
+      expect(rows).toEqual([])
+    })
+
+    it('[SYNC-G-104] does not wait longer when the clock is set back', async () => {
+      mockedApi.put.mockRejectedValue({ status: 500, message: 'Failed' })
+
+      await drain()
+      vi.setSystemTime(Date.now() - 60 * 60 * 1000)
+      await vi.advanceTimersByTimeAsync(40_000)
+
+      expect(rows).toEqual([])
+    })
+
     it('[SYNC-G-104] sends the changes after it once it gave up', async () => {
-      const next = '/api/events/next'
-      const rows = [queued('a', { path }), queued('b', { path: next })]
-      const removed = () =>
-        vi.mocked(removeCommand).mock.calls.map(([id]) => id)
-      vi.mocked(getPendingCommands).mockImplementation(async () =>
-        rows.filter(({ id }) => !removed().includes(id))
-      )
+      rows.push(queued('b', { path: '/api/events/next' }))
       mockedApi.put.mockImplementation(async (sentTo) => {
         if (sentTo === path) {
           throw { status: 500, message: 'Failed' }
@@ -6326,11 +6359,52 @@ describe('commandQueue store — more of the queue', () => {
 
       await drain()
       await vi.advanceTimersByTimeAsync(34_000)
-      expect(removed()).toEqual([])
-      await vi.advanceTimersByTimeAsync(1_100)
+      expect(rows).toHaveLength(2)
+      await vi.advanceTimersByTimeAsync(3_000)
 
-      expect(removed()).toEqual(['a', 'b'])
+      expect(rows).toEqual([])
     })
+
+    // They would be lost with the queue
+    it('sends the changes after it at once when signing out', async () => {
+      const next = '/api/events/next'
+      rows.push(queued('b', { path: next }))
+      mockedApi.put.mockImplementation(async (sentTo) => {
+        if (sentTo === path) {
+          throw { status: 500, message: 'Failed' }
+        } else {
+          return okResponse(null)
+        }
+      })
+
+      void useCommandQueueStore().sendEverythingNow()
+      await vi.advanceTimersByTimeAsync(100)
+
+      expect(sendsTo(next)).toBe(1)
+      expect(rows).toEqual([])
+    })
+  })
+
+  it("asks for the user's own details again when a change to them is undone", async () => {
+    shown.userId = 'user-1'
+    localStorage.setItem('tayaway_last_user_id', 'user-1')
+    useObjectPoolStore().importObjects([
+      makeMember({ id: 'me', userId: 'user-1' }),
+    ])
+    mockedApi.put.mockRejectedValueOnce({ status: 422, message: 'No' })
+
+    await expect(
+      useCommandQueueStore().enqueue(
+        'PUT',
+        '/users/user-1',
+        {},
+        overlayRef('member', 'me', { changes: { name: 'New' } })
+      )
+    ).rejects.toMatchObject({ status: 422 })
+    shown.userId = null
+    localStorage.removeItem('tayaway_last_user_id')
+
+    expect(shown.checkSession).toHaveBeenCalledOnce()
   })
 
   it('[SYNC-G-401] counts a held command as waiting to go out the moment its window closes', async () => {

@@ -85,6 +85,15 @@ export interface StoredCommand {
   // Its success depends on a rule across objects (the last spot), so it is
   // shown as not certain until confirmed (SYNC-G-508)
   contested?: boolean
+  // When the server failed on it: how many more tries it was given, and when
+  // the last of those is due (local clock). Stored, as counting anew at each
+  // start could let it hold up later changes for ever.
+  serverErrors?: ServerErrors
+}
+
+export interface ServerErrors {
+  tries: number
+  dueAt: number
 }
 
 // As the queue handles it; the database adds what orders the rows
@@ -239,11 +248,25 @@ export async function setNotBefore(
   id: string,
   notBefore: number
 ): Promise<void> {
+  await setFields(id, { notBefore })
+}
+
+export async function setServerErrors(
+  id: string,
+  serverErrors: ServerErrors
+): Promise<void> {
+  await setFields(id, { serverErrors })
+}
+
+async function setFields(
+  id: string,
+  fields: Partial<StoredCommand>
+): Promise<void> {
   const db = await getDb()
   const tx = db.transaction('commands', 'readwrite')
   const command = await tx.objectStore('commands').get(id)
   if (command) {
-    await tx.objectStore('commands').put({ ...command, notBefore })
+    await tx.objectStore('commands').put({ ...command, ...fields })
   }
   await tx.done
 }
