@@ -109,6 +109,51 @@ RSpec.describe Votes::Upsert do
     expect(vote[:comment]).to eq("Looks good!")
   end
 
+  describe "with an id it can't use" do
+    let(:date_range) { TestFactories.date_range(date_poll: TestFactories.date_poll(event: event)) }
+
+    let(:membership) { membership_for(user) }
+
+    def vote(vote_id)
+      described_class.call(
+        event_id: event[:id], membership: membership, date_range_id: date_range[:id],
+        vote_response: "yes", comment: nil, vote_id: vote_id
+      )
+    end
+
+    it "refuses one that another vote has" do
+      other = TestFactories.vote(date_range: date_range, user: TestFactories.user, response: "no")
+
+      result = vote(other[:id])
+
+      expect(result.failure.message).to eq("Something with this id already exists")
+      expect(result.failure.http_status).to eq(409)
+      expect(DB[:votes].select_map(%i[id response])).to eq([[other[:id], "no"]])
+    end
+
+    it "refuses one that isn't a UUID" do
+      ["abc", 123].each do |id|
+        result = vote(id)
+
+        expect(result.failure.message).to eq("Id must be a UUID")
+        expect(result.failure.http_status).to eq(400)
+      end
+    end
+  end
+
+  it "refuses a date range id that isn't a UUID" do
+    membership = membership_for(user)
+    ["abc", 123].each do |id|
+      result = described_class.call(
+        event_id: event[:id], membership: membership, date_range_id: id,
+        vote_response: "yes", comment: nil, vote_id: nil
+      )
+
+      expect(result.failure.message).to eq("Date range not found")
+      expect(result.failure.http_status).to eq(400)
+    end
+  end
+
   it "uses client-provided vote_id for new vote" do
     date_poll = TestFactories.date_poll(event: event)
     date_range = TestFactories.date_range(date_poll: date_poll)
