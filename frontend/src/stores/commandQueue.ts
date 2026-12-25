@@ -321,6 +321,9 @@ const CACHE_WRITE_LIMIT_MS = 1_000
 // A stuck IndexedDB must not keep other tabs' outcomes from applying
 const HOLD_OUTCOMES_LIMIT_MS = 5_000
 
+// Nor the user from signing out
+const START_WAIT_LIMIT_MS = 10_000
+
 // Backoff for replays that fail while the WebSocket stays healthy. Without
 // a self-scheduled retry, a command queued by a fetch blip too short to
 // drop the socket sits in IndexedDB until the next reconnect or app
@@ -1062,8 +1065,57 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     }
   }
 
+  // While the app reads the cache and then the queue, nothing is sent: a new
+  // change would overtake the stored ones (SYNC-G-401), and a refused one is
+  // undone in what is read. Only then, as a tab that is signed out can still
+  // be the one that sends for the others.
+  type Start = { askedToSend: boolean; sessionChangedSince: () => boolean }
+  let start: Start | null = null
+
+  function beginStart(): Start {
+    holdOutcomes()
+    start = {
+      askedToSend: false,
+      sessionChangedSince: watchForSessionChange(),
+    }
+    return start
+  }
+
+  function currentStart(): Start | null {
+    if (start && !start.sessionChangedSince()) {
+      return start
+    } else {
+      return null
+    }
+  }
+
   async function initialize(): Promise<void> {
-    await showThenApply(outcomesHeldNow() ?? holdOutcomes(), showStored)
+    const current = currentStart() ?? beginStart()
+    try {
+      await showThenApply(outcomesHeldNow() ?? holdOutcomes(), showStored)
+    } catch (error) {
+      // What is stored still goes before any new change
+      current.askedToSend = true
+      throw error
+    } finally {
+      endStart(current)
+    }
+  }
+
+  function endStart(ended: Start): void {
+    if (currentStart() === ended) {
+      start = null
+      if (pendingCount.value > 0 || ended.askedToSend) {
+        void processQueue()
+      }
+    }
+  }
+
+  async function untilStarted(): Promise<void> {
+    const giveUpAt = Date.now() + START_WAIT_LIMIT_MS
+    while (currentStart() && Date.now() < giveUpAt) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 50))
+    }
   }
 
   async function showStored(): Promise<void> {
@@ -1077,7 +1129,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       if (!sessionChangedSince()) {
         rejections.value = storedRejections
         if (knownClientId) useWebSocketStore().setClientId(knownClientId)
-        await showAndSend(stored)
+        await showSendable(stored)
       }
     }
   }
@@ -1094,7 +1146,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     }
   }
 
-  async function showAndSend(stored: StoredCommand[]): Promise<void> {
+  async function showSendable(stored: StoredCommand[]): Promise<void> {
     const commands = await sendableCommands(stored)
     pendingCount.value = commands.length
     for (const command of commands) {
@@ -1114,10 +1166,6 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     }
     // Listed before the drain that follows ends (SYNC-G-508)
     showPending(commands)
-
-    if (pendingCount.value > 0) {
-      void processQueue()
-    }
   }
 
   // Leaving a workspace takes what was shown of its waiting changes out of
@@ -1168,11 +1216,11 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   ): Promise<StoredCommand[]> {
     const sendable: StoredCommand[] = []
     for (const command of commands) {
-      if ((command.protocolVersion ?? 0) >= OLDEST_SENDABLE_PROTOCOL_VERSION) {
-        sendable.push(command)
-      } else {
+      if (isTooOld(command)) {
         await recordRejection(command, new Error(OLDER_VERSION_REASON))
         await removeQueued(command.id)
+      } else {
+        sendable.push(command)
       }
     }
     return sendable
@@ -1269,7 +1317,9 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     // one would make the earlier one look like a duplicate. Anything
     // queued, draining or in flight goes first (SYNC-G-401).
     // A command in flight is still pending, so it counts here too.
-    if (pendingCount.value - heldCount() > 1 || isProcessing.value) {
+    const othersGoFirst =
+      pendingCount.value - heldCount() > 1 || isProcessing.value
+    if (othersGoFirst || currentStart()) {
       void processQueue()
       void refreshPending()
       throw new CommandQueuedError()
@@ -1322,6 +1372,10 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     command: QueuedCommand,
     sentIn: object
   ): Promise<SendResult<T>> {
+    if (isTooOld(command)) {
+      const error = new Error(OLDER_VERSION_REASON)
+      return { kind: 'refused', command, error }
+    }
     setState(command.id, 'sent')
     const options = await optionsOrNone(command)
     if (sentIn !== session) {
@@ -1500,6 +1554,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   async function sendEverythingNow(): Promise<void> {
     isLastChance = true
     try {
+      await untilStarted()
       await untilIdle()
       await processQueue({ includeHeld: true })
       await untilIdle()
@@ -1517,18 +1572,21 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   async function processQueue(
     options: { includeHeld?: boolean } = {}
   ): Promise<void> {
+    const starting = currentStart()
     if (!tabs.isSender()) {
       tabs.post({ type: 'enqueued' })
-      return
-    }
-    if (isProcessing.value) {
+    } else if (starting) {
+      starting.askedToSend = true
+    } else if (isProcessing.value) {
       retryRequested.value = true
-      return
-    }
-    if (inFlightCommandIds.size > 0) {
+    } else if (inFlightCommandIds.size > 0) {
       drainAfterInFlight = true
-      return
+    } else {
+      await drain(options)
     }
+  }
+
+  async function drain(options: { includeHeld?: boolean }): Promise<void> {
     isProcessing.value = true
     const drainedIn = session
 
@@ -1663,6 +1721,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
 
   function $reset(): void {
     session = {}
+    start = null
     heldOutcomes = null
     inFlightCommandIds.clear()
     pendingCount.value = 0
@@ -1691,7 +1750,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     pendingCount,
     isProcessing,
     retryScheduled,
-    holdOutcomes,
+    beginStart,
     initialize,
     storedCount,
     storedRejectionCount,
@@ -1733,6 +1792,10 @@ function issuer(): string | null {
 
 // Commands queued by an older protocol than this are reported, not sent
 const OLDEST_SENDABLE_PROTOCOL_VERSION = 3
+
+function isTooOld(command: Pick<StoredCommand, 'protocolVersion'>): boolean {
+  return (command.protocolVersion ?? 0) < OLDEST_SENDABLE_PROTOCOL_VERSION
+}
 
 export const OLDER_VERSION_REASON =
   'Saved by an older version of the app and not sent. Send it again if you still want this change.'

@@ -18,7 +18,7 @@ export async function startSync(): Promise<void> {
   const sessionChangedSince = watchForSessionChange()
   // Before the cache is read, as what it reads can be older than what
   // another tab tells meanwhile
-  useCommandQueueStore().holdOutcomes()
+  useCommandQueueStore().beginStart()
   // Cache hydration must complete before the command queue replays: a
   // replay rejection rolls back pending overlays by id, which only works
   // once loadFromCache has restored them, and the rollback only reaches
