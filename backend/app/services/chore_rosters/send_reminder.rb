@@ -5,10 +5,10 @@ module ChoreRosters
   # Runs from a job scheduled at the chore's time (see ScheduleReminder),
   # so it re-reads current state and quietly no-ops if the world moved on:
   # the assignment was deleted, the chore was removed, its time cleared or
-  # edited (the job's `expected_time` no longer matches), or the assignee
-  # has since left the workspace. Time edits cancel the pending job up front;
-  # this re-check keeps harmless any job that slipped through (in flight, or
-  # left behind by a re-autofill).
+  # edited (the job's `expected_time` no longer matches), the workspace no
+  # longer uses events, or the assignee has since left it. Time edits cancel
+  # the pending job up front; this re-check keeps harmless any job that
+  # slipped through (in flight, or left behind by a re-autofill).
   #
   # The re-checks read as a Result chain: each link looks up the next piece
   # of state the reminder needs, and any link that comes up empty short-
@@ -25,6 +25,7 @@ module ChoreRosters
           .bind { ChoreAssignment.find_result(chore_assignment_id) }
           .bind { |assignment| current_chore(assignment, expected_time) }
           .bind { |ctx| add_event(ctx) }
+          .bind { |ctx| uses_events(ctx) }
           .bind { |ctx| resolve_recipient(ctx) }
           .bind { |ctx| ensure_member(ctx) }
           .bind { |ctx| deliver(ctx) }
@@ -49,6 +50,17 @@ module ChoreRosters
         ChoreRoster.find_result(ctx[:chore].chore_roster_id)
                    .bind { |roster| Event.find_result(roster.event_id) }
                    .fmap { |event| ctx.merge(event: event) }
+      end
+
+      # With events switched off, the chore couldn't be opened
+      def uses_events(ctx)
+        Workspace.find_result(ctx[:event].workspace_id).bind do |workspace|
+          if workspace.features.include?("events")
+            Success(ctx)
+          else
+            Failure(:no_events)
+          end
+        end
       end
 
       # Who gets nudged: the member holder themselves, or — for a guest
@@ -82,9 +94,11 @@ module ChoreRosters
         end
       end
 
+      # Raises when it fails, so the worker tries again. The transaction keeps
+      # that from repeating what the failed attempt already did.
       def deliver(ctx)
         chore, event = ctx.values_at(:chore, :event)
-        Notifications::Safely.deliver(context: "ChoreRosters::SendReminder") do
+        DB.transaction do
           Notifications::Dispatch.call(
             kind: :chore_reminder,
             user_id: ctx[:recipient_user_id],

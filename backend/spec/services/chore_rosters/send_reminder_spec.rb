@@ -24,6 +24,27 @@ RSpec.describe ChoreRosters::SendReminder do
       expect(row[:data]["href"]).to include("/events/#{event[:id]}/chores")
     end
 
+    it "raises when sending fails, so the worker tries again, and leaves nothing behind for that" do
+      allow(Notifications::Dispatch).to receive(:call) do
+        TestFactories.notification(workspace: workspace, user: user)
+        raise "Connection lost"
+      end
+
+      APP_CONFIG.with(app_env: "production") do
+        expect { described_class.call(chore_assignment_id: assignment[:id]) }.to raise_error("Connection lost")
+      end
+
+      expect(DB[:notifications].count).to eq(0)
+    end
+
+    it "no-ops when the workspace no longer uses events" do
+      DB[:workspaces].where(id: workspace[:id]).update(features: Sequel.pg_array(["tasks"], :text))
+
+      described_class.call(chore_assignment_id: assignment[:id])
+
+      expect(DB[:notifications].count).to eq(0)
+    end
+
     it "no-ops when the assignment no longer exists" do
       described_class.call(chore_assignment_id: SecureRandom.uuid)
 
