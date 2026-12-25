@@ -65,6 +65,7 @@ const reporter = vi.hoisted(() => ({ reportSyncEvent: vi.fn() }))
 vi.mock('@/api/syncReporter', () => reporter)
 vi.mock('./notifications', () => ({ useNotificationsStore: () => toasts }))
 
+import { queueClosed } from '@/api/storageClosed'
 import { useSyncStatusStore } from './syncStatus'
 import { useWebSocketStore as realWebSocketStore } from './websocket'
 import { useCommandQueueStore as realCommandQueueStore } from './commandQueue'
@@ -611,6 +612,17 @@ describe('syncStatus store', () => {
 
       expect(status.storageAtRisk).toBe(true)
       expect(toasts.showError).not.toHaveBeenCalled()
+    })
+
+    it('says so when the storage closed after the check', async () => {
+      const status = useSyncStatusStore()
+      queueClosed.value = true
+      await nextTick()
+
+      expect(status.storageAtRisk).toBe(true)
+      expect(status.diagnostics().storageAtRisk).toBe(true)
+
+      queueClosed.value = false
     })
 
     it('assumes storage is safe until checked', () => {

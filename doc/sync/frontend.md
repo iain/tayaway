@@ -57,6 +57,8 @@ A delete answered 404 or 410 counts as a success: the object is gone.
 
 **Changing accounts** concerns every tab, as they share the session and the storage. localStorage holds whose the storage is, and only signing in sets that. When it changes or is cleared, a tab still showing the previous user loads again (`api/accountWatch.ts`), and until then writes nothing to the cache and takes no changes. An expired session leaves it as it is, since the queue is kept, and tells the other tabs separately; a start that finds the session refused while the storage is still someone's clears their cached data, keeps the queue, and says on the login page that the session ended. Clearing the previous account's data happens under a Web Lock, so two tabs can't both do it (`api/accountSwitch.ts`).
 
+**When a database closes** under the page, because the browser closed it or a newer version in another tab needs to upgrade it, the app asks the user to reload (`api/storageClosed.ts`). It doesn't open the database again itself: the browser may have emptied it, and the mutation numbers, cursors and unsent changes the page remembers would no longer match. Until then it doesn't sign out, as the user's data couldn't be deleted, and when it was the queue's database, it leaves the sending to another tab. Without only the pool cache, changes are still queued and sent, but an offline start can show older data. A database that can't be opened counts as closed.
+
 **Signing out** sends what is left first, and asks before discarding anything unsent. An expired session keeps the queue for the same user.
 
 ## Pool cache

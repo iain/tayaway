@@ -373,7 +373,7 @@ const { signOut: handleSignOut } = useSignOut()
     <Disclosure
       v-slot="{ open, close }"
       as="nav"
-      class="bg-nav sticky top-0 z-40"
+      class="bg-nav sticky top-[var(--storage-notice-height,0px)] z-40"
     >
       <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div class="flex h-16 items-center justify-between">
