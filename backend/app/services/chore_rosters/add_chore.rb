@@ -7,18 +7,20 @@ module ChoreRosters
       include LengthValidation
 
       def call(roster_id:, workspace_id:, membership:, name:, people_per_day:, time: nil, id: nil)
+        new_id = id || SecureRandom.uuid
+
         Auditable.around(
           service: "ChoreRosters::AddChore",
           actor: membership,
           subject_type: "chore",
-          subject_id: id,
+          subject_id: new_id,
           context: { name: name }
         ) do
           Success()
             .bind { validate(name, people_per_day, time) }
             .bind { |valid| enforce_policy(roster_id, membership, valid) }
-            .bind { |valid| ClientId.unused(Chore, id).fmap { valid } }
-            .bind { |valid| create_chore(roster_id, workspace_id, valid, id, membership) }
+            .bind { |valid| ClientId.unused(Chore, new_id).fmap { valid } }
+            .bind { |valid| create_chore(roster_id, workspace_id, valid, new_id, membership) }
         end
       end
 
@@ -46,8 +48,7 @@ module ChoreRosters
                          .fmap { valid }
       end
 
-      def create_chore(roster_id, workspace_id, valid, id, membership)
-        chore_id = id || SecureRandom.uuid
+      def create_chore(roster_id, workspace_id, valid, chore_id, membership)
         now = Time.now
         position = Chore.max_position(roster_id) + 1.0
 

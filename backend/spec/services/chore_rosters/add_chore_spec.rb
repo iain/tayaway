@@ -32,6 +32,17 @@ RSpec.describe ChoreRosters::AddChore do
     expect(chore[:peoplePerDay]).to eq(2)
   end
 
+  it "records the new chore in the audit log when the roster has others and the client sent no id" do
+    TestFactories.chore(chore_roster: roster)
+
+    described_class.call(
+      roster_id: roster[:id], workspace_id: workspace[:id], membership: membership_for(user),
+      name: "Cooking", people_per_day: 2
+    )
+
+    expect(DB[:audit_log_entries].select_map(:subject_id)).to eq([DB[:chores].where(name: "Cooking").get(:id)])
+  end
+
   it "fails with empty name" do
     result = described_class.call(
       roster_id: roster[:id],

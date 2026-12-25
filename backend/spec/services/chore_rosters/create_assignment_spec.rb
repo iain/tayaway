@@ -39,6 +39,22 @@ RSpec.describe ChoreRosters::CreateAssignment do
     expect(assignment[:userId]).to eq(assignee[:id].to_s)
   end
 
+  it "records the new assignment in the audit log when the chore has others and the client sent no id" do
+    membership_for(assignee)
+    assign = lambda do |membership, date|
+      described_class.call(
+        roster_id: roster[:id], workspace_id: workspace[:id], membership: membership,
+        chore_id: chore[:id].to_s, user_id: assignee[:id].to_s, date: date
+      )
+    end
+    membership = membership_for(user)
+
+    assign.call(membership, "2026-03-02")
+    assign.call(membership, "2026-03-03")
+
+    expect(DB[:audit_log_entries].select_map(:subject_id)).to match_array(DB[:chore_assignments].select_map(:id))
+  end
+
   describe "attendance resolution" do
     it "links the assignment to the assignee's existing attendance (user_id path)" do
       membership_for(assignee)
