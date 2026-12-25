@@ -3,7 +3,7 @@ import { useCommandQueueStore, CommandQueuedError } from '@/stores/commandQueue'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import type { OptimisticRef } from '@/api/commandDb'
 import type { ApiResponse } from '@/api/client'
-import type { ObjectType, ObjectTypeMap } from '@/types/pool'
+import type { ObjectType, ObjectTypeMap, PoolObject } from '@/types/pool'
 import { plainCopy } from '@/utils/plainCopy'
 import type { Scope } from '@/api/scope'
 import { createRef, overlayRef } from '@/stores/optimisticChanges'
@@ -132,10 +132,13 @@ export function useMutation() {
    *
    * `creates` are objects the same command makes (the next occurrence of
    * a repeating task once it's done): shown, stored and rolled back with
-   * the update, as `create` does for its own. `unseen` names fields the
+   * the update, as `create` does for its own. So are the changes in
+   * `updates` and the deletions in `removes`, of other objects the command
+   * touches (the participants of an expense). `unseen` names fields the
    * change sets without the user having looked at them (a done repeating
-   * task drops its rule): they stay out of the Sync-Base, so replacing a
-   * partner's value there isn't reported as overwriting it.
+   * task drops its rule), or that mean nothing to them (a list of ids):
+   * they stay out of the Sync-Base, so replacing a partner's value there
+   * isn't reported as overwriting it.
    */
   async function update<T>(
     errorMessage: string,
@@ -145,8 +148,15 @@ export function useMutation() {
     fn: (commandQueue: CommandEnqueuer) => Promise<ApiResponse<T>>,
     {
       creates = [],
+      updates = [],
+      removes = [],
       unseen = [],
-    }: { creates?: ObjectTypeMap[ObjectType][]; unseen?: string[] } = {}
+    }: {
+      creates?: PoolObject[]
+      updates?: { object: PoolObject; changes: Record<string, unknown> }[]
+      removes?: PoolObject[]
+      unseen?: string[]
+    } = {}
   ): Promise<MutationResult<T>> {
     const pool = useObjectPoolStore()
     const base = baseValues(pool.get(objectType, objectId), changes)
@@ -165,11 +175,19 @@ export function useMutation() {
     const createRefs = creates.map((temp) =>
       createRef(temp, [pool.deriveScope(temp)])
     )
+    const updateRefs = updates.map(({ object, changes }) =>
+      overlayRef(object.objectType, object.id, { changes })
+    )
+    const destroyRefs = removes.map(({ objectType, id }) => ({
+      kind: 'destroy' as const,
+      removed: pool.cascadeOf(objectType, id),
+    }))
+    const others = [...createRefs, ...updateRefs, ...destroyRefs]
     let optimistic: OptimisticRef | OptimisticRef[]
-    if (createRefs.length === 0) {
+    if (others.length === 0) {
       optimistic = updateRef
     } else {
-      optimistic = [updateRef, ...createRefs]
+      optimistic = [updateRef, ...others]
     }
 
     const result = await mutate(errorMessage, () =>
@@ -177,10 +195,12 @@ export function useMutation() {
     )
     if (!result.queued) {
       // The command queue imported the response's server copy, which
-      // already includes this change, so the overlay can go now. This ends
-      // the overlay early but doesn't count as confirmation: the queue
-      // tracks the mutation until a sync message includes it (SYNC-G-407).
-      pool.removePending(updateRef.pendingId)
+      // already includes this change, so its overlays can go now. This ends
+      // them early but doesn't count as confirmation: the queue tracks the
+      // mutation until a sync message includes it (SYNC-G-407).
+      for (const { pendingId } of [updateRef, ...updateRefs]) {
+        pool.removePending(pendingId)
+      }
     }
     return result
   }
