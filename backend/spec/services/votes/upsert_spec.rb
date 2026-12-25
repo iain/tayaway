@@ -112,9 +112,11 @@ RSpec.describe Votes::Upsert do
   describe "with an id it can't use" do
     let(:date_range) { TestFactories.date_range(date_poll: TestFactories.date_poll(event: event)) }
 
+    let(:membership) { membership_for(user) }
+
     def vote(vote_id)
       described_class.call(
-        event_id: event[:id], membership: membership_for(user), date_range_id: date_range[:id],
+        event_id: event[:id], membership: membership, date_range_id: date_range[:id],
         vote_response: "yes", comment: nil, vote_id: vote_id
       )
     end
@@ -130,9 +132,24 @@ RSpec.describe Votes::Upsert do
     end
 
     it "refuses one that isn't a UUID" do
-      result = vote("abc")
+      ["abc", 123].each do |id|
+        result = vote(id)
 
-      expect(result.failure.message).to eq("Id must be a UUID")
+        expect(result.failure.message).to eq("Id must be a UUID")
+        expect(result.failure.http_status).to eq(400)
+      end
+    end
+  end
+
+  it "refuses a date range id that isn't a UUID" do
+    membership = membership_for(user)
+    ["abc", 123].each do |id|
+      result = described_class.call(
+        event_id: event[:id], membership: membership, date_range_id: id,
+        vote_response: "yes", comment: nil, vote_id: nil
+      )
+
+      expect(result.failure.message).to eq("Date range not found")
       expect(result.failure.http_status).to eq(400)
     end
   end

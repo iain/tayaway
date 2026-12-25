@@ -28,6 +28,100 @@ RSpec.describe Expenses::Create do
     TestFactories.user(name: name).tap { |user| TestFactories.workspace_membership(workspace: workspace, user: user) }
   end
 
+  describe "when the event changes meanwhile", :committed do
+    # Its writer threads outlive a timed-out mutant and stall evilution's
+    # in-process runs; it runs in every normal suite run
+    before { skip "not under mutation testing" if ENV.key?("MUTATION_RUN") }
+
+    # The other change comes first and hasn't committed when the expense starts
+    def add_expense_during
+      TestFactories.attendance(event: event, user: user)
+      DB[:events].where(id: event[:id]).update(start_date: Date.new(2026, 1, 1), end_date: Date.new(2026, 1, 2))
+      params = valid_params
+      results = {}
+      interleaving = SyncInterleaving.new(
+        change: lambda do |writer|
+          DB.transaction do
+            results[:change] = yield
+            writer.pause
+          end
+        end,
+        expense: ->(_writer) { results[:expense] = described_class.call(**params) }
+      )
+
+      interleaving.advance(:change)
+      interleaving.advance(:expense)
+      interleaving.finish
+      results
+    end
+
+    it "[SYNC-G-506] says the event is gone when it is deleted" do
+      results = add_expense_during { Events::Delete.call(event_id: event[:id], membership: membership) }
+
+      expect(results[:change].success?).to be true
+      expect(results[:expense].failure.message).to eq("Event not found")
+    end
+
+    it "[SYNC-G-506] refuses one for someone who declines" do
+      results = add_expense_during do
+        Attendances::Upsert.call(
+          event_id: event[:id], membership: membership, user_id: user[:id], status: "declined",
+          attendance_id: nil, guest_id: nil, guest: nil, days: nil, host_user_id: nil
+        )
+      end
+
+      expect(results[:change].success?).to be true
+      expect(results[:expense].failure.message).to eq("User must RSVP as attending before expenses can be added")
+      expect(DB[:expenses].count).to eq(0)
+    end
+
+    # The other change has the event locked and still has to write to the
+    # payer's attendance when the expense starts
+    def add_expense_before_attendances
+      TestFactories.attendance(event: event, user: user)
+      DB[:events].where(id: event[:id]).update(start_date: Date.new(2026, 1, 1), end_date: Date.new(2026, 1, 2))
+      params = valid_params
+      results = {}
+      interleaving = SyncInterleaving.new(
+        change: lambda do |writer|
+          DB.transaction do
+            Event.lock_result(event[:id])
+            writer.pause
+            results[:change] = yield
+          end
+        end,
+        expense: ->(_writer) { results[:expense] = described_class.call(**params) }
+      )
+
+      interleaving.advance(:change)
+      interleaving.advance(:expense)
+      interleaving.finish
+      results
+    end
+
+    it "[SYNC-G-506] doesn't deadlock with a guest being added" do
+      results = add_expense_before_attendances do
+        Attendances::Upsert.call(
+          event_id: event[:id], membership: membership, guest: { "name" => "Robin" }, status: "going",
+          attendance_id: nil, user_id: nil, guest_id: nil, days: nil, host_user_id: nil
+        )
+      end
+
+      expect(results.transform_values(&:success?)).to eq(change: true, expense: true)
+    end
+
+    it "[SYNC-G-506] refuses one when new dates ask everyone to answer again" do
+      results = add_expense_before_attendances do
+        Events::Update.call(
+          event_id: event[:id], membership: membership, start_date: "2026-01-01", end_date: "2026-01-05"
+        )
+      end
+
+      expect(results[:change].success?).to be true
+      expect(results[:expense].failure.message).to eq("User must RSVP as attending before expenses can be added")
+    end
+  end
+
   describe "input validation" do
     it "fails when description is nil" do
       result = described_class.call(**valid_params, description: nil)

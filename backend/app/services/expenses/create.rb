@@ -14,16 +14,18 @@ module Expenses
           workspace_id: workspace_id,
           context: { amount: amount, subject_user_id: user_id }
         ) do
-          Success()
-            .bind { Event.find_result(event_id) }
-            .bind { |event| EventPolicy.enforce(:create_expense, event, membership: membership) }
-            .bind { |event| ClientId.unused(Expense, id).fmap { event } }
-            .bind { |event| Subjects.validate(event: event, user_id: user_id) }
-            .bind { validate(description, amount, start_date, end_date) }
-            .bind { |valid| validate_date_range(valid, event_id) }
-            .bind { |valid| validate_rsvp(valid, event_id, user_id) }
-            .bind { |valid| validate_participants(valid, participants, participant_ids, workspace_id) }
-            .bind { |valid| create_expense(event_id, membership, user_id, workspace_id, valid, id) }
+          DB.transaction do
+            Success()
+              .bind { Event.lock_result(event_id) }
+              .bind { |event| EventPolicy.enforce(:create_expense, event, membership: membership) }
+              .bind { |event| ClientId.unused(Expense, id).fmap { event } }
+              .bind { |event| Subjects.validate(event: event, user_id: user_id) }
+              .bind { validate(description, amount, start_date, end_date) }
+              .bind { |valid| validate_date_range(valid, event_id) }
+              .bind { |valid| validate_rsvp(valid, event_id, user_id) }
+              .bind { |valid| validate_participants(valid, participants, participant_ids, workspace_id) }
+              .bind { |valid| create_expense(event_id, membership, user_id, workspace_id, valid, id) }
+          end
         end
       end
 

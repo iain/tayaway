@@ -21,7 +21,7 @@ module Votes
 
         # Generate a server-side ID if the client did not provide one (backwards
         # compatibility with commands queued before client-ID enforcement).
-        resolved_vote_id = vote_id.nil? || vote_id.empty? ? SecureRandom.uuid : vote_id
+        resolved_vote_id = vote_id.to_s.empty? ? SecureRandom.uuid : vote_id
 
         Auditable.around(
           service: "Votes::Upsert",
@@ -47,7 +47,7 @@ module Votes
       private
 
       def validate_params(date_range_id, vote_response)
-        if date_range_id.nil? || date_range_id.empty?
+        if date_range_id.to_s.empty?
           Failure(ServiceError.validation("date_range_id is required"))
         elsif vote_response.nil? || vote_response.empty?
           Failure(ServiceError.validation("response is required"))
@@ -59,7 +59,7 @@ module Votes
       end
 
       def find_date_range(date_range_id)
-        date_range = DateRange.find(date_range_id)
+        date_range = DateRange.find(date_range_id) if UUID::REGEX.match?(date_range_id.to_s)
         if date_range
           Success(date_range)
         else
@@ -87,9 +87,9 @@ module Votes
 
       # A vote that is changed keeps its id
       def resolve_id(date_range, user_id, vote_id)
-        own_id = DB[:votes].where(date_range_id: date_range.id, user_id: user_id).get(:id)
-        if own_id
-          Success(own_id)
+        own_vote = Vote.find_by_date_range_and_user(date_range.id, user_id)
+        if own_vote
+          Success(own_vote.id)
         else
           ClientId.unused(Vote, vote_id).fmap { vote_id }
         end
