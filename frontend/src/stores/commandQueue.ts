@@ -1193,24 +1193,25 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     }
 
     inFlightCommandIds.add(commandId)
-    setState(commandId, 'sent')
     // Listed while in flight too, so a contested change shows as not
     // certain until its outcome (SYNC-G-508)
     void refreshPending()
     const sentIn = session
 
-    let stopped = false
+    // A drain asked for meanwhile waits out the backoff too (SYNC-G-1108)
+    let mayDrain = true
     try {
-      const result = await numberAndSend<T>(queued, sentIn)
+      const result = await send<T>(queued, sentIn)
       if (result.kind === 'accepted') {
         void refreshPending()
         return result.response
       } else if (result.kind === 'waiting') {
+        mayDrain = false
         scheduleRetry(result.retryAfterMs)
         void refreshPending()
         throw new CommandQueuedError()
       } else if (result.kind === 'stopped') {
-        stopped = true
+        mayDrain = false
         throw new CommandQueuedError()
       } else if (result.kind === 'refused') {
         await refuse(result.command, result.error)
@@ -1222,31 +1223,46 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       inFlightCommandIds.delete(commandId)
       if (drainAfterInFlight) {
         drainAfterInFlight = false
-        if (!stopped) {
+        if (mayDrain) {
           void processQueue()
         }
       }
     }
   }
 
-  // A change that can't be numbered fails like one that can't be sent
-  async function numberAndSend<T>(
-    command: QueuedCommand,
-    sentIn: object
-  ): Promise<SendResult<T>> {
-    let options: SendOptions
-    try {
-      options = await sendOptionsFor(command)
-    } catch (e) {
-      return failedSend(command, undefined, e, sentIn)
-    }
-    return send<T>(command, options, sentIn)
-  }
-
   // Sends one command and settles its answer, except that the caller calls
   // refuse() for a refused one. Settles nothing in a session that ended
   // meanwhile (SYNC-G-115).
   async function send<T>(
+    command: QueuedCommand,
+    sentIn: object
+  ): Promise<SendResult<T>> {
+    setState(command.id, 'sent')
+    const options = await optionsOrNone(command)
+    if (sentIn !== session) {
+      return { kind: 'sessionEnded', error: new CommandQueuedError() }
+    } else if (options === undefined) {
+      setState(command.id, unsentState(command))
+      failedAttempt(command.id)
+      return { kind: 'waiting' }
+    } else {
+      return request<T>(command, options, sentIn)
+    }
+  }
+
+  // None when this device's storage fails: the change stays queued
+  async function optionsOrNone(
+    command: QueuedCommand
+  ): Promise<SendOptions | undefined> {
+    try {
+      return await sendOptionsFor(command)
+    } catch (error) {
+      console.error('Could not number a queued change:', error)
+      return undefined
+    }
+  }
+
+  async function request<T>(
     command: QueuedCommand,
     options: SendOptions,
     sentIn: object
@@ -1277,7 +1293,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
 
   async function failedSend(
     command: QueuedCommand,
-    options: SendOptions | undefined,
+    options: SendOptions,
     error: unknown,
     sentIn: object
   ): Promise<Exclude<SendResult<never>, { kind: 'accepted' }>> {
@@ -1297,8 +1313,8 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     } else if (isUpdateRequiredError(error)) {
       return { kind: 'stopped' }
     } else {
-      if (options) settled(options)
-      const mutationId = options?.syncMutation.mutationId
+      settled(options)
+      const { mutationId } = options.syncMutation
       return { kind: 'refused', command: { ...command, mutationId }, error }
     }
   }
@@ -1448,11 +1464,9 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
           // Yield to the event loop between commands so the browser can paint
           // frames and handle user input during a long offline replay.
           await new Promise<void>((r) => setTimeout(r, 0))
-          const options = await sendOptionsFor(command)
           // A reset started another session: the rest isn't its to send
           if (drainedIn !== session) break
-          setState(command.id, 'sent')
-          const result = await send(command, options, drainedIn)
+          const result = await send(command, drainedIn)
           if (drainedIn !== session || result.kind === 'sessionEnded') break
           if (result.kind === 'accepted') {
             advanceProgress()
