@@ -179,6 +179,10 @@ function deleteHere(event: PoolEvent): void {
   pool.hide([event])
 }
 
+// A test that ends with a retry armed would send during a later one, with
+// the mocks of that one
+afterEach(() => useCommandQueueStore().$reset())
+
 describe('commandQueue store', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
