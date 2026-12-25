@@ -12,6 +12,7 @@ import {
 import { useObjectPoolStore } from './objectPool'
 import { Scope } from '@/api/scope'
 import { countSessionEnd, EarlierSessionError } from '@/api/signIns'
+import { queueClosed } from '@/api/storageClosed'
 import { emitSyncApplied } from '@/api/syncEvents'
 import {
   setTabCoordinatorForTests,
@@ -21,7 +22,6 @@ import {
 import {
   makeDatePoll,
   makeEvent,
-  makeMember,
   makeTaskItem,
   okResponse,
 } from '@/test/factories'
@@ -29,7 +29,7 @@ import type { ApiResponse } from '@/api/client'
 import type { OptimisticRef, StoredCommand } from '@/api/commandDb'
 import type { PoolEvent } from '@/types/pool'
 import * as activeScope from '@/api/activeScope'
-import { createRef, overlayRef } from './optimisticChanges'
+import { createRef } from './optimisticChanges'
 
 // Mock commandDb
 vi.mock('@/api/commandDb', () => {
@@ -6385,6 +6385,36 @@ describe('commandQueue store — more of the queue', () => {
       expect(await sending).toBe(1)
     })
 
+    it('says how many it refused when signing out, whatever is dismissed meanwhile', async () => {
+      mockedApi.put.mockRejectedValue({ status: 422, message: 'No' })
+      const store = useCommandQueueStore()
+      await drain()
+      expect(store.rejections).toHaveLength(1)
+      rows = [queued('b', { path })]
+
+      const sending = store.sendEverythingNow()
+      await store.acknowledgeRejection('a')
+      await vi.advanceTimersByTimeAsync(100)
+
+      expect(await sending).toBe(1)
+    })
+
+    // It stays stored, and another tab can still send it
+    it('keeps it when the browser closed the storage', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      vi.mocked(setServerErrors).mockImplementation(async () => {
+        queueClosed.value = true
+        throw new Error('Closed')
+      })
+      mockedApi.put.mockRejectedValue({ status: 500, message: 'Failed' })
+
+      await drain()
+      await vi.advanceTimersByTimeAsync(0)
+      queueClosed.value = false
+
+      expect(useCommandQueueStore().rejections).toEqual([])
+    })
+
     // Else it would be tried for ever, as the tries can't be counted
     it('gives up at once when the storage fails', async () => {
       vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -6397,33 +6427,6 @@ describe('commandQueue store — more of the queue', () => {
       expect(useCommandQueueStore().rejections).toHaveLength(1)
     })
   })
-
-  it.each([
-    ['saved', () => mockedApi.put.mockResolvedValueOnce(okResponse(null))],
-    [
-      'undone',
-      () => mockedApi.put.mockRejectedValueOnce({ status: 422, message: 'No' }),
-    ],
-  ])(
-    "asks for the user's own details again when a change to them is %s",
-    async (_outcome, answer) => {
-      shown.userId = 'user-1'
-      localStorage.setItem('tayaway_last_user_id', 'user-1')
-      useObjectPoolStore().importObjects([
-        makeMember({ id: 'me', userId: 'user-1' }),
-      ])
-      answer()
-
-      const change = overlayRef('member', 'me', { changes: { name: 'New' } })
-      await useCommandQueueStore()
-        .enqueue('PUT', '/users/user-1', {}, change)
-        .catch(() => {})
-      shown.userId = null
-      localStorage.removeItem('tayaway_last_user_id')
-
-      expect(shown.checkSession).toHaveBeenCalledOnce()
-    }
-  )
 
   it('[SYNC-G-401] counts a held command as waiting to go out the moment its window closes', async () => {
     vi.useFakeTimers({ now: 1_000_000, toFake: ['Date'] })

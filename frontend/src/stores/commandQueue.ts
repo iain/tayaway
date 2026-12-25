@@ -44,6 +44,7 @@ import { useAuthStore } from './auth'
 import { useWebSocketStore } from './websocket'
 import { activeScopeId } from '@/api/activeScope'
 import { EarlierSessionError, watchForSessionChange } from '@/api/signIns'
+import { queueClosed } from '@/api/storageClosed'
 import { useObjectPoolStore, type RemovedEntry } from './objectPool'
 import {
   idsOf,
@@ -87,8 +88,8 @@ function retryAfterMsOf(e: unknown): number | undefined {
   return (e as { retryAfterMs?: number } | null | undefined)?.retryAfterMs
 }
 
-// Other than isRetryableError's. It can be passing, such as a database that refuses a connection, or the
-// change itself that the server can't handle
+// Other than isRetryableError's. It can be passing, such as a database that
+// refuses a connection, or the change itself that the server can't handle.
 function isServerError(e: unknown): boolean {
   return (statusOf(e) ?? 0) >= 500
 }
@@ -207,29 +208,6 @@ function undoOptimistic(
 ): void {
   for (const ref of optimisticRefs(optimistic)) {
     undoChange(ref)
-  }
-  refreshOwnDetails(optimistic)
-}
-
-// The auth store has its own copy of the user's details, which shows a change
-// to them before the server answers. After every answer, as the one before
-// doesn't include the changes still queued.
-function refreshOwnDetails(
-  optimistic: OptimisticRef | OptimisticRef[] | undefined
-): void {
-  if (optimisticRefs(optimistic).some(changesOwnMember)) {
-    useAuthStore().checkSession()
-  }
-}
-
-function changesOwnMember(ref: OptimisticRef): boolean {
-  if (ref.kind === 'update' && ref.objectType === 'member') {
-    const member = useObjectPoolStore().get('member', ref.objectId)
-    return (
-      member !== undefined && member.userId === useAuthStore().currentUserId
-    )
-  } else {
-    return false
   }
 }
 
@@ -421,9 +399,14 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
         await setServerErrors(command.id, { tries: tries + 1, dueAt })
         return spreadDelay
       } catch (error) {
-        // Uncounted, it would be tried for ever
         console.error('Could not count a try of a queued change:', error)
-        return undefined
+        if (queueClosed.value) {
+          // It stays stored, and another tab or the next start sends it
+          return spreadDelay
+        } else {
+          // Uncounted, it would be tried for ever
+          return undefined
+        }
       }
     }
   }
@@ -509,7 +492,6 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     // Else the queue is another session's by now
     if (acceptedIn === session) {
       awaitConfirmation(id, response, options, optimistic)
-      refreshOwnDetails(optimistic)
       await removeAnswered(id)
     }
   }
@@ -1415,7 +1397,9 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   }
 
   // The server won't have this change, however often it is sent
+  let refusedCount = 0
   async function refuse(command: QueuedCommand, error: unknown): Promise<void> {
+    refusedCount++
     // Stryker disable next-line CallExpression: attempts are read only for rows still queued
     attempts.delete(command.id)
     setState(command.id, 'rejected')
@@ -1495,7 +1479,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   // in their undo window too, after any send already under way. Returns how
   // many were refused, as their reports are deleted too.
   async function sendEverythingNow(): Promise<number> {
-    const reported = rejections.value.length
+    const refusedBefore = refusedCount
     isLastChance = true
     try {
       await untilIdle()
@@ -1504,7 +1488,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     } finally {
       isLastChance = false
     }
-    return rejections.value.length - reported
+    return refusedCount - refusedBefore
   }
 
   async function untilIdle(): Promise<void> {
