@@ -21,7 +21,7 @@ vi.mock('@/api/autoUpdate', () => ({ reloadAt: mockReloadAt }))
 const queueMocks = vi.hoisted(() => ({
   clientId: vi.fn(async (): Promise<string | undefined> => undefined),
   initialize: vi.fn(),
-  sendEverythingNow: vi.fn(async () => 0),
+  sendEverythingNow: vi.fn(async () => {}),
   storedCount: vi.fn(async () => 0),
   storedRejectionCount: vi.fn(async () => 0),
   storedCommandIds: vi.fn(async (): Promise<string[]> => []),
@@ -474,7 +474,6 @@ describe('auth store – logout()', () => {
     const { storageClosed } = await import('@/api/storageClosed')
     queueMocks.sendEverythingNow.mockImplementationOnce(async () => {
       storageClosed.value = true
-      return 0
     })
 
     const { useAuthStore, StorageClosedError } = await import('./auth')
@@ -497,8 +496,8 @@ describe('auth store – logout()', () => {
   })
 
   // Signing out deletes the report of it too
-  it('[SYNC-G-106] refuses to sign out when a change was refused just now', async () => {
-    queueMocks.sendEverythingNow.mockResolvedValueOnce(1)
+  it('[SYNC-G-106] refuses to sign out while a refused change is still listed', async () => {
+    queueMocks.storedRejectionCount.mockResolvedValueOnce(1)
     queueMocks.storedCount.mockResolvedValueOnce(2)
 
     const { useAuthStore, UnsentChangesError } = await import('./auth')

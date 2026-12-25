@@ -28,6 +28,7 @@ import {
   removeRejection,
   getRejections,
   type Rejection,
+  type ServerErrors,
   count as dbCount,
   clearAll,
   type OptimisticRef,
@@ -44,7 +45,6 @@ import { useAuthStore } from './auth'
 import { useWebSocketStore } from './websocket'
 import { activeScopeId } from '@/api/activeScope'
 import { EarlierSessionError, watchForSessionChange } from '@/api/signIns'
-import { queueClosed } from '@/api/storageClosed'
 import { useObjectPoolStore, type RemovedEntry } from './objectPool'
 import {
   idsOf,
@@ -372,6 +372,9 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   // Signing out deletes the queue, so nothing can wait for another try
   let isLastChance = false
 
+  // What was counted here, for when the storage can't keep it
+  const serverErrors = new Map<string, ServerErrors>()
+
   // How long to wait before trying again, or undefined to refuse it. Something
   // else can have sent it before it was due, which doesn't use up a try. A due
   // time that is far off comes from a clock that was set back since.
@@ -380,11 +383,9 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     error: unknown
   ): Promise<number | undefined> {
     const now = Date.now()
-    const { tries, dueAt: lastDueAt } = command.serverErrors ?? {
-      tries: 0,
-      dueAt: now,
-    }
-    const untilDue = lastDueAt - now
+    const { tries, dueAt } = serverErrors.get(command.id) ??
+      command.serverErrors ?? { tries: 0, dueAt: now }
+    const untilDue = dueAt - now
     const delay = SERVER_ERROR_DELAYS_MS[tries]
     if (!isServerError(error) || isLastChance) {
       return undefined
@@ -394,21 +395,20 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       return undefined
     } else {
       const spreadDelay = delay * (0.8 + 0.4 * Math.random())
-      const dueAt = now + spreadDelay
+      const counted = { tries: tries + 1, dueAt: now + spreadDelay }
+      serverErrors.set(command.id, counted)
       try {
-        await setServerErrors(command.id, { tries: tries + 1, dueAt })
-        return spreadDelay
+        await setServerErrors(command.id, counted)
       } catch (error) {
-        console.error('Could not count a try of a queued change:', error)
-        if (queueClosed.value) {
-          // It stays stored, and another tab or the next start sends it
-          return spreadDelay
-        } else {
-          // Uncounted, it would be tried for ever
-          return undefined
-        }
+        console.error('Could not store a try of a queued change:', error)
       }
+      return spreadDelay
     }
+  }
+
+  function forgetFailures(id: string): void {
+    attempts.delete(id)
+    serverErrors.delete(id)
   }
 
   function isStuck(id: string): boolean {
@@ -1346,8 +1346,8 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     }
     if (sentIn === session) {
       settled(options)
-      // Stryker disable next-line CallExpression: attempts are read only for rows still queued
-      attempts.delete(command.id)
+      // Stryker disable next-line CallExpression: failures are read only for rows still queued
+      forgetFailures(command.id)
       await accepted(command, response, options)
     }
     if (sentIn === session) {
@@ -1397,11 +1397,9 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   }
 
   // The server won't have this change, however often it is sent
-  let refusedCount = 0
   async function refuse(command: QueuedCommand, error: unknown): Promise<void> {
-    refusedCount++
-    // Stryker disable next-line CallExpression: attempts are read only for rows still queued
-    attempts.delete(command.id)
+    // Stryker disable next-line CallExpression: failures are read only for rows still queued
+    forgetFailures(command.id)
     setState(command.id, 'rejected')
     announce('rejected', command.optimistic)
     // First, as it names an object that undoing takes away
@@ -1476,10 +1474,8 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   }
 
   // Signing out deletes the queue, so everything goes now: commands still
-  // in their undo window too, after any send already under way. Returns how
-  // many were refused, as their reports are deleted too.
-  async function sendEverythingNow(): Promise<number> {
-    const refusedBefore = refusedCount
+  // in their undo window too, after any send already under way
+  async function sendEverythingNow(): Promise<void> {
     isLastChance = true
     try {
       await untilIdle()
@@ -1488,7 +1484,6 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     } finally {
       isLastChance = false
     }
-    return refusedCount - refusedBefore
   }
 
   async function untilIdle(): Promise<void> {

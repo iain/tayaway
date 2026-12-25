@@ -599,10 +599,13 @@ export const useAuthStore = defineStore('auth', () => {
     requireOpenStorage()
     if (!options.discardUnsent) {
       const commandQueue = useCommandQueueStore()
-      const refused = await commandQueue.sendEverythingNow()
+      await commandQueue.sendEverythingNow()
       // It can close while the queue is sent
       requireOpenStorage()
-      const unsent = (await commandQueue.storedCount()) + refused
+      // The reports of refused changes are deleted too
+      const unsent =
+        (await commandQueue.storedCount()) +
+        (await commandQueue.storedRejectionCount())
       if (unsent > 0) {
         throw new UnsentChangesError(unsent)
       }

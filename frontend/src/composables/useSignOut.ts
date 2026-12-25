@@ -18,7 +18,7 @@ function unsentChangesQuestion(count: number): string {
   if (count === 1) {
     changes = "1 change hasn't"
   }
-  return `${changes} been sent yet. If you sign out now, they will be lost. Sign out anyway?`
+  return `${changes} been saved yet. If you sign out now, they will be lost. Sign out anyway?`
 }
 
 // Signing out deletes this device's unsent changes, so the user decides

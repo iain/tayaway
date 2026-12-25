@@ -12,7 +12,6 @@ import {
 import { useObjectPoolStore } from './objectPool'
 import { Scope } from '@/api/scope'
 import { countSessionEnd, EarlierSessionError } from '@/api/signIns'
-import { queueClosed } from '@/api/storageClosed'
 import { emitSyncApplied } from '@/api/syncEvents'
 import {
   setTabCoordinatorForTests,
@@ -6377,54 +6376,26 @@ describe('commandQueue store — more of the queue', () => {
         }
       })
 
-      const sending = useCommandQueueStore().sendEverythingNow()
+      void useCommandQueueStore().sendEverythingNow()
       await vi.advanceTimersByTimeAsync(100)
 
       expect(sendsTo(next)).toBe(1)
       expect(rows).toEqual([])
-      expect(await sending).toBe(1)
     })
 
-    it('says how many it refused when signing out, whatever is dismissed meanwhile', async () => {
-      mockedApi.put.mockRejectedValue({ status: 422, message: 'No' })
-      const store = useCommandQueueStore()
-      await drain()
-      expect(store.rejections).toHaveLength(1)
-      rows = [queued('b', { path })]
-
-      const sending = store.sendEverythingNow()
-      await store.acknowledgeRejection('a')
-      await vi.advanceTimersByTimeAsync(100)
-
-      expect(await sending).toBe(1)
-    })
-
-    // It stays stored, and another tab can still send it
-    it('keeps it when the browser closed the storage', async () => {
-      vi.spyOn(console, 'error').mockImplementation(() => {})
-      vi.mocked(setServerErrors).mockImplementation(async () => {
-        queueClosed.value = true
-        throw new Error('Closed')
-      })
-      mockedApi.put.mockRejectedValue({ status: 500, message: 'Failed' })
-
-      await drain()
-      await vi.advanceTimersByTimeAsync(0)
-      queueClosed.value = false
-
-      expect(useCommandQueueStore().rejections).toEqual([])
-    })
-
-    // Else it would be tried for ever, as the tries can't be counted
-    it('gives up at once when the storage fails', async () => {
+    it('[SYNC-G-104] counts the tries when the storage fails too', async () => {
       vi.spyOn(console, 'error').mockImplementation(() => {})
       vi.mocked(setServerErrors).mockRejectedValue(new Error('Full'))
       mockedApi.put.mockRejectedValue({ status: 500, message: 'Failed' })
+      const store = useCommandQueueStore()
 
       await drain()
-      await vi.advanceTimersByTimeAsync(0)
+      await vi.advanceTimersByTimeAsync(34_000)
+      expect(store.rejections).toEqual([])
+      await vi.advanceTimersByTimeAsync(3_000)
 
-      expect(useCommandQueueStore().rejections).toHaveLength(1)
+      expect(store.rejections).toHaveLength(1)
+      expect(sendsTo(path)).toBe(4)
     })
   })
 
