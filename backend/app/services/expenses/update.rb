@@ -24,6 +24,7 @@ module Expenses
             .bind { |expense| Auditable.record_subject_user_id(audit_context, expense) }
             .bind { |expense| ExpensePolicy.enforce(:edit, expense, membership: membership) }
             .bind { |expense| validate_update(expense, description, amount, start_date, end_date, participants, participant_ids) }
+            .bind { |valid| validate_participants(valid, participants, participant_ids, workspace_id) }
             .bind { |valid| update_expense(valid, membership) }
         end
       end
@@ -34,11 +35,9 @@ module Expenses
         has_description = description && !description.empty?
         has_amount = !amount.nil?
         has_dates = (start_date && !start_date.empty?) || (end_date && !end_date.empty?)
-        has_participants_new = !participants.nil?
-        has_participants_legacy = !participant_ids.nil?
-        has_any_participants = has_participants_new || has_participants_legacy
+        has_participants = !participants.nil? || !participant_ids.nil?
 
-        if !has_description && !has_amount && !has_dates && !has_any_participants
+        if !has_description && !has_amount && !has_dates && !has_participants
           return Failure(ServiceError.validation("Description, amount, or dates are required"))
         end
 
@@ -78,54 +77,23 @@ module Expenses
           end
         end
 
-        if has_any_participants
-          if (err = Expenses::Create.send(:participants_shape_error, participants, participant_ids))
-            return Failure(ServiceError.validation(err))
-          end
-        end
-
-        normalized = normalize_participants(participants, participant_ids)
-
-        if normalized && !normalized.empty?
-          user_ids = normalized.map { |p| p[:user_id] }
-          if user_ids.uniq.length != user_ids.length
-            return Failure(ServiceError.validation("Participants must be unique"))
-          end
-
-          existing_count = DB[:users].where(id: user_ids).count
-          if existing_count != user_ids.length
-            return Failure(ServiceError.validation("One or more participant user IDs are invalid"))
-          end
-
-          normalized.each do |p|
-            next if p[:factor].nil?
-            unless Expenses::Create.send(:valid_factor?, p[:factor])
-              return Failure(ServiceError.validation(Expenses::Create::FACTOR_ERROR))
-            end
-          end
-        end
-
         Success(
           expense: expense,
           description: description,
           amount: amount,
           start_date: start_date,
-          end_date: end_date,
-          participants: has_any_participants ? (normalized || []) : nil
+          end_date: end_date
         )
       end
 
-      def normalize_participants(participants, participant_ids)
-        return nil if participants.nil? && participant_ids.nil?
-
-        if participants && !participants.empty?
-          participants.map do |p|
-            { user_id: (p[:user_id] || p["user_id"]).to_s, factor: (p[:factor] || p["factor"] || 1.0).to_f }
-          end
-        elsif participants
-          []
+      # Without any given, the expense keeps those it has
+      def validate_participants(valid, participants, participant_ids, workspace_id)
+        if participants.nil? && participant_ids.nil?
+          Success(valid)
         else
-          participant_ids.map { |uid| { user_id: uid.to_s, factor: nil } }
+          current = ExpenseParticipant.for_expense(valid[:expense].id)
+          Participants.validate(participants, participant_ids, workspace_id: workspace_id, current: current)
+                      .fmap { |wanted| valid.merge(participants: wanted) }
         end
       end
 
@@ -141,7 +109,7 @@ module Expenses
           end
           DB[:expenses].where(id: expense.id).update(updates)
 
-          sync_participants(expense.id, valid[:participants]) unless valid[:participants].nil?
+          sync_participants(expense.id, valid[:participants]) if valid[:participants]
 
           Broadcaster.object_changed("expense", expense.id)
         end

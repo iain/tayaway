@@ -3,11 +3,6 @@
 module Expenses
   # Service to create a new expense on an event.
   module Create
-    FACTOR_MIN = 0.5
-    FACTOR_MAX = 9.5
-    FACTOR_STEP = 0.5
-    FACTOR_ERROR = "Participant factor must be a multiple of 0.5 between 0.5 and 9.5"
-
     class << self
       def call(event_id:, membership:, user_id:, workspace_id:, description:, amount:, start_date:, end_date:,
                id: nil, participant_ids: nil, participants: nil)
@@ -27,8 +22,7 @@ module Expenses
             .bind { validate(description, amount, start_date, end_date) }
             .bind { |valid| validate_date_range(valid, event_id) }
             .bind { |valid| validate_rsvp(valid, event_id, user_id) }
-            .bind { |valid| validate_participants(valid, participants, participant_ids) }
-            .bind { |valid| validate_participant_row_ids(valid) }
+            .bind { |valid| validate_participants(valid, participants, participant_ids, workspace_id) }
             .bind { |valid| create_expense(event_id, membership, user_id, workspace_id, valid, id) }
         end
       end
@@ -90,99 +84,9 @@ module Expenses
         Success(valid)
       end
 
-      def validate_participants(valid, participants, participant_ids)
-        if (err = participants_shape_error(participants, participant_ids))
-          return Failure(ServiceError.validation(err))
-        end
-
-        normalized = normalize_participants(participants, participant_ids)
-
-        if normalized.nil? || normalized.empty?
-          valid[:participants] = []
-          return Success(valid)
-        end
-
-        user_ids = normalized.map { |p| p[:user_id] }
-        if user_ids.uniq.length != user_ids.length
-          return Failure(ServiceError.validation("Participants must be unique"))
-        end
-
-        existing_count = DB[:users].where(id: user_ids).count
-        if existing_count != user_ids.length
-          return Failure(ServiceError.validation("One or more participant user IDs are invalid"))
-        end
-
-        normalized.each do |p|
-          unless valid_factor?(p[:factor])
-            return Failure(ServiceError.validation(FACTOR_ERROR))
-          end
-        end
-
-        valid[:participants] = normalized
-        Success(valid)
-      end
-
-      def validate_participant_row_ids(valid)
-        ids = valid[:participants].filter_map { |participant| participant[:id] }
-
-        if ids.uniq.length == ids.length
-          ids.reduce(Success(valid)) do |result, id|
-            result.bind { ClientId.unused(ExpenseParticipant, id, field: "Participant id").fmap { valid } }
-          end
-        else
-          Failure(ServiceError.validation("Participant ids must be unique"))
-        end
-      end
-
-      def normalize_participants(participants, participant_ids)
-        return nil if (participants.nil? || participants.empty?) && (participant_ids.nil? || participant_ids.empty?)
-
-        source = if participants && !participants.empty?
-                   participants.map do |p|
-                     {
-                       id: p[:id] || p["id"],
-                       user_id: (p[:user_id] || p["user_id"]).to_s,
-                       factor: (p[:factor] || p["factor"] || 1.0).to_f
-                     }
-                   end
-                 else
-                   participant_ids.map { |uid| { user_id: uid.to_s, factor: 1.0 } }
-                 end
-
-        source
-      end
-
-      # Guards against malformed API payloads before we touch the DB: each
-      # `participants` entry must be an object with a non-empty user_id, and
-      # the array must be bounded.
-      def participants_shape_error(participants, participant_ids)
-        max = ValidationLimits::PARTICIPANT_MAX
-
-        if participants.is_a?(Array)
-          return "Too many participants (maximum #{max})" if participants.length > max
-
-          participants.each do |p|
-            return "Each participant must be an object with user_id" unless p.is_a?(Hash)
-
-            uid = (p[:user_id] || p["user_id"]).to_s
-            return "Each participant must have a user_id" if uid.empty?
-          end
-        end
-
-        if participant_ids.is_a?(Array)
-          return "Too many participants (maximum #{max})" if participant_ids.length > max
-          return "Each participant must have a user_id" if participant_ids.any? { |uid| uid.to_s.empty? }
-        end
-
-        nil
-      end
-
-      def valid_factor?(factor)
-        return false unless factor.is_a?(Numeric)
-        return false if factor < FACTOR_MIN - 1e-9 || factor > FACTOR_MAX + 1e-9
-
-        steps = factor / FACTOR_STEP
-        (steps - steps.round).abs < 1e-6
+      def validate_participants(valid, participants, participant_ids, workspace_id)
+        Participants.validate(participants, participant_ids, workspace_id: workspace_id)
+                    .fmap { |wanted| valid.merge(participants: wanted) }
       end
 
       def create_expense(event_id, membership, user_id, workspace_id, valid, id)
@@ -202,7 +106,7 @@ module Expenses
             created_at: now,
             updated_at: now
           )
-          insert_participants(expense_id, valid[:participants], workspace_id)
+          insert_participants(expense_id, valid[:participants])
           Broadcaster.object_changed("expense", expense_id)
         end
 
@@ -220,9 +124,7 @@ module Expenses
         Success({ objects: pool.to_a })
       end
 
-      def insert_participants(expense_id, participants, workspace_id)
-        return if participants.nil? || participants.empty?
-
+      def insert_participants(expense_id, participants)
         now = Time.now
         participants.each do |p|
           participant_id = p[:id] || SecureRandom.uuid
@@ -230,7 +132,7 @@ module Expenses
             id: participant_id,
             expense_id: expense_id,
             user_id: p[:user_id],
-            factor: p[:factor],
+            factor: p[:factor] || 1.0,
             created_at: now,
             updated_at: now
           )

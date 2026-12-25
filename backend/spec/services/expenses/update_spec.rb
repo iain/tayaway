@@ -13,6 +13,10 @@ RSpec.describe Expenses::Update do
     WorkspaceMembership.find(row[:id])
   end
 
+  def member(name)
+    TestFactories.user(name: name).tap { |user| TestFactories.workspace_membership(workspace: workspace, user: user) }
+  end
+
   # -- test helper used across examples
   def create_expense(user_row: user, settlement_id: nil)
     id = SecureRandom.uuid
@@ -247,9 +251,9 @@ RSpec.describe Expenses::Update do
   end
 
   describe "participant_ids" do
-    let(:alice) { TestFactories.user(name: "Alice") }
-    let(:bob) { TestFactories.user(name: "Bob") }
-    let(:carol) { TestFactories.user(name: "Carol") }
+    let(:alice) { member("Alice") }
+    let(:bob) { member("Bob") }
+    let(:carol) { member("Carol") }
 
     it "adds participants" do
       expense_id = create_expense
@@ -339,8 +343,8 @@ RSpec.describe Expenses::Update do
   end
 
   describe "participants with factors" do
-    let(:alice) { TestFactories.user(name: "Alice") }
-    let(:bob) { TestFactories.user(name: "Bob") }
+    let(:alice) { member("Alice") }
+    let(:bob) { member("Bob") }
     let(:user_membership) { membership_for(user) }
 
     let(:expense_id) do
@@ -360,6 +364,22 @@ RSpec.describe Expenses::Update do
         ]
       )
       created.value![:objects].find { |o| o[:objectType] == "expense" }[:id]
+    end
+
+    def update_participants(participants)
+      described_class.call(
+        expense_id: expense_id,
+        membership: user_membership,
+        workspace_id: workspace[:id],
+        description: nil,
+        amount: nil,
+        participants: participants
+      )
+    end
+
+    # Row id => [user id, factor]
+    def participants_by_row
+      ExpenseParticipant.for_expense(expense_id).to_h { |p| [p.id.to_s, [p.user_id.to_s, p.factor]] }
     end
 
     it "updates factors without deleting and re-adding rows" do
@@ -406,7 +426,7 @@ RSpec.describe Expenses::Update do
     end
 
     it "legacy participant_ids payload defaults factor to 1.0 for new participants" do
-      new_user = TestFactories.user(name: "Carol")
+      new_user = member("Carol")
 
       result = described_class.call(
         expense_id: expense_id,
@@ -421,6 +441,32 @@ RSpec.describe Expenses::Update do
       after = ExpenseParticipant.for_expense(expense_id)
       by_user = after.to_h { |p| [p.user_id.to_s, p] }
       expect(by_user[new_user[:id]].factor).to eq(1.0)
+    end
+
+    it "refuses a new participant from outside the workspace" do
+      outsider = TestFactories.user(name: "Outsider")
+
+      result = update_participants([{ user_id: alice[:id] }, { user_id: outsider[:id] }])
+
+      expect(result.failure.message).to eq("One or more participant user IDs are invalid")
+      expect(result.failure.http_status).to eq(400)
+    end
+
+    it "keeps a participant who has left the workspace since" do
+      expense_id
+      DB[:workspace_memberships].where(user_id: alice[:id]).delete
+
+      result = update_participants([{ user_id: alice[:id], factor: 2.0 }])
+
+      expect(result.success?).to be true
+      expect(participants_by_row.values).to eq([[alice[:id], 2.0]])
+    end
+
+    it "refuses participant user ids that aren't UUIDs" do
+      result = update_participants([{ user_id: "alice" }])
+
+      expect(result.failure.message).to eq("One or more participant user IDs are invalid")
+      expect(result.failure.http_status).to eq(400)
     end
 
     it "rejects an invalid factor" do
