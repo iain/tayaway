@@ -6,6 +6,7 @@ import type { ObjectType, PoolObject } from '@/types/pool'
 import { plainCopy } from '@/utils/plainCopy'
 import { useObjectPoolStore, type RemovedEntry } from './objectPool'
 
+type CreateRef = Extract<OptimisticRef, { kind: 'create' }>
 type DestroyRef = Extract<OptimisticRef, { kind: 'destroy' }>
 
 // A command's refs as a list: it is stored with one, several or none
@@ -84,7 +85,9 @@ export function idsOf(removed: RemovedEntry[]): string[] {
 export function showChange(ref: OptimisticRef, mutationId: number | null) {
   const pool = useObjectPoolStore()
   if (ref.kind === 'create') {
-    pool.markTemp(ref.objectId, mutationId)
+    if (!holdsServerCopy(ref)) {
+      pool.markTemp(ref.objectId, mutationId)
+    }
     if (ref.object) {
       pool.addIfMissing(ref.object, ref.scopes ?? [undefined])
     }
@@ -104,6 +107,17 @@ export function showChange(ref: OptimisticRef, mutationId: number | null) {
     if (!ref.cached) {
       importRemoved(ref.removed)
     }
+  }
+}
+
+// Another tab can have cached what the server made of a creation that is still
+// queued. Only the server gives it another time than the change itself did.
+function holdsServerCopy({ objectType, objectId, object }: CreateRef): boolean {
+  const held = useObjectPoolStore().getServer(objectType, objectId)
+  if (held && object) {
+    return held.updatedAt !== object.updatedAt
+  } else {
+    return false
   }
 }
 
