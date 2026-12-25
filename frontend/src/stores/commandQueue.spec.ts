@@ -6243,6 +6243,105 @@ describe('commandQueue store — more of the queue', () => {
     expect(sends()).toBe(2)
   })
 
+  describe('when the server fails on a change', () => {
+    const path = '/api/events/fails'
+    const sends = () =>
+      mockedApi.put.mock.calls.filter((call) => call[0] === path).length
+
+    async function drain(): Promise<void> {
+      void useCommandQueueStore().processQueue()
+      await vi.advanceTimersByTimeAsync(0)
+    }
+
+    beforeEach(() => {
+      vi.useFakeTimers()
+      vi.spyOn(Math, 'random').mockReturnValue(0)
+      vi.mocked(getPendingCommands).mockResolvedValue([queued('a', { path })])
+      vi.mocked(dbCount).mockResolvedValue(1)
+    })
+
+    afterEach(() => {
+      vi.mocked(removeCommand).mockReset()
+    })
+
+    it.each([500, 501, 520])(
+      '[SYNC-G-104] keeps it and tries again after a %i',
+      async (status) => {
+        vi.mocked(addCommand).mockResolvedValueOnce('a')
+        mockedApi.put.mockRejectedValueOnce({ status, message: 'Failed' })
+        const store = useCommandQueueStore()
+
+        await expect(store.enqueue('PUT', path, {})).rejects.toThrow(
+          CommandQueuedError
+        )
+
+        expect(store.rejections).toEqual([])
+        expect(store.retryScheduled).toBe(true)
+      }
+    )
+
+    it('[SYNC-G-104] gives up after three more tries in 35 seconds', async () => {
+      mockedApi.put.mockRejectedValue({ status: 500, message: 'Failed' })
+      const store = useCommandQueueStore()
+
+      await drain()
+      expect(sends()).toBe(1)
+      await vi.advanceTimersByTimeAsync(5_010)
+      expect(sends()).toBe(2)
+      await vi.advanceTimersByTimeAsync(10_010)
+      expect(sends()).toBe(3)
+      await vi.advanceTimersByTimeAsync(19_000)
+      expect(sends()).toBe(3)
+      expect(store.rejections).toEqual([])
+      await vi.advanceTimersByTimeAsync(1_100)
+
+      expect(sends()).toBe(4)
+      expect(store.rejections).toMatchObject([{ id: 'a', reason: 'Failed' }])
+    })
+
+    it('[SYNC-G-104] still gives it that long when something else sends it sooner', async () => {
+      mockedApi.put.mockRejectedValue({ status: 500, message: 'Failed' })
+      const store = useCommandQueueStore()
+
+      await drain()
+      for (let i = 0; i < 5; i++) {
+        await drain()
+      }
+      expect(sends()).toBe(6)
+      await vi.advanceTimersByTimeAsync(34_000)
+      expect(store.rejections).toEqual([])
+      await vi.advanceTimersByTimeAsync(1_100)
+
+      expect(store.rejections).toHaveLength(1)
+    })
+
+    it('[SYNC-G-104] sends the changes after it once it gave up', async () => {
+      const next = '/api/events/next'
+      const rows = [queued('a', { path }), queued('b', { path: next })]
+      vi.mocked(getPendingCommands).mockImplementation(async () => [...rows])
+      vi.mocked(removeCommand).mockImplementation(async (id) => {
+        rows.splice(
+          rows.findIndex((row) => row.id === id),
+          1
+        )
+      })
+      mockedApi.put.mockImplementation(async (sentTo) => {
+        if (sentTo === path) {
+          throw { status: 500, message: 'Failed' }
+        } else {
+          return okResponse(null)
+        }
+      })
+
+      await drain()
+      await vi.advanceTimersByTimeAsync(34_000)
+      expect(rows).toHaveLength(2)
+      await vi.advanceTimersByTimeAsync(1_100)
+
+      expect(rows).toEqual([])
+    })
+  })
+
   it('[SYNC-G-401] counts a held command as waiting to go out the moment its window closes', async () => {
     vi.useFakeTimers({ now: 1_000_000, toFake: ['Date'] })
     const store = useCommandQueueStore()

@@ -103,7 +103,7 @@ Out of scope here: per-object visibility inside a workspace and scope membership
 - **Mutation ID:** an integer, incremented for each queued command and stored with it (`SYNC-G-113`).
 - **Headers:** every queued request carries `Sync-Client-ID` and `Sync-Mutation-ID`, identical on every resend (`SYNC-G-107`). `Sync-User-ID` names the user who made the change. A browser's session can become another user's before the page that sends the change finds out; the server then answers 409 with `Retry-After` and `Sync-Refused: another-user`, so the change is neither run as someone else nor lost (`SYNC-G-106`), and the client asks whose session it is.
 - **One at a time, in order.** All mutations go through the queue, which sends the next only once the previous has an answer. The server treats any number at or below the last one it processed as already done, so a request that overtook an earlier one would make the earlier one look like a duplicate. Numbers may have gaps, for mutations undone before they were sent.
-- **Retries.** Network failures, timeouts, 429 and 5xx keep the command and retry it with the same number, honouring `Retry-After` (bug #5, `SYNC-G-104`).
+- **Retries.** Network failures, timeouts, 429, 502, 503 and 504 keep the command and retry it with the same number, honouring `Retry-After` (bug #5, `SYNC-G-104`). So does any other 5xx, but only three times, over about 35 seconds. The error can be passing, but if the change itself makes the server fail, it would hold up every later one for good, so it is then undone and reported as a rejection.
 
 ### On the server
 

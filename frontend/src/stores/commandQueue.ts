@@ -86,6 +86,12 @@ function retryAfterMsOf(e: unknown): number | undefined {
   return (e as { retryAfterMs?: number } | null | undefined)?.retryAfterMs
 }
 
+// It can be passing, such as a database that refuses a connection, or the
+// change itself that the server can't handle
+function isServerError(e: unknown): boolean {
+  return (statusOf(e) ?? 0) >= 500
+}
+
 function isAuthError(e: unknown): boolean {
   return statusOf(e) === 401
 }
@@ -316,6 +322,10 @@ const MIN_RETRY_DELAY_MS = 1_000
 // time don't all come back at that instant.
 const RETRY_AFTER_SPREAD_MS = 1_000
 
+// How long to wait before each next try of a change the server fails on. Then
+// it is refused, as it would keep every later change waiting.
+const SERVER_ERROR_DELAYS_MS = [5_000, 10_000, 20_000]
+
 // "Full jitter": anywhere up to the backoff, so clients that failed
 // together (a deploy) don't retry together (SYNC-G-1108).
 function jittered(backoffMs: number): number {
@@ -356,6 +366,30 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       reportSyncEvent('stuck', { attempts: count })
     }
   }
+
+  // Per command the server failed on: how many tries it was given since, and
+  // when the last of those is due
+  const serverErrors = new Map<string, { tries: number; dueAt: number }>()
+  // How long to wait before trying again, or undefined to give up. Something
+  // else can have sent it before it was due, which doesn't use up a try.
+  function delayAfterServerError(id: string): number | undefined {
+    const now = Date.now()
+    const { tries, dueAt } = serverErrors.get(id) ?? { tries: 0, dueAt: now }
+    if (now < dueAt) {
+      return dueAt - now
+    } else {
+      const delay = SERVER_ERROR_DELAYS_MS[tries]
+      if (delay !== undefined) {
+        serverErrors.set(id, { tries: tries + 1, dueAt: now + delay })
+      }
+      return delay
+    }
+  }
+  function forgetFailures(id: string): void {
+    attempts.delete(id)
+    serverErrors.delete(id)
+  }
+
   function isStuck(id: string): boolean {
     const seen = attempts.get(id)
     if (!seen) return false
@@ -1291,8 +1325,8 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     }
     if (sentIn === session) {
       settled(options)
-      // Stryker disable next-line CallExpression: attempts are read only for rows still queued
-      attempts.delete(command.id)
+      // Stryker disable next-line CallExpression: failures are read only for rows still queued
+      forgetFailures(command.id)
       await accepted(command, response, options)
     }
     if (sentIn === session) {
@@ -1327,16 +1361,25 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     } else if (isUpdateRequiredError(error)) {
       return { kind: 'stopped' }
     } else {
-      settled(options)
-      const { mutationId } = options.syncMutation
-      return { kind: 'refused', command: { ...command, mutationId }, error }
+      let retryAfterMs: number | undefined
+      if (isServerError(error)) {
+        retryAfterMs = delayAfterServerError(command.id)
+      }
+      if (retryAfterMs !== undefined) {
+        failedAttempt(command.id)
+        return { kind: 'waiting', connectionLost: false, retryAfterMs }
+      } else {
+        settled(options)
+        const { mutationId } = options.syncMutation
+        return { kind: 'refused', command: { ...command, mutationId }, error }
+      }
     }
   }
 
   // The server won't have this change, however often it is sent
   async function refuse(command: QueuedCommand, error: unknown): Promise<void> {
-    // Stryker disable next-line CallExpression: attempts are read only for rows still queued
-    attempts.delete(command.id)
+    // Stryker disable next-line CallExpression: failures are read only for rows still queued
+    forgetFailures(command.id)
     setState(command.id, 'rejected')
     announce('rejected', command.optimistic)
     // First, as it names an object that undoing takes away
