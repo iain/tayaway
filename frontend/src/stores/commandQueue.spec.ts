@@ -6130,6 +6130,10 @@ describe('commandQueue store — more of the queue', () => {
     }
   }
 
+  function sendsTo(path: string): number {
+    return mockedApi.put.mock.calls.filter((call) => call[0] === path).length
+  }
+
   // With one change waiting to go out, the next one must queue behind it
   async function expectNextChangeQueuedBehindAnother(
     store: ReturnType<typeof useCommandQueueStore>
@@ -6202,19 +6206,17 @@ describe('commandQueue store — more of the queue', () => {
       CommandQueuedError
     )
     await vi.advanceTimersByTimeAsync(0)
-    const sends = () =>
-      mockedApi.put.mock.calls.filter((call) => call[0] === path).length
-    expect(sends()).toBe(2)
+    expect(sendsTo(path)).toBe(2)
 
     // Each retry fires at the jittered backoff: 0.999 of 5s, then of 10s
     await vi.advanceTimersByTimeAsync(4_990)
-    expect(sends()).toBe(2)
+    expect(sendsTo(path)).toBe(2)
     await vi.advanceTimersByTimeAsync(10)
-    expect(sends()).toBe(3)
+    expect(sendsTo(path)).toBe(3)
     await vi.advanceTimersByTimeAsync(9_980)
-    expect(sends()).toBe(3)
+    expect(sendsTo(path)).toBe(3)
     await vi.advanceTimersByTimeAsync(20)
-    expect(sends()).toBe(4)
+    expect(sendsTo(path)).toBe(4)
   })
 
   it('[SYNC-G-1108] waits out the backoff after a failed replay, even when a change arrived while it was out', async () => {
@@ -6229,24 +6231,20 @@ describe('commandQueue store — more of the queue', () => {
       () => new Promise((_resolve, reject) => (fail = reject))
     )
     mockedApi.put.mockRejectedValue({ status: 503, message: 'Unavailable' })
-    const sends = () =>
-      mockedApi.put.mock.calls.filter((call) => call[0] === path).length
     void store.processQueue()
     await vi.advanceTimersByTimeAsync(0)
-    expect(sends()).toBe(1)
+    expect(sendsTo(path)).toBe(1)
 
     void store.processQueue()
     fail({ status: 503, message: 'Unavailable' })
     await vi.advanceTimersByTimeAsync(4_990)
-    expect(sends()).toBe(1)
+    expect(sendsTo(path)).toBe(1)
     await vi.advanceTimersByTimeAsync(10)
-    expect(sends()).toBe(2)
+    expect(sendsTo(path)).toBe(2)
   })
 
   describe('when the server fails on a change', () => {
     const path = '/api/events/fails'
-    const sends = () =>
-      mockedApi.put.mock.calls.filter((call) => call[0] === path).length
 
     async function drain(): Promise<void> {
       void useCommandQueueStore().processQueue()
@@ -6258,10 +6256,6 @@ describe('commandQueue store — more of the queue', () => {
       vi.spyOn(Math, 'random').mockReturnValue(0)
       vi.mocked(getPendingCommands).mockResolvedValue([queued('a', { path })])
       vi.mocked(dbCount).mockResolvedValue(1)
-    })
-
-    afterEach(() => {
-      vi.mocked(removeCommand).mockReset()
     })
 
     it.each([500, 501, 520])(
@@ -6285,17 +6279,17 @@ describe('commandQueue store — more of the queue', () => {
       const store = useCommandQueueStore()
 
       await drain()
-      expect(sends()).toBe(1)
+      expect(sendsTo(path)).toBe(1)
       await vi.advanceTimersByTimeAsync(5_010)
-      expect(sends()).toBe(2)
+      expect(sendsTo(path)).toBe(2)
       await vi.advanceTimersByTimeAsync(10_010)
-      expect(sends()).toBe(3)
+      expect(sendsTo(path)).toBe(3)
       await vi.advanceTimersByTimeAsync(19_000)
-      expect(sends()).toBe(3)
+      expect(sendsTo(path)).toBe(3)
       expect(store.rejections).toEqual([])
       await vi.advanceTimersByTimeAsync(1_100)
 
-      expect(sends()).toBe(4)
+      expect(sendsTo(path)).toBe(4)
       expect(store.rejections).toMatchObject([{ id: 'a', reason: 'Failed' }])
     })
 
@@ -6303,11 +6297,10 @@ describe('commandQueue store — more of the queue', () => {
       mockedApi.put.mockRejectedValue({ status: 500, message: 'Failed' })
       const store = useCommandQueueStore()
 
-      await drain()
-      for (let i = 0; i < 5; i++) {
+      for (let i = 0; i < 6; i++) {
         await drain()
       }
-      expect(sends()).toBe(6)
+      expect(sendsTo(path)).toBe(6)
       await vi.advanceTimersByTimeAsync(34_000)
       expect(store.rejections).toEqual([])
       await vi.advanceTimersByTimeAsync(1_100)
@@ -6318,13 +6311,11 @@ describe('commandQueue store — more of the queue', () => {
     it('[SYNC-G-104] sends the changes after it once it gave up', async () => {
       const next = '/api/events/next'
       const rows = [queued('a', { path }), queued('b', { path: next })]
-      vi.mocked(getPendingCommands).mockImplementation(async () => [...rows])
-      vi.mocked(removeCommand).mockImplementation(async (id) => {
-        rows.splice(
-          rows.findIndex((row) => row.id === id),
-          1
-        )
-      })
+      const removed = () =>
+        vi.mocked(removeCommand).mock.calls.map(([id]) => id)
+      vi.mocked(getPendingCommands).mockImplementation(async () =>
+        rows.filter(({ id }) => !removed().includes(id))
+      )
       mockedApi.put.mockImplementation(async (sentTo) => {
         if (sentTo === path) {
           throw { status: 500, message: 'Failed' }
@@ -6335,10 +6326,10 @@ describe('commandQueue store — more of the queue', () => {
 
       await drain()
       await vi.advanceTimersByTimeAsync(34_000)
-      expect(rows).toHaveLength(2)
+      expect(removed()).toEqual([])
       await vi.advanceTimersByTimeAsync(1_100)
 
-      expect(rows).toEqual([])
+      expect(removed()).toEqual(['a', 'b'])
     })
   })
 

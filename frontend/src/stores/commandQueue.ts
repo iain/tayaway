@@ -86,7 +86,7 @@ function retryAfterMsOf(e: unknown): number | undefined {
   return (e as { retryAfterMs?: number } | null | undefined)?.retryAfterMs
 }
 
-// It can be passing, such as a database that refuses a connection, or the
+// Other than isRetryableError's. It can be passing, such as a database that refuses a connection, or the
 // change itself that the server can't handle
 function isServerError(e: unknown): boolean {
   return (statusOf(e) ?? 0) >= 500
@@ -370,18 +370,23 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   // Per command the server failed on: how many tries it was given since, and
   // when the last of those is due
   const serverErrors = new Map<string, { tries: number; dueAt: number }>()
-  // How long to wait before trying again, or undefined to give up. Something
+  // How long to wait before trying again, or undefined to refuse it. Something
   // else can have sent it before it was due, which doesn't use up a try.
-  function delayAfterServerError(id: string): number | undefined {
+  function delayAfterServerError(
+    id: string,
+    error: unknown
+  ): number | undefined {
     const now = Date.now()
-    const { tries, dueAt } = serverErrors.get(id) ?? { tries: 0, dueAt: now }
-    if (now < dueAt) {
+    const { tries, dueAt } = serverErrors.get(id) ?? { tries: 0, dueAt: 0 }
+    const delay = SERVER_ERROR_DELAYS_MS[tries]
+    if (!isServerError(error)) {
+      return undefined
+    } else if (now < dueAt) {
       return dueAt - now
+    } else if (delay === undefined) {
+      return undefined
     } else {
-      const delay = SERVER_ERROR_DELAYS_MS[tries]
-      if (delay !== undefined) {
-        serverErrors.set(id, { tries: tries + 1, dueAt: now + delay })
-      }
+      serverErrors.set(id, { tries: tries + 1, dueAt: now + delay })
       return delay
     }
   }
@@ -858,7 +863,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   // timer would just burn failed fetches. The same holds when the socket
   // dropped after the retry was armed.
   function scheduleRetry(retryAfterMs?: number): void {
-    // The server's own time replaces a guess (SYNC-G-104)
+    // A known time replaces a guess (SYNC-G-104)
     if (retryTimer !== undefined && retryAfterMs === undefined) return
     if (!isOnline()) return
     clearTimeout(retryTimer)
@@ -1361,17 +1366,14 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     } else if (isUpdateRequiredError(error)) {
       return { kind: 'stopped' }
     } else {
-      let retryAfterMs: number | undefined
-      if (isServerError(error)) {
-        retryAfterMs = delayAfterServerError(command.id)
-      }
-      if (retryAfterMs !== undefined) {
-        failedAttempt(command.id)
-        return { kind: 'waiting', connectionLost: false, retryAfterMs }
-      } else {
+      const retryAfterMs = delayAfterServerError(command.id, error)
+      if (retryAfterMs === undefined) {
         settled(options)
         const { mutationId } = options.syncMutation
         return { kind: 'refused', command: { ...command, mutationId }, error }
+      } else {
+        failedAttempt(command.id)
+        return { kind: 'waiting', connectionLost: false, retryAfterMs }
       }
     }
   }
