@@ -1672,7 +1672,7 @@ describe('commandQueue store', () => {
       expect(vi.getTimerCount()).toBe(0)
     })
 
-    it('[SYNC-G-104] [SYNC-G-1108] lets a drain asked for meanwhile wait as long as the server asks', async () => {
+    it('[SYNC-G-104] lets a drain asked for meanwhile wait as long as the server asks', async () => {
       vi.useFakeTimers()
       websocketMocks.state = 'authenticated'
       const store = useCommandQueueStore()
@@ -1728,6 +1728,64 @@ describe('commandQueue store', () => {
 
       await vi.advanceTimersByTimeAsync(5_000)
       expect(mockedApi.post).toHaveBeenCalled()
+    })
+
+    // The reconnect asked for it, and nothing else asks again
+    it('[SYNC-G-104] runs a drain asked for meanwhile at once when only the connection failed', async () => {
+      vi.useFakeTimers()
+      websocketMocks.state = 'authenticated'
+      const store = useCommandQueueStore()
+      let fail!: (error: unknown) => void
+      mockedApi.post.mockImplementationOnce(
+        () => new Promise((_, reject) => (fail = reject))
+      )
+      const change = store.enqueue('POST', '/api/events', {})
+      await vi.waitFor(() => expect(mockedApi.post).toHaveBeenCalledOnce())
+      vi.mocked(getPendingCommands).mockResolvedValue([
+        {
+          id: 'cmd-1',
+          method: 'POST' as const,
+          path: '/api/events',
+          body: {},
+          createdAt: 1,
+        },
+      ])
+      mockedApi.post.mockResolvedValue(okResponse(null))
+      await store.processQueue()
+
+      fail(new TypeError('Failed to fetch'))
+      await expect(change).rejects.toThrow(CommandQueuedError)
+      await vi.advanceTimersByTimeAsync(10)
+
+      expect(mockedApi.post).toHaveBeenCalledTimes(2)
+    })
+
+    it('[SYNC-G-104] retries when it could not read the queue', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      vi.useFakeTimers()
+      websocketMocks.state = 'authenticated'
+      const store = useCommandQueueStore()
+      store.pendingCount = 1
+      vi.mocked(getPendingCommands).mockRejectedValueOnce(new Error('No disk'))
+      vi.mocked(dbCount).mockResolvedValueOnce(1)
+
+      await store.processQueue()
+
+      expect(store.retryScheduled).toBe(true)
+    })
+
+    it('[SYNC-G-104] retries when it could not count the queue either', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      vi.useFakeTimers()
+      websocketMocks.state = 'authenticated'
+      const store = useCommandQueueStore()
+      store.pendingCount = 1
+      vi.mocked(getPendingCommands).mockRejectedValueOnce(new Error('No disk'))
+      vi.mocked(dbCount).mockRejectedValueOnce(new Error('No disk'))
+
+      await store.processQueue()
+
+      expect(store.retryScheduled).toBe(true)
     })
 
     // A refusal can be about the session before this one

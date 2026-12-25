@@ -1198,7 +1198,6 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     void refreshPending()
     const sentIn = session
 
-    // A drain asked for meanwhile waits out the backoff too (SYNC-G-1108)
     let mayDrain = true
     try {
       const result = await send<T>(queued, sentIn)
@@ -1206,7 +1205,8 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
         void refreshPending()
         return result.response
       } else if (result.kind === 'waiting') {
-        mayDrain = false
+        // Not before the server asked (SYNC-G-104)
+        mayDrain = result.retryAfterMs === undefined
         scheduleRetry(result.retryAfterMs)
         void refreshPending()
         throw new CommandQueuedError()
@@ -1498,8 +1498,9 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
         !sawRetryableFailure &&
         !stopped
       )
-    } catch {
-      // Unexpected error escaped the inner loop — resync to avoid drift
+    } catch (error) {
+      console.error('Could not send the queue:', error)
+      sawRetryableFailure = true
     } finally {
       if (drainedIn === session) {
         await finishDrain()
@@ -1527,8 +1528,12 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
           ms: Date.now() - drainStarted,
         })
       }
-      await resyncPendingCount()
-      await refreshPending()
+      try {
+        await resyncPendingCount()
+        await refreshPending()
+      } catch (error) {
+        console.error('Could not read the queue:', error)
+      }
       tabs.post({ type: 'changed' })
       if (pendingCount.value === 0) {
         // Fully drained — disarm any pending retry and reset the backoff
