@@ -6,6 +6,13 @@ import { useObjectPoolStore } from './objectPool'
 import { useNotificationsStore } from './notifications'
 import { useWebSocketStore } from './websocket'
 import { useWorkspaceStore } from './workspace'
+import {
+  isProfileChange,
+  memberFields,
+  profilePath,
+  withProfileChanges,
+  type ProfileFields,
+} from './profileChanges'
 import { useMutation, type CommandEnqueuer } from '@/composables/useMutation'
 
 import { teardownSession, untilTornDown } from '@/api/teardownSession'
@@ -26,6 +33,7 @@ import {
   watchForSessionChange,
   watchForSignIn,
 } from '@/api/signIns'
+import { onChangeAccepted, type SentChange } from '@/api/syncEvents'
 import { handleUpdateRequired } from '@/api/updateRequired'
 import { PROTOCOL_VERSION } from '@/api/protocolVersion'
 import { startRegistration, startAuthentication } from '@simplewebauthn/browser'
@@ -46,13 +54,6 @@ import type {
 } from '@/types'
 import type { PoolApiResponse } from '@/types/pool'
 import { claimStorage, storageIsKept, storageOwner } from '@/api/storageOwner'
-
-/** Mask an IBAN for display: "NL02 •••• •••• 5678" */
-function maskIban(iban: string): string {
-  if (iban.length <= 8) return iban
-  const middle = Math.floor((iban.length - 8) / 4)
-  return `${iban.slice(0, 4)} ${'•••• '.repeat(middle)}${iban.slice(-4)}`
-}
 
 const AUTH_USER_KEY = 'tayaway_auth_user'
 const AUTH_USER_TTL_MS = 24 * 60 * 60 * 1000 // 24 hours
@@ -182,10 +183,41 @@ export class UnsentChangesError extends Error {
 }
 
 export const useAuthStore = defineStore('auth', () => {
-  const user = ref<AuthUser | null>(null)
+  // The user as the server last described them
+  const account = ref<AuthUser | null>(null)
+  // With the changes to it that are still in the queue, so that one the server
+  // refuses is gone from here as well
+  const user = computed(() => {
+    if (account.value) {
+      const waiting = useCommandQueueStore().pendingList
+      return withProfileChanges(account.value, waiting)
+    } else {
+      return null
+    }
+  })
   // The commands queued when a sign-out's answer was lost, which the user
   // had agreed to lose with it
   let lostSignOut: Set<string> | null = null
+  // Every profile change the server accepted since the page loaded
+  const acceptedChanges: SentChange[] = []
+  onChangeAccepted((change) => {
+    if (isProfileChange(change)) {
+      acceptedChanges.push(change)
+      if (account.value && change.path === profilePath(account.value.id)) {
+        account.value = withProfileChanges(account.value, [change])
+        cacheUser(account.value)
+      }
+    }
+  })
+
+  // For asking the server who the user is: its answer can be from before a
+  // change it accepted meanwhile
+  function watchForAcceptedChanges(): (answered: AuthUser) => AuthUser {
+    const countBefore = acceptedChanges.length
+    return (answered) =>
+      withProfileChanges(answered, acceptedChanges.slice(countBefore))
+  }
+
   const loading = ref(false)
   const initialized = ref(false)
   let startedBefore = false
@@ -196,9 +228,9 @@ export const useAuthStore = defineStore('auth', () => {
   // The server refused the session of a user who didn't sign out
   const sessionExpired = ref(false)
 
-  const isAuthenticated = computed(() => user.value !== null)
+  const isAuthenticated = computed(() => account.value !== null)
 
-  const currentUserId = computed(() => user.value?.id ?? null)
+  const currentUserId = computed(() => account.value?.id ?? null)
 
   /**
    * Asks /api/auth/me whose session the browser has. Changes nothing here:
@@ -207,6 +239,7 @@ export const useAuthStore = defineStore('auth', () => {
   async function fetchMe(limitMs = FIRST_ANSWER_LIMIT_MS): Promise<MeAnswer> {
     const signedInSince = watchForSignIn()
     const sessionChangedSince = watchForSessionChange()
+    const withAccepted = watchForAcceptedChanges()
     try {
       const response = await requestMe(limitMs)
       if (response === null) {
@@ -220,7 +253,8 @@ export const useAuthStore = defineStore('auth', () => {
         } else if (sessionChangedSince()) {
           return { kind: 'unknown' }
         } else {
-          return { kind: 'user', user: mapMeResponseToAuthUser(data) }
+          const answered = mapMeResponseToAuthUser(data)
+          return { kind: 'user', user: withAccepted(answered) }
         }
       } else if (response.status === 401 || response.status === 403) {
         if (signedInSince()) {
@@ -305,7 +339,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   async function initialize(): Promise<void> {
     // If already initialized with a valid user, skip
-    if (initialized.value && user.value) return
+    if (initialized.value && account.value) return
 
     if (!starting) {
       starting = start().finally(() => {
@@ -342,8 +376,8 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   async function adopt(found: AuthUser): Promise<void> {
-    const showsAnother = user.value !== null && user.value.id !== found.id
-    const lostStorage = user.value !== null && storageOwner() !== found.id
+    const showsAnother = account.value !== null && account.value.id !== found.id
+    const lostStorage = account.value !== null && storageOwner() !== found.id
     if (showsAnother || lostStorage) {
       // The page shows someone else than the browser's tabs now belong to. A
       // start without a cached user leaves their account before anything is
@@ -351,12 +385,12 @@ export const useAuthStore = defineStore('auth', () => {
       clearCachedUser()
       await restartPage()
     } else {
-      if (!user.value) {
+      if (!account.value) {
         await leaveLastAccount(found.id)
         countSignIn()
         claimStorage(found.id)
       }
-      user.value = found
+      account.value = found
       cacheUser(found)
     }
   }
@@ -406,7 +440,7 @@ export const useAuthStore = defineStore('auth', () => {
 
     if (cached) {
       // Render immediately from cache — don't block navigation on the network.
-      user.value = cached
+      account.value = cached
       initialized.value = true
 
       // Validate the session in the background. If 401/403, redirect to login.
@@ -430,7 +464,7 @@ export const useAuthStore = defineStore('auth', () => {
         // Session truly invalid — clear cache and require re-login
         await leaveExpiredSession()
       } else {
-        user.value = null
+        account.value = null
       }
     } catch (e) {
       console.error('[auth] Failed to leave the previous account:', e)
@@ -461,7 +495,7 @@ export const useAuthStore = defineStore('auth', () => {
     fetchMe()
       .then(async (answer) => {
         await signingIn?.catch(() => {})
-        if (signedInSince() || !user.value) {
+        if (signedInSince() || !account.value) {
           // The answer is about whoever was here before
         } else if (answer.kind === 'user') {
           await adopt(answer.user)
@@ -491,7 +525,7 @@ export const useAuthStore = defineStore('auth', () => {
     }
 
     const answer = await fetchMe()
-    if (!user.value) {
+    if (!account.value) {
       return true
     } else if (signingIn) {
       // Its cookie may be newer than the answer
@@ -545,8 +579,8 @@ export const useAuthStore = defineStore('auth', () => {
       reloadAt('/')
       throw new Error("Couldn't clear the previous session in time")
     }
-    const previousUserId = user.value?.id ?? storageOwner()
-    if (user.value && user.value.id !== verifiedUser.id) {
+    const previousUserId = account.value?.id ?? storageOwner()
+    if (account.value && account.value.id !== verifiedUser.id) {
       // Or accountWatch.ts could take this for another tab's sign-in and
       // start the page again halfway
       forgetUser()
@@ -557,7 +591,7 @@ export const useAuthStore = defineStore('auth', () => {
     // refused after this is sent again (SYNC-G-106)
     countSignIn()
     startFailed = false
-    user.value = verifiedUser
+    account.value = verifiedUser
     claimStorage(verifiedUser.id)
     cacheUser(verifiedUser)
 
@@ -589,7 +623,7 @@ export const useAuthStore = defineStore('auth', () => {
   // Both at once: a cached user without a current one is taken for someone
   // who signed in elsewhere
   function forgetUser(): void {
-    user.value = null
+    account.value = null
     clearCachedUser()
   }
 
@@ -655,94 +689,28 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  interface ProfileFields {
-    name?: string
-    phoneNumber?: string | null
-    birthday?: string | null
-    locationName?: string | null
-    latitude?: number | null
-    longitude?: number | null
-    iban?: string | null
-    ibanHolderName?: string | null
-    timezone?: string | null
-  }
-
   async function updateProfile(fields: ProfileFields): Promise<void> {
-    if (!user.value) return
-    const previousUser = { ...user.value }
-    const userId = user.value.id
-    // Someone else may have signed in by the time the change is answered
-    const isStillSignedIn = () => user.value?.id === userId
-    const pool = useObjectPoolStore()
-    const member = pool.findBy('member', 'userId', userId)
+    if (!account.value) return
+    const path = profilePath(account.value.id)
+    const member = useObjectPoolStore().findBy(
+      'member',
+      'userId',
+      account.value.id
+    )
     const { mutate, update } = useMutation()
+    const send = (commandQueue: CommandEnqueuer) =>
+      commandQueue.enqueue<PoolApiResponse>('PUT', path, fields)
 
-    // Optimistically update the auth ref. The API treats "" as "clear this
-    // field" (and null/undefined as "no change"), but the local state should
-    // surface a cleared field as null so display fallbacks like "Not set" fire.
-    const blankToNull = (v: string | null | undefined) =>
-      v === '' ? null : (v ?? null)
-    if (fields.name !== undefined) user.value.name = fields.name
-    if (fields.phoneNumber !== undefined)
-      user.value.phoneNumber = blankToNull(fields.phoneNumber)
-    if (fields.birthday !== undefined)
-      user.value.birthday = blankToNull(fields.birthday)
-    if (fields.locationName !== undefined)
-      user.value.locationName = blankToNull(fields.locationName)
-    if (fields.latitude !== undefined) user.value.latitude = fields.latitude
-    if (fields.longitude !== undefined) user.value.longitude = fields.longitude
-    if (fields.iban !== undefined)
-      user.value.iban = fields.iban ? maskIban(fields.iban) : null
-    if (fields.ibanHolderName !== undefined)
-      user.value.ibanHolderName = blankToNull(fields.ibanHolderName)
-    if (fields.timezone !== undefined)
-      user.value.timezone = blankToNull(fields.timezone)
-
-    try {
-      const apiCall = (commandQueue: CommandEnqueuer) =>
-        commandQueue.enqueue<PoolApiResponse>('PUT', `/users/${userId}`, fields)
-
-      // Build optimistic pool changes from provided fields. Same blank → null
-      // normalization as above so the pool-driven UI matches the cleared state.
-      const poolChanges: Record<string, unknown> = {}
-      if (fields.name !== undefined) poolChanges.name = fields.name
-      if (fields.phoneNumber !== undefined)
-        poolChanges.phoneNumber = blankToNull(fields.phoneNumber)
-      if (fields.birthday !== undefined)
-        poolChanges.birthday = blankToNull(fields.birthday)
-      if (fields.locationName !== undefined)
-        poolChanges.locationName = blankToNull(fields.locationName)
-      if (fields.latitude !== undefined) poolChanges.latitude = fields.latitude
-      if (fields.longitude !== undefined)
-        poolChanges.longitude = fields.longitude
-      const result = member
-        ? await update(
-            'Failed to update profile',
-            'member',
-            member.id,
-            poolChanges,
-            apiCall
-          )
-        : await mutate('Failed to update profile', apiCall)
-
-      if (!result.queued && user.value && isStillSignedIn()) {
-        const poolMember = member ? pool.get('member', member.id) : null
-        if (poolMember) {
-          user.value.name = poolMember.name
-          user.value.phoneNumber = poolMember.phoneNumber
-          user.value.birthday = poolMember.birthday
-          user.value.locationName = poolMember.locationName
-          user.value.latitude = poolMember.latitude
-          user.value.longitude = poolMember.longitude
-        }
-      }
-      if (user.value) cacheUser(user.value)
-    } catch (e) {
-      // Restore previous state on failure
-      if (user.value && isStillSignedIn()) {
-        Object.assign(user.value, previousUser)
-      }
-      throw e
+    if (member) {
+      await update(
+        'Failed to update profile',
+        'member',
+        member.id,
+        memberFields(fields),
+        send
+      )
+    } else {
+      await mutate('Failed to update profile', send)
     }
   }
 
@@ -781,17 +749,18 @@ export const useAuthStore = defineStore('auth', () => {
 
     // The change ends all sessions of its account, which may be another one
     // than is signed in here
-    if (user.value) {
+    if (account.value) {
       const sessionChangedSince = watchForSessionChange()
+      const withAccepted = watchForAcceptedChanges()
       try {
         const meResponse = await rawApi.get<MeResponse>('/auth/me', {
           silent: true,
         })
-        const answered = mapMeResponseToAuthUser(meResponse.data)
+        const answered = withAccepted(mapMeResponseToAuthUser(meResponse.data))
         // Someone else's when they signed in from another tab. This page
         // starts again as them, see accountWatch.ts.
-        if (!sessionChangedSince() && answered.id === user.value.id) {
-          user.value = answered
+        if (!sessionChangedSince() && answered.id === account.value.id) {
+          account.value = answered
           cacheUser(answered)
         }
       } catch (e) {
@@ -884,6 +853,7 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   return {
+    account,
     user,
     finishLostSignOut,
     loading,

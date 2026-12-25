@@ -15,6 +15,7 @@ vi.mock('./commandQueue', () => ({
     enqueue: vi.fn(),
     reset: vi.fn(),
     pendingCount: 0,
+    pendingList: [],
     processQueue: vi.fn(),
     initialize: vi.fn(),
   })),

@@ -35,7 +35,7 @@ describe('PlannedTasks', () => {
     vi.useFakeTimers({ now: NOW, shouldAdvanceTime: true })
     setActivePinia(createPinia())
     useWorkspaceStore().currentWorkspaceId = workspace.id
-    useAuthStore().user = {
+    useAuthStore().account = {
       id: 'me',
       email: 'me@example.com',
       name: 'Me',

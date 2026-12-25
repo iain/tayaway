@@ -75,7 +75,7 @@ describe('startSync', () => {
     const post = vi
       .spyOn(rawApi, 'post')
       .mockRejectedValue({ status: 426, message: 'Upgrade Required' })
-    useAuthStore().user = {
+    useAuthStore().account = {
       id: 'user-1',
       email: 'user@example.com',
       name: 'Test User',

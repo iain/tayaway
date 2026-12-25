@@ -33,7 +33,7 @@ function mkItem(overrides: Partial<PoolTaskItem> = {}): PoolTaskItem {
 
 // The signed-in user has a reminder on item-1
 function seedReminder(): void {
-  useAuthStore().user = {
+  useAuthStore().account = {
     id: 'user-1',
     email: 'user-1@example.com',
     name: null,
@@ -206,7 +206,7 @@ describe('TaskItemRow', () => {
         makeWorkspace({ timezone: 'Europe/Amsterdam' })
       )
       useWorkspaceStore().currentWorkspaceId = 'ws-1'
-      useAuthStore().user = {
+      useAuthStore().account = {
         id: 'user-1',
         email: 'user-1@example.com',
         name: null,
@@ -271,7 +271,7 @@ describe('TaskItemRow', () => {
         makeMember({ id: 'm-2', userId: 'user-2', name: 'Alex' })
       )
       useWorkspaceStore().currentWorkspaceId = 'ws-1'
-      useAuthStore().user = {
+      useAuthStore().account = {
         id: 'user-1',
         email: 'sam@example.com',
         name: 'Sam',

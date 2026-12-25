@@ -37,7 +37,11 @@ import {
 } from '@/api/commandDb'
 import { PROTOCOL_VERSION } from '@/api/protocolVersion'
 import { storageOwner } from '@/api/storageOwner'
-import { onSyncApplied, type SyncApplied } from '@/api/syncEvents'
+import {
+  emitChangeAccepted,
+  onSyncApplied,
+  type SyncApplied,
+} from '@/api/syncEvents'
 import { tabCoordinator, type TabMessage } from '@/api/tabCoordinator'
 import { reportSyncEvent } from '@/api/syncReporter'
 import { withinLimit } from '@/utils/withinLimit'
@@ -298,6 +302,7 @@ export interface PendingSummary {
   // The object it changes, when it has a rollback linkage
   objectType?: string
   objectId?: string
+  body?: unknown
 }
 
 const STUCK_AFTER_ATTEMPTS = 5
@@ -445,6 +450,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       stuck: isStuck(row.id),
       held: isHeld(row),
       mutationId: row.mutationId,
+      body: row.body,
     }
   }
 
@@ -479,7 +485,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   // after a restart only the queued command hides them. A stuck cache doesn't
   // hold up the queue.
   async function accepted(
-    { id, optimistic }: QueuedCommand,
+    { id, method, path, body, optimistic }: QueuedCommand,
     response: ApiResponse<unknown>,
     options: SendOptions
   ): Promise<void> {
@@ -492,6 +498,9 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     // Else the queue is another session's by now
     if (acceptedIn === session) {
       awaitConfirmation(id, response, options, optimistic)
+      const change = { method, path, body }
+      handleAnswer('acceptance', () => emitChangeAccepted(change))
+      tabs.post({ type: 'accepted', change })
       await removeAnswered(id)
     }
   }
@@ -779,6 +788,8 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       void resyncPendingCount()
       void refreshPending()
       void getRejections().then((stored) => (rejections.value = stored))
+    } else if (message.type === 'accepted') {
+      emitChangeAccepted(message.change)
     } else if (heldOutcomes) {
       heldOutcomes.messages.push(message)
       if (heldOutcomes.tookLong) applyOutcome(message)
@@ -1266,6 +1277,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       const result = await send<T>(queued, sentIn)
       if (result.kind === 'accepted') {
         void refreshPending()
+        tabs.post({ type: 'changed' })
         return result.response
       } else if (result.kind === 'waiting') {
         // A reconnect may have asked for the drain. After any other failure
@@ -1279,6 +1291,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
         throw new CommandQueuedError()
       } else if (result.kind === 'refused') {
         await refuse(result.command, result.error)
+        tabs.post({ type: 'changed' })
         throw result.error
       } else {
         throw result.error

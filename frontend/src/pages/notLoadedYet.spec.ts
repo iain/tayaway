@@ -65,7 +65,7 @@ function childrenOf(dates: Dates) {
 function setUp(dates: Dates, arrived: boolean): void {
   setActivePinia(createPinia())
   useWorkspaceStore().currentWorkspaceId = 'ws-1'
-  useAuthStore().$patch({ user: { id: 'user-1' } as never })
+  useAuthStore().$patch({ account: { id: 'user-1' } as never })
   seedPool(
     useObjectPoolStore(),
     makeWorkspace({ memberIds: ['mem-1', 'mem-2'] }),
