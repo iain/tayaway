@@ -236,20 +236,22 @@ module SyncOverwrites
     end
 
     def notify(seen, author, user, field)
-      Notifications::Dispatch.call(
-        kind: :change_overwritten,
-        user_id: author,
-        workspace_id: seen.workspace_id,
-        data: {
-          # A task is known by its text
-          object_label: seen.before[:name] || seen.before[:content] || seen.entry.client_type,
-          field_label: field_label(seen.entry.client_type, field),
-          # evilution:equivalent: a replaced field is one the object has
-          your_value: shown_value(field, seen.before[field.to_sym]),
-          by_name: user.name || "Someone",
-          href: APP_CONFIG.frontend_url.to_s
-        }
-      )
+      Notifications::Safely.deliver(context: "SyncOverwrites") do
+        Notifications::Dispatch.call(
+          kind: :change_overwritten,
+          user_id: author,
+          workspace_id: seen.workspace_id,
+          data: {
+            # A task is known by its text
+            object_label: seen.before[:name] || seen.before[:content] || seen.entry.client_type,
+            field_label: field_label(seen.entry.client_type, field),
+            # evilution:equivalent: a replaced field is one the object has
+            your_value: shown_value(field, seen.before[field.to_sym]),
+            by_name: user.name || "Someone",
+            href: APP_CONFIG.frontend_url.to_s
+          }
+        )
+      end
     end
   end
 end

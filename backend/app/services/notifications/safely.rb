@@ -7,7 +7,8 @@ module Notifications
   #
   # The savepoint is what lets the flow go on: a failed query aborts the
   # transaction the flow runs in, and rescuing the error alone doesn't
-  # change that.
+  # change that. Outside a transaction there is nothing to protect, and what
+  # was already delivered, such as the email of a security alert, stays.
   #
   # Behaviour split by environment is deliberate: in production we log
   # and continue, because losing one notification is far better than
@@ -16,7 +17,7 @@ module Notifications
   module Safely
     class << self
       def deliver(context:, &)
-        DB.transaction(savepoint: true, &)
+        DB.transaction(savepoint: :only, &)
       rescue StandardError => e
         APP_LOGGER.error { "[#{context}] notification dispatch failed: #{e.class} - #{e.message}" }
         raise if APP_CONFIG.test?

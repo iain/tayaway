@@ -33,15 +33,27 @@ RSpec.describe Notifications::Safely do
         expect(DB[:users].where(id: user[:id]).count).to eq(1)
       end
 
-      it "keeps nothing of a delivery that fails half way" do
+      it "keeps nothing of a delivery that fails half way in a transaction" do
         user = TestFactories.user
 
+        rename_and_fail(user)
+
+        expect(DB[:users].where(id: user[:id]).get(:name)).to eq(user[:name])
+      end
+
+      it "keeps what was already delivered outside a transaction, such as a security email", :committed do
+        user = TestFactories.user
+
+        rename_and_fail(user)
+
+        expect(DB[:users].where(id: user[:id]).get(:name)).to eq("Changed")
+      end
+
+      def rename_and_fail(user)
         described_class.deliver(context: "Some::Service") do
           DB[:users].where(id: user[:id]).update(name: "Changed")
           raise "boom"
         end
-
-        expect(DB[:users].where(id: user[:id]).get(:name)).to eq(user[:name])
       end
     end
 
