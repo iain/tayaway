@@ -225,7 +225,10 @@ describe('expenses store: updateExpense', () => {
     expect(args[3]).toMatchObject({ kind: 'update', base: { amount: 100 } })
   })
 
-  it('sends participants changed earlier along with a later change, as that one can be refused', async () => {
+  it('says that everyone shares, also when it does not have the participants yet', async () => {
+    const pool = useObjectPoolStore()
+    pool.remove('expenseParticipant', 'row-1')
+    pool.remove('expenseParticipant', 'row-2')
     let body: ExpenseBody = {}
     enqueue = (args) => {
       body = args[2] as ExpenseBody
@@ -233,29 +236,11 @@ describe('expenses store: updateExpense', () => {
         throw new CommandQueuedError()
       })
     }
-    const store = useExpensesStore()
-    await store.updateExpense('exp-1', changes)
-    const first = body.participants
-
-    await store.updateExpense('exp-1', { amount: 80 })
-
-    expect(first).toHaveLength(2)
-    expect(body).toEqual({ amount: 80, participants: first })
-  })
-
-  it('sends that everyone shares, also when it does not have the participants yet', async () => {
-    const pool = useObjectPoolStore()
-    pool.remove('expenseParticipant', 'row-1')
-    pool.remove('expenseParticipant', 'row-2')
-    let args: unknown[] = []
-    enqueue = async (given) => {
-      args = given
-      return okResponse({ objects: [] })
-    }
 
     await useExpensesStore().updateExpense('exp-1', { participants: [] })
 
-    expect(args[2]).toEqual({ participants: [] })
+    expect(body).toEqual({ participants: [] })
+    expect(pool.get('expense', 'exp-1')!.participantIds).toEqual([])
   })
 
   it('keeps the order there was, whatever order they were chosen in', async () => {

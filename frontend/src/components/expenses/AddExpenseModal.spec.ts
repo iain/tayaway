@@ -533,14 +533,14 @@ describe('AddExpenseModal, editing the participants', () => {
     mockParticipants = [makeExpenseParticipant({ id: 'row-1', userId: 'bob' })]
   })
 
-  async function openPeopleStep() {
+  async function openPeopleStep(participantIds = ['row-1']) {
     const wrapper = await mountModalOpened(
       mkEvent(),
       makeExpense({
         eventId: 'event-1',
         startDate: '2026-07-01',
         endDate: '2026-07-07',
-        participantIds: ['row-1'],
+        participantIds,
       })
     )
     await wrapper.find('form').trigger('submit')
@@ -558,6 +558,21 @@ describe('AddExpenseModal, editing the participants', () => {
     expect(changes.participants).toBeUndefined()
   })
 
+  it('leaves out participants who are ticked again, whatever the order', async () => {
+    mockParticipants.push(
+      makeExpenseParticipant({ id: 'row-2', userId: 'alice' })
+    )
+    const wrapper = await openPeopleStep(['row-1', 'row-2'])
+    const bob = wrapper.find('[data-testid="participant-bob"] input')
+
+    await bob.setValue(false)
+    await bob.setValue(true)
+    await wrapper.find('form').trigger('submit')
+
+    const [, changes] = updateExpenseSpy.mock.calls[0]!
+    expect(changes.participants).toBeUndefined()
+  })
+
   it('passes the participants the user chose', async () => {
     const wrapper = await openPeopleStep()
 
@@ -571,7 +586,8 @@ describe('AddExpenseModal, editing the participants', () => {
     ])
   })
 
-  it('passes an empty list when everyone shares from now on', async () => {
+  it('passes an empty list when everyone shares from now on, also when the participants are not loaded', async () => {
+    mockParticipants = []
     const wrapper = await openPeopleStep()
 
     await wrapper

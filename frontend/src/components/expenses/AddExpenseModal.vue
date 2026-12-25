@@ -92,9 +92,16 @@ const participants = computed(() => {
     }))
   }
 })
+// The same whatever order they were ticked in
+const peopleChoice = computed(() =>
+  JSON.stringify([
+    everyone.value,
+    [...participants.value].sort((a, b) => a.userId.localeCompare(b.userId)),
+  ])
+)
 const openedWith = ref('')
 const changedParticipants = computed(() => {
-  if (JSON.stringify(participants.value) !== openedWith.value) {
+  if (peopleChoice.value !== openedWith.value) {
     return participants.value
   } else {
     return undefined
@@ -183,7 +190,7 @@ watch(
           selectedUserIds.value = []
           factorByUserId.value = {}
         }
-        openedWith.value = JSON.stringify(participants.value)
+        openedWith.value = peopleChoice.value
       } else {
         description.value = ''
         amount.value = ''

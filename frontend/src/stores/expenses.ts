@@ -104,24 +104,6 @@ export const useExpensesStore = defineStore('expenses', () => {
     return { expenseId, queued: result.queued }
   }
 
-  function shownParticipants(expenseId: string): PoolExpenseParticipant[] {
-    const pool = useObjectPoolStore()
-    return (pool.get('expense', expenseId)?.participantIds ?? [])
-      .map((id) => pool.get('expenseParticipant', id))
-      .filter((row) => row !== undefined)
-  }
-
-  // Whether the user changed them in a change that still waits
-  function hasWaitingParticipants(expenseId: string): boolean {
-    const pool = useObjectPoolStore()
-    const shownIds = pool.get('expense', expenseId)?.participantIds ?? []
-    const serverIds = pool.getServer('expense', expenseId)?.participantIds ?? []
-    return (
-      shownIds.join() !== serverIds.join() ||
-      shownIds.some((id) => pool.hasPending('expenseParticipant', id))
-    )
-  }
-
   // What turns the participants an expense shows into the wanted ones. Who
   // is on it already keeps their row and place.
   function changedParticipants(
@@ -129,7 +111,10 @@ export const useExpensesStore = defineStore('expenses', () => {
     inputs: ExpenseParticipantInput[]
   ) {
     const pool = useObjectPoolStore()
-    const shown = shownParticipants(expenseId)
+    const currentIds = pool.get('expense', expenseId)?.participantIds ?? []
+    const shown = currentIds
+      .map((id) => pool.get('expenseParticipant', id))
+      .filter((row) => row !== undefined)
     const wanted: PoolExpenseParticipant[] = []
     const refs: OptimisticRef[] = []
 
@@ -155,7 +140,8 @@ export const useExpensesStore = defineStore('expenses', () => {
       }
     }
 
-    return { wanted, refs }
+    const otherPeople = idsOf(wanted).join() !== currentIds.join()
+    return { wanted, refs, otherPeople }
   }
 
   async function updateExpense(
@@ -188,15 +174,15 @@ export const useExpensesStore = defineStore('expenses', () => {
 
     let also: OptimisticRef[] = []
     if (changes.participants !== undefined) {
-      const { wanted, refs } = changedParticipants(id, changes.participants)
+      const { wanted, refs, otherPeople } = changedParticipants(
+        id,
+        changes.participants
+      )
       apiChanges.participants = participantsForApi(wanted)
-      if (refs.some((ref) => ref.kind !== 'update')) {
+      if (otherPeople) {
         poolChanges.participantIds = idsOf(wanted)
       }
       also = refs
-    } else if (hasWaitingParticipants(id)) {
-      // The change they wait in can be refused while this one isn't
-      apiChanges.participants = participantsForApi(shownParticipants(id))
     }
 
     await update(
