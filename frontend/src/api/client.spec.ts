@@ -236,6 +236,23 @@ describe('Retry-After', () => {
 
     expect(mockShowError).not.toHaveBeenCalled()
   })
+
+  it.each([500, 503, 520])(
+    '[SYNC-G-104] does not toast a queued command the server failed on with a %i',
+    async (status) => {
+      mockFetchResponse(status, { error: 'Failed' }, false)
+
+      await expect(
+        rawApi.post(
+          '/invites',
+          {},
+          { syncMutation: { clientId: 'c', mutationId: 1 } }
+        )
+      ).rejects.toMatchObject({ status })
+
+      expect(mockShowError).not.toHaveBeenCalled()
+    }
+  )
 })
 
 describe('sync mutation headers', () => {

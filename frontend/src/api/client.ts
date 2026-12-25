@@ -278,12 +278,14 @@ class RawApiClient {
       // The command queue treats a delete of something already gone as
       // success, so a "not found" toast here would contradict the outcome
       // the user sees. A 426 stays quiet too: the update-required overlay
-      // is the messaging. A queued command the server asked to retry stays
-      // queued, so a failure toast would be wrong too. What was asked in a
+      // is the messaging. A queued command the server asked to retry, or
+      // failed on, stays queued, so a failure toast would be wrong too: the
+      // queue shows one when it gives up. What was asked in a
       // session that ended isn't the business of whoever is there now, and
       // after a 401 the login page says so if this one ended.
       const alreadyDeleted = deletesSomethingGone(method, response.status)
-      const queuedForRetry = queued && retryAfterMs !== undefined
+      const queuedForRetry =
+        queued && (retryAfterMs !== undefined || response.status >= 500)
       if (
         !options?.silent &&
         !alreadyDeleted &&
