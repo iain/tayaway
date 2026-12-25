@@ -258,6 +258,20 @@ describe("the user's own details", () => {
       await vi.waitFor(() => expect(auth.user?.name).toBe('Second'))
     })
 
+    it("asks once more also when the first answer can't be cached", async () => {
+      vi.spyOn(localStorage, 'setItem').mockImplementationOnce(() => {
+        throw new Error('Full')
+      })
+      answersWith({ name: 'First' })
+      answersWith({ name: 'Second' })
+
+      sync('2099-01-02T00:00:00Z')
+      await nextTick()
+      sync('2099-01-03T00:00:00Z')
+
+      await vi.waitFor(() => expect(auth.user?.name).toBe('Second'))
+    })
+
     it('ignores the answer to an earlier question', async () => {
       let answer = () => {}
       vi.mocked(fetch).mockImplementationOnce(async () => {

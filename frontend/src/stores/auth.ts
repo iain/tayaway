@@ -373,22 +373,22 @@ export const useAuthStore = defineStore('auth', () => {
     detailsOutdated = true
     if (!refreshing) {
       refreshing = true
-      try {
-        while (detailsOutdated) {
-          detailsOutdated = false
-          const answer = await askUntilAnswered()
-          if (
-            answer.kind === 'user' &&
-            answer.user.id === currentUserId.value
-          ) {
-            await adopt(answer.user)
-          }
-        }
-      } catch (e) {
-        console.error("[auth] Couldn't refresh the user's details:", e)
-      } finally {
-        refreshing = false
+      while (detailsOutdated) {
+        detailsOutdated = false
+        await adoptDetails()
       }
+      refreshing = false
+    }
+  }
+
+  async function adoptDetails(): Promise<void> {
+    try {
+      const answer = await askUntilAnswered()
+      if (answer.kind === 'user' && answer.user.id === currentUserId.value) {
+        await adopt(answer.user)
+      }
+    } catch (e) {
+      console.error("[auth] Couldn't refresh the user's details:", e)
     }
   }
 
