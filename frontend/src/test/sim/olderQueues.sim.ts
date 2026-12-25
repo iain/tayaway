@@ -7,7 +7,7 @@ import * as fc from 'fast-check'
 import { Scope } from '@/api/scope'
 import { PROTOCOL_VERSION } from '@/api/protocolVersion'
 import { SimClient } from './client'
-import { taskListsOf } from './helpers'
+import { taskListsOf, simOptions } from './helpers'
 import { api, scopeState, signUp } from './server'
 import type { SimUser } from './server'
 import { loadIndexedDb, memoryStorage } from './storage'
@@ -224,11 +224,10 @@ describe('command queues left by older builds', () => {
   it(
     '[SYNC-G-807 property] sends or reports every command any older schema and protocol left, wherever the first start crashes',
     async () => {
-      await fc.assert(fc.property(caseArb, checkUpgrade), {
-        numRuns: RUNS,
-        plugins: [fc.timeout(RUN_TIMEOUT_MS)],
-        seed: process.env.SIM_SEED ? Number(process.env.SIM_SEED) : undefined,
-      })
+      await fc.assert(
+        fc.property(caseArb, checkUpgrade),
+        simOptions(RUNS, RUN_TIMEOUT_MS)
+      )
     },
     RUNS * RUN_TIMEOUT_MS * 2
   )

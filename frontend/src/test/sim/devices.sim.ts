@@ -10,7 +10,7 @@ import { Scope } from '@/api/scope'
 import { SimClient } from './client'
 import { debug } from './transport'
 import { api, scopeState, signIn, signUp } from './server'
-import { byKey, listsIn } from './helpers'
+import { byKey, listsIn, simOptions } from './helpers'
 import {
   heal,
   run,
@@ -99,12 +99,7 @@ describe("a user's devices against the real server", () => {
           fc.array(stepArb(DEVICES), { maxLength: 25 }),
           checkHistory
         ),
-        {
-          numRuns: RUNS,
-          plugins: [fc.timeout(RUN_TIMEOUT_MS)],
-          seed: process.env.SIM_SEED ? Number(process.env.SIM_SEED) : undefined,
-          path: process.env.SIM_PATH,
-        }
+        simOptions(RUNS, RUN_TIMEOUT_MS)
       )
     },
     RUNS * RUN_TIMEOUT_MS * 2

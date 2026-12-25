@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import * as fc from 'fast-check'
 import { Scope } from '@/api/scope'
 import { SimClient } from './client'
-import { byKey, picked } from './helpers'
+import { byKey, picked, simOptions } from './helpers'
 import { debug } from './transport'
 import {
   api,
@@ -228,12 +228,7 @@ describe('permissions under generated role and membership changes', () => {
     async () => {
       await fc.assert(
         fc.property(fc.array(stepArb, { maxLength: 20 }), checkHistory),
-        {
-          numRuns: RUNS,
-          plugins: [fc.timeout(RUN_TIMEOUT_MS)],
-          seed: process.env.SIM_SEED ? Number(process.env.SIM_SEED) : undefined,
-          path: process.env.SIM_PATH,
-        }
+        simOptions(RUNS, RUN_TIMEOUT_MS)
       )
     },
     RUNS * RUN_TIMEOUT_MS * 2

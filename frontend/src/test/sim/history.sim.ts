@@ -18,6 +18,7 @@ import {
   tap,
   taskListsOf,
   until,
+  simOptions,
 } from './helpers'
 import { debug } from './transport'
 import type { Delivery } from './transport'
@@ -608,13 +609,7 @@ async function checkHistory(steps: Step[]): Promise<void> {
   expect(client.app.commandQueue.awaitingCount).toBe(0)
 }
 
-const PROPERTY_OPTIONS = {
-  numRuns: RUNS,
-  plugins: [fc.timeout(RUN_TIMEOUT_MS)],
-  seed: process.env.SIM_SEED ? Number(process.env.SIM_SEED) : undefined,
-  path: process.env.SIM_PATH,
-  endOnFailure: process.env.SIM_SHRINK === '0',
-}
+const PROPERTY_OPTIONS = simOptions(RUNS, RUN_TIMEOUT_MS)
 
 // SYNC-G-320: a create, so its temp copy waits to be flushed and its
 // confirmation is on its way, when the user leaves and the app dies after

@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import * as fc from 'fast-check'
 import { Scope } from '@/api/scope'
 import { SimClient } from './client'
-import { byKey, listsIn, picked } from './helpers'
+import { byKey, listsIn, picked, simOptions } from './helpers'
 import { api, createElsewhere, scopeState, signUp } from './server'
 import { debug } from './transport'
 
@@ -173,12 +173,7 @@ describe('switching workspaces against the real server', () => {
     async () => {
       await fc.assert(
         fc.property(fc.array(stepArb, { maxLength: 20 }), checkHistory),
-        {
-          numRuns: RUNS,
-          plugins: [fc.timeout(RUN_TIMEOUT_MS)],
-          seed: process.env.SIM_SEED ? Number(process.env.SIM_SEED) : undefined,
-          path: process.env.SIM_PATH,
-        }
+        simOptions(RUNS, RUN_TIMEOUT_MS)
       )
     },
     RUNS * RUN_TIMEOUT_MS * 2

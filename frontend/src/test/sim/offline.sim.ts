@@ -7,7 +7,7 @@ import * as fc from 'fast-check'
 import { Scope } from '@/api/scope'
 import type { PoolObject } from '@/types/pool'
 import { SimClient } from './client'
-import { byKey, idOfCreate, tap, taskListsOf } from './helpers'
+import { byKey, idOfCreate, tap, taskListsOf, simOptions } from './helpers'
 import {
   api,
   compactChangeLog,
@@ -125,11 +125,10 @@ describe('a device away for any length of time', () => {
   it(
     '[SYNC-G-803 property] sends what it queued once and holds what the server holds, however long it was away',
     async () => {
-      await fc.assert(fc.property(absenceArb, checkAbsence), {
-        numRuns: RUNS,
-        plugins: [fc.timeout(RUN_TIMEOUT_MS)],
-        seed: process.env.SIM_SEED ? Number(process.env.SIM_SEED) : undefined,
-      })
+      await fc.assert(
+        fc.property(absenceArb, checkAbsence),
+        simOptions(RUNS, RUN_TIMEOUT_MS)
+      )
     },
     RUNS * RUN_TIMEOUT_MS * 2
   )

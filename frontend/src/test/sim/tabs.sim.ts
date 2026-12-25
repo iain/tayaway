@@ -12,7 +12,7 @@ import { Browser } from './browser'
 import { SimClient } from './client'
 import { debug } from './transport'
 import { scopeState, signUp } from './server'
-import { byKey, listsIn } from './helpers'
+import { byKey, listsIn, simOptions } from './helpers'
 import { heal, run, stepArb, type Model } from './manyClients'
 import type { Step } from './manyClients'
 
@@ -99,12 +99,7 @@ async function checkHistory(webLocks: boolean, steps: Step[]): Promise<void> {
   }
 }
 
-const PROPERTY_OPTIONS = {
-  numRuns: RUNS,
-  plugins: [fc.timeout(RUN_TIMEOUT_MS)],
-  seed: process.env.SIM_SEED ? Number(process.env.SIM_SEED) : undefined,
-  path: process.env.SIM_PATH,
-}
+const PROPERTY_OPTIONS = simOptions(RUNS, RUN_TIMEOUT_MS)
 
 describe('tabs of one browser against the real server', () => {
   it(

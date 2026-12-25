@@ -12,7 +12,7 @@ import * as fc from 'fast-check'
 import { Scope } from '@/api/scope'
 import type { PoolTaskList } from '@/types/pool'
 import { SimClient } from './client'
-import { byKey, picked, taskListsOf } from './helpers'
+import { byKey, picked, taskListsOf, simOptions } from './helpers'
 import { debug } from './transport'
 import { api, scopeState, signUp } from './server'
 import type { SimUser } from './server'
@@ -21,13 +21,7 @@ import { hideAndShow } from './setup'
 const RUNS = Number(process.env.SIM_RUNS ?? 15)
 const POOL_CACHE = 'tayaway-pool-cache'
 const RUN_TIMEOUT_MS = 20_000
-const RUN_OPTIONS = {
-  numRuns: RUNS,
-  plugins: [fc.timeout(RUN_TIMEOUT_MS)],
-  seed: process.env.SIM_SEED ? Number(process.env.SIM_SEED) : undefined,
-  path: process.env.SIM_PATH,
-  endOnFailure: process.env.SIM_SHRINK === '0',
-}
+const RUN_OPTIONS = simOptions(RUNS, RUN_TIMEOUT_MS)
 
 type Event =
   | { kind: 'deliver'; pick: number }
