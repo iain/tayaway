@@ -1,4 +1,4 @@
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { rawApi } from '@/api/client'
 import { useCommandQueueStore } from './commandQueue'
@@ -55,6 +55,7 @@ import type {
 } from '@/types'
 import type { PoolApiResponse } from '@/types/pool'
 import { claimStorage, storageIsKept, storageOwner } from '@/api/storageOwner'
+import { isNewer } from '@/utils/timestamps'
 
 const AUTH_USER_KEY = 'tayaway_auth_user'
 const AUTH_USER_TTL_MS = 24 * 60 * 60 * 1000 // 24 hours
@@ -231,9 +232,29 @@ export const useAuthStore = defineStore('auth', () => {
   // The server refused the session of a user who didn't sign out
   const sessionExpired = ref(false)
 
+  // The user's details aren't synced themselves, but any change to them also
+  // changes their member, wherever it was made
+  const memberChangedAt = computed(() => {
+    if (account.value) {
+      const userId = account.value.id
+      const member = useObjectPoolStore().findBy('member', 'userId', userId)
+      return member?.updatedAt
+    } else {
+      return undefined
+    }
+  })
+  watch(memberChangedAt, (changedAt, before) => {
+    if (changedAt && before && isNewer(changedAt, before)) {
+      void refreshDetails()
+    }
+  })
+
   const isAuthenticated = computed(() => account.value !== null)
 
   const currentUserId = computed(() => account.value?.id ?? null)
+
+  let timesAsked = 0
+  let latest: { asked: number; user: () => AuthUser } | null = null
 
   /**
    * Asks /api/auth/me whose session the browser has. Changes nothing here:
@@ -243,6 +264,8 @@ export const useAuthStore = defineStore('auth', () => {
     const signedInSince = watchForSignIn()
     const sessionChangedSince = watchForSessionChange()
     const withAccepted = watchForAcceptedChanges()
+    timesAsked++
+    const asked = timesAsked
     try {
       const response = await requestMe(limitMs)
       if (response === null) {
@@ -257,7 +280,11 @@ export const useAuthStore = defineStore('auth', () => {
           return { kind: 'unknown' }
         } else {
           const answered = mapMeResponseToAuthUser(data)
-          return { kind: 'user', user: withAccepted(answered) }
+          // Answers can arrive in another order than they were asked for
+          if (!latest || asked > latest.asked) {
+            latest = { asked, user: () => withAccepted(answered) }
+          }
+          return { kind: 'user', user: latest.user() }
         }
       } else if (response.status === 401 || response.status === 403) {
         if (signedInSince()) {
@@ -335,6 +362,34 @@ export const useAuthStore = defineStore('auth', () => {
       answer = await fetchMe(limitMs)
     }
     return answer
+  }
+
+  let refreshing = false
+  let detailsOutdated = false
+
+  // Only for the user's details: whatever ended a session says so itself, and
+  // a page that is signing out or changing the email address expects it
+  async function refreshDetails(): Promise<void> {
+    detailsOutdated = true
+    if (!refreshing) {
+      refreshing = true
+      while (detailsOutdated) {
+        detailsOutdated = false
+        await adoptDetails()
+      }
+      refreshing = false
+    }
+  }
+
+  async function adoptDetails(): Promise<void> {
+    try {
+      const answer = await askUntilAnswered()
+      if (answer.kind === 'user' && answer.user.id === currentUserId.value) {
+        await adopt(answer.user)
+      }
+    } catch (e) {
+      console.error("[auth] Couldn't refresh the user's details:", e)
+    }
   }
 
   // Callers at the same time (the app and the router) share one start

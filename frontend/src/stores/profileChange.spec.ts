@@ -3,7 +3,9 @@
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
+import { nextTick } from 'vue'
 import { clearAll } from '@/api/commandDb'
+import { Scope } from '@/api/scope'
 import { STORAGE_NAMES } from '@/api/storageNames'
 import {
   setTabCoordinatorForTests,
@@ -24,10 +26,13 @@ vi.mock('./websocket', () => ({
     setClientId: vi.fn(),
   }),
 }))
+const sessionExpired = vi.hoisted(() => ({ handleSessionExpired: vi.fn() }))
+vi.mock('@/api/sessionExpired', () => sessionExpired)
 vi.mock('@/router', () => ({ default: { push: vi.fn() } }))
 
 import { useAuthStore } from './auth'
 import { useCommandQueueStore } from './commandQueue'
+import { useObjectPoolStore } from './objectPool'
 import { useRetryRejection } from '@/composables/useRetryRejection'
 
 const ME = {
@@ -190,6 +195,124 @@ describe("the user's own details", () => {
 
     expect(queue.rejections).toEqual([])
     expect(auth.user?.iban).toBe(NEW_IBAN_SHOWN)
+  })
+
+  describe('when they change on another device', () => {
+    const member = makeMember({ userId: 'user-1', name: 'Alice' })
+
+    function sync(updatedAt: string): void {
+      const synced = { ...member, updatedAt }
+      useObjectPoolStore().importObjects([synced], { scope: Scope.personal() })
+    }
+
+    function answersWith(changed: Partial<typeof ME>): void {
+      vi.mocked(fetch).mockResolvedValueOnce(
+        Response.json({ ...ME, ...changed })
+      )
+    }
+
+    beforeEach(async () => {
+      sync('2099-01-01T00:00:00Z')
+      await nextTick()
+      vi.mocked(fetch).mockClear()
+    })
+
+    it('asks for them again, also what others never see', async () => {
+      answersWith({ name: 'Alicia', iban: NEW_IBAN_SHOWN })
+
+      sync('2099-01-02T00:00:00Z')
+
+      await vi.waitFor(() => expect(auth.user?.name).toBe('Alicia'))
+      expect(auth.user?.iban).toBe(NEW_IBAN_SHOWN)
+    })
+
+    it('asks nothing when someone else changed theirs', async () => {
+      const pool = useObjectPoolStore()
+      for (const updatedAt of [
+        '2099-01-02T00:00:00Z',
+        '2099-01-03T00:00:00Z',
+      ]) {
+        const bob = makeMember({ id: 'other', userId: 'bob', updatedAt })
+        pool.importObjects([bob], { scope: Scope.personal() })
+        await nextTick()
+      }
+
+      expect(fetch).not.toHaveBeenCalled()
+    })
+
+    it('asks once more when they changed again before the answer', async () => {
+      let answer = () => {}
+      vi.mocked(fetch).mockImplementationOnce(async () => {
+        await new Promise<void>((resolve) => (answer = resolve))
+        return Response.json({ ...ME, name: 'First' })
+      })
+      sync('2099-01-02T00:00:00Z')
+      await nextTick()
+      answersWith({ name: 'Second' })
+      sync('2099-01-03T00:00:00Z')
+      await nextTick()
+      expect(fetch).toHaveBeenCalledOnce()
+
+      answer()
+
+      await vi.waitFor(() => expect(auth.user?.name).toBe('Second'))
+    })
+
+    it("asks once more also when the first answer can't be cached", async () => {
+      vi.spyOn(localStorage, 'setItem').mockImplementationOnce(() => {
+        throw new Error('Full')
+      })
+      answersWith({ name: 'First' })
+      answersWith({ name: 'Second' })
+
+      sync('2099-01-02T00:00:00Z')
+      await nextTick()
+      sync('2099-01-03T00:00:00Z')
+
+      await vi.waitFor(() => expect(auth.user?.name).toBe('Second'))
+    })
+
+    it('ignores the answer to an earlier question', async () => {
+      let answer = () => {}
+      vi.mocked(fetch).mockImplementationOnce(async () => {
+        await new Promise<void>((resolve) => (answer = resolve))
+        return Response.json({ ...ME, name: 'Earlier' })
+      })
+      auth.checkSession()
+      answersWith({ name: 'Later' })
+      sync('2099-01-02T00:00:00Z')
+      await vi.waitFor(() => expect(auth.user?.name).toBe('Later'))
+
+      answer()
+      await new Promise((resolve) => setTimeout(resolve, 20))
+
+      expect(auth.user?.name).toBe('Later')
+    })
+
+    it('keeps asking until the server answers', async () => {
+      vi.useFakeTimers()
+      vi.mocked(fetch).mockImplementationOnce(offline)
+      answersWith({ name: 'Alicia' })
+
+      sync('2099-01-02T00:00:00Z')
+      await vi.advanceTimersByTimeAsync(5_000)
+      vi.useRealTimers()
+
+      expect(auth.user?.name).toBe('Alicia')
+    })
+
+    // Changing the email address ends every session, and so does signing out.
+    // Those say so themselves.
+    it("doesn't take a refusal for a session that expired", async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(Response.json({}, { status: 401 }))
+
+      sync('2099-01-02T00:00:00Z')
+      await new Promise((resolve) => setTimeout(resolve, 20))
+
+      expect(fetch).toHaveBeenCalledOnce()
+      expect(sessionExpired.handleSessionExpired).not.toHaveBeenCalled()
+      expect(auth.isAuthenticated).toBe(true)
+    })
   })
 
   it("[SYNC-G-106] doesn't put the user back after another tab signed them out", async () => {
