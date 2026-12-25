@@ -1259,7 +1259,11 @@ export const useWebSocketStore = defineStore('websocket', () => {
 
   async function reportBacklogAndFlush(): Promise<void> {
     const { useCommandQueueStore } = await import('./commandQueue')
-    await useCommandQueueStore().reportBacklog()
+    try {
+      await useCommandQueueStore().reportBacklog()
+    } catch (error) {
+      console.error('Could not read the queue:', error)
+    }
     await flushSyncReports(clientId ?? undefined)
   }
 

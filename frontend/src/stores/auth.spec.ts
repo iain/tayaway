@@ -465,6 +465,19 @@ describe('auth store – logout()', () => {
     expect(init!.headers).toMatchObject({ 'Sync-Client-ID': 'client-9' })
   })
 
+  it('[SYNC-G-106] starts the page again when the storage closes while signing out', async () => {
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {})
+    mockRestartPage.mockClear()
+    vi.mocked(fetch).mockResolvedValue(Response.json({}))
+    const { clearAll } = await import('@/api/poolDb')
+    vi.mocked(clearAll).mockRejectedValueOnce(new Error('Closed'))
+
+    const { useAuthStore } = await import('./auth')
+    await useAuthStore().logout()
+
+    expect(mockRestartPage).toHaveBeenCalledOnce()
+  })
+
   // The session would end, but the user's data couldn't be deleted
   it('[SYNC-G-106] refuses to sign out while the storage is closed', async () => {
     const { storageClosed } = await import('@/api/storageClosed')

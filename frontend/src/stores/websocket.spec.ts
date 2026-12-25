@@ -2643,6 +2643,22 @@ describe('useWebSocketStore — pulling scopes', () => {
     )
   })
 
+  it("[SYNC-G-1102] sends its reports also when it can't read the queue", async () => {
+    vi.useFakeTimers()
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {})
+    await store.connect()
+    authenticate()
+    reporter.flushSyncReports.mockClear()
+    queue.reportBacklog.mockRejectedValueOnce(new Error('Closed'))
+
+    for (let i = 0; i < 7; i++) {
+      await vi.advanceTimersByTimeAsync(10_000)
+      receive({ type: 'pong' })
+    }
+
+    expect(reporter.flushSyncReports).toHaveBeenCalledTimes(1)
+  })
+
   it('ignores a message that is not JSON', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     await store.connect()

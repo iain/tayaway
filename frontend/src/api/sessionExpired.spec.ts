@@ -138,6 +138,27 @@ describe('handleSessionExpired', () => {
     expect(mockRouterPush).not.toHaveBeenCalled()
   })
 
+  // Signing in as someone else has to read it
+  it('[SYNC-G-106] starts again when only the queue is closed', async () => {
+    const { noteQueueClosed } = await import('./storageClosed')
+    noteQueueClosed()
+
+    await callHandler()
+
+    expect(mockRestartPage).toHaveBeenCalledOnce()
+    expect(mockRouterPush).not.toHaveBeenCalled()
+  })
+
+  it("[SYNC-G-106] starts again, without the user, when it can't finish a sign-out", async () => {
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {})
+    mockFinishLostSignOut.mockRejectedValueOnce(new Error('Closed'))
+
+    await callHandler()
+
+    expect(mockReset).toHaveBeenCalledBefore(mockRestartPage)
+    expect(mockRestartPage).toHaveBeenCalledOnce()
+  })
+
   it('clears IndexedDB pool cache', async () => {
     await callHandler()
     expect(mockPoolDbClearAll).toHaveBeenCalledOnce()

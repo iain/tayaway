@@ -1,4 +1,5 @@
 import * as poolDb from '@/api/poolDb'
+import { restartPage } from '@/api/restartPage'
 
 export async function resetLocalCache(
   location: Pick<Location, 'reload'> = window.location
@@ -9,5 +10,5 @@ export async function resetLocalCache(
     // Closed or damaged, for which the page has to load again as well
     console.error('Could not empty the cache:', error)
   }
-  location.reload()
+  await restartPage(location)
 }

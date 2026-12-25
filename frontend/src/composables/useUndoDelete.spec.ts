@@ -73,6 +73,24 @@ describe('useUndoDelete', () => {
     vi.useRealTimers()
   })
 
+  it("handles that this device can't let the delete go", async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementationOnce(() => {})
+    useObjectPoolStore().importObjects([makeTaskItem()], {
+      scope: Scope.workspace('ws-1'),
+    })
+    releaseHeldMock.mockRejectedValueOnce(new Error('Closed'))
+    await useUndoDelete().undoableDelete({
+      objectType: 'taskItem',
+      objectId: 'item-1',
+      message: 'Deleted',
+      apiPath: '/items/item-1',
+    })
+
+    await vi.advanceTimersByTimeAsync(11_000)
+
+    expect(logged).toHaveBeenCalledOnce()
+  })
+
   it("says so when this device can't take the delete back", async () => {
     vi.spyOn(console, 'error').mockImplementationOnce(() => {})
     useObjectPoolStore().importObjects([makeTaskItem()], {

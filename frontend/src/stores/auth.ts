@@ -741,7 +741,13 @@ export const useAuthStore = defineStore('auth', () => {
     }
     lostSignOut = null
     forgetUser()
-    await teardownSession()
+    try {
+      await teardownSession()
+    } catch (e) {
+      // The storage closed meanwhile. The next sign-in clears what is left.
+      console.error('[auth] Failed to clear the storage:', e)
+      await restartPage()
+    }
   }
 
   // The server may have ended the session even though its answer to a
