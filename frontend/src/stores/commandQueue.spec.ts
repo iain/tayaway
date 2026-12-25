@@ -516,6 +516,7 @@ describe('commandQueue store', () => {
           path: '/api/events',
           body: { name: 'A' },
           createdAt: 1,
+          protocolVersion: 3,
         },
         {
           id: 'cmd-b',
@@ -560,6 +561,7 @@ describe('commandQueue store', () => {
           path: '/api/events',
           body: {},
           createdAt: 1,
+          protocolVersion: 3,
         },
         {
           id: 'cmd-b',
@@ -567,6 +569,7 @@ describe('commandQueue store', () => {
           path: '/api/events/1',
           body: {},
           createdAt: 2,
+          protocolVersion: 3,
         },
       ]
       vi.mocked(getPendingCommands).mockResolvedValueOnce(commands)
@@ -604,6 +607,7 @@ describe('commandQueue store', () => {
           path: '/api/events',
           body: {},
           createdAt: 1,
+          protocolVersion: 3,
         },
       ]
       vi.mocked(getPendingCommands).mockResolvedValueOnce(commands)
@@ -634,6 +638,7 @@ describe('commandQueue store', () => {
           path: '/api/events',
           body: {},
           createdAt: 1,
+          protocolVersion: 3,
         },
       ]
       vi.mocked(getPendingCommands).mockResolvedValueOnce(commands)
@@ -660,6 +665,7 @@ describe('commandQueue store', () => {
           path: '/api/events',
           body: {},
           createdAt: 1,
+          protocolVersion: 3,
         },
         {
           id: 'cmd-b',
@@ -667,6 +673,7 @@ describe('commandQueue store', () => {
           path: '/api/events/1',
           body: {},
           createdAt: 2,
+          protocolVersion: 3,
         },
       ]
       vi.mocked(getPendingCommands).mockResolvedValueOnce(commands)
@@ -733,6 +740,7 @@ describe('commandQueue store', () => {
           path: '/api/events',
           body: {},
           createdAt: 1,
+          protocolVersion: 3,
         },
         {
           id: 'cmd-b',
@@ -740,6 +748,7 @@ describe('commandQueue store', () => {
           path: '/api/events/1',
           body: {},
           createdAt: 2,
+          protocolVersion: 3,
         },
       ]
       vi.mocked(getPendingCommands).mockResolvedValueOnce(commands)
@@ -775,6 +784,7 @@ describe('commandQueue store', () => {
           path: '/api/events',
           body: {},
           createdAt: 1,
+          protocolVersion: 3,
         },
       ]
       vi.mocked(getPendingCommands).mockResolvedValueOnce(commands)
@@ -799,6 +809,7 @@ describe('commandQueue store', () => {
           path: '/api/events',
           body: {},
           createdAt: 1,
+          protocolVersion: 3,
         },
         {
           id: 'cmd-b',
@@ -806,6 +817,7 @@ describe('commandQueue store', () => {
           path: '/api/events/1',
           body: {},
           createdAt: 2,
+          protocolVersion: 3,
         },
       ]
       vi.mocked(getPendingCommands).mockResolvedValueOnce(commands)
@@ -841,6 +853,7 @@ describe('commandQueue store', () => {
           path: '/api/events',
           body: {},
           createdAt: 1,
+          protocolVersion: 3,
           optimistic: {
             kind: 'create' as const,
             objectType: 'event' as const,
@@ -873,6 +886,7 @@ describe('commandQueue store', () => {
           path: '/api/events/evt-1',
           body: { name: 'Pending' },
           createdAt: 1,
+          protocolVersion: 3,
           optimistic: {
             kind: 'update' as const,
             objectType: 'event' as const,
@@ -939,6 +953,7 @@ describe('commandQueue store', () => {
           path: '/api/events',
           body: {},
           createdAt: 1,
+          protocolVersion: 3,
           optimistic: [
             {
               kind: 'create' as const,
@@ -974,6 +989,7 @@ describe('commandQueue store', () => {
           path: '/api/events',
           body: {},
           createdAt: 1,
+          protocolVersion: 3,
         },
         {
           id: 'cmd-b',
@@ -981,6 +997,7 @@ describe('commandQueue store', () => {
           path: '/api/task-lists',
           body: {},
           createdAt: 2,
+          protocolVersion: 3,
         },
       ])
       mockedApi.post.mockRejectedValue({ status: 422, message: 'nope' })
@@ -1003,6 +1020,7 @@ describe('commandQueue store', () => {
           path: '/api/task-lists',
           body: { id: 'list-1', name: '' },
           createdAt: 1,
+          protocolVersion: 3,
         },
         {
           id: 'cmd-item',
@@ -1010,6 +1028,7 @@ describe('commandQueue store', () => {
           path: '/api/task-lists/list-1/items',
           body: { id: 'item-1', content: 'Milk' },
           createdAt: 2,
+          protocolVersion: 3,
         },
       ])
       mockedApi.post
@@ -1044,6 +1063,7 @@ describe('commandQueue store', () => {
           path: '/api/events/evt-1',
           body: { name: 'Edit one' },
           createdAt: 1,
+          protocolVersion: 3,
           optimistic: {
             kind: 'update' as const,
             objectType: 'event' as const,
@@ -1057,6 +1077,7 @@ describe('commandQueue store', () => {
           path: '/api/events/evt-1',
           body: { name: 'Edit two' },
           createdAt: 2,
+          protocolVersion: 3,
           optimistic: {
             kind: 'update' as const,
             objectType: 'event' as const,
@@ -1127,6 +1148,7 @@ describe('commandQueue store', () => {
             method: 'DELETE' as const,
             path: '/api/task-items/x',
             createdAt: 1,
+            protocolVersion: 3,
             optimistic: {
               kind: 'destroy' as const,
               removed: [
@@ -1189,6 +1211,7 @@ describe('commandQueue store', () => {
           method: 'DELETE' as const,
           path: '/api/events/evt-1',
           createdAt: 1,
+          protocolVersion: 3,
           optimistic: { kind: 'destroy' as const, removed },
         },
       ])
@@ -1276,6 +1299,7 @@ describe('commandQueue store', () => {
           path: '/api/events/1',
           body: { name: 'Old edit' },
           createdAt: 1,
+          protocolVersion: 3,
         },
       ])
 
@@ -1313,6 +1337,7 @@ describe('commandQueue store', () => {
           path: '/api/events',
           body: {},
           createdAt: 1,
+          protocolVersion: 3,
         },
       ])
       // The end-of-drain resync still counts the in-flight row
@@ -1398,6 +1423,7 @@ describe('commandQueue store', () => {
         path: '/api/events',
         body: {},
         createdAt: 1,
+        protocolVersion: 3,
       })
       vi.mocked(getPendingCommands).mockResolvedValueOnce([
         command('old-1'),
@@ -1429,6 +1455,7 @@ describe('commandQueue store', () => {
           path: '/api/events',
           body: {},
           createdAt: 1,
+          protocolVersion: 3,
         },
       ])
       let settle!: (v: ApiResponse<unknown>) => void
@@ -1459,6 +1486,7 @@ describe('commandQueue store', () => {
         path: '/api/events',
         body: {},
         createdAt: 1,
+        protocolVersion: 3,
       }
     }
 
@@ -1584,6 +1612,7 @@ describe('commandQueue store', () => {
           path: '/api/events',
           body: {},
           createdAt: 1,
+          protocolVersion: 3,
         },
       ])
       mockedApi.post.mockResolvedValueOnce(okResponse(null))
@@ -1605,6 +1634,7 @@ describe('commandQueue store', () => {
           path: '/api/events',
           body: {},
           createdAt: 1,
+          protocolVersion: 3,
         },
       ])
       vi.mocked(dbCount).mockResolvedValue(1)
@@ -1645,6 +1675,7 @@ describe('commandQueue store', () => {
           path: '/api/events',
           body: {},
           createdAt: 1,
+          protocolVersion: 3,
         },
       ])
       vi.mocked(dbCount).mockResolvedValue(1)
@@ -1695,6 +1726,7 @@ describe('commandQueue store', () => {
           path: '/api/events',
           body: {},
           createdAt: 1,
+          protocolVersion: 3,
         },
       ])
       mockedApi.post.mockResolvedValue(okResponse(null))
@@ -1721,6 +1753,7 @@ describe('commandQueue store', () => {
           path: '/api/events',
           body: {},
           createdAt: 1,
+          protocolVersion: 3,
         },
       ])
       vi.mocked(dbCount).mockResolvedValue(1)
@@ -1754,6 +1787,7 @@ describe('commandQueue store', () => {
             path: '/api/events',
             body: {},
             createdAt: 1,
+            protocolVersion: 3,
           },
         ])
         vi.mocked(dbCount).mockResolvedValue(1)
@@ -2147,7 +2181,7 @@ describe('commandQueue store', () => {
     it("[SYNC-G-108] sends a queued create it can't show, and starts anyway", async () => {
       vi.spyOn(console, 'error').mockImplementation(() => {})
       const { rawApi } = await import('@/api/client')
-      vi.mocked(getPendingCommands).mockResolvedValueOnce([
+      vi.mocked(getPendingCommands).mockResolvedValue([
         {
           ...storedCommand('a'),
           optimistic: {
@@ -2292,6 +2326,7 @@ describe('commandQueue store', () => {
           path: '/api/events',
           body: {},
           createdAt: 1,
+          protocolVersion: 3,
         },
       ]
       vi.mocked(getPendingCommands).mockResolvedValueOnce(commands)
@@ -2327,6 +2362,7 @@ describe('commandQueue store', () => {
         method: 'POST' as const,
         path: `/api/${id}`,
         createdAt: 1,
+        protocolVersion: 3,
       })
       vi.mocked(getPendingCommands).mockResolvedValueOnce([
         queued('cmd-a'),
@@ -2368,6 +2404,7 @@ describe('commandQueue store', () => {
           path: '/api/events',
           body: {},
           createdAt: 1,
+          protocolVersion: 3,
         },
       ]
       vi.mocked(getPendingCommands).mockResolvedValueOnce(commands)
@@ -2468,6 +2505,7 @@ describe('commandQueue store — retryable answers', () => {
       path: '/api/events/evt-1',
       body: { name: 'Pending' },
       createdAt: 1,
+      protocolVersion: 3,
       optimistic: {
         kind: 'update' as const,
         objectType: 'event' as const,
@@ -2594,6 +2632,7 @@ describe('commandQueue store — retryable answers', () => {
         path: '/api/events',
         body: {},
         createdAt: 1,
+        protocolVersion: 3,
       },
     ])
     vi.mocked(dbCount).mockResolvedValue(1)
@@ -2927,6 +2966,7 @@ describe('commandQueue store — confirmation', () => {
         path: '/api/events/evt-1',
         body: { name: 'Renamed' },
         createdAt: 1,
+        protocolVersion: 3,
         optimistic: {
           kind: 'update' as const,
           objectType: 'event' as const,
@@ -4968,6 +5008,19 @@ describe('commandQueue store — several tabs', () => {
       await vi.waitFor(() => expect(mockedApi.put).toHaveBeenCalledOnce())
     })
 
+    it("[SYNC-G-807] reports a change of an old version also when it couldn't read the queue", async () => {
+      const store = useCommandQueueStore()
+      vi.mocked(getRejections).mockRejectedValueOnce(new Error('Broken'))
+      vi.mocked(getPendingCommands).mockResolvedValueOnce([
+        { ...queuedPut, protocolVersion: 2 },
+      ])
+
+      await expect(store.initialize()).rejects.toThrow('Broken')
+
+      await vi.waitFor(() => expect(addRejection).toHaveBeenCalledOnce())
+      expect(mockedApi.put).not.toHaveBeenCalled()
+    })
+
     it('[SYNC-G-106] sends everything before signing out, once it has read the queue', async () => {
       const store = useCommandQueueStore()
       const held = { ...queuedPut, notBefore: Date.now() + 60_000 }
@@ -5574,6 +5627,7 @@ describe('commandQueue store — contested changes', () => {
         method: 'POST',
         path: '/api/claims',
         createdAt: 1,
+        protocolVersion: 3,
         contested: true,
         optimistic: {
           kind: 'create',

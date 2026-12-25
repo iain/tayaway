@@ -1216,11 +1216,11 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   ): Promise<StoredCommand[]> {
     const sendable: StoredCommand[] = []
     for (const command of commands) {
-      if ((command.protocolVersion ?? 0) >= OLDEST_SENDABLE_PROTOCOL_VERSION) {
-        sendable.push(command)
-      } else {
+      if (isTooOld(command)) {
         await recordRejection(command, new Error(OLDER_VERSION_REASON))
         await removeQueued(command.id)
+      } else {
+        sendable.push(command)
       }
     }
     return sendable
@@ -1372,6 +1372,10 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     command: QueuedCommand,
     sentIn: object
   ): Promise<SendResult<T>> {
+    if (isTooOld(command)) {
+      const error = new Error(OLDER_VERSION_REASON)
+      return { kind: 'refused', command, error }
+    }
     setState(command.id, 'sent')
     const options = await optionsOrNone(command)
     if (sentIn !== session) {
@@ -1788,6 +1792,10 @@ function issuer(): string | null {
 
 // Commands queued by an older protocol than this are reported, not sent
 const OLDEST_SENDABLE_PROTOCOL_VERSION = 3
+
+function isTooOld(command: Pick<StoredCommand, 'protocolVersion'>): boolean {
+  return (command.protocolVersion ?? 0) < OLDEST_SENDABLE_PROTOCOL_VERSION
+}
 
 export const OLDER_VERSION_REASON =
   'Saved by an older version of the app and not sent. Send it again if you still want this change.'
