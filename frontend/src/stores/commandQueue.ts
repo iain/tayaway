@@ -66,6 +66,8 @@ export class CommandQueuedError extends Error {
 // original request reached the server (SYNC-G-102).
 function isRetryableError(e: unknown): boolean {
   if (isNetworkError(e)) return true
+  // An answer that isn't JSON, such as a captive portal's login page
+  if (e instanceof SyntaxError) return true
   // Gateway errors are what a deploy window looks like from the client —
   // the backend is restarting behind the proxy and will be back shortly.
   // 429 is overload, never a verdict on the command (SYNC-G-104).
@@ -417,21 +419,22 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   // after a restart only the queued command hides them. A stuck cache doesn't
   // hold up the queue.
   async function accepted(
-    commandId: string,
+    { id, method, optimistic }: QueuedCommand,
     response: ApiResponse<unknown>,
-    options: SendOptions,
-    optimistic: OptimisticRef | OptimisticRef[] | undefined
+    options: SendOptions
   ): Promise<void> {
     const acceptedIn = session
     const removed = removedBy(optimistic)
-    useObjectPoolStore().acceptDeletion(removed)
+    handleAnswer(method, () => useObjectPoolStore().acceptDeletion(removed))
     if (removed.length > 0) {
       await withinLimit(writesDone(), CACHE_WRITE_LIMIT_MS, undefined)
     }
     // Else the queue is another session's by now
     if (acceptedIn === session) {
-      awaitConfirmation(commandId, response, options, optimistic)
-      await removeAnswered(commandId)
+      handleAnswer(method, () =>
+        awaitConfirmation(id, response, options, optimistic)
+      )
+      await removeAnswered(id)
     }
   }
 
@@ -1270,8 +1273,9 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     options: SendOptions,
     sentIn: object
   ): Promise<SendResult<T>> {
+    let response: ApiResponse<T>
     try {
-      const response = await executeRequest<T>(
+      response = await executeRequest<T>(
         command.method,
         command.path,
         command.body,
@@ -1279,19 +1283,19 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
         command.workspaceId,
         overtakenFor(options)
       )
-      if (sentIn === session) {
-        settled(options)
-        // Stryker disable next-line CallExpression: attempts are read only for rows still queued
-        attempts.delete(command.id)
-        await accepted(command.id, response, options, command.optimistic)
-      }
-      if (sentIn === session) {
-        retryDelayMs = BASE_RETRY_DELAY_MS
-      }
-      return { kind: 'accepted', response }
     } catch (e) {
       return failedSend(command, options, e, sentIn)
     }
+    if (sentIn === session) {
+      settled(options)
+      // Stryker disable next-line CallExpression: attempts are read only for rows still queued
+      attempts.delete(command.id)
+      await accepted(command, response, options)
+    }
+    if (sentIn === session) {
+      retryDelayMs = BASE_RETRY_DELAY_MS
+    }
+    return { kind: 'accepted', response }
   }
 
   async function failedSend(
@@ -1669,6 +1673,17 @@ function digestedText(value: unknown): string {
   }
 }
 
+// The server has the change by now, so failing to handle its answer must not
+// undo the change or send it again. The sync message brings the same state.
+function handleAnswer(method: string, handle: () => void): void {
+  try {
+    handle()
+  } catch (error) {
+    console.error('Could not handle the answer to a change:', error)
+    reportSyncEvent('apply_failure', { method })
+  }
+}
+
 async function executeRequest<T>(
   method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   path: string,
@@ -1707,7 +1722,9 @@ async function executeRequest<T>(
   // response into the new workspace's scope.
   const scope = workspaceId ? Scope.workspace(workspaceId) : undefined
   if (!sessionChangedSince()) {
-    processPoolResponse(response.data, scope, overtaken)
+    handleAnswer(method, () =>
+      processPoolResponse(response.data, scope, overtaken)
+    )
   }
   return response
 }
