@@ -63,6 +63,8 @@ function supersedes(incoming: PoolObject, existing: PoolObject): boolean {
 export interface RemovedEntry {
   object: PoolObject
   scopes: Scope[]
+  // The server hadn't confirmed its creation yet
+  temp?: true
 }
 
 // Generate unique ID for pending updates
@@ -359,24 +361,43 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
   }
 
   // The server can only have kept what changed since the user deleted it,
-  // such as a cleared task that a partner had reopened. The rest goes now,
-  // from the cache too, where nothing hides it any more after a restart.
-  // What went counts as hidden until a sync message includes the deletion.
+  // such as a cleared task that a partner had reopened, with what belongs to
+  // it. The rest goes now, from the cache too, where nothing hides it any
+  // more after a restart. What went counts as hidden until a sync message
+  // includes the deletion.
   function acceptDeletion(removed: RemovedEntry[]): void {
-    const accepted = removed.map(({ object, scopes }) => ({
-      object,
-      scopes: [...new Set([...scopes, ...scopesOf(object.id)])],
-    }))
+    const maybeKept = new Set(
+      removed
+        .filter(changedSince)
+        .flatMap(({ object }) => withChildren(object.objectType, object.id))
+        .map(({ object }) => object.id)
+    )
+    const gone = removed
+      .filter(({ object }) => !maybeKept.has(object.id))
+      .map(({ object, scopes }) => ({
+        object,
+        scopes: [...new Set([...scopes, ...scopesOf(object.id)])],
+      }))
     for (const { object } of removed) {
-      if (hidden.has(object.id)) {
-        hidden.set(object.id, 'accepted')
-        const current = getServer(object.objectType, object.id)
-        if (current && !isNewer(current.updatedAt, object.updatedAt)) {
-          forget(object.objectType, object.id)
-        }
-      }
+      if (hidden.has(object.id)) hidden.set(object.id, 'accepted')
     }
-    notifyChange({ type: 'acceptDeletion', removed: accepted })
+    for (const { object } of gone) {
+      if (hidden.has(object.id)) forget(object.objectType, object.id)
+    }
+    notifyChange({ type: 'acceptDeletion', removed: gone })
+  }
+
+  // A temporary copy has this device's time, which says nothing about the
+  // server's
+  function changedSince({ object, temp }: RemovedEntry): boolean {
+    const current = getServer(object.objectType, object.id)
+    if (!current) {
+      return false
+    } else if (temp) {
+      return !tempObjectIds.has(object.id)
+    } else {
+      return isNewer(current.updatedAt, object.updatedAt)
+    }
   }
 
   // Shows what the next sync message leaves of deleted objects, and returns
@@ -965,9 +986,15 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
   // What deleting an object takes along, of what the user still sees: the
   // rest has a deletion of its own
   function cascadeOf(objectType: ObjectType, objectId: string): RemovedEntry[] {
-    return withChildren(objectType, objectId).filter(
-      ({ object }) => !hidden.has(object.id)
-    )
+    return withChildren(objectType, objectId)
+      .filter(({ object }) => !hidden.has(object.id))
+      .map((entry) => {
+        if (tempObjectIds.has(entry.object.id)) {
+          return { ...entry, temp: true }
+        } else {
+          return entry
+        }
+      })
   }
 
   function withChildren(

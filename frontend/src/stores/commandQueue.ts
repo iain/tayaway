@@ -403,19 +403,25 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     }
   }
 
-  // Its deletions leave the cache first, as after a restart only the queued
-  // command hides them. A stuck cache doesn't hold up the queue.
-  async function removeAccepted(
-    id: string,
+  // The server applied the command. Its deletions leave the cache first, as
+  // after a restart only the queued command hides them. A stuck cache doesn't
+  // hold up the queue.
+  async function accepted(
+    commandId: string,
+    response: ApiResponse<unknown>,
+    options: SendOptions,
     optimistic: OptimisticRef | OptimisticRef[] | undefined
   ): Promise<void> {
     const acceptedIn = session
-    if (removedBy(optimistic).length > 0) {
+    const removed = removedBy(optimistic)
+    useObjectPoolStore().acceptDeletion(removed)
+    if (removed.length > 0) {
       await withinLimit(writesDone(), CACHE_WRITE_LIMIT_MS, undefined)
     }
     // Else the queue is another session's by now
     if (acceptedIn === session) {
-      await removeAnswered(id)
+      awaitConfirmation(commandId, response, options, optimistic)
+      await removeAnswered(commandId)
     }
   }
 
@@ -533,7 +539,6 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     options: SendOptions,
     optimistic: OptimisticRef | OptimisticRef[] | undefined
   ): void {
-    useObjectPoolStore().acceptDeletion(removedBy(optimistic))
     const websocket = useWebSocketStore()
     const mutationId = options.syncMutation.mutationId
     // Stryker disable next-line ArrayDeclaration: a made-up scope is never followed
@@ -1206,8 +1211,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       settled(options)
       // Stryker disable next-line CallExpression: attempts are read only for rows still queued
       attempts.delete(commandId)
-      awaitConfirmation(commandId, response, options, optimistic)
-      await removeAccepted(commandId, optimistic)
+      await accepted(commandId, response, options, optimistic)
       retryDelayMs = BASE_RETRY_DELAY_MS
       void refreshPending()
       return response
@@ -1412,8 +1416,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
             settled(options)
             // Stryker disable next-line CallExpression: attempts are read only for rows still queued
             attempts.delete(command.id)
-            awaitConfirmation(command.id, response, options, command.optimistic)
-            await removeAccepted(command.id, command.optimistic)
+            await accepted(command.id, response, options, command.optimistic)
             if (drainedIn !== session) break
             retryDelayMs = BASE_RETRY_DELAY_MS
             advanceProgress()

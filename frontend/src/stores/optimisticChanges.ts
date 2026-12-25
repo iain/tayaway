@@ -1,6 +1,7 @@
 import type { OptimisticRef, PendingOverlay } from '@/api/commandDb'
 import { activeScopeId } from '@/api/activeScope'
 import { Scope } from '@/api/scope'
+import { emitCursorDropped } from '@/api/syncEvents'
 import type { ObjectType, PoolObject } from '@/types/pool'
 import { plainCopy } from '@/utils/plainCopy'
 import { useObjectPoolStore, type RemovedEntry } from './objectPool'
@@ -109,15 +110,28 @@ export function showChange(ref: OptimisticRef, mutationId: number | null) {
 // Not into another workspace, whose cache can have a newer version. Opening
 // that one shows its waiting changes again.
 function importRemoved(removed: RemovedEntry[]): void {
-  const open = activeScopeId()
   for (const { object, scopes } of removed) {
     useObjectPoolStore().addIfMissing(
       object,
-      scopes.filter((scope) => {
-        const workspaceId = Scope.workspaceId(scope)
-        return !open || !workspaceId || workspaceId === open
-      })
+      scopes.filter((scope) => !isOfClosedWorkspace(scope))
     )
+  }
+}
+
+function isOfClosedWorkspace(scope: Scope): boolean {
+  const open = activeScopeId()
+  const workspaceId = Scope.workspaceId(scope)
+  return open !== null && workspaceId !== null && workspaceId !== open
+}
+
+// An older build took these out of the cache, and its cursor is past them:
+// their workspace has to load whole when it opens
+function reloadClosedWorkspaces(removed: RemovedEntry[]): void {
+  const closed = removed
+    .flatMap(({ scopes }) => scopes)
+    .filter(isOfClosedWorkspace)
+  for (const scope of new Set(closed)) {
+    emitCursorDropped(`workspace:${Scope.workspaceId(scope)}`)
   }
 }
 
@@ -133,5 +147,8 @@ export function undoChange(ref: OptimisticRef): void {
     pool.removePending(ref.pendingId)
   } else {
     pool.unhide(idsOf(ref.removed))
+    if (!ref.cached) {
+      reloadClosedWorkspaces(ref.removed)
+    }
   }
 }
