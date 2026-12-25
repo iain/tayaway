@@ -37,6 +37,14 @@ RSpec.describe ChoreRosters::SendReminder do
       expect(DB[:notifications].count).to eq(0)
     end
 
+    it "no-ops when the workspace no longer uses events" do
+      DB[:workspaces].where(id: workspace[:id]).update(features: Sequel.pg_array(["tasks"], :text))
+
+      described_class.call(chore_assignment_id: assignment[:id])
+
+      expect(DB[:notifications].count).to eq(0)
+    end
+
     it "no-ops when the assignment no longer exists" do
       described_class.call(chore_assignment_id: SecureRandom.uuid)
 

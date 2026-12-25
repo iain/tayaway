@@ -5,8 +5,8 @@ module ChoreRosters
   # Runs from a job scheduled at the chore's time (see ScheduleReminder),
   # so it re-reads current state and quietly no-ops if the world moved on:
   # the assignment was deleted, the chore was removed, its time cleared or
-  # edited (the job's `expected_time` no longer matches), or the assignee
-  # has since left the workspace. Time edits cancel the pending job up front;
+  # edited (the job's `expected_time` no longer matches), the workspace no
+  # longer uses events, or the assignee has since left it. Time edits cancel the pending job up front;
   # this re-check keeps harmless any job that slipped through (in flight, or
   # left behind by a re-autofill).
   #
@@ -25,6 +25,7 @@ module ChoreRosters
           .bind { ChoreAssignment.find_result(chore_assignment_id) }
           .bind { |assignment| current_chore(assignment, expected_time) }
           .bind { |ctx| add_event(ctx) }
+          .bind { |ctx| uses_events(ctx) }
           .bind { |ctx| resolve_recipient(ctx) }
           .bind { |ctx| ensure_member(ctx) }
           .bind { |ctx| deliver(ctx) }
@@ -49,6 +50,17 @@ module ChoreRosters
         ChoreRoster.find_result(ctx[:chore].chore_roster_id)
                    .bind { |roster| Event.find_result(roster.event_id) }
                    .fmap { |event| ctx.merge(event: event) }
+      end
+
+      # With events switched off, the chore couldn't be opened
+      def uses_events(ctx)
+        Workspace.find_result(ctx[:event].workspace_id).bind do |workspace|
+          if workspace.features.include?("events")
+            Success(ctx)
+          else
+            Failure(:no_events)
+          end
+        end
       end
 
       # Who gets nudged: the member holder themselves, or — for a guest
