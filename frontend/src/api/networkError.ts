@@ -39,9 +39,9 @@ export function wasAnsweredElsewhere({ status, headers }: Response): boolean {
   return onlyServerDecides(status) && !isFromServer(headers)
 }
 
-// A proxy refuses these for what the request itself is, such as its size or
-// method, so they are final whoever answers
-const ABOUT_THE_REQUEST = [400, 405, 413, 414, 415, 431, 451]
+// A proxy refuses these for what the request itself is, such as its size, so
+// they are final whoever answers
+const ABOUT_THE_REQUEST = [400, 413, 414, 431]
 const NETWORK_AUTHENTICATION_REQUIRED = 511
 
 // Not for a server error (5xx), which a proxy sends on the server's behalf

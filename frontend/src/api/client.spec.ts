@@ -85,7 +85,8 @@ describe("an error page that isn't the app's", () => {
     vi.unstubAllGlobals()
   })
 
-  it.each([401, 403, 404, 410, 426, 511])(
+  // 405: a portal that serves its page as a file refuses any change
+  it.each([401, 403, 404, 405, 410, 426, 511])(
     '[SYNC-G-104] is no answer to the request when its status is %i',
     async (status) => {
       page(status)
@@ -127,7 +128,7 @@ describe("an error page that isn't the app's", () => {
   })
 
   // Sending the same request again would only get the same answer
-  it.each([400, 405, 413, 414, 415, 431, 451])(
+  it.each([400, 413, 414, 431])(
     'refuses the request itself when its status is %i',
     async (status) => {
       page(status)
