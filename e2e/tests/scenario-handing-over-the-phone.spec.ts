@@ -114,7 +114,7 @@ test(
     await signOut(page)
     await expect
       .poll(() => asked)
-      .toEqual([expect.stringContaining("2 changes haven't been sent yet")])
+      .toEqual([expect.stringContaining("2 changes haven't been saved yet")])
     await expect(item(page, 'Avocados')).toBeVisible()
 
     // With no connection, the server can't end her session, so nothing goes
@@ -146,7 +146,7 @@ test(
       }
       await expect(page).toHaveURL(/\/login/, { timeout: 10_000 })
     }).toPass({ timeout: 60_000 })
-    expect(asked[2]).toContain("2 changes haven't been sent yet")
+    expect(asked[2]).toContain("2 changes haven't been saved yet")
     await page.unrouteAll()
 
     await setupAuthenticatedPage(page, partner.token)

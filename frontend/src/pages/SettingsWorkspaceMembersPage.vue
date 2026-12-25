@@ -93,10 +93,18 @@ async function handleSave(name: string, email: string): Promise<void> {
   isSubmitting.value = true
 
   try {
-    await membersStore.createInvite(email, name || undefined, workspaceId.value)
+    const { queued } = await membersStore.createInvite(
+      email,
+      name || undefined,
+      workspaceId.value
+    )
     isModalOpen.value = false
     const notifications = useNotificationsStore()
-    notifications.showInfo('Invitation email sent')
+    if (queued) {
+      notifications.showInfo('Invitation will be sent as soon as possible')
+    } else {
+      notifications.showInfo('Invitation email sent')
+    }
   } catch {
     formError.value =
       'Could not send invitation. This email may already be a member or have a pending invite.'
@@ -144,9 +152,13 @@ function remindAvailableAt(invite: PoolWorkspaceInvite): string {
 async function handleRemind(id: string): Promise<void> {
   remindingInviteId.value = id
   try {
-    await membersStore.sendReminder(id, workspaceId.value)
+    const { queued } = await membersStore.sendReminder(id, workspaceId.value)
     const notifications = useNotificationsStore()
-    notifications.showInfo('Reminder email sent')
+    if (queued) {
+      notifications.showInfo('Reminder will be sent as soon as possible')
+    } else {
+      notifications.showInfo('Reminder email sent')
+    }
   } catch (err) {
     const notifications = useNotificationsStore()
     const apiErr = err as { message?: string }

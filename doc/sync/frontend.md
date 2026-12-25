@@ -47,6 +47,7 @@ Components read the pool as usual: `pool.get()` returns the server's copy with p
 | Network error, timeout, 429, 502, 503, 504, or anything with `Retry-After` | Keep it, stop draining, retry with backoff (5 s doubling to 60 s, with jitter, or as the server asks)                                                     |
 | 401                                                                        | Keep everything and ask `/auth/me`: if the session ended, stop until the user signs in again; if the 401 was about an earlier session, retry with backoff |
 | 426                                                                        | Keep everything; the app updates and reloads ([protocol-versioning.md](../protocol-versioning.md))                                                        |
+| Any other 5xx                                                              | Keep it and try again after about 5, 10 and 20 s, counted in the stored command; then, or when signing out, treat it as any other error                   |
 | Any other error                                                            | Undo the change and store the rejection with its reason; the user can retry or dismiss it                                                                 |
 
 A delete answered 404 or 410 counts as a success: the object is gone.

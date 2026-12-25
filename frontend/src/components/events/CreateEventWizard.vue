@@ -237,26 +237,26 @@ async function handleSubmit(): Promise<void> {
         undefined,
     })
 
-    if (queued) {
-      emit('close')
-      useNotificationsStore().showInfo('Event will be created when back online')
-      return
-    }
-
-    // If poll mode, also create the poll
+    // If poll mode, also create the poll. When the event waits to be sent, the
+    // poll waits behind it.
+    let hasPoll = false
     if (dateMode.value === 'poll' && pollDeadline.value) {
       try {
         await datePollsStore.createPoll(eventId, pollDeadline.value)
-        emit('close')
-        void router.push(`/events/${eventId}/planning/date-ranges`)
-        return
+        hasPoll = true
       } catch {
         // Event created but poll failed — still navigate to event
       }
     }
 
     emit('close')
-    void router.push(`/events/${eventId}`)
+    if (queued) {
+      useNotificationsStore().showInfo('Event will be created when back online')
+    } else if (hasPoll) {
+      void router.push(`/events/${eventId}/planning/date-ranges`)
+    } else {
+      void router.push(`/events/${eventId}`)
+    }
   } catch {
     // Error handled by store
   } finally {

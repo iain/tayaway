@@ -20,6 +20,7 @@ import {
   getPendingCommandsIn,
   getCommand,
   setNotBefore,
+  setServerErrors,
   assignMutationId,
   currentClientId,
   ensureClientId,
@@ -27,6 +28,7 @@ import {
   removeRejection,
   getRejections,
   type Rejection,
+  type ServerErrors,
   count as dbCount,
   clearAll,
   type OptimisticRef,
@@ -84,6 +86,12 @@ function isRetryableError(e: unknown): boolean {
 
 function retryAfterMsOf(e: unknown): number | undefined {
   return (e as { retryAfterMs?: number } | null | undefined)?.retryAfterMs
+}
+
+// Other than isRetryableError's. It can be passing, such as a database that
+// refuses a connection, or the change itself that the server can't handle.
+function isServerError(e: unknown): boolean {
+  return (statusOf(e) ?? 0) >= 500
 }
 
 function isAuthError(e: unknown): boolean {
@@ -242,17 +250,17 @@ export function replayFailureMessage(
     if (total === 1) {
       const label = rolledBack[0]
       return label
-        ? `Your offline ${label} change couldn't be saved and was undone.`
-        : "An offline change couldn't be saved and was undone."
+        ? `Your ${label} change couldn't be saved and was undone.`
+        : "A change couldn't be saved and was undone."
     }
-    return `${total} offline changes couldn't be saved and were undone.`
+    return `${total} changes couldn't be saved and were undone.`
   }
   if (rolledBack.length === 0) {
     return total === 1
-      ? "An offline change couldn't be saved."
-      : `${total} offline changes couldn't be saved.`
+      ? "A change couldn't be saved."
+      : `${total} changes couldn't be saved.`
   }
-  return `${total} offline changes couldn't be saved; ${rolledBack.length} ${
+  return `${total} changes couldn't be saved; ${rolledBack.length} ${
     rolledBack.length === 1 ? 'was' : 'were'
   } undone.`
 }
@@ -316,6 +324,10 @@ const MIN_RETRY_DELAY_MS = 1_000
 // time don't all come back at that instant.
 const RETRY_AFTER_SPREAD_MS = 1_000
 
+// How long to wait before each next try of a change the server fails on. Then
+// it is refused, as it would keep every later change waiting.
+const SERVER_ERROR_DELAYS_MS = [5_000, 10_000, 20_000]
+
 // "Full jitter": anywhere up to the backoff, so clients that failed
 // together (a deploy) don't retry together (SYNC-G-1108).
 function jittered(backoffMs: number): number {
@@ -356,6 +368,49 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       reportSyncEvent('stuck', { attempts: count })
     }
   }
+
+  // Signing out deletes the queue, so nothing can wait for another try
+  let isLastChance = false
+
+  // What was counted here, for when the storage can't keep it
+  const serverErrors = new Map<string, ServerErrors>()
+
+  // How long to wait before trying again, or undefined to refuse it. Something
+  // else can have sent it before it was due, which doesn't use up a try. A due
+  // time that is far off comes from a clock that was set back since.
+  async function delayAfterServerError(
+    command: QueuedCommand,
+    error: unknown
+  ): Promise<number | undefined> {
+    const now = Date.now()
+    const { tries, dueAt } = serverErrors.get(command.id) ??
+      command.serverErrors ?? { tries: 0, dueAt: now }
+    const untilDue = dueAt - now
+    const delay = SERVER_ERROR_DELAYS_MS[tries]
+    if (!isServerError(error) || isLastChance) {
+      return undefined
+    } else if (untilDue > 0 && untilDue <= MAX_RETRY_DELAY_MS) {
+      return untilDue
+    } else if (delay === undefined) {
+      return undefined
+    } else {
+      const spreadDelay = delay * (0.8 + 0.4 * Math.random())
+      const counted = { tries: tries + 1, dueAt: now + spreadDelay }
+      serverErrors.set(command.id, counted)
+      try {
+        await setServerErrors(command.id, counted)
+      } catch (error) {
+        console.error('Could not store a try of a queued change:', error)
+      }
+      return spreadDelay
+    }
+  }
+
+  function forgetFailures(id: string): void {
+    attempts.delete(id)
+    serverErrors.delete(id)
+  }
+
   function isStuck(id: string): boolean {
     const seen = attempts.get(id)
     if (!seen) return false
@@ -824,7 +879,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   // timer would just burn failed fetches. The same holds when the socket
   // dropped after the retry was armed.
   function scheduleRetry(retryAfterMs?: number): void {
-    // The server's own time replaces a guess (SYNC-G-104)
+    // A known time replaces a guess (SYNC-G-104)
     if (retryTimer !== undefined && retryAfterMs === undefined) return
     if (!isOnline()) return
     clearTimeout(retryTimer)
@@ -1291,8 +1346,8 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     }
     if (sentIn === session) {
       settled(options)
-      // Stryker disable next-line CallExpression: attempts are read only for rows still queued
-      attempts.delete(command.id)
+      // Stryker disable next-line CallExpression: failures are read only for rows still queued
+      forgetFailures(command.id)
       await accepted(command, response, options)
     }
     if (sentIn === session) {
@@ -1327,16 +1382,24 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     } else if (isUpdateRequiredError(error)) {
       return { kind: 'stopped' }
     } else {
-      settled(options)
-      const { mutationId } = options.syncMutation
-      return { kind: 'refused', command: { ...command, mutationId }, error }
+      const retryAfterMs = await delayAfterServerError(command, error)
+      if (sentIn !== session) {
+        return { kind: 'sessionEnded', error }
+      } else if (retryAfterMs === undefined) {
+        settled(options)
+        const { mutationId } = options.syncMutation
+        return { kind: 'refused', command: { ...command, mutationId }, error }
+      } else {
+        failedAttempt(command.id)
+        return { kind: 'waiting', connectionLost: false, retryAfterMs }
+      }
     }
   }
 
   // The server won't have this change, however often it is sent
   async function refuse(command: QueuedCommand, error: unknown): Promise<void> {
-    // Stryker disable next-line CallExpression: attempts are read only for rows still queued
-    attempts.delete(command.id)
+    // Stryker disable next-line CallExpression: failures are read only for rows still queued
+    forgetFailures(command.id)
     setState(command.id, 'rejected')
     announce('rejected', command.optimistic)
     // First, as it names an object that undoing takes away
@@ -1413,9 +1476,14 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   // Signing out deletes the queue, so everything goes now: commands still
   // in their undo window too, after any send already under way
   async function sendEverythingNow(): Promise<void> {
-    await untilIdle()
-    await processQueue({ includeHeld: true })
-    await untilIdle()
+    isLastChance = true
+    try {
+      await untilIdle()
+      await processQueue({ includeHeld: true })
+      await untilIdle()
+    } finally {
+      isLastChance = false
+    }
   }
 
   async function untilIdle(): Promise<void> {

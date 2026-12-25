@@ -495,6 +495,19 @@ describe('auth store – logout()', () => {
     expect(mockStopPersisting).not.toHaveBeenCalled()
   })
 
+  // Signing out deletes the report of it too
+  it('[SYNC-G-106] refuses to sign out while a refused change is still listed', async () => {
+    queueMocks.storedRejectionCount.mockResolvedValueOnce(1)
+    queueMocks.storedCount.mockResolvedValueOnce(2)
+
+    const { useAuthStore, UnsentChangesError } = await import('./auth')
+
+    await expect(useAuthStore().logout()).rejects.toEqual(
+      new UnsentChangesError(3)
+    )
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
   it('[SYNC-G-106] signs out and discards unsent changes once the user confirmed', async () => {
     queueMocks.storedCount.mockResolvedValue(2)
     vi.mocked(fetch).mockResolvedValue({

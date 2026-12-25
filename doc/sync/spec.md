@@ -105,7 +105,7 @@ A command leaves the queue only by being confirmed or by being rejected and repo
 
 #### SYNC-G-104: Intermittent connectivity makes progress
 
-On a connection that only lets occasional requests through, every command that reaches the server stays applied and confirmed, even if the connection drops before the rest of the queue is sent. A flush interrupted halfway resumes where it stopped. Overload responses delay the client, honouring any hint from the server about when to retry; they never count as rejections.
+On a connection that only lets occasional requests through, every command that reaches the server stays applied and confirmed, even if the connection drops before the rest of the queue is sent. A flush interrupted halfway resumes where it stopped. Overload responses delay the client, honouring any hint from the server about when to retry; they never count as rejections. A change the server fails on is sent again for a short while, and only then reported as rejected, so that it doesn't hold up the changes after it.
 
 #### SYNC-G-105: Storage loss is detected and reported
 

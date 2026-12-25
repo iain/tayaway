@@ -54,7 +54,7 @@ describe('useSignOut', () => {
     await useSignOut().signOut()
 
     expect(confirm).toHaveBeenCalledWith(
-      "2 changes haven't been sent yet. If you sign out now, they will be lost. Sign out anyway?"
+      "2 changes haven't been saved yet. If you sign out now, they will be lost. Sign out anyway?"
     )
     expect(logout).toHaveBeenLastCalledWith({ discardUnsent: true })
     expect(push).toHaveBeenCalledWith('/login')
@@ -80,7 +80,7 @@ describe('useSignOut', () => {
     await useSignOut().signOut()
 
     expect(confirm).toHaveBeenCalledWith(
-      "1 change hasn't been sent yet. If you sign out now, they will be lost. Sign out anyway?"
+      "1 change hasn't been saved yet. If you sign out now, they will be lost. Sign out anyway?"
     )
     expect(logout).toHaveBeenCalledOnce()
     expect(push).not.toHaveBeenCalled()
