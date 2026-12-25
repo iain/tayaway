@@ -1094,9 +1094,10 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     try {
       await showThenApply(outcomesHeldNow() ?? holdOutcomes(), showStored)
     } catch (error) {
-      // What is stored still goes before any new change
+      // The app still has to connect, to show what others change. What is
+      // stored goes before any new change.
+      console.error('Could not read the queue:', error)
       current.askedToSend = true
-      throw error
     } finally {
       endStart(current)
     }

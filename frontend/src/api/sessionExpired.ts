@@ -1,3 +1,4 @@
+import { restartPage } from '@/api/restartPage'
 import { watchForSignIn } from '@/api/signIns'
 
 let handling: Promise<boolean> | null = null
@@ -39,8 +40,18 @@ async function endSession(confirmed: boolean): Promise<boolean> {
       void router.push({ name: 'login' })
     } else {
       authStore.$reset()
-      await teardownSession({ keepQueue: true })
-      void router.push({ name: 'login', query: { reason: 'session_revoked' } })
+      try {
+        await teardownSession({ keepQueue: true })
+        void router.push({
+          name: 'login',
+          query: { reason: 'session_revoked' },
+        })
+      } catch (error) {
+        // The storage is closed. A new start opens it again, and clears what
+        // an ended session left behind.
+        console.error('Could not clear the ended session:', error)
+        await restartPage()
+      }
     }
     return true
   } else {

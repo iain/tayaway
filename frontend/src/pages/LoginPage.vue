@@ -67,9 +67,17 @@ async function handlePasskeyLogin() {
   }
 }
 
+async function countKeptChanges(): Promise<void> {
+  try {
+    keptChanges.value = await useCommandQueueStore().storedCount()
+  } catch (e) {
+    console.error('Could not read the queue:', e)
+  }
+}
+
 onMounted(async () => {
   if (sessionRevoked) {
-    keptChanges.value = await useCommandQueueStore().storedCount()
+    void countKeptChanges()
   }
 
   // Check if WebAuthn is available

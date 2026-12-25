@@ -59,6 +59,9 @@ vi.mock('@/stores/workspace', () => ({
   }),
 }))
 
+const mockRestartPage = vi.fn()
+vi.mock('@/api/restartPage', () => ({ restartPage: mockRestartPage }))
+
 vi.mock('@/router', () => ({
   default: { push: mockRouterPush },
 }))
@@ -122,6 +125,17 @@ describe('handleSessionExpired', () => {
     localStorage.setItem('tayaway_last_user_id', 'user-1')
     await callHandler()
     expect(localStorage.getItem('tayaway_last_user_id')).toBe('user-1')
+  })
+
+  // A start clears what an ended session left behind
+  it('[SYNC-G-106] starts again when the storage is closed', async () => {
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {})
+    mockPoolDbClearAll.mockRejectedValueOnce(new Error('Closed'))
+
+    await callHandler()
+
+    expect(mockRestartPage).toHaveBeenCalledOnce()
+    expect(mockRouterPush).not.toHaveBeenCalled()
   })
 
   it('clears IndexedDB pool cache', async () => {

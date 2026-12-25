@@ -30,7 +30,7 @@ import {
   UserGroupIcon,
   UserIcon,
 } from '@heroicons/vue/24/outline'
-import * as poolDb from '@/api/poolDb'
+import { resetLocalCache } from '@/api/resetLocalCache'
 import { hasArea, type WorkspaceArea } from '@/utils/workspaceAreas'
 import {
   Combobox,
@@ -100,11 +100,6 @@ const themeCommand = computed(
 )
 const { triggerNewList } = useTaskActions()
 const { isOpen: open, contextGroups } = useCommandPalette()
-
-async function resetLocalCache(): Promise<void> {
-  await poolDb.clearAll()
-  window.location.reload()
-}
 
 const { signOut: logout } = useSignOut()
 
@@ -290,7 +285,7 @@ const allQuickActions = computed<NavAction[]>(() => [
     id: 'reset-cache',
     name: 'Reset local cache and reload',
     icon: ArrowPathIcon,
-    run: resetLocalCache,
+    run: () => resetLocalCache(),
   },
   {
     type: 'action',

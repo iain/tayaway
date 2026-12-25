@@ -50,11 +50,18 @@ export function useUndoDelete() {
 
     async function undo(): Promise<void> {
       undone = true
-      const cancelled = await commandQueue.cancelHeld(commandId)
-      if (cancelled) {
-        options.onUndone?.()
-      } else {
-        notifications.showError("Couldn't undo: the delete was already sent.")
+      try {
+        const cancelled = await commandQueue.cancelHeld(commandId)
+        if (cancelled) {
+          options.onUndone?.()
+        } else {
+          notifications.showError("Couldn't undo: the delete was already sent.")
+        }
+      } catch (error) {
+        console.error('Could not take a delete back:', error)
+        notifications.showError(
+          "Couldn't undo: this device couldn't save the change."
+        )
       }
     }
 
