@@ -5,6 +5,9 @@
 # after this. `down` brings back the structure, not the rows.
 Sequel.migration do
   up do
+    # Dropping locks this one too, because of the foreign key. Signing out
+    # locks it first, so taking them the other way round can deadlock.
+    run "LOCK TABLE sync_clients IN ACCESS EXCLUSIVE MODE"
     drop_table(:sync_client_resets)
   end
 
