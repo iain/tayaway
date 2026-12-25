@@ -37,7 +37,7 @@ Components read the pool as usual: `pool.get()` returns the server's copy with p
 
 **Mutation numbers.** A command gets a number right before its first send and keeps it on every resend, so the server recognises a repeat however late it comes. Commands are never merged.
 
-**When it drains.** When the WebSocket authenticates, when the browser comes online, after a retry delay, and when a held command's time is up. Never before `initialize()` has read the queue, after the cache: a change made earlier would overtake the stored ones, and a refused one couldn't be undone. What asks for it sooner makes it drain right after that.
+**When it drains.** When the WebSocket authenticates, when the browser comes online, after a retry delay, and when a held command's time is up. Not while the app starts (`beginStart()` until the end of `initialize()`), when it reads the cache and then the queue: a new change would overtake the stored ones, and a refused one couldn't be undone. What asks for it then makes it drain right after. A signed-out tab does drain, as it can still be the one that sends for the others.
 
 **What an answer means:**
 

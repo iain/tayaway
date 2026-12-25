@@ -47,7 +47,7 @@ describe('startSync', () => {
   })
 
   it("[SYNC-G-901] keeps other tabs' outcomes from before it reads the cache", async () => {
-    const keep = vi.spyOn(useCommandQueueStore(), 'holdOutcomes')
+    const keep = vi.spyOn(useCommandQueueStore(), 'beginStart')
     vi.spyOn(useWebSocketStore(), 'connect').mockResolvedValue()
     const load = vi.spyOn(poolPersistence, 'loadFromCache').mockResolvedValue()
 

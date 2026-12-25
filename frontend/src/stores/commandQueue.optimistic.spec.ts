@@ -83,7 +83,6 @@ describe('what the queue shows of its changes', () => {
     network.answer.mockReset()
     setActivePinia(createPinia())
     await commandDb.clearAll()
-    await useCommandQueueStore().initialize()
     useObjectPoolStore().importObjects(
       [
         makeEvent({ name: 'Original' }),

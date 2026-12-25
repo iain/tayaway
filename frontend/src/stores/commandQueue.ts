@@ -321,6 +321,9 @@ const CACHE_WRITE_LIMIT_MS = 1_000
 // A stuck IndexedDB must not keep other tabs' outcomes from applying
 const HOLD_OUTCOMES_LIMIT_MS = 5_000
 
+// Nor the user from signing out
+const START_WAIT_LIMIT_MS = 10_000
+
 // Backoff for replays that fail while the WebSocket stays healthy. Without
 // a self-scheduled retry, a command queued by a fetch blip too short to
 // drop the socket sits in IndexedDB until the next reconnect or app
@@ -1062,35 +1065,61 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     }
   }
 
-  // Nothing is sent before the session's queue was read: a new change would
-  // overtake the stored ones (SYNC-G-401), and a refused one is undone in
-  // what is read from the cache first
-  let maySend = (): boolean => false
-  let askedToSend = false
+  // While the app reads the cache and then the queue, nothing is sent: a new
+  // change would overtake the stored ones (SYNC-G-401), and a refused one is
+  // undone in what is read. Only then, as a tab that is signed out can still
+  // be the one that sends for the others.
+  type Start = { askedToSend: boolean; sessionChangedSince: () => boolean }
+  let start: Start | null = null
 
-  function startSending(sessionChangedSince: () => boolean): void {
-    if (!sessionChangedSince()) {
-      maySend = () => !sessionChangedSince()
-      if (pendingCount.value > 0 || askedToSend) {
-        askedToSend = false
+  function beginStart(): Start {
+    holdOutcomes()
+    start = {
+      askedToSend: false,
+      sessionChangedSince: watchForSessionChange(),
+    }
+    return start
+  }
+
+  function currentStart(): Start | null {
+    if (start && !start.sessionChangedSince()) {
+      return start
+    } else {
+      return null
+    }
+  }
+
+  async function initialize(): Promise<void> {
+    const current = currentStart() ?? beginStart()
+    try {
+      await showThenApply(outcomesHeldNow() ?? holdOutcomes(), showStored)
+    } catch (error) {
+      // What is stored still goes before any new change
+      current.askedToSend = true
+      throw error
+    } finally {
+      endStart(current)
+    }
+  }
+
+  function endStart(ended: Start): void {
+    if (currentStart() === ended) {
+      start = null
+      if (pendingCount.value > 0 || ended.askedToSend) {
         void processQueue()
       }
     }
   }
 
-  async function initialize(): Promise<void> {
-    const sessionChangedSince = watchForSessionChange()
-    try {
-      await showThenApply(outcomesHeldNow() ?? holdOutcomes(), () =>
-        showStored(sessionChangedSince)
-      )
-    } finally {
-      // Also when reading it failed, or later changes would never go
-      startSending(sessionChangedSince)
+  async function untilStarted(): Promise<void> {
+    const giveUpAt = Date.now() + START_WAIT_LIMIT_MS
+    while (currentStart() && Date.now() < giveUpAt) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 50))
     }
   }
 
-  async function showStored(sessionChangedSince: () => boolean): Promise<void> {
+  async function showStored(): Promise<void> {
+    const sessionChangedSince = watchForSessionChange()
     const storedRejections = await getRejections()
     // Else it isn't this user's to show any more, and a new sign-in reads it
     if (!sessionChangedSince()) {
@@ -1290,7 +1319,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     // A command in flight is still pending, so it counts here too.
     const othersGoFirst =
       pendingCount.value - heldCount() > 1 || isProcessing.value
-    if (othersGoFirst || !maySend()) {
+    if (othersGoFirst || currentStart()) {
       void processQueue()
       void refreshPending()
       throw new CommandQueuedError()
@@ -1521,6 +1550,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   async function sendEverythingNow(): Promise<void> {
     isLastChance = true
     try {
+      await untilStarted()
       await untilIdle()
       await processQueue({ includeHeld: true })
       await untilIdle()
@@ -1538,22 +1568,21 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   async function processQueue(
     options: { includeHeld?: boolean } = {}
   ): Promise<void> {
+    const starting = currentStart()
     if (!tabs.isSender()) {
       tabs.post({ type: 'enqueued' })
-      return
-    }
-    if (!maySend()) {
-      askedToSend = true
-      return
-    }
-    if (isProcessing.value) {
+    } else if (starting) {
+      starting.askedToSend = true
+    } else if (isProcessing.value) {
       retryRequested.value = true
-      return
-    }
-    if (inFlightCommandIds.size > 0) {
+    } else if (inFlightCommandIds.size > 0) {
       drainAfterInFlight = true
-      return
+    } else {
+      await drain(options)
     }
+  }
+
+  async function drain(options: { includeHeld?: boolean }): Promise<void> {
     isProcessing.value = true
     const drainedIn = session
 
@@ -1688,8 +1717,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
 
   function $reset(): void {
     session = {}
-    maySend = () => false
-    askedToSend = false
+    start = null
     heldOutcomes = null
     inFlightCommandIds.clear()
     pendingCount.value = 0
@@ -1718,7 +1746,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     pendingCount,
     isProcessing,
     retryScheduled,
-    holdOutcomes,
+    beginStart,
     initialize,
     storedCount,
     storedRejectionCount,

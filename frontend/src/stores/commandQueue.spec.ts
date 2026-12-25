@@ -185,24 +185,9 @@ function deleteHere(event: PoolEvent): void {
 // the mocks of that one
 afterEach(() => useCommandQueueStore().$reset())
 
-// As the app does, with nothing queued: until then nothing is sent
-async function startQueue(): Promise<void> {
-  setActivePinia(createPinia())
-  vi.mocked(getPendingCommands).mockReset().mockResolvedValue([])
-  await useCommandQueueStore().initialize()
-}
-
-// As signing out and in again does
-async function startAgain(
-  store: ReturnType<typeof useCommandQueueStore>
-): Promise<void> {
-  await store.reset()
-  await store.initialize()
-}
-
 describe('commandQueue store', () => {
-  beforeEach(async () => {
-    await startQueue()
+  beforeEach(() => {
+    setActivePinia(createPinia())
     vi.clearAllMocks()
     websocketMocks.state = 'disconnected'
   })
@@ -1330,6 +1315,8 @@ describe('commandQueue store', () => {
           createdAt: 1,
         },
       ])
+      // The end-of-drain resync still counts the in-flight row
+      vi.mocked(dbCount).mockResolvedValueOnce(1)
       await store.processQueue()
 
       // Only the direct request hit the API — no duplicate replay
@@ -1360,7 +1347,7 @@ describe('commandQueue store', () => {
       )
       const old = store.enqueue('POST', '/api/events', {}).catch(() => {})
       await vi.waitFor(() => expect(mockedApi.post).toHaveBeenCalledOnce())
-      await startAgain(store)
+      await store.reset()
       mockedApi.post.mockReturnValueOnce(new Promise(() => {}))
       void store.enqueue('POST', '/api/events', {}).catch(() => {})
       await vi.waitFor(() => expect(store.pendingCount).toBe(1))
@@ -1452,7 +1439,7 @@ describe('commandQueue store', () => {
       )
       const oldDrain = store.processQueue()
       await vi.waitFor(() => expect(mockedApi.post).toHaveBeenCalledTimes(1))
-      await startAgain(store)
+      await store.reset()
       mockedApi.post.mockReturnValueOnce(new Promise(() => {}))
       void store.enqueue('POST', '/api/events', {}).catch(() => {})
       await vi.waitFor(() => expect(mockedApi.post).toHaveBeenCalledTimes(2))
@@ -1499,7 +1486,7 @@ describe('commandQueue store', () => {
       const drain = store.processQueue()
       await vi.waitFor(() => expect(mockedApi.post).toHaveBeenCalledTimes(1))
       before()
-      await startAgain(store)
+      await store.reset()
       return { drain, settle }
     }
 
@@ -1550,7 +1537,7 @@ describe('commandQueue store', () => {
       mockedApi.post.mockReturnValueOnce(new Promise(() => {}))
       void store.enqueue('POST', '/api/events', {}).catch(() => {})
       await vi.waitFor(() => expect(mockedApi.post).toHaveBeenCalledTimes(1))
-      await startAgain(store)
+      await store.reset()
       vi.mocked(getPendingCommands).mockResolvedValueOnce([stored('new-1')])
       mockedApi.post.mockResolvedValueOnce(okResponse(null))
 
@@ -2160,7 +2147,7 @@ describe('commandQueue store', () => {
     it("[SYNC-G-108] sends a queued create it can't show, and starts anyway", async () => {
       vi.spyOn(console, 'error').mockImplementation(() => {})
       const { rawApi } = await import('@/api/client')
-      vi.mocked(getPendingCommands).mockResolvedValue([
+      vi.mocked(getPendingCommands).mockResolvedValueOnce([
         {
           ...storedCommand('a'),
           optimistic: {
@@ -2460,11 +2447,11 @@ describe('commandQueue store', () => {
 })
 
 describe('commandQueue store — retryable answers', () => {
-  beforeEach(async () => {
+  beforeEach(() => {
     // Earlier tests in this file leave fake timers installed
     vi.useRealTimers()
     vi.clearAllMocks()
-    await startQueue()
+    setActivePinia(createPinia())
     websocketMocks.state = 'disconnected'
   })
 
@@ -2596,7 +2583,7 @@ describe('commandQueue store — retryable answers', () => {
   })
 
   async function firstRetryDelay(random: number): Promise<number> {
-    await startQueue()
+    setActivePinia(createPinia())
     const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(random)
     mockedApi.post.mockReset()
     mockedApi.post.mockRejectedValue(new TypeError('Failed to fetch'))
@@ -2640,10 +2627,10 @@ describe('commandQueue store — retryable answers', () => {
 // An undoable change is queued at once, so it survives a reload, but held
 // back until its undo window closes (SYNC-G-101).
 describe('commandQueue store — held commands', () => {
-  beforeEach(async () => {
+  beforeEach(() => {
     vi.useRealTimers()
     vi.useFakeTimers({ now: 1_000_000 })
-    await startQueue()
+    setActivePinia(createPinia())
     vi.clearAllMocks()
     websocketMocks.state = 'authenticated'
   })
@@ -2919,9 +2906,9 @@ describe('commandQueue store — held commands', () => {
 // confirmed it (SYNC-G-403); one that changed no followed scope has nothing
 // to wait for, so its success ends it.
 describe('commandQueue store — confirmation', () => {
-  beforeEach(async () => {
+  beforeEach(() => {
     vi.useRealTimers()
-    await startQueue()
+    setActivePinia(createPinia())
     vi.clearAllMocks()
     websocketMocks.state = 'disconnected'
   })
@@ -2997,9 +2984,9 @@ describe('commandQueue store — confirmation', () => {
 // first send, the same numbers on every resend, one command in flight at
 // a time and in order, never merged.
 describe('commandQueue store — mutation numbers', () => {
-  beforeEach(async () => {
+  beforeEach(() => {
     vi.useRealTimers()
-    await startQueue()
+    setActivePinia(createPinia())
     vi.clearAllMocks()
     // Earlier tests leave persistent implementations behind
     vi.mocked(getPendingCommands).mockReset().mockResolvedValue([])
@@ -3194,7 +3181,7 @@ describe('commandQueue store — mutation numbers', () => {
     mockedApi.put.mockResolvedValue(okResponse(null))
 
     await store.enqueue('PUT', '/api/events/a', { name: 'a' })
-    await startAgain(store)
+    await store.reset()
     await store.enqueue('PUT', '/api/events/b', { name: 'b' })
 
     expect(
@@ -3230,9 +3217,9 @@ describe('commandQueue store — mutation numbers', () => {
 // response says which scopes the mutation changed; the change stays
 // pending until a sync message for each followed scope includes it.
 describe('commandQueue store — confirmation by tag', () => {
-  beforeEach(async () => {
+  beforeEach(() => {
     vi.useRealTimers()
-    await startQueue()
+    setActivePinia(createPinia())
     vi.clearAllMocks()
     vi.mocked(getPendingCommands).mockReset().mockResolvedValue([])
     mockedApi.put.mockReset()
@@ -3653,9 +3640,9 @@ describe('commandQueue store — issuer', () => {
     return mockedApi.put.mock.calls[0]![2].syncMutation.userId
   }
 
-  beforeEach(async () => {
+  beforeEach(() => {
     vi.useRealTimers()
-    await startQueue()
+    setActivePinia(createPinia())
     vi.clearAllMocks()
     vi.mocked(getPendingCommands).mockReset().mockResolvedValue([])
     mockedApi.put.mockReset()
@@ -3788,9 +3775,9 @@ describe('commandQueue store — issuer', () => {
 // OQ-9: a persistent list of failed mutations until acknowledged, keeping
 // the request so the user can retry or copy it (SYNC-G-601)
 describe('commandQueue store — rejections', () => {
-  beforeEach(async () => {
+  beforeEach(() => {
     vi.useRealTimers()
-    await startQueue()
+    setActivePinia(createPinia())
     vi.clearAllMocks()
     vi.mocked(getPendingCommands).mockReset().mockResolvedValue([])
     mockedApi.put.mockReset()
@@ -4205,9 +4192,9 @@ describe('commandQueue store — rejections', () => {
 
 // The queue's side of the transparency API (doc/sync/spec.md, 10xx)
 describe('commandQueue store — observable state', () => {
-  beforeEach(async () => {
+  beforeEach(() => {
     vi.useRealTimers()
-    await startQueue()
+    setActivePinia(createPinia())
     vi.clearAllMocks()
     vi.mocked(getPendingCommands).mockReset().mockResolvedValue([])
     vi.mocked(dbCount).mockReset().mockResolvedValue(0)
@@ -4547,7 +4534,7 @@ describe('commandQueue store — several tabs', () => {
   let deliver: (message: TabMessage) => void = () => {}
   let becomeSender: () => void = () => {}
 
-  beforeEach(async () => {
+  beforeEach(() => {
     vi.useRealTimers()
     sender = true
     posted = []
@@ -4558,7 +4545,7 @@ describe('commandQueue store — several tabs', () => {
       onBecomeSender: (listener) => (becomeSender = listener),
     }
     setTabCoordinatorForTests(fake)
-    await startQueue()
+    setActivePinia(createPinia())
     vi.clearAllMocks()
     vi.mocked(getPendingCommands).mockReset().mockResolvedValue([])
     mockedApi.put.mockReset()
@@ -4885,9 +4872,8 @@ describe('commandQueue store — several tabs', () => {
     }
 
     beforeEach(() => {
-      setActivePinia(createPinia())
       vi.spyOn(activeScope, 'activeScopeId').mockReturnValue('ws-1')
-      useCommandQueueStore().holdOutcomes()
+      useCommandQueueStore().beginStart()
     })
 
     afterEach(() => {
@@ -4961,36 +4947,52 @@ describe('commandQueue store — several tabs', () => {
       await vi.waitFor(() => expect(mockedApi.put).toHaveBeenCalledOnce())
     })
 
-    it('[SYNC-G-108] sends nothing once the session ended, until the next has read the queue', async () => {
-      const store = useCommandQueueStore()
-      mockedApi.put.mockResolvedValue(okResponse(null))
-      await store.initialize()
+    it('[SYNC-G-901] still sends for the other tabs once its own session ended', async () => {
       countSessionEnd()
-      vi.mocked(getPendingCommands).mockResolvedValue([queuedPut])
+      vi.mocked(getPendingCommands).mockResolvedValueOnce([queuedPut])
+      mockedApi.put.mockResolvedValue(okResponse(null))
 
       deliver({ type: 'enqueued' })
-      await new Promise((resolve) => setTimeout(resolve, 10))
-      expect(mockedApi.put).not.toHaveBeenCalled()
-
-      vi.mocked(getPendingCommands)
-        .mockReset()
-        .mockResolvedValueOnce([queuedPut])
-        .mockResolvedValueOnce([queuedPut])
-        .mockResolvedValue([])
-      await store.initialize()
 
       await vi.waitFor(() => expect(mockedApi.put).toHaveBeenCalledOnce())
     })
 
-    it("sends what it can when the queue couldn't be read", async () => {
+    it("[SYNC-G-401] sends the older changes first when it couldn't read the queue", async () => {
       const store = useCommandQueueStore()
       mockedApi.put.mockResolvedValue(okResponse(null))
       vi.mocked(getRejections).mockRejectedValueOnce(new Error('Broken'))
+      vi.mocked(getPendingCommands).mockResolvedValueOnce([queuedPut])
+
       await expect(store.initialize()).rejects.toThrow('Broken')
 
-      await store.enqueue('PUT', '/api/events/1', {})
+      await vi.waitFor(() => expect(mockedApi.put).toHaveBeenCalledOnce())
+    })
+
+    it('[SYNC-G-106] sends everything before signing out, once it has read the queue', async () => {
+      const store = useCommandQueueStore()
+      const held = { ...queuedPut, notBefore: Date.now() + 60_000 }
+      vi.mocked(getPendingCommands).mockResolvedValue([held])
+      mockedApi.put.mockResolvedValue(okResponse(null))
+
+      const sending = store.sendEverythingNow()
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      expect(mockedApi.put).not.toHaveBeenCalled()
+      await store.initialize()
+      await sending
 
       expect(mockedApi.put).toHaveBeenCalledOnce()
+    })
+
+    it('[SYNC-G-106] lets the user sign out when the start never ends', async () => {
+      vi.useFakeTimers()
+      let done = false
+      const sending = useCommandQueueStore().sendEverythingNow()
+      void sending.then(() => (done = true))
+
+      await vi.advanceTimersByTimeAsync(11_000)
+      vi.useRealTimers()
+
+      expect(done).toBe(true)
     })
 
     it('[SYNC-G-601] shows what the cache has of a deletion that is no longer queued', async () => {
@@ -5239,9 +5241,9 @@ describe('commandQueue store — several tabs', () => {
 })
 
 describe('commandQueue store — base values', () => {
-  beforeEach(async () => {
+  beforeEach(() => {
     vi.useRealTimers()
-    await startQueue()
+    setActivePinia(createPinia())
     vi.clearAllMocks()
     vi.mocked(getPendingCommands).mockReset().mockResolvedValue([])
     mockedApi.put.mockReset()
@@ -5448,9 +5450,9 @@ async function sha256Hex(text: string): Promise<string> {
 }
 
 describe('commandQueue store — health reports', () => {
-  beforeEach(async () => {
+  beforeEach(() => {
     vi.useRealTimers()
-    await startQueue()
+    setActivePinia(createPinia())
     vi.clearAllMocks()
     vi.mocked(getPendingCommands).mockReset().mockResolvedValue([])
     mockedApi.put.mockReset()
@@ -5556,9 +5558,9 @@ describe('commandQueue store — health reports', () => {
 // SYNC-G-508: a change whose success depends on a rule across objects (the
 // last spot) is shown as not certain until confirmed
 describe('commandQueue store — contested changes', () => {
-  beforeEach(async () => {
+  beforeEach(() => {
     vi.useRealTimers()
-    await startQueue()
+    setActivePinia(createPinia())
     vi.clearAllMocks()
     vi.mocked(getPendingCommands).mockReset().mockResolvedValue([])
   })
@@ -5612,9 +5614,9 @@ describe('commandQueue store — draining', () => {
     expect(useCommandQueueStore().pendingList).toEqual([])
   })
 
-  beforeEach(async () => {
+  beforeEach(() => {
     vi.useRealTimers()
-    await startQueue()
+    setActivePinia(createPinia())
     vi.clearAllMocks()
     vi.mocked(getPendingCommands).mockReset().mockResolvedValue([])
     vi.mocked(dbCount).mockReset().mockResolvedValue(0)
@@ -6196,9 +6198,9 @@ describe('labelForRefs', () => {
 })
 
 describe('commandQueue store — more of the queue', () => {
-  beforeEach(async () => {
+  beforeEach(() => {
     vi.useRealTimers()
-    await startQueue()
+    setActivePinia(createPinia())
     vi.clearAllMocks()
     vi.mocked(getPendingCommands).mockReset().mockResolvedValue([])
     vi.mocked(dbCount).mockReset().mockResolvedValue(0)
@@ -6429,8 +6431,7 @@ describe('commandQueue store — more of the queue', () => {
 
       for (let i = 0; i < 4; i++) {
         setActivePinia(createPinia())
-        await useCommandQueueStore().initialize()
-        await vi.advanceTimersByTimeAsync(0)
+        await drain()
         useCommandQueueStore().$reset()
         await vi.advanceTimersByTimeAsync(30_000)
       }
@@ -6945,7 +6946,6 @@ describe('commandQueue store — more of the queue', () => {
       store.$reset()
       expect(store.awaitingCount).toBe(0)
       expect(vi.getTimerCount()).toBe(0)
-      await store.initialize()
 
       vi.mocked(assignMutationId).mockResolvedValueOnce({
         clientId: 'client-2',
