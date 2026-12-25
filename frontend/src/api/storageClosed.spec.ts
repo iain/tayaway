@@ -24,7 +24,7 @@ async function isClosed(): Promise<boolean> {
 describe('storageClosed', () => {
   beforeEach(() => {
     vi.stubGlobal('indexedDB', new IDBFactory())
-    localStorage.clear()
+    sessionStorage.clear()
     vi.resetModules()
   })
 
@@ -124,6 +124,17 @@ describe('storageClosed', () => {
     it('[SYNC-G-105] keeps it when only a later start cannot open it', async () => {
       await cachedEvents()
       vi.resetModules()
+      vi.mocked(indexedDB.open).mockImplementationOnce(() => {
+        throw new DOMException('Try again', 'UnknownError')
+      })
+      await expect(cachedEvents()).rejects.toThrow('Try again')
+      vi.resetModules()
+
+      expect(await cachedEvents()).toHaveLength(1)
+    })
+
+    it('[SYNC-G-105] keeps it when it fails to open in another tab, which has not reloaded yet', async () => {
+      sessionStorage.clear()
       vi.mocked(indexedDB.open).mockImplementationOnce(() => {
         throw new DOMException('Try again', 'UnknownError')
       })

@@ -107,16 +107,16 @@ function getDb(): Promise<IDBPDatabase<PoolCacheDB>> {
 }
 
 // A cache can fail to open just once, so the user is asked to reload first.
-// When the next start can't open it either, it is damaged, or from a newer
-// build than this one, and would stay so. Everything in it is also at the
-// server or in the command queue.
+// When that doesn't help, it is damaged, or from a newer build than this one,
+// and would stay so. Everything in it is also at the server or in the command
+// queue. Remembered per tab, as another one can fail at the same moment.
 async function openOrReplaceCache(): Promise<IDBPDatabase<PoolCacheDB>> {
   let cache: IDBPDatabase<PoolCacheDB>
   try {
     cache = await openCache()
   } catch (error) {
-    if (localStorage.getItem(STORAGE_NAMES.cacheFailedKey) === null) {
-      localStorage.setItem(STORAGE_NAMES.cacheFailedKey, 'true')
+    if (sessionStorage.getItem(STORAGE_NAMES.cacheFailedKey) === null) {
+      sessionStorage.setItem(STORAGE_NAMES.cacheFailedKey, 'true')
       throw error
     } else {
       console.warn("Starting a new cache, as the old one can't open:", error)
@@ -124,7 +124,7 @@ async function openOrReplaceCache(): Promise<IDBPDatabase<PoolCacheDB>> {
       cache = await openCache()
     }
   }
-  localStorage.removeItem(STORAGE_NAMES.cacheFailedKey)
+  sessionStorage.removeItem(STORAGE_NAMES.cacheFailedKey)
   return cache
 }
 
