@@ -54,7 +54,7 @@ import type {
   PasskeyRegistrationResponse,
   PasskeyDeleteResponse,
 } from '@/types'
-import type { PoolApiResponse, PoolMember } from '@/types/pool'
+import type { PoolApiResponse } from '@/types/pool'
 import { claimStorage, storageIsKept, storageOwner } from '@/api/storageOwner'
 
 const AUTH_USER_KEY = 'tayaway_auth_user'
@@ -187,10 +187,18 @@ export class UnsentChangesError extends Error {
 export const useAuthStore = defineStore('auth', () => {
   // The user as the server last described them
   const account = ref<AuthUser | null>(null)
+  const ownMember = computed(() => {
+    if (account.value) {
+      const userId = account.value.id
+      return useObjectPoolStore().findBy('member', 'userId', userId)
+    } else {
+      return undefined
+    }
+  })
   // With what syncing brought in since, such as a change on another device
   const synced = computed(() => {
     if (account.value) {
-      return withMember(account.value, memberOf(account.value.id))
+      return withMember(account.value, ownMember.value)
     } else {
       return null
     }
@@ -205,11 +213,6 @@ export const useAuthStore = defineStore('auth', () => {
       return null
     }
   })
-
-  function memberOf(userId: string): PoolMember | undefined {
-    return useObjectPoolStore().findBy('member', 'userId', userId)
-  }
-
   // The commands queued when a sign-out's answer was lost, which the user
   // had agreed to lose with it
   let lostSignOut: Set<string> | null = null
@@ -711,7 +714,7 @@ export const useAuthStore = defineStore('auth', () => {
   async function updateProfile(fields: ProfileFields): Promise<void> {
     if (!account.value) return
     const path = profilePath(account.value.id)
-    const member = memberOf(account.value.id)
+    const member = ownMember.value
     const { mutate, update } = useMutation()
     const send = (commandQueue: CommandEnqueuer) =>
       commandQueue.enqueue<PoolApiResponse>('PUT', path, fields)
