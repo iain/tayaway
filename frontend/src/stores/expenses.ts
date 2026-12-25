@@ -105,22 +105,23 @@ export const useExpensesStore = defineStore('expenses', () => {
   }
 
   // What turns the participants an expense shows into the wanted ones. Who
-  // is on it already keeps their row.
+  // is on it already keeps their row and place.
   function changedParticipants(
     expenseId: string,
     inputs: ExpenseParticipantInput[]
   ) {
     const pool = useObjectPoolStore()
-    const shown = (pool.get('expense', expenseId)?.participantIds ?? [])
+    const currentIds = pool.get('expense', expenseId)?.participantIds ?? []
+    const shown = currentIds
       .map((id) => pool.get('expenseParticipant', id))
       .filter((row) => row !== undefined)
     const wanted: PoolExpenseParticipant[] = []
     const refs: OptimisticRef[] = []
 
-    for (const input of inputs) {
-      const { userId, factor } = input
-      const row = shown.find((participant) => participant.userId === userId)
-      if (row) {
+    for (const row of shown) {
+      const input = inputs.find(({ userId }) => userId === row.userId)
+      if (input) {
+        const { factor } = input
         wanted.push({ ...row, factor })
         if (factor !== row.factor) {
           refs.push(
@@ -128,18 +129,19 @@ export const useExpensesStore = defineStore('expenses', () => {
           )
         }
       } else {
+        refs.push(destroyRef('expenseParticipant', row.id))
+      }
+    }
+    for (const input of inputs) {
+      if (!shown.some(({ userId }) => userId === input.userId)) {
         const created = newParticipant(expenseId, input)
         wanted.push(created)
         refs.push(createRef(created, [pool.deriveScope(created)]))
       }
     }
-    for (const { id } of shown) {
-      if (!wanted.some((participant) => participant.id === id)) {
-        refs.push(destroyRef('expenseParticipant', id))
-      }
-    }
 
-    return { wanted, refs }
+    const otherPeople = idsOf(wanted).join() !== currentIds.join()
+    return { wanted, refs, otherPeople }
   }
 
   async function updateExpense(
@@ -170,10 +172,17 @@ export const useExpensesStore = defineStore('expenses', () => {
 
     let also: OptimisticRef[] = []
     if (changes.participants !== undefined) {
-      const { wanted, refs } = changedParticipants(id, changes.participants)
-      apiChanges.participants = participantsForApi(wanted)
-      if (refs.some((ref) => ref.kind !== 'update')) {
+      const { wanted, refs, otherPeople } = changedParticipants(
+        id,
+        changes.participants
+      )
+      if (otherPeople) {
         poolChanges.participantIds = idsOf(wanted)
+      }
+      // The same ones aren't sent: that would undo what a partner changed
+      // meanwhile
+      if (otherPeople || refs.length > 0) {
+        apiChanges.participants = participantsForApi(wanted)
       }
       also = refs
     }

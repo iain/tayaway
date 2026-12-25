@@ -1271,7 +1271,7 @@ test.describe('Expenses Feature', () => {
       await page.getByTestId('submit-button').click()
       await expect(page.getByTestId('toggle-people-mode')).toBeHidden()
 
-      // Saving the form again sends what it shows
+      // Saving the form again doesn't bring the old ones back
       await openPeopleStep()
       await expect(me).toBeChecked()
       await expect(second).not.toBeChecked()

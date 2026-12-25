@@ -225,6 +225,60 @@ describe('expenses store: updateExpense', () => {
     expect(args[3]).toMatchObject({ kind: 'update', base: { amount: 100 } })
   })
 
+  it('does not send participants that stay the same, as a partner may change them meanwhile', async () => {
+    let args: unknown[] = []
+    enqueue = async (given) => {
+      args = given
+      return okResponse({ objects: [] })
+    }
+
+    await useExpensesStore().updateExpense('exp-1', {
+      amount: 80,
+      participants: [
+        { userId: 'user-2', factor: 1 },
+        { userId: 'user-1', factor: 1 },
+      ],
+    })
+
+    expect(args[2]).toEqual({ amount: 80 })
+  })
+
+  it('sends that everyone shares, also when it does not have the participants yet', async () => {
+    const pool = useObjectPoolStore()
+    pool.remove('expenseParticipant', 'row-1')
+    pool.remove('expenseParticipant', 'row-2')
+    let args: unknown[] = []
+    enqueue = async (given) => {
+      args = given
+      return okResponse({ objects: [] })
+    }
+
+    await useExpensesStore().updateExpense('exp-1', { participants: [] })
+
+    expect(args[2]).toEqual({ participants: [] })
+  })
+
+  it('keeps the order there was, whatever order they were chosen in', async () => {
+    enqueue = (args) =>
+      showingChange(args, async () => {
+        throw new CommandQueuedError()
+      })
+
+    await useExpensesStore().updateExpense('exp-1', {
+      participants: [
+        { userId: 'user-3', factor: 1 },
+        { userId: 'user-2', factor: 1 },
+        { userId: 'user-1', factor: 1 },
+      ],
+    })
+
+    expect(shownParticipants().map(([userId]) => userId)).toEqual([
+      'user-1',
+      'user-2',
+      'user-3',
+    ])
+  })
+
   it('says nothing about participants as overwritten, as their ids mean nothing to people', async () => {
     let args: unknown[] = []
     enqueue = async (given) => {
