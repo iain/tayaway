@@ -2,7 +2,7 @@ import { openDB, type IDBPDatabase } from 'idb'
 import type { PoolObject, ObjectType, PendingUpdate } from '@/types/pool'
 import { Scope } from '@/api/scope'
 import { STORAGE_NAMES } from '@/api/storageNames'
-import { noteStorageClosed, whenClosed } from '@/api/storageClosed'
+import { noteCacheClosed, whenClosed } from '@/api/storageClosed'
 import { isNewer } from '@/utils/timestamps'
 
 interface StoredObject {
@@ -127,9 +127,8 @@ function getDb(): Promise<IDBPDatabase<PoolCacheDB>> {
         }
         objectsStore.createIndex('scopeAndType', ['scope', 'objectType'])
       },
-      ...whenClosed,
+      ...whenClosed(noteCacheClosed),
     })
-    dbPromise.catch(noteStorageClosed)
   }
   return dbPromise
 }

@@ -560,7 +560,7 @@ onBeforeUnmount(() => {
     :aria-labelledby="titleId"
     tabindex="-1"
     data-testid="task-sheet"
-    class="bg-surface lg:border-line-faint fixed inset-0 z-50 flex flex-col overflow-y-auto focus:outline-none lg:inset-y-auto lg:top-16 lg:right-0 lg:bottom-0 lg:left-auto lg:z-30 lg:w-[26rem] lg:border-l lg:shadow-xl"
+    class="bg-surface lg:border-line-faint fixed inset-0 top-[var(--storage-notice-height,0px)] z-50 flex flex-col overflow-y-auto focus:outline-none lg:inset-y-auto lg:top-[calc(4rem+var(--storage-notice-height,0px))] lg:right-0 lg:bottom-0 lg:left-auto lg:z-30 lg:w-[26rem] lg:border-l lg:shadow-xl"
     @keydown.tab="keepTabInside"
   >
     <header

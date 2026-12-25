@@ -592,6 +592,8 @@ export const useAuthStore = defineStore('auth', () => {
     if (!options.discardUnsent) {
       const commandQueue = useCommandQueueStore()
       await commandQueue.sendEverythingNow()
+      // It can close while the queue is sent
+      requireOpenStorage()
       const unsent = await commandQueue.storedCount()
       if (unsent > 0) {
         throw new UnsentChangesError(unsent)
@@ -603,7 +605,6 @@ export const useAuthStore = defineStore('auth', () => {
     // everything kept, or the next start would sign them straight back in.
     const commandQueue = useCommandQueueStore()
     const syncClientId = await commandQueue.clientId()
-    // It can have closed while the queue was sent
     requireOpenStorage()
     const signedInSince = watchForSignIn()
     try {

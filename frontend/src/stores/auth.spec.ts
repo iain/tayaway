@@ -487,6 +487,8 @@ describe('auth store – logout()', () => {
     const { useAuthStore, StorageClosedError } = await import('./auth')
 
     await expect(useAuthStore().logout()).rejects.toThrow(StorageClosedError)
+    // It would fail to read the closed queue
+    expect(queueMocks.storedCount).not.toHaveBeenCalled()
     expect(fetch).not.toHaveBeenCalled()
   })
 

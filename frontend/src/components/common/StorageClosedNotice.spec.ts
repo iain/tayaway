@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import StorageClosedNotice from './StorageClosedNotice.vue'
 
@@ -6,6 +6,36 @@ const { reload } = vi.hoisted(() => ({ reload: vi.fn() }))
 vi.mock('@/api/restartPage', () => ({ restartPage: reload }))
 
 describe('StorageClosedNotice', () => {
+  let resized: () => void
+
+  beforeEach(() => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: () => void) {
+          resized = callback
+        }
+        observe() {}
+        disconnect() {}
+      }
+    )
+  })
+
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('tells the rest of the page how much room it takes', () => {
+    const wrapper = mount(StorageClosedNotice)
+    vi.spyOn(wrapper.element, 'offsetHeight', 'get').mockReturnValue(48)
+    const roomTaken = () =>
+      document.documentElement.style.getPropertyValue('--storage-notice-height')
+
+    resized()
+    expect(roomTaken()).toBe('48px')
+
+    wrapper.unmount()
+    expect(roomTaken()).toBe('')
+  })
+
   it('[SYNC-G-105] warns that changes may not be saved, and reloads the app', async () => {
     const wrapper = mount(StorageClosedNotice)
 

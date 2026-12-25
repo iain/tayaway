@@ -1,11 +1,11 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { storageClosed } from './storageClosed'
+import { queueClosed } from './storageClosed'
 import { createTabCoordinator } from './tabCoordinator'
 
 describe('createTabCoordinator', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
-    storageClosed.value = false
+    queueClosed.value = false
   })
 
   it('[SYNC-G-901] makes the tab holding the queue lock the sender', async () => {
@@ -47,7 +47,7 @@ describe('createTabCoordinator', () => {
     const coordinator = createTabCoordinator()
     expect(coordinator.isSender()).toBe(true)
 
-    storageClosed.value = true
+    queueClosed.value = true
     await vi.waitFor(() => expect(released).toHaveBeenCalledOnce())
 
     expect(coordinator.isSender()).toBe(false)
@@ -64,7 +64,7 @@ describe('createTabCoordinator', () => {
     })
     const coordinator = createTabCoordinator()
 
-    storageClosed.value = true
+    queueClosed.value = true
     await grant()
 
     expect(coordinator.isSender()).toBe(false)

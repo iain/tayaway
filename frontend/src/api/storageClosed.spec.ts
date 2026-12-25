@@ -60,21 +60,42 @@ describe('storageClosed', () => {
     })
   })
 
-  it.each([
-    ['command queue', STORAGE_NAMES.commandDb, databases['the command queue']],
-    ['pool cache', STORAGE_NAMES.poolDb, databases['the pool cache']],
-  ])(
-    '[SYNC-G-105] notices that the %s could not be opened',
-    async (_, name, use) => {
-      // A database newer than this build can't be opened
-      await new Promise((resolve) => {
-        const newer = indexedDB.open(name, 99)
-        newer.onsuccess = () => resolve(newer.result.close())
-      })
+  it('[SYNC-G-901] tells a closed queue from a closed pool cache, without which the app can go on sending', async () => {
+    const open = vi.spyOn(indexedDB, 'open')
+    await databases['the pool cache']()
+    forceCloseDatabase(open.mock.results[0]!.value.result)
+    await vi.waitFor(async () => expect(await isClosed()).toBe(true))
+    const { queueClosed } = await import('./storageClosed')
+    expect(queueClosed.value).toBe(false)
 
-      await expect(use()).rejects.toThrow()
+    await databases['the command queue']()
+    forceCloseDatabase(open.mock.results[1]!.value.result)
 
-      expect(await isClosed()).toBe(true)
-    }
-  )
+    await vi.waitFor(() => expect(queueClosed.value).toBe(true))
+  })
+
+  it('[SYNC-G-105] notices that the command queue could not be opened', async () => {
+    await makeUnopenable(STORAGE_NAMES.commandDb)
+
+    await expect(databases['the command queue']()).rejects.toThrow()
+
+    expect(await isClosed()).toBe(true)
+  })
+
+  // The app does without, and a reload wouldn't help
+  it('says nothing when the pool cache could not be opened', async () => {
+    await makeUnopenable(STORAGE_NAMES.poolDb)
+
+    await expect(databases['the pool cache']()).rejects.toThrow()
+
+    expect(await isClosed()).toBe(false)
+  })
 })
+
+// A database newer than this build can't be opened
+function makeUnopenable(name: string): Promise<void> {
+  return new Promise((resolve) => {
+    const newer = indexedDB.open(name, 99)
+    newer.onsuccess = () => resolve(newer.result.close())
+  })
+}

@@ -3,7 +3,7 @@ import type { RemovedEntry } from '@/stores/objectPool'
 import type { ObjectType, PoolObject } from '@/types/pool'
 import type { Scope } from '@/api/scope'
 import { STORAGE_NAMES } from '@/api/storageNames'
-import { noteStorageClosed, whenClosed } from '@/api/storageClosed'
+import { noteQueueClosed, whenClosed } from '@/api/storageClosed'
 
 // What `objectPool.addPending` was given: the changes, and the intent they
 // are recomputed from against the latest server state (SYNC-G-404)
@@ -174,9 +174,9 @@ function getDb(): Promise<IDBPDatabase<CommandQueueDB>> {
           db.createObjectStore('rejections', { keyPath: 'id' })
         }
       },
-      ...whenClosed,
+      ...whenClosed(noteQueueClosed),
     })
-    dbPromise.catch(noteStorageClosed)
+    dbPromise.catch(noteQueueClosed)
   }
   return dbPromise
 }

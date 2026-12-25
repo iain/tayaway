@@ -10,7 +10,7 @@
 
 import { watch } from 'vue'
 import type { OptimisticRef } from '@/api/commandDb'
-import { storageClosed } from '@/api/storageClosed'
+import { queueClosed } from '@/api/storageClosed'
 import { STORAGE_NAMES } from '@/api/storageNames'
 
 export type TabMessage =
@@ -55,10 +55,10 @@ export function createTabCoordinator(): TabCoordinator {
     // Held until this tab closes, or can't read the queue any more; then
     // the next tab in line gets it
     void locks.request(LOCK_NAME, async () => {
-      if (!storageClosed.value) {
+      if (!queueClosed.value) {
         sender = true
         for (const listener of becomeSenderListeners) listener()
-        await untilStorageCloses()
+        await untilQueueCloses()
         sender = false
       }
     })
@@ -77,9 +77,9 @@ export function createTabCoordinator(): TabCoordinator {
   }
 }
 
-function untilStorageCloses(): Promise<void> {
+function untilQueueCloses(): Promise<void> {
   return new Promise((resolve) => {
-    watch(storageClosed, () => resolve(), { once: true, flush: 'sync' })
+    watch(queueClosed, () => resolve(), { once: true, flush: 'sync' })
   })
 }
 
