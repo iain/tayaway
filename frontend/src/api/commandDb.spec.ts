@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import 'fake-indexeddb/auto'
-import { IDBFactory } from 'fake-indexeddb'
+import { forceCloseDatabase, IDBFactory } from 'fake-indexeddb'
 import { byQueueOrder, type Rejection, type StoredCommand } from './commandDb'
 
 function cmd(
@@ -99,6 +99,27 @@ describe('commandDb', () => {
   afterEach(() => {
     vi.useRealTimers()
     vi.unstubAllGlobals()
+  })
+
+  describe('a database that stops working', () => {
+    it('[SYNC-G-101] is opened again after the browser closed it', async () => {
+      const open = vi.spyOn(indexedDB, 'open')
+      await db.addCommand({ method: 'POST', path: '/a' })
+      forceCloseDatabase(open.mock.results[0]!.value.result)
+
+      await db.addCommand({ method: 'POST', path: '/b' })
+
+      expect(await db.count()).toBe(2)
+    })
+
+    it('[SYNC-G-101] is opened again after opening it failed', async () => {
+      const newer = await openAt(99, () => {})
+      newer.close()
+      await expect(db.count()).rejects.toThrow()
+      await request(indexedDB.deleteDatabase(newer.name))
+
+      expect(await db.count()).toBe(0)
+    })
   })
 
   describe('commands', () => {

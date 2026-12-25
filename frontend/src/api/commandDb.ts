@@ -146,6 +146,13 @@ interface CommandQueueDB {
 
 let dbPromise: Promise<IDBPDatabase<CommandQueueDB>> | null = null
 
+// The browser can close a database on its own, under storage pressure for
+// one. The next call then opens it again. The pool cache stays closed until
+// a reload: reopened empty, it would store a cursor for objects it lacks.
+function forgetConnection(): void {
+  dbPromise = null
+}
+
 function getDb(): Promise<IDBPDatabase<CommandQueueDB>> {
   if (!dbPromise) {
     dbPromise = openDB<CommandQueueDB>(STORAGE_NAMES.commandDb, 6, {
@@ -173,7 +180,9 @@ function getDb(): Promise<IDBPDatabase<CommandQueueDB>> {
           db.createObjectStore('rejections', { keyPath: 'id' })
         }
       },
+      terminated: forgetConnection,
     })
+    dbPromise.catch(forgetConnection)
   }
   return dbPromise
 }
