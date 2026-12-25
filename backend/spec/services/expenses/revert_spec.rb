@@ -204,6 +204,23 @@ RSpec.describe Expenses::Revert do
     expect(result.failure.message).to include("missing dates")
   end
 
+  it "refuses when the original is deleted meanwhile, and lets the surrounding transaction go on" do
+    expense_id = create_and_settle_expense(amount: 30)
+    allow(Event).to receive(:find).and_wrap_original do |find, id|
+      DB[:expenses].where(id: expense_id).delete
+      find.call(id)
+    end
+
+    # As for a queued change, which runs in a transaction of its own
+    result = DB.transaction do
+      described_class.call(expense_id: expense_id, membership: membership, workspace_id: workspace[:id])
+    end
+
+    expect(result.failure.message).to eq("This expense was just deleted")
+    expect(DB[:audit_log_entries].where(service: "Expenses::Revert").select_map(:error_message))
+      .to eq(["This expense was just deleted"])
+  end
+
   it "re-broadcasts the original so clients refresh its permissions" do
     expense_id = create_and_settle_expense(amount: 30)
 

@@ -364,6 +364,17 @@ RSpec.describe "Sync mutation numbers" do
       rename(name, mutation_id: 1, extra: base_header("event", event[:id], { name: "Original" }))
     end
 
+    it "keeps the change when telling the author fails" do
+      rename_as_me("Mine")
+      allow(APP_CONFIG).to receive(:test?).and_return(false)
+      allow(Notifications::Dispatch).to receive(:call) { DB[:notifications].insert(user_id: SecureRandom.uuid) }
+
+      rename_as_other("Theirs", seen: "Original")
+
+      expect(last_response.status).to eq(200)
+      expect(event_name).to eq("Theirs")
+    end
+
     it "tells the author of the replaced field, not whoever changed the object last" do
       third = TestFactories.user
       TestFactories.workspace_membership(workspace: workspace, user: third, role: "admin")
