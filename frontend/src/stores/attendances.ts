@@ -90,7 +90,7 @@ export const useAttendancesStore = defineStore('attendances', () => {
         'Failed to save attendance',
         [temp, ...extraTemps],
         (commandQueue) =>
-          commandQueue.enqueue<PoolApiResponse>(
+          commandQueue.enqueue<Partial<PoolApiResponse>>(
             'POST',
             `/events/${eventId}/attendances`,
             { ...body, id: temp.id },
@@ -100,8 +100,9 @@ export const useAttendancesStore = defineStore('attendances', () => {
       )
       // If the server found an existing row for this person (stale pool),
       // it kept that row's id — drop the temp so it doesn't linger.
+      // The answer to a repeat can be empty.
       if (!result.queued) {
-        const serverRow = result.data.objects.find(
+        const serverRow = result.data.objects?.find(
           (o) => o.objectType === 'attendance'
         )
         if (serverRow && serverRow.id !== temp.id) {
