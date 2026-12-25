@@ -10,7 +10,7 @@ import { Scope } from '@/api/scope'
 import { SimClient } from './client'
 import { debug } from './transport'
 import { api, scopeState, signIn, signUp } from './server'
-import { byKey, listsIn } from './helpers'
+import { byKey, listsIn, simRun } from './helpers'
 import {
   heal,
   run,
@@ -20,8 +20,7 @@ import {
   type Step,
 } from './manyClients'
 
-const RUNS = Number(process.env.SIM_RUNS ?? 15)
-const RUN_TIMEOUT_MS = 30_000
+const SIM = simRun(30_000)
 // The user's two devices, then the other member's
 const DEVICES = 3
 const OTHER_MEMBER = 2
@@ -99,14 +98,9 @@ describe("a user's devices against the real server", () => {
           fc.array(stepArb(DEVICES), { maxLength: 25 }),
           checkHistory
         ),
-        {
-          numRuns: RUNS,
-          plugins: [fc.timeout(RUN_TIMEOUT_MS)],
-          seed: process.env.SIM_SEED ? Number(process.env.SIM_SEED) : undefined,
-          path: process.env.SIM_PATH,
-        }
+        SIM.options
       )
     },
-    RUNS * RUN_TIMEOUT_MS * 2
+    SIM.testTimeoutMs
   )
 })

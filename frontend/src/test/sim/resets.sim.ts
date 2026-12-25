@@ -7,11 +7,10 @@ import * as fc from 'fast-check'
 import { Scope } from '@/api/scope'
 import type { PoolTaskList } from '@/types/pool'
 import { SimClient } from './client'
-import { idOfCreate, picked, tap, taskListsOf, until } from './helpers'
+import { idOfCreate, picked, tap, taskListsOf, until, simRun } from './helpers'
 import { api, forceReset, scopeState, signUp, type SimUser } from './server'
 
-const RUNS = Number(process.env.SIM_RUNS ?? 15)
-const RUN_TIMEOUT_MS = 30_000
+const SIM = simRun(30_000)
 
 // A list is named by the order it was created in, so both runs mean the
 // same list whatever ids it got
@@ -172,13 +171,9 @@ describe('resets in a history', () => {
           const reset = await outcomeOf(history, true)
           expect(reset).toEqual(plain)
         }),
-        {
-          numRuns: RUNS,
-          plugins: [fc.timeout(RUN_TIMEOUT_MS)],
-          seed: process.env.SIM_SEED ? Number(process.env.SIM_SEED) : undefined,
-        }
+        SIM.options
       )
     },
-    RUNS * RUN_TIMEOUT_MS * 2
+    SIM.testTimeoutMs
   )
 })

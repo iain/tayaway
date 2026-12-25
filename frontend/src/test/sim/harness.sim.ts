@@ -106,15 +106,21 @@ describe('the sync simulation harness', () => {
   it('is not quiet while the app works on its storage before it sends', async () => {
     const { user } = await signUp()
     const client = await SimClient.start(user)
+    let begin!: () => void
+    const begun = new Promise<void>((resolve) => {
+      begin = resolve
+    })
     void client.run(async () => {
       const { getPendingCommands } = await import('@/api/commandDb')
       await getPendingCommands()
+      begin()
       await idle(20)
       await getPendingCommands()
       await idle(20)
       await fetch('/api/auth/me')
     })
 
+    await begun
     await client.transport.quiet()
 
     // The app's ping comes by the clock, so its answer may be waiting too
@@ -122,6 +128,22 @@ describe('the sync simulation harness', () => {
       .map((delivery) => delivery.label)
       .filter((label) => !label.startsWith('socket '))
     expect(responses).toEqual(['GET /api/auth/me'])
+  })
+
+  // Waiting for them would slow down every later step of the history, until
+  // it takes longer than a run may
+  it('does not wait for the answer to a pull on a lost connection', async () => {
+    const { user, workspaceId } = await signUp()
+    const client = await SimClient.start(user)
+    client.transport.breakSockets()
+    client.run(() =>
+      client.app.websocket.pullScope(Scope.workspace(workspaceId))
+    )
+
+    const before = Date.now()
+    await client.transport.quiet()
+
+    expect(Date.now() - before).toBeLessThan(1_000)
   })
 })
 

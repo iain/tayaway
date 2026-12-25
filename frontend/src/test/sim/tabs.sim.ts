@@ -12,12 +12,11 @@ import { Browser } from './browser'
 import { SimClient } from './client'
 import { debug } from './transport'
 import { scopeState, signUp } from './server'
-import { byKey, listsIn } from './helpers'
+import { byKey, listsIn, simRun } from './helpers'
 import { heal, run, stepArb, type Model } from './manyClients'
 import type { Step } from './manyClients'
 
-const RUNS = Number(process.env.SIM_RUNS ?? 15)
-const RUN_TIMEOUT_MS = 30_000
+const SIM = simRun(30_000)
 const TABS = 3
 
 // The tabs whose code is still running, as far as the user can tell
@@ -99,13 +98,6 @@ async function checkHistory(webLocks: boolean, steps: Step[]): Promise<void> {
   }
 }
 
-const PROPERTY_OPTIONS = {
-  numRuns: RUNS,
-  plugins: [fc.timeout(RUN_TIMEOUT_MS)],
-  seed: process.env.SIM_SEED ? Number(process.env.SIM_SEED) : undefined,
-  path: process.env.SIM_PATH,
-}
-
 describe('tabs of one browser against the real server', () => {
   it(
     "[SYNC-G-901 property] sends every tab's changes once, from one tab at a time, and shows them in every tab, whenever tabs close and whatever each tab's network did",
@@ -114,9 +106,9 @@ describe('tabs of one browser against the real server', () => {
         fc.property(fc.array(stepArb(TABS), { maxLength: 25 }), (steps) =>
           checkHistory(true, steps)
         ),
-        PROPERTY_OPTIONS
+        SIM.options
       )
     },
-    RUNS * RUN_TIMEOUT_MS * 2
+    SIM.testTimeoutMs
   )
 })

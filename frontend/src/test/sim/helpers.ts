@@ -1,5 +1,6 @@
 // What several simulations share: comparing objects, finding lists, and
 // doing what a user does
+import * as fc from 'fast-check'
 import type { StoredCommand } from '@/api/commandDb'
 import type { PoolObject, PoolTaskList } from '@/types/pool'
 import type { SimClient } from './client'
@@ -8,6 +9,35 @@ import type { SimClient } from './client'
 // it shows a tap once it has stored its command, which under load takes a
 // while
 const TAKEN_IN_MS = 1_000
+
+const RUNS = Number(process.env.SIM_RUNS ?? 15)
+// Room for a failure to shrink, also when a replay runs one history
+const EXTRA_RUNS = 5
+
+// How a property runs its histories, how a failure is replayed (see
+// doc/sync/test-framework.md), and the timeout for its test. Shrinking a
+// failure can take long, and stops before the test times out, which would
+// hide the failure.
+export function simRun(runTimeoutMs: number) {
+  const limitMs = (RUNS + EXTRA_RUNS) * runTimeoutMs
+  let seed: number | undefined
+  if (process.env.SIM_SEED) {
+    seed = Number(process.env.SIM_SEED)
+  }
+  return {
+    options: {
+      numRuns: RUNS,
+      plugins: [
+        fc.timeout(runTimeoutMs),
+        fc.interruptAfterTimeLimit(limitMs, { failOnInterrupt: true }),
+      ],
+      seed,
+      path: process.env.SIM_PATH,
+      endOnFailure: process.env.SIM_SHRINK === '0',
+    },
+    testTimeoutMs: limitMs + runTimeoutMs,
+  }
+}
 
 export function byKey(objects: { objectType: string; id: string }[]): string[] {
   return objects.map((object) => JSON.stringify(object)).sort()
