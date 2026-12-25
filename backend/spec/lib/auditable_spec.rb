@@ -149,6 +149,29 @@ RSpec.describe Auditable do
       row = DB[:audit_log_entries].where(service: "Test::Created").first
       expect(row[:subject_id]).to eq(generated_id)
     end
+
+    it "finds the subject when its type has more than one word" do
+      generated_id = SecureRandom.uuid
+      described_class.around(service: "Test::Created", actor: membership, subject_type: "date_poll") do
+        Success({ objects: [{ id: generated_id, objectType: "datePoll" }] })
+      end
+
+      expect(DB[:audit_log_entries].select_map(:subject_id)).to eq([generated_id])
+    end
+
+    it "names no subject when the service touched several" do
+      described_class.around(service: "Test::Several", actor: membership, subject_type: "settlement_transfer") do
+        Success({ objects: Array.new(2) { { id: SecureRandom.uuid, objectType: "settlementTransfer" } } })
+      end
+
+      expect(DB[:audit_log_entries].select_map(:subject_id)).to eq([nil])
+    end
+
+    it "hands back whatever the service returned, also when that is no Result" do
+      result = described_class.around(service: "Test::Bare", actor: membership, subject_type: "event") { :done }
+
+      expect(result).to eq(:done)
+    end
   end
 
   describe "RequestContext stamping" do

@@ -82,7 +82,7 @@ module Auditable
         result: result,
         actor_user_id: actor_user_id || actor&.user_id,
         subject_type: subject_type,
-        subject_id: returned_id(result, subject_type) || well_formed(subject_id) || subject_id_from_result(result, subject_type),
+        subject_id: subject_id,
         workspace_id: workspace_id || actor&.workspace_id,
         context: context
       )
@@ -104,9 +104,12 @@ module Auditable
 
     private
 
-    def returned_id(result, subject_type)
+    def find_subject_id(result, subject_type, given_id)
       if result.success? && result.value!.is_a?(Hash)
-        result.value![:"#{subject_type}_id"]
+        value = result.value!
+        value[:"#{subject_type}_id"] || well_formed(given_id) || only_id_in_pool(value[:objects], subject_type)
+      else
+        well_formed(given_id)
       end
     end
 
@@ -127,7 +130,7 @@ module Auditable
         actor_user_id: actor_user_id,
         workspace_id: workspace_id,
         subject_type: subject_type,
-        subject_id: subject_id,
+        subject_id: find_subject_id(result, subject_type, subject_id),
         error_code: error_code,
         error_message: error_message,
         action_params: context,
@@ -152,18 +155,13 @@ module Auditable
       [outcome, error.code.to_s, error.message]
     end
 
-    # Pull the first object of the configured subject_type out of a
-    # pool-shaped success value, if present. Lets create services whose
-    # id is generated inside the block produce the right subject_id
-    # without callers having to thread it back out.
-    def subject_id_from_result(result, subject_type)
-      return nil unless subject_type
-      return nil unless result.respond_to?(:success?) && result.success?
-
-      value = result.value!
-      return nil unless value.is_a?(Hash) && value[:objects].is_a?(Array)
-
-      value[:objects].find { |o| o[:objectType] == subject_type }&.dig(:id)
+    # Lets services whose ids are generated inside the block name their
+    # subject without threading the id back out. With several objects of the
+    # type there is no telling which one it is.
+    def only_id_in_pool(objects, subject_type)
+      client_type = ObjectRegistry::BY_KEY[subject_type]&.client_type
+      ids = Array(objects).filter_map { |object| object[:id] if object[:objectType] == client_type }
+      ids.first if ids.one?
     end
   end
 end
