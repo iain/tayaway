@@ -7,12 +7,12 @@ module Events
   # snapshot in.
   module OnCanceled
     class << self
-      def call(event:, attending_user_ids:)
+      def call(event:, actor_user_id:, attending_user_ids:)
         Notifications::Safely.deliver(context: "Events::OnCanceled") do
-          recipient_ids = attending_user_ids - [event.user_id.to_s]
+          recipient_ids = attending_user_ids - [actor_user_id.to_s]
           return if recipient_ids.empty?
 
-          actor = User.find(event.user_id)
+          actor = User.find(actor_user_id)
           workspace = Workspace.find(event.workspace_id)
           return unless actor && workspace
 

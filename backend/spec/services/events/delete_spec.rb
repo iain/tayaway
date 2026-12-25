@@ -88,6 +88,21 @@ RSpec.describe Events::Delete do
     expect(DB[:events].where(id: event[:id]).count).to eq(0)
   end
 
+  it "tells everyone going who deleted it, except the one who did" do
+    owner = TestFactories.user
+    admin = TestFactories.user(name: "Ada")
+    TestFactories.workspace_membership(workspace: workspace, user: owner)
+    admin_membership = TestFactories.workspace_membership(workspace: workspace, user: admin, role: "admin")
+    event = TestFactories.event(workspace: workspace, user: owner)
+    [owner, admin].each { |user| TestFactories.attendance(event: event, user: user) }
+
+    described_class.call(event_id: event[:id], membership: WorkspaceMembership.find(admin_membership[:id]))
+
+    notices = DB[:notifications].where(kind: "event_canceled").all
+    expect(notices.map { |notice| notice[:user_id] }).to eq([owner[:id]])
+    expect(notices.first[:data]["body"]).to eq("Ada deleted the event.")
+  end
+
   it "logs info when event is deleted" do
     user = TestFactories.user
     membership_row = TestFactories.workspace_membership(workspace: workspace, user: user)

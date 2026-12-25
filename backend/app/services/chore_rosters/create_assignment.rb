@@ -10,11 +10,13 @@ module ChoreRosters
       include LengthValidation
 
       def call(roster_id:, workspace_id:, membership:, chore_id:, date:, user_id: nil, attendance_id: nil, note: nil, id: nil)
+        new_id = id || SecureRandom.uuid
+
         Auditable.around(
           service: "ChoreRosters::CreateAssignment",
           actor: membership,
           subject_type: "chore_assignment",
-          subject_id: id
+          subject_id: new_id
         ) do
           Success()
             .bind { validate(chore_id, user_id, attendance_id, date) }
@@ -23,8 +25,8 @@ module ChoreRosters
             .bind { |valid| validate_chore_belongs(valid, roster_id) }
             .bind { |valid| validate_date_in_range(valid, roster_id) }
             .bind { |valid| resolve_attendance(valid, roster_id, membership) }
-            .bind { |valid| ClientId.unused(ChoreAssignment, id).fmap { valid } }
-            .bind { |valid| create_assignment(valid, workspace_id, note, id, membership) }
+            .bind { |valid| ClientId.unused(ChoreAssignment, new_id).fmap { valid } }
+            .bind { |valid| create_assignment(valid, workspace_id, note, new_id, membership) }
         end
       end
 
@@ -108,8 +110,7 @@ module ChoreRosters
         end
       end
 
-      def create_assignment(valid, workspace_id, note, id, membership)
-        assignment_id = id || SecureRandom.uuid
+      def create_assignment(valid, workspace_id, note, assignment_id, membership)
         attendance = valid[:attendance]
         now = Time.now
 

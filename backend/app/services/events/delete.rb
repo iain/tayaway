@@ -20,7 +20,7 @@ module Events
             Success()
               .bind { Event.lock_result(event_id) }
               .bind { |event| EventPolicy.enforce(:delete, event, membership: membership, has_expenses: event_has_expenses?(event)) }
-              .bind { |event| delete_event(event) }
+              .bind { |event| delete_event(event, membership) }
           end
         end
       end
@@ -31,7 +31,7 @@ module Events
         DB[:expenses].where(event_id: event.id).any? || DB[:settlements].where(event_id: event.id).any?
       end
 
-      def delete_event(event)
+      def delete_event(event, membership)
         event_id = event.id
         workspace_id = event.workspace_id
 
@@ -44,7 +44,9 @@ module Events
         DB[:events].where(id: event_id).delete
 
         APP_LOGGER.info { "[Events::Delete] Event #{event_id} deleted from workspace #{workspace_id}" }
-        Events::OnCanceled.call(event: event, attending_user_ids: attending_user_ids)
+        Events::OnCanceled.call(
+          event: event, actor_user_id: membership.user_id, attending_user_ids: attending_user_ids
+        )
         Success({ deleted: [{ objectType: "event", id: event_id.to_s }] })
       end
     end
