@@ -90,7 +90,11 @@ describe("an error page that isn't the app's", () => {
     async (status) => {
       page(status)
 
-      const error: unknown = await rawApi.delete('/events/1').catch((e) => e)
+      const error: unknown = await rawApi
+        .delete('/events/1', {
+          syncMutation: { clientId: 'c-1', mutationId: 1 },
+        })
+        .catch((e) => e)
 
       expect(isNetworkError(error)).toBe(true)
       expect(error).not.toHaveProperty('status')
@@ -100,8 +104,30 @@ describe("an error page that isn't the app's", () => {
     }
   )
 
+  // The queue sends its changes again, but nothing else does
+  it('says so when a change that is not queued is lost', async () => {
+    page(403)
+
+    await expect(rawApi.delete('/auth/sessions/1')).rejects.toThrow()
+
+    expect(mockShowError).toHaveBeenCalledExactlyOnceWith(
+      "Couldn't reach the server. Try again in a moment."
+    )
+  })
+
+  it.each([
+    ['a read', () => rawApi.get('/events')],
+    ['a silent change', () => rawApi.post('/x', {}, { silent: true })],
+  ])('shows no error for %s', async (_what, send) => {
+    page(403)
+
+    await expect(send()).rejects.toThrow()
+
+    expect(mockShowError).not.toHaveBeenCalled()
+  })
+
   // Sending the same request again would only get the same answer
-  it.each([400, 413, 414, 431])(
+  it.each([400, 405, 413, 414, 415, 431, 451])(
     'refuses the request itself when its status is %i',
     async (status) => {
       page(status)

@@ -26,24 +26,22 @@ export function isFromElsewhere(e: unknown): boolean {
   }
 }
 
-class AnsweredElsewhereError extends Error {
-  constructor(status: number) {
-    super(`Something other than the server answered with ${status}`)
+export class AnsweredElsewhereError extends Error {
+  constructor() {
+    super("Couldn't reach the server. Try again in a moment.")
     this.name = 'AnsweredElsewhereError'
   }
 }
 
-// Throws when an error answer isn't the server's, so that nobody takes it for
-// the server's decision
-export function requireOwnAnswer(response: Response): void {
-  if (onlyServerDecides(response.status) && !isFromServer(response.headers)) {
-    throw new AnsweredElsewhereError(response.status)
-  }
+// Whether something else gave an error answer that only the server can give,
+// so that nobody takes it for the server's decision
+export function wasAnsweredElsewhere({ status, headers }: Response): boolean {
+  return onlyServerDecides(status) && !isFromServer(headers)
 }
 
-// A proxy refuses these for what the request itself is, such as its size, so
-// they are final whoever answers
-const ABOUT_THE_REQUEST = [400, 413, 414, 431]
+// A proxy refuses these for what the request itself is, such as its size or
+// method, so they are final whoever answers
+const ABOUT_THE_REQUEST = [400, 405, 413, 414, 415, 431, 451]
 const NETWORK_AUTHENTICATION_REQUIRED = 511
 
 // Not for a server error (5xx), which a proxy sends on the server's behalf

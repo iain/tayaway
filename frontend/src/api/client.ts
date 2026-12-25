@@ -11,7 +11,10 @@ import {
 import { handleUpdateRequired } from '@/api/updateRequired'
 import { PROTOCOL_VERSION } from '@/api/protocolVersion'
 import { deletesSomethingGone } from '@/api/deletesSomethingGone'
-import { requireOwnAnswer } from '@/api/networkError'
+import {
+  AnsweredElsewhereError,
+  wasAnsweredElsewhere,
+} from '@/api/networkError'
 
 export interface ApiResponse<T> {
   data: T
@@ -202,14 +205,23 @@ class RawApiClient {
       signal,
     })
 
-    requireOwnAnswer(response)
+    const queued = options?.syncMutation !== undefined
+    // The queue sends its changes again or reports them itself, and a read
+    // is no loss
+    const lost = method !== 'GET' && !queued
+
+    if (wasAnsweredElsewhere(response)) {
+      console.error(
+        `API ${method} ${url} was answered by something else: ${response.status}`
+      )
+      const error = new AnsweredElsewhereError()
+      if (lost && !options?.silent) {
+        useNotificationsStore().showError(error.message)
+      }
+      throw error
+    }
 
     if (!response.ok) {
-      const queued = options?.syncMutation !== undefined
-      // The queue sends its changes again or reports them itself, and a read
-      // is no loss
-      const lost = method !== 'GET' && !queued
-
       // Redirect to login on 401 for non-auth endpoints
       const AUTH_PATHS = ['/auth/login-link', '/auth/verify', '/auth/me']
       const refusedSession =

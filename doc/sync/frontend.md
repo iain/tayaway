@@ -51,7 +51,7 @@ Components read the pool as usual: `pool.get()` returns the server's copy with p
 
 A delete answered 404 or 410 counts as a success: the object is gone.
 
-An error page from something in between, such as a captive portal, counts as a network error, whatever its status: the server's own errors are JSON or carry an `X-Request-ID` (`requireOwnAnswer` in `api/networkError.ts`). The exceptions are 400, 413, 414 and 431, which a proxy gives for the request itself, and 5xx other than 511.
+An error page from something in between, such as a captive portal, counts as a network error, whatever its status: the server's own errors are JSON or carry an `X-Request-ID` (`wasAnsweredElsewhere` in `api/networkError.ts`). The exceptions are 400, 405, 413, 414, 415, 431 and 451, which a proxy gives for the request itself, and 5xx other than 511.
 
 **Undoable deletes** are stored at once but held while the undo toast shows.
 

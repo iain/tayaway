@@ -3,7 +3,7 @@
 require "spec_helper"
 
 # The app takes any other error page for one of a captive portal, and sends
-# the request again (requireOwnAnswer in frontend/src/api/networkError.ts)
+# the request again (wasAnsweredElsewhere in frontend/src/api/networkError.ts)
 RSpec.describe "Errors the app can recognise as the server's" do
   let(:user) { TestFactories.user }
   let(:session) { TestFactories.session(user: user) }

@@ -11,10 +11,11 @@ import { useMutation, type CommandEnqueuer } from '@/composables/useMutation'
 import { teardownSession, untilTornDown } from '@/api/teardownSession'
 import { leavePreviousAccount } from '@/api/accountSwitch'
 import {
+  AnsweredElsewhereError,
   isFromElsewhere,
   isNetworkError,
-  requireOwnAnswer,
   statusOf,
+  wasAnsweredElsewhere,
 } from '@/api/networkError'
 import { poolPersistence } from '@/api/poolPersistence'
 import { reloadAt } from '@/api/autoUpdate'
@@ -260,8 +261,9 @@ export const useAuthStore = defineStore('auth', () => {
         // result), so it must carry the protocol version header itself.
         headers: { 'X-Client-Version': String(PROTOCOL_VERSION) },
       })
-      requireOwnAnswer(response)
-      if (response.status === 200) {
+      if (wasAnsweredElsewhere(response)) {
+        throw new AnsweredElsewhereError()
+      } else if (response.status === 200) {
         return { status: 200, body: await response.json() }
       } else {
         return { status: response.status }
