@@ -146,7 +146,7 @@ function contentOf(n: number) {
 function setUp(options: { otherLoaded: boolean; empty: boolean }): void {
   setActivePinia(createPinia())
   useWorkspaceStore().currentWorkspaceId = 'ws-1'
-  useAuthStore().$patch({ user: { id: 'user-1', name: 'Alice' } as never })
+  useAuthStore().$patch({ account: { id: 'user-1', name: 'Alice' } as never })
 
   const pool = useObjectPoolStore()
   const own = [...ownRowsOf(1, 'owner'), ...ownRowsOf(2, 'member')]

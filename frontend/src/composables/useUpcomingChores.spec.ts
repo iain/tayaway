@@ -29,7 +29,7 @@ function nowUtc(hour = 12, minute = 0): Ref<number> {
 }
 
 function signIn(userId = 'user-1'): void {
-  useAuthStore().user = {
+  useAuthStore().account = {
     id: userId,
     email: `${userId}@example.com`,
     name: null,
@@ -402,7 +402,7 @@ describe('useUpcomingChores', () => {
   })
 
   it('returns nothing when no one is signed in', () => {
-    useAuthStore().user = null
+    useAuthStore().account = null
     seed(choreChain({ assignmentId: 'a1', date: TODAY }))
 
     const { upcomingChores } = useUpcomingChores(nowUtc())

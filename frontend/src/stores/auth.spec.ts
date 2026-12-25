@@ -41,6 +41,7 @@ vi.mock('./commandQueue', () => ({
     enqueue: vi.fn(),
     reset: vi.fn(),
     pendingCount: 0,
+    pendingList: [],
     sendEverythingNow: queueMocks.sendEverythingNow,
     initialize: queueMocks.initialize,
     storedCount: queueMocks.storedCount,
@@ -229,7 +230,7 @@ describe('auth store – initialize() error handling', () => {
       )
       const { useAuthStore } = await import('./auth')
       const store = useAuthStore()
-      store.user = CACHED_USER as never
+      store.account = CACHED_USER as never
 
       expect(await store.sessionHasEnded()).toBe(false)
     }
@@ -529,7 +530,7 @@ describe('auth store – logout()', () => {
 
     const { useAuthStore, SignOutFailedError } = await import('./auth')
     const store = useAuthStore()
-    store.user = { id: 'u1', email: 'a@example.com', name: 'A' } as never
+    store.account = { id: 'u1', email: 'a@example.com', name: 'A' } as never
 
     await expect(store.logout({ discardUnsent: true })).rejects.toBeInstanceOf(
       SignOutFailedError
@@ -559,7 +560,7 @@ describe('auth store – logout()', () => {
     vi.mocked(fetch).mockRejectedValue(new TypeError('Failed to fetch'))
     const { useAuthStore } = await import('./auth')
     const store = useAuthStore()
-    store.user = { id: 'u1', email: 'a@example.com', name: 'A' } as never
+    store.account = { id: 'u1', email: 'a@example.com', name: 'A' } as never
     await store.logout({ discardUnsent: true }).catch(() => {})
 
     const finished = await store.finishLostSignOut()
@@ -635,7 +636,7 @@ describe('auth store – verifyEmailChange()', () => {
   async function signedInStore() {
     const { useAuthStore } = await import('./auth')
     const store = useAuthStore()
-    store.user = { id: 'u1', email: 'old@example.com', name: 'A' } as never
+    store.account = { id: 'u1', email: 'old@example.com', name: 'A' } as never
     localStorage.setItem(OWNER, 'u1')
     return store
   }
@@ -943,7 +944,7 @@ describe('auth store – completeLogin() user switch', () => {
     stubLoginFetch(ME_USER_2)
     const { useAuthStore } = await import('./auth')
     const store = useAuthStore()
-    store.user = { ...CACHED_USER, ibanHolderName: null, timezone: null }
+    store.account = { ...CACHED_USER, ibanHolderName: null, timezone: null }
 
     await store.verifyToken('tok')
 
@@ -1032,7 +1033,7 @@ describe('auth store – completeLogin() user switch', () => {
     })
     const { useAuthStore } = await import('./auth')
     const store = useAuthStore()
-    store.user = { ...CACHED_USER, ibanHolderName: null, timezone: null }
+    store.account = { ...CACHED_USER, ibanHolderName: null, timezone: null }
 
     await store.verifyToken('tok')
 
@@ -1501,17 +1502,6 @@ describe('auth store – initialize() finding a sign-in made elsewhere', () => {
 
     await vi.waitFor(() => expect(mockRestartPage).toHaveBeenCalledOnce())
     expect(localStorage.getItem(LAST_USER_ID_KEY)).toBe('user-2')
-  })
-
-  it("[SYNC-G-106] doesn't put the user back after another tab signed them out", async () => {
-    meAnswers(me('user-1'))
-    const store = await startedStore()
-    localStorage.clear()
-
-    await store.updateProfile({ name: 'Alice' })
-
-    expect(localStorage.getItem(AUTH_USER_KEY)).toBeNull()
-    expect(localStorage.getItem(LAST_USER_ID_KEY)).toBeNull()
   })
 
   it('stays signed out here while someone else signs in on this page', async () => {

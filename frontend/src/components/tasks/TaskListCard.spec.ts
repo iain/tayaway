@@ -171,7 +171,7 @@ describe('TaskListCard', () => {
 
   describe('assignee', () => {
     beforeEach(() => {
-      useAuthStore().user = {
+      useAuthStore().account = {
         id: 'user-1',
         email: 'sam@example.com',
         name: 'Sam',

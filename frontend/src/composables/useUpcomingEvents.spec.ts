@@ -11,7 +11,7 @@ const TODAY = new Date('2026-06-02T12:00:00Z')
 
 function signIn(userId: string): void {
   const auth = useAuthStore()
-  auth.user = {
+  auth.account = {
     id: userId,
     email: `${userId}@example.com`,
     name: null,

@@ -1,7 +1,9 @@
-// What the WebSocket store tells others about syncing: what each applied
-// protocol 3 message confirmed, for the command queue to end pending changes
-// (SYNC-G-403), and which cursors are no longer to be used, for the cache. A
+// What the stores tell each other about syncing: what each applied protocol 3
+// message confirmed, for the command queue to end pending changes
+// (SYNC-G-403), which cursors are no longer to be used, for the cache, and
+// which profile changes the server accepted, for what isn't in the pool. A
 // module of its own keeps them from importing each other.
+import type { AcceptedProfile } from '@/stores/profileChanges'
 
 export interface SyncApplied {
   scope: string
@@ -42,5 +44,22 @@ export function emitCursorDropped(serverScope: string): void {
 export function emitSyncApplied(event: SyncApplied): void {
   for (const listener of listeners) {
     listener(event)
+  }
+}
+
+type AcceptedListener = (change: AcceptedProfile) => void
+
+const acceptedListeners = new Set<AcceptedListener>()
+
+export function onProfileChangeAccepted(
+  listener: AcceptedListener
+): () => void {
+  acceptedListeners.add(listener)
+  return () => acceptedListeners.delete(listener)
+}
+
+export function emitProfileChangeAccepted(change: AcceptedProfile): void {
+  for (const listener of acceptedListeners) {
+    listener(change)
   }
 }

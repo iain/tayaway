@@ -19,7 +19,7 @@ function setViewer(userId: string | null): void {
   // $patch is the supported Pinia way to set state without going through an
   // action — keeps the spec sturdy if the auth store ever gains a setter.
   useAuthStore().$patch({
-    user: userId
+    account: userId
       ? {
           id: userId,
           email: 'viewer@example.com',

@@ -32,6 +32,7 @@ vi.mock('@/stores/commandQueue', () => ({
   CommandQueuedError: class extends Error {},
   useCommandQueueStore: () => ({
     enqueue: mocks.enqueue,
+    pendingList: [],
     initialize: vi.fn(),
     reset: vi.fn(),
     clientId: vi.fn(),

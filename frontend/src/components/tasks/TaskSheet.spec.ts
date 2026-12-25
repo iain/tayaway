@@ -30,7 +30,7 @@ describe('TaskSheet', () => {
 
   beforeEach(() => {
     setActivePinia(createPinia())
-    useAuthStore().user = {
+    useAuthStore().account = {
       id: 'user-1',
       email: 'sam@example.com',
       name: 'Sam',

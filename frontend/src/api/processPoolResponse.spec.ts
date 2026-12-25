@@ -11,7 +11,7 @@ import { processPoolResponse } from './processPoolResponse'
 describe('processPoolResponse', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
-    useAuthStore().user = { id: 'u-1' } as AuthUser
+    useAuthStore().account = { id: 'u-1' } as AuthUser
   })
 
   it('[SYNC-G-315] files each object where the server says it changed it, the rest under the given scope', () => {

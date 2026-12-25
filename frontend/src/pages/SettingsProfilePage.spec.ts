@@ -6,7 +6,7 @@ import { formatDateDisplay } from '@/utils/date'
 import SettingsProfilePage from './SettingsProfilePage.vue'
 
 function signIn(birthday: string | null = null): void {
-  useAuthStore().user = {
+  useAuthStore().account = {
     id: 'user-1',
     email: 'user-1@example.com',
     name: 'Test',

@@ -37,15 +37,25 @@ import {
 } from '@/api/commandDb'
 import { PROTOCOL_VERSION } from '@/api/protocolVersion'
 import { storageOwner } from '@/api/storageOwner'
-import { onSyncApplied, type SyncApplied } from '@/api/syncEvents'
+import {
+  emitProfileChangeAccepted,
+  onSyncApplied,
+  type SyncApplied,
+} from '@/api/syncEvents'
 import { tabCoordinator, type TabMessage } from '@/api/tabCoordinator'
 import { reportSyncEvent } from '@/api/syncReporter'
 import { withinLimit } from '@/utils/withinLimit'
+import type { PoolApiResponse } from '@/types/pool'
 import { useAuthStore } from './auth'
 import { useWebSocketStore } from './websocket'
 import { activeScopeId } from '@/api/activeScope'
 import { EarlierSessionError, watchForSessionChange } from '@/api/signIns'
 import { useObjectPoolStore, type RemovedEntry } from './objectPool'
+import {
+  acceptedProfile,
+  isProfileChange,
+  type SentChange,
+} from './profileChanges'
 import {
   idsOf,
   optimisticRefs,
@@ -280,11 +290,9 @@ type SendResult<T> =
 
 export type MutationState = 'queued' | 'sent' | 'confirmed' | 'rejected'
 
-export interface PendingSummary {
+export interface PendingSummary extends SentChange {
   id: string
   label: string | null
-  method: StoredCommand['method']
-  path: string
   state: MutationState
   attempts: number
   // Kept failing with temporary errors; still queued (SYNC-G-110)
@@ -445,6 +453,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       stuck: isStuck(row.id),
       held: isHeld(row),
       mutationId: row.mutationId,
+      body: row.body,
     }
   }
 
@@ -479,10 +488,11 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   // after a restart only the queued command hides them. A stuck cache doesn't
   // hold up the queue.
   async function accepted(
-    { id, optimistic }: QueuedCommand,
+    command: QueuedCommand,
     response: ApiResponse<unknown>,
     options: SendOptions
   ): Promise<void> {
+    const { id, optimistic } = command
     const acceptedIn = session
     const removed = removedBy(optimistic)
     acceptDeletion(removed)
@@ -492,6 +502,14 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     // Else the queue is another session's by now
     if (acceptedIn === session) {
       awaitConfirmation(id, response, options, optimistic)
+      if (isProfileChange(command)) {
+        handleAnswer('acceptance', () => {
+          const answer = response.data as PoolApiResponse | null
+          const change = acceptedProfile(command, answer)
+          tabs.post({ type: 'accepted', change })
+          emitProfileChangeAccepted(change)
+        })
+      }
       await removeAnswered(id)
     }
   }
@@ -779,6 +797,8 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       void resyncPendingCount()
       void refreshPending()
       void getRejections().then((stored) => (rejections.value = stored))
+    } else if (message.type === 'accepted') {
+      emitProfileChangeAccepted(message.change)
     } else if (heldOutcomes) {
       heldOutcomes.messages.push(message)
       if (heldOutcomes.tookLong) applyOutcome(message)
@@ -1266,6 +1286,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       const result = await send<T>(queued, sentIn)
       if (result.kind === 'accepted') {
         void refreshPending()
+        tabs.post({ type: 'changed' })
         return result.response
       } else if (result.kind === 'waiting') {
         // A reconnect may have asked for the drain. After any other failure
@@ -1406,6 +1427,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     await recordRejection(command, error)
     undoOptimistic(command.optimistic)
     await removeAnswered(command.id)
+    tabs.post({ type: 'changed' })
   }
 
   // Numbers the command on its first send (assignMutationId keeps them

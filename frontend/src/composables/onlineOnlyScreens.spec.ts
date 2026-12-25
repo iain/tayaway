@@ -162,7 +162,7 @@ describe('[SYNC-G-706 property] every online-only action', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     useAuthStore().$patch({
-      user: { id: 'user-1', email: 'a@example.com' } as never,
+      account: { id: 'user-1', email: 'a@example.com' } as never,
     })
     vi.spyOn(useAuthStore(), 'listPasskeys').mockResolvedValue([
       PASSKEY,

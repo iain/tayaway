@@ -5054,7 +5054,9 @@ describe('commandQueue store — several tabs', () => {
       syncScopes: ['workspace:ws-1'],
     })
     await store.enqueue('PUT', '/api/events/1', {})
-    expect(posted).toEqual([])
+    expect(posted).not.toContainEqual(
+      expect.objectContaining({ type: 'outcome' })
+    )
 
     emitSyncApplied({
       scope: 'workspace:ws-1',

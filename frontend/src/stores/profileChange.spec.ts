@@ -1,0 +1,310 @@
+// The user's own details while a change to them waits in the queue, with the
+// real queue and its database
+import 'fake-indexeddb/auto'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+import { clearAll } from '@/api/commandDb'
+import { STORAGE_NAMES } from '@/api/storageNames'
+import {
+  setTabCoordinatorForTests,
+  type TabMessage,
+} from '@/api/tabCoordinator'
+import { makeMember, okResponse } from '@/test/factories'
+
+const { get, put } = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn() }))
+vi.mock('@/api/client', () => ({ rawApi: { get, put, post: vi.fn() } }))
+vi.mock('@/api/poolPersistence', () => ({
+  poolPersistence: { startPersisting: vi.fn(), stopPersisting: vi.fn() },
+}))
+vi.mock('./websocket', () => ({
+  useWebSocketStore: () => ({
+    state: 'disconnected',
+    follows: () => false,
+    connect: vi.fn(),
+    setClientId: vi.fn(),
+  }),
+}))
+vi.mock('@/router', () => ({ default: { push: vi.fn() } }))
+
+import { useAuthStore } from './auth'
+import { useCommandQueueStore } from './commandQueue'
+import { useRetryRejection } from '@/composables/useRetryRejection'
+
+const ME = {
+  user_id: 'user-1',
+  email: 'alice@example.com',
+  name: 'Alice',
+  phoneNumber: null,
+  birthday: null,
+  locationName: null,
+  latitude: null,
+  longitude: null,
+  iban: 'NL02 •••• •••• 5678',
+  ibanHolderName: 'A. Alice',
+  timezone: null,
+}
+const NEW_IBAN = 'NL91ABNA0417164300'
+const NEW_IBAN_SHOWN = 'NL91 •••• •••• 4300'
+
+const offline = () => Promise.reject(new TypeError('Failed to fetch'))
+const refused = () =>
+  Promise.reject(Object.assign(new Error('Invalid IBAN'), { status: 422 }))
+
+describe("the user's own details", () => {
+  let auth: ReturnType<typeof useAuthStore>
+  let queue: ReturnType<typeof useCommandQueueStore>
+  let sender: boolean
+  let posted: TabMessage[]
+  let deliver: (message: TabMessage) => void
+
+  beforeEach(async () => {
+    sender = true
+    posted = []
+    setTabCoordinatorForTests({
+      isSender: () => sender,
+      post: (message) => posted.push(message),
+      onMessage: (listener) => (deliver = listener),
+      onBecomeSender: () => {},
+    })
+    localStorage.clear()
+    localStorage.setItem(STORAGE_NAMES.queueOwnerKey, 'user-1')
+    await clearAll()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json(ME))
+    )
+    put.mockReset().mockImplementation(offline)
+    await open()
+  })
+
+  afterEach(() => {
+    queue.$reset()
+    setTabCoordinatorForTests(null)
+    vi.unstubAllGlobals()
+  })
+
+  async function open(): Promise<void> {
+    setActivePinia(createPinia())
+    auth = useAuthStore()
+    queue = useCommandQueueStore()
+    await auth.initialize()
+    await queue.initialize()
+  }
+
+  async function sendQueue(): Promise<void> {
+    await vi.waitFor(() => expect(queue.isProcessing).toBe(false))
+    await queue.processQueue()
+  }
+
+  it('[SYNC-G-601] shows the old value again once the server refused a queued change', async () => {
+    await auth.updateProfile({ iban: NEW_IBAN })
+    expect(auth.user?.iban).toBe(NEW_IBAN_SHOWN)
+
+    put.mockImplementation(refused)
+    await sendQueue()
+
+    expect(auth.user?.iban).toBe(ME.iban)
+  })
+
+  it('[SYNC-G-401] keeps a change the server accepted, and those still waiting after it', async () => {
+    await auth.updateProfile({ ibanHolderName: 'Alice A.' })
+    await auth.updateProfile({ ibanHolderName: '', timezone: 'Europe/Paris' })
+
+    put.mockResolvedValueOnce(okResponse({ objects: [] }))
+    await sendQueue()
+
+    expect(queue.pendingList).toHaveLength(1)
+    expect(auth.account?.ibanHolderName).toBe('Alice A.')
+    expect(auth.user).toMatchObject({
+      ibanHolderName: null,
+      timezone: 'Europe/Paris',
+    })
+
+    put.mockResolvedValueOnce(okResponse({ objects: [] }))
+    await sendQueue()
+
+    expect(queue.pendingList).toEqual([])
+    expect(auth.account).toEqual(auth.user)
+    expect(auth.user).toMatchObject({
+      ibanHolderName: null,
+      timezone: 'Europe/Paris',
+    })
+  })
+
+  it('takes over what the server made of the changed fields, and no others', async () => {
+    const member = makeMember({
+      userId: 'user-1',
+      name: 'Alicia',
+      phoneNumber: '+31 6 1234',
+      locationName: null,
+    })
+    const colleague = makeMember({ id: 'other', userId: 'bob', name: 'Bob' })
+    put.mockResolvedValueOnce(okResponse({ objects: [colleague, member] }))
+
+    await auth.updateProfile({ name: 'Alicia', locationName: 'Nowhere' })
+
+    expect(auth.user).toMatchObject({
+      name: 'Alicia',
+      // The answer to a repeat can be from before it changed again
+      phoneNumber: null,
+      // Ignored without an error
+      locationName: null,
+      iban: ME.iban,
+    })
+  })
+
+  it("isn't put back by an answer the server gave before it accepted the change", async () => {
+    let answer = () => {}
+    vi.mocked(fetch).mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => (answer = resolve))
+      return Response.json({ ...ME, email: 'late@example.com' })
+    })
+    auth.checkSession()
+    put.mockResolvedValueOnce(okResponse({ objects: [] }))
+    await auth.updateProfile({ iban: NEW_IBAN })
+
+    answer()
+    await vi.waitFor(() => expect(auth.account?.email).toBe('late@example.com'))
+
+    expect(auth.user?.iban).toBe(NEW_IBAN_SHOWN)
+  })
+
+  it('shows a waiting change on top of what the server says when the app starts', async () => {
+    await auth.updateProfile({ iban: NEW_IBAN, name: 'Alicia' })
+    queue.$reset()
+
+    await open()
+    await vi.waitFor(() => expect(auth.account?.iban).toBe(ME.iban))
+
+    expect(auth.account?.name).toBe('Alice')
+    expect(auth.user).toMatchObject({ iban: NEW_IBAN_SHOWN, name: 'Alicia' })
+  })
+
+  it('[SYNC-G-601] shows a refused change again once it is accepted after all', async () => {
+    put.mockImplementationOnce(refused)
+    await expect(auth.updateProfile({ iban: NEW_IBAN })).rejects.toThrow()
+    expect(auth.user?.iban).toBe(ME.iban)
+
+    put.mockResolvedValueOnce(okResponse({ objects: [] }))
+    await useRetryRejection().retry(queue.rejections[0]!)
+
+    expect(queue.rejections).toEqual([])
+    expect(auth.user?.iban).toBe(NEW_IBAN_SHOWN)
+  })
+
+  it("[SYNC-G-106] doesn't put the user back after another tab signed them out", async () => {
+    localStorage.clear()
+
+    deliver({
+      type: 'accepted',
+      change: { userId: 'user-1', fields: { name: 'Alicia' } },
+    })
+
+    expect(auth.account?.name).toBe('Alicia')
+    expect(localStorage).toHaveLength(0)
+  })
+
+  describe('with several tabs', () => {
+    const change = { userId: 'user-1', fields: { name: 'Al' } }
+
+    it('[SYNC-G-901] tells the others about a change sent at once', async () => {
+      put.mockResolvedValueOnce(okResponse({ objects: [] }))
+      await auth.updateProfile({ name: 'Al' })
+
+      expect(posted).toContainEqual({ type: 'accepted', change })
+      expect(posted.at(-1)).toEqual({ type: 'changed' })
+    })
+
+    it('[SYNC-G-901] tells the others about a refusal of one sent at once', async () => {
+      put.mockImplementationOnce(refused)
+      await expect(auth.updateProfile({ name: 'Al' })).rejects.toThrow()
+
+      expect(posted.at(-1)).toEqual({ type: 'changed' })
+    })
+
+    it('[SYNC-G-901] keeps a change the tab that sends got accepted', async () => {
+      sender = false
+      await auth.updateProfile({ name: 'Al' })
+      expect(auth.user?.name).toBe('Al')
+
+      deliver({ type: 'accepted', change })
+      await clearAll()
+      deliver({ type: 'changed' })
+      await vi.waitFor(() => expect(queue.pendingList).toEqual([]))
+
+      expect(auth.user?.name).toBe('Al')
+    })
+
+    it("doesn't overwrite what a tab that knows more has cached", async () => {
+      const cache = JSON.parse(localStorage.getItem('tayaway_auth_user')!)
+      cache.user.timezone = 'Europe/Paris'
+      localStorage.setItem('tayaway_auth_user', JSON.stringify(cache))
+
+      deliver({ type: 'accepted', change })
+
+      const { user } = JSON.parse(localStorage.getItem('tayaway_auth_user')!)
+      expect(user).toMatchObject({ name: 'Al', timezone: 'Europe/Paris' })
+    })
+
+    it('caches the user again when what was cached is too old', async () => {
+      const cache = JSON.parse(localStorage.getItem('tayaway_auth_user')!)
+      cache.cachedAt = 0
+      localStorage.setItem('tayaway_auth_user', JSON.stringify(cache))
+
+      deliver({ type: 'accepted', change })
+
+      const { user } = JSON.parse(localStorage.getItem('tayaway_auth_user')!)
+      expect(user.name).toBe('Al')
+    })
+
+    it("[SYNC-G-901] tells the others also when this tab can't cache it", async () => {
+      const setItem = vi
+        .spyOn(localStorage, 'setItem')
+        .mockImplementation(() => {
+          throw new Error('Full')
+        })
+      put.mockResolvedValueOnce(okResponse({ objects: [] }))
+      await auth.updateProfile({ name: 'Al' })
+      expect(setItem).toHaveBeenCalled()
+      setItem.mockRestore()
+
+      expect(posted).toContainEqual({ type: 'accepted', change })
+    })
+
+    it('[SYNC-G-901] keeps an accepted change while signing in again', async () => {
+      get.mockImplementationOnce(async () => {
+        deliver({ type: 'accepted', change })
+        return { data: ME, status: 200 }
+      })
+
+      await auth.verifyToken('token')
+
+      expect(auth.user?.name).toBe('Al')
+    })
+
+    it('[SYNC-G-601] tells the others of a refusal before it sends the rest', async () => {
+      await auth.updateProfile({ name: 'Al' })
+      await auth.updateProfile({ timezone: 'Europe/Paris' })
+      await vi.waitFor(() => expect(queue.isProcessing).toBe(false))
+      posted = []
+      let postedBefore: TabMessage[] = []
+      put.mockImplementationOnce(refused).mockImplementationOnce(async () => {
+        postedBefore = [...posted]
+        return okResponse({ objects: [] })
+      })
+
+      await queue.processQueue()
+
+      expect(postedBefore).toContainEqual({ type: 'changed' })
+    })
+
+    it('[SYNC-G-901] leaves the user alone when it was about someone else', async () => {
+      const cached = localStorage.getItem('tayaway_auth_user')
+
+      deliver({ type: 'accepted', change: { ...change, userId: 'bob' } })
+
+      expect(auth.user?.name).toBe('Alice')
+      expect(localStorage.getItem('tayaway_auth_user')).toBe(cached)
+    })
+  })
+})
