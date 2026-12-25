@@ -10,6 +10,7 @@ import {
   memberFields,
   profilePath,
   withAcceptedProfiles,
+  withMember,
   withProfileChanges,
   type AcceptedProfile,
   type ProfileFields,
@@ -53,7 +54,7 @@ import type {
   PasskeyRegistrationResponse,
   PasskeyDeleteResponse,
 } from '@/types'
-import type { PoolApiResponse } from '@/types/pool'
+import type { PoolApiResponse, PoolMember } from '@/types/pool'
 import { claimStorage, storageIsKept, storageOwner } from '@/api/storageOwner'
 
 const AUTH_USER_KEY = 'tayaway_auth_user'
@@ -186,16 +187,29 @@ export class UnsentChangesError extends Error {
 export const useAuthStore = defineStore('auth', () => {
   // The user as the server last described them
   const account = ref<AuthUser | null>(null)
-  // With the changes to it that are still in the queue, so that one the server
-  // refuses is gone from here as well
-  const user = computed(() => {
+  // With what syncing brought in since, such as a change on another device
+  const synced = computed(() => {
     if (account.value) {
-      const waiting = useCommandQueueStore().pendingList
-      return withProfileChanges(account.value, waiting)
+      return withMember(account.value, memberOf(account.value.id))
     } else {
       return null
     }
   })
+  // And with the changes still in the queue, so that one the server refuses is
+  // gone from here as well
+  const user = computed(() => {
+    if (synced.value) {
+      const waiting = useCommandQueueStore().pendingList
+      return withProfileChanges(synced.value, waiting)
+    } else {
+      return null
+    }
+  })
+
+  function memberOf(userId: string): PoolMember | undefined {
+    return useObjectPoolStore().findBy('member', 'userId', userId)
+  }
+
   // The commands queued when a sign-out's answer was lost, which the user
   // had agreed to lose with it
   let lostSignOut: Set<string> | null = null
@@ -697,11 +711,7 @@ export const useAuthStore = defineStore('auth', () => {
   async function updateProfile(fields: ProfileFields): Promise<void> {
     if (!account.value) return
     const path = profilePath(account.value.id)
-    const member = useObjectPoolStore().findBy(
-      'member',
-      'userId',
-      account.value.id
-    )
+    const member = memberOf(account.value.id)
     const { mutate, update } = useMutation()
     const send = (commandQueue: CommandEnqueuer) =>
       commandQueue.enqueue<PoolApiResponse>('PUT', path, fields)

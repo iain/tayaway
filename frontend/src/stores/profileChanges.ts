@@ -59,6 +59,21 @@ export function withProfileChanges(
   return changed
 }
 
+// The user with what the others see of them, as a member
+export function withMember(
+  user: AuthUser,
+  member: PoolMember | undefined
+): AuthUser {
+  if (member) {
+    const { name, phoneNumber, birthday } = member
+    const { locationName, latitude, longitude } = member
+    const location = { locationName, latitude, longitude }
+    return { ...user, name, phoneNumber, birthday, ...location }
+  } else {
+    return user
+  }
+}
+
 // Those of the fields that others see too, on the user as a member
 export function memberFields(sent: ProfileFields): Partial<PoolMember> {
   const shared = savedFields(sent)

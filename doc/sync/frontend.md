@@ -56,7 +56,7 @@ An error page from something in between, such as a captive portal, counts as a n
 
 **Undoable deletes** are stored at once but held while the undo toast shows.
 
-**The user's own details** aren't all in the pool: `/auth/me` also has the IBAN, its holder's name and the time zone. `account` in `stores/auth.ts` is what the server last said, and `user` is that with the profile changes still in the queue on top, so a refused one is gone without anything having to undo it. An accepted one goes into `account`, in every tab (`onProfileChangeAccepted`).
+**The user's own details** aren't all in the pool: `/auth/me` also has the IBAN, its holder's name and the time zone. `account` in `stores/auth.ts` is what the server last said. `user` is that with the user's own member from the pool on top, which has what changed on another device, and then the profile changes still in the queue, so a refused one is gone without anything having to undo it. An accepted one goes into `account`, in every tab (`onProfileChangeAccepted`).
 
 **Several tabs** share one queue. The tab holding a Web Lock does the sending; a BroadcastChannel tells the others the outcomes (`api/tabCoordinator.ts`). A tab that is starting applies those it hears once it has shown the queue, as the cache and queue it reads can be older.
 

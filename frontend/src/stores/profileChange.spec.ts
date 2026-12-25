@@ -4,6 +4,7 @@ import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { clearAll } from '@/api/commandDb'
+import { Scope } from '@/api/scope'
 import { STORAGE_NAMES } from '@/api/storageNames'
 import {
   setTabCoordinatorForTests,
@@ -28,6 +29,7 @@ vi.mock('@/router', () => ({ default: { push: vi.fn() } }))
 
 import { useAuthStore } from './auth'
 import { useCommandQueueStore } from './commandQueue'
+import { useObjectPoolStore } from './objectPool'
 import { useRetryRejection } from '@/composables/useRetryRejection'
 
 const ME = {
@@ -190,6 +192,45 @@ describe("the user's own details", () => {
 
     expect(queue.rejections).toEqual([])
     expect(auth.user?.iban).toBe(NEW_IBAN_SHOWN)
+  })
+
+  it('shows what was changed on another device', async () => {
+    const pool = useObjectPoolStore()
+    const member = makeMember({ userId: 'user-1', name: 'Alice' })
+    const scope = Scope.personal()
+    pool.importObjects([member], { scope })
+    expect(auth.user?.name).toBe('Alice')
+
+    pool.importObjects(
+      [
+        {
+          ...member,
+          name: 'Alicia',
+          phoneNumber: '+31 6 1234',
+          updatedAt: '2099-01-01T00:00:00Z',
+        },
+      ],
+      { scope }
+    )
+
+    expect(auth.user).toMatchObject({
+      id: 'user-1',
+      name: 'Alicia',
+      phoneNumber: '+31 6 1234',
+      iban: ME.iban,
+    })
+  })
+
+  it('keeps the same user while a change to something else waits', async () => {
+    useObjectPoolStore().importObjects([makeMember({ userId: 'user-1' })], {
+      scope: Scope.personal(),
+    })
+    const before = auth.user
+
+    await queue.enqueue('PUT', '/events/1', {}).catch(() => {})
+
+    expect(queue.pendingList).toHaveLength(1)
+    expect(auth.user).toBe(before)
   })
 
   it("[SYNC-G-106] doesn't put the user back after another tab signed them out", async () => {
