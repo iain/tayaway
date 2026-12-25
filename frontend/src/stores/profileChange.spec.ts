@@ -2,7 +2,9 @@
 // real queue and its database
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import { nextTick } from 'vue'
 import { clearAll } from '@/api/commandDb'
 import { Scope } from '@/api/scope'
 import { STORAGE_NAMES } from '@/api/storageNames'
@@ -194,43 +196,66 @@ describe("the user's own details", () => {
     expect(auth.user?.iban).toBe(NEW_IBAN_SHOWN)
   })
 
-  it('shows what was changed on another device', async () => {
-    const pool = useObjectPoolStore()
+  describe('when they change on another device', () => {
     const member = makeMember({ userId: 'user-1', name: 'Alice' })
-    const scope = Scope.personal()
-    pool.importObjects([member], { scope })
-    expect(auth.user?.name).toBe('Alice')
 
-    pool.importObjects(
-      [
-        {
-          ...member,
-          name: 'Alicia',
-          phoneNumber: '+31 6 1234',
-          updatedAt: '2099-01-01T00:00:00Z',
-        },
-      ],
-      { scope }
-    )
+    function sync(updatedAt: string): void {
+      const synced = { ...member, updatedAt }
+      useObjectPoolStore().importObjects([synced], { scope: Scope.personal() })
+    }
 
-    expect(auth.user).toMatchObject({
-      id: 'user-1',
-      name: 'Alicia',
-      phoneNumber: '+31 6 1234',
-      iban: ME.iban,
+    function answersWith(changed: Partial<typeof ME>): void {
+      vi.mocked(fetch).mockResolvedValueOnce(
+        Response.json({ ...ME, ...changed })
+      )
+    }
+
+    beforeEach(async () => {
+      sync('2099-01-01T00:00:00Z')
+      await nextTick()
+      vi.mocked(fetch).mockClear()
     })
-  })
 
-  it('keeps the same user while a change to something else waits', async () => {
-    useObjectPoolStore().importObjects([makeMember({ userId: 'user-1' })], {
-      scope: Scope.personal(),
+    it('asks for them again, also what others never see', async () => {
+      answersWith({ name: 'Alicia', iban: NEW_IBAN_SHOWN })
+
+      sync('2099-01-02T00:00:00Z')
+
+      await vi.waitFor(() => expect(auth.user?.name).toBe('Alicia'))
+      expect(auth.user?.iban).toBe(NEW_IBAN_SHOWN)
     })
-    const before = auth.user
 
-    await queue.enqueue('PUT', '/events/1', {}).catch(() => {})
+    it('asks nothing when someone else changed theirs', async () => {
+      useObjectPoolStore().importObjects(
+        [makeMember({ id: 'other', userId: 'bob' })],
+        { scope: Scope.personal() }
+      )
+      await nextTick()
 
-    expect(queue.pendingList).toHaveLength(1)
-    expect(auth.user).toBe(before)
+      expect(fetch).not.toHaveBeenCalled()
+    })
+
+    it('ignores an answer that is overtaken by a later one', async () => {
+      let answerFirst = () => {}
+      const firstRead = vi.fn(async () => ({ ...ME, name: 'First' }))
+      vi.mocked(fetch).mockImplementationOnce(async () => {
+        await new Promise<void>((resolve) => (answerFirst = resolve))
+        const response = Response.json({})
+        response.json = firstRead
+        return response
+      })
+      sync('2099-01-02T00:00:00Z')
+      await nextTick()
+      answersWith({ name: 'Second' })
+      sync('2099-01-03T00:00:00Z')
+      await vi.waitFor(() => expect(auth.user?.name).toBe('Second'))
+
+      answerFirst()
+      await vi.waitFor(() => expect(firstRead).toHaveBeenCalled())
+      await flushPromises()
+
+      expect(auth.user?.name).toBe('Second')
+    })
   })
 
   it("[SYNC-G-106] doesn't put the user back after another tab signed them out", async () => {

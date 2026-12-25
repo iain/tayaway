@@ -59,39 +59,13 @@ export function withProfileChanges(
   return changed
 }
 
-// What others see of the user too, on their member. The rest is private.
-const SHARED_FIELDS = [
-  'name',
-  'phoneNumber',
-  'birthday',
-  'locationName',
-  'latitude',
-  'longitude',
-] as const
-
-function sharedFields(source: ProfileFields | PoolMember): ProfileFields {
-  const shared: Record<string, unknown> = {}
-  for (const field of SHARED_FIELDS) {
-    if (source[field] !== undefined) {
-      shared[field] = source[field]
-    }
-  }
-  return shared
-}
-
-export function withMember(
-  user: AuthUser,
-  member: PoolMember | undefined
-): AuthUser {
-  if (member) {
-    return { ...user, ...sharedFields(member) }
-  } else {
-    return user
-  }
-}
-
+// Those of the fields that others see too, on the user as a member
 export function memberFields(sent: ProfileFields): Partial<PoolMember> {
-  return sharedFields(savedFields(sent))
+  const shared = savedFields(sent)
+  delete shared.iban
+  delete shared.ibanHolderName
+  delete shared.timezone
+  return shared
 }
 
 // The server can have stored something else than what was sent, which shows on

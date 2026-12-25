@@ -1,4 +1,4 @@
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { rawApi } from '@/api/client'
 import { useCommandQueueStore } from './commandQueue'
@@ -10,7 +10,6 @@ import {
   memberFields,
   profilePath,
   withAcceptedProfiles,
-  withMember,
   withProfileChanges,
   type AcceptedProfile,
   type ProfileFields,
@@ -187,28 +186,12 @@ export class UnsentChangesError extends Error {
 export const useAuthStore = defineStore('auth', () => {
   // The user as the server last described them
   const account = ref<AuthUser | null>(null)
-  const ownMember = computed(() => {
-    if (account.value) {
-      const userId = account.value.id
-      return useObjectPoolStore().findBy('member', 'userId', userId)
-    } else {
-      return undefined
-    }
-  })
-  // With what syncing brought in since, such as a change on another device
-  const synced = computed(() => {
-    if (account.value) {
-      return withMember(account.value, ownMember.value)
-    } else {
-      return null
-    }
-  })
-  // And with the changes still in the queue, so that one the server refuses is
-  // gone from here as well
+  // With the changes to it that are still in the queue, so that one the server
+  // refuses is gone from here as well
   const user = computed(() => {
-    if (synced.value) {
+    if (account.value) {
       const waiting = useCommandQueueStore().pendingList
-      return withProfileChanges(synced.value, waiting)
+      return withProfileChanges(account.value, waiting)
     } else {
       return null
     }
@@ -247,6 +230,23 @@ export const useAuthStore = defineStore('auth', () => {
   const signedInElsewhere = ref(false)
   // The server refused the session of a user who didn't sign out
   const sessionExpired = ref(false)
+
+  // The user's details aren't synced themselves, but any change to them also
+  // changes their member, wherever it was made
+  const memberChangedAt = computed(() => {
+    if (account.value) {
+      const userId = account.value.id
+      const member = useObjectPoolStore().findBy('member', 'userId', userId)
+      return member?.updatedAt
+    } else {
+      return undefined
+    }
+  })
+  watch(memberChangedAt, (changedAt, before) => {
+    if (changedAt && before && changedAt > before) {
+      checkSession()
+    }
+  })
 
   const isAuthenticated = computed(() => account.value !== null)
 
@@ -498,13 +498,16 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
+  let checksAsked = 0
+  let latestAnswered = 0
+
   /**
    * Re-validate the cached session against /api/auth/me in the background.
    * Called after a cache-hit in initialize() so the UI renders immediately
-   * while we confirm the session is still live, and by the socket when the
-   * session turns out to be another user's. The WebSocket connects
-   * after cache hydration (startSync); the server rejects the ticket there
-   * if the session is invalid.
+   * while we confirm the session is still live, by the socket when the
+   * session turns out to be another user's, and when the user's details
+   * changed. The WebSocket connects after cache hydration (startSync); the
+   * server rejects the ticket there if the session is invalid.
    *
    * - 200: refresh user data
    * - 401/403: clear state and redirect to /login
@@ -512,13 +515,19 @@ export const useAuthStore = defineStore('auth', () => {
    */
   function checkSession(): void {
     const signedInSince = watchForSignIn()
+    checksAsked++
+    const asked = checksAsked
     fetchMe()
       .then(async (answer) => {
         await signingIn?.catch(() => {})
         if (signedInSince() || !account.value) {
           // The answer is about whoever was here before
         } else if (answer.kind === 'user') {
-          await adopt(answer.user)
+          // Answers can arrive in another order than they were asked for
+          if (asked > latestAnswered) {
+            latestAnswered = asked
+            await adopt(answer.user)
+          }
         } else if (answer.kind === 'signed-out') {
           // Session expired — full cleanup and redirect to login
           const { handleSessionExpired } = await import('@/api/sessionExpired')
@@ -714,7 +723,11 @@ export const useAuthStore = defineStore('auth', () => {
   async function updateProfile(fields: ProfileFields): Promise<void> {
     if (!account.value) return
     const path = profilePath(account.value.id)
-    const member = ownMember.value
+    const member = useObjectPoolStore().findBy(
+      'member',
+      'userId',
+      account.value.id
+    )
     const { mutate, update } = useMutation()
     const send = (commandQueue: CommandEnqueuer) =>
       commandQueue.enqueue<PoolApiResponse>('PUT', path, fields)
