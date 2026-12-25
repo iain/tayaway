@@ -55,7 +55,9 @@ module Expenses
         now = Time.now
 
         inserted = nil
-        DB.transaction do
+        # The savepoint keeps the request's own transaction usable for the
+        # refusal when the original turns out to be deleted
+        DB.transaction(savepoint: true) do
           # ON CONFLICT on the partial unique index means concurrent revert
           # attempts serialize at the DB; the loser gets back nil and we bail.
           inserted = DB[:expenses]
