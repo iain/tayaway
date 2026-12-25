@@ -197,6 +197,22 @@ describe("the user's own details", () => {
     expect(auth.user?.iban).toBe(NEW_IBAN_SHOWN)
   })
 
+  it('fills in what is not cached once the server answers after a start offline', async () => {
+    queue.$reset()
+    vi.useFakeTimers()
+    vi.mocked(fetch).mockImplementationOnce(offline)
+
+    setActivePinia(createPinia())
+    auth = useAuthStore()
+    queue = useCommandQueueStore()
+    await auth.initialize()
+    expect(auth.user?.iban).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(5_000)
+    vi.useRealTimers()
+
+    expect(auth.user?.iban).toBe(ME.iban)
+  })
+
   describe('when they change on another device', () => {
     const member = makeMember({ userId: 'user-1', name: 'Alice' })
 
@@ -270,6 +286,29 @@ describe("the user's own details", () => {
       sync('2099-01-03T00:00:00Z')
 
       await vi.waitFor(() => expect(auth.user?.name).toBe('Second'))
+    })
+
+    it('asks again when an answer to a change is older than what is known', async () => {
+      const first = { ...member, updatedAt: '2098-01-01T00:00:00Z' }
+      put.mockResolvedValueOnce(okResponse({ objects: [first] }))
+      vi.mocked(fetch).mockImplementation(async () =>
+        Response.json({ ...ME, iban: 'NL02 •••• •••• 9999' })
+      )
+
+      await auth.updateProfile({ iban: NEW_IBAN })
+
+      await vi.waitFor(() => expect(auth.user?.iban).toMatch(/9999$/))
+    })
+
+    it('asks nothing when the answer to a change is the latest', async () => {
+      const latest = { ...member, updatedAt: '2099-01-01T00:00:00Z' }
+      put.mockResolvedValueOnce(okResponse({ objects: [latest] }))
+
+      await auth.updateProfile({ iban: NEW_IBAN })
+      await nextTick()
+
+      expect(fetch).not.toHaveBeenCalled()
+      expect(auth.user?.iban).toBe(NEW_IBAN_SHOWN)
     })
 
     it('ignores the answer to an earlier question', async () => {

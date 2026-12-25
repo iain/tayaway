@@ -212,6 +212,11 @@ export const useAuthStore = defineStore('auth', () => {
     if (cached?.id === change.userId) {
       cacheUser(withAcceptedProfiles(cached, [change]))
     }
+    // The answer to a repeat is the first one, and another device can have
+    // changed the same since
+    if (change.userId === currentUserId.value && isOutdated(change)) {
+      void refreshDetails()
+    }
   })
 
   // For asking the server who the user is: its answer can be from before a
@@ -243,6 +248,14 @@ export const useAuthStore = defineStore('auth', () => {
       return undefined
     }
   })
+  function isOutdated(change: AcceptedProfile): boolean {
+    if (memberChangedAt.value && change.memberChangedAt) {
+      return isNewer(memberChangedAt.value, change.memberChangedAt)
+    } else {
+      return false
+    }
+  }
+
   watch(memberChangedAt, (changedAt, before) => {
     if (changedAt && before && isNewer(changedAt, before)) {
       void refreshDetails()
@@ -546,7 +559,7 @@ export const useAuthStore = defineStore('auth', () => {
    *
    * - 200: refresh user data
    * - 401/403: clear state and redirect to /login
-   * - Network error / 5xx: keep the cached state optimistically
+   * - Network error / 5xx: keep the cached state optimistically, and ask on
    */
   function checkSession(): void {
     const signedInSince = watchForSignIn()
@@ -561,8 +574,10 @@ export const useAuthStore = defineStore('auth', () => {
           // Session expired — full cleanup and redirect to login
           const { handleSessionExpired } = await import('@/api/sessionExpired')
           await handleSessionExpired({ confirmed: true })
+        } else if (answer.kind !== 'unknown') {
+          // Keep the cached state, which lacks the IBAN, and stay connected
+          await refreshDetails()
         }
-        // Unreachable or unknown: keep the cached state, stay connected
       })
       .catch((e: unknown) => {
         // Unexpected error in the background validator — log but don't crash
