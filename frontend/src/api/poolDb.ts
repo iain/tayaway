@@ -129,6 +129,7 @@ function getDb(): Promise<IDBPDatabase<PoolCacheDB>> {
       },
       ...whenClosed(noteCacheClosed),
     })
+    dbPromise.catch(noteCacheClosed)
   }
   return dbPromise
 }

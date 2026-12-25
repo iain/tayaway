@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
+import { queueClosed } from '@/api/storageClosed'
 import StorageClosedNotice from './StorageClosedNotice.vue'
 
 const { reload } = vi.hoisted(() => ({ reload: vi.fn() }))
@@ -21,7 +22,10 @@ describe('StorageClosedNotice', () => {
     )
   })
 
-  afterEach(() => vi.unstubAllGlobals())
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    queueClosed.value = false
+  })
 
   it('tells the rest of the page how much room it takes', () => {
     const wrapper = mount(StorageClosedNotice)
@@ -36,7 +40,8 @@ describe('StorageClosedNotice', () => {
     expect(roomTaken()).toBe('')
   })
 
-  it('[SYNC-G-105] warns that changes may not be saved, and reloads the app', async () => {
+  it("[SYNC-G-105] warns that changes can't be saved, and reloads the app", async () => {
+    queueClosed.value = true
     const wrapper = mount(StorageClosedNotice)
 
     expect(wrapper.get('[role="alert"]').text()).toContain(
@@ -45,5 +50,12 @@ describe('StorageClosedNotice', () => {
     await wrapper.get('button').trigger('click')
 
     expect(reload).toHaveBeenCalledOnce()
+  })
+
+  it('does not say so when changes are still saved', () => {
+    const wrapper = mount(StorageClosedNotice)
+
+    expect(wrapper.text()).not.toContain("can't be saved")
+    expect(wrapper.text()).toContain('This device stopped storing')
   })
 })

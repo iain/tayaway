@@ -74,22 +74,19 @@ describe('storageClosed', () => {
     await vi.waitFor(() => expect(queueClosed.value).toBe(true))
   })
 
-  it('[SYNC-G-105] notices that the command queue could not be opened', async () => {
-    await makeUnopenable(STORAGE_NAMES.commandDb)
+  it.each([
+    ['the command queue', STORAGE_NAMES.commandDb],
+    ['the pool cache', STORAGE_NAMES.poolDb],
+  ] as const)(
+    '[SYNC-G-105] notices that %s could not be opened',
+    async (database, name) => {
+      await makeUnopenable(name)
 
-    await expect(databases['the command queue']()).rejects.toThrow()
+      await expect(databases[database]()).rejects.toThrow()
 
-    expect(await isClosed()).toBe(true)
-  })
-
-  // The app does without, and a reload wouldn't help
-  it('says nothing when the pool cache could not be opened', async () => {
-    await makeUnopenable(STORAGE_NAMES.poolDb)
-
-    await expect(databases['the pool cache']()).rejects.toThrow()
-
-    expect(await isClosed()).toBe(false)
-  })
+      expect(await isClosed()).toBe(true)
+    }
+  )
 })
 
 // A database newer than this build can't be opened
