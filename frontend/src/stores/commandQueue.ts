@@ -205,13 +205,19 @@ function acceptDeletion(removed: RemovedEntry[]): void {
 function undoOptimistic(
   optimistic: OptimisticRef | OptimisticRef[] | undefined
 ): void {
-  const refs = optimisticRefs(optimistic)
-  const isAboutUser = refs.some(changesOwnMember)
-  for (const ref of refs) {
+  for (const ref of optimisticRefs(optimistic)) {
     undoChange(ref)
   }
-  // The auth store has its own copy of the user's details
-  if (isAboutUser) {
+  refreshOwnDetails(optimistic)
+}
+
+// The auth store has its own copy of the user's details, which shows a change
+// to them before the server answers. After every answer, as the one before
+// doesn't include the changes still queued.
+function refreshOwnDetails(
+  optimistic: OptimisticRef | OptimisticRef[] | undefined
+): void {
+  if (optimisticRefs(optimistic).some(changesOwnMember)) {
     useAuthStore().checkSession()
   }
 }
@@ -413,10 +419,12 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       const dueAt = now + spreadDelay
       try {
         await setServerErrors(command.id, { tries: tries + 1, dueAt })
+        return spreadDelay
       } catch (error) {
+        // Uncounted, it would be tried for ever
         console.error('Could not count a try of a queued change:', error)
+        return undefined
       }
-      return spreadDelay
     }
   }
 
@@ -501,6 +509,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     // Else the queue is another session's by now
     if (acceptedIn === session) {
       awaitConfirmation(id, response, options, optimistic)
+      refreshOwnDetails(optimistic)
       await removeAnswered(id)
     }
   }
@@ -1483,8 +1492,10 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   }
 
   // Signing out deletes the queue, so everything goes now: commands still
-  // in their undo window too, after any send already under way
-  async function sendEverythingNow(): Promise<void> {
+  // in their undo window too, after any send already under way. Returns how
+  // many were refused, as their reports are deleted too.
+  async function sendEverythingNow(): Promise<number> {
+    const reported = rejections.value.length
     isLastChance = true
     try {
       await untilIdle()
@@ -1493,6 +1504,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     } finally {
       isLastChance = false
     }
+    return rejections.value.length - reported
   }
 
   async function untilIdle(): Promise<void> {

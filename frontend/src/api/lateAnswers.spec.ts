@@ -35,7 +35,7 @@ vi.mock('@/stores/commandQueue', () => ({
     initialize: vi.fn(),
     reset: vi.fn(),
     clientId: vi.fn(),
-    sendEverythingNow: vi.fn(),
+    sendEverythingNow: vi.fn(async () => 0),
     storedCount: vi.fn(async () => 0),
     storedRejectionCount: vi.fn(async () => 0),
   }),

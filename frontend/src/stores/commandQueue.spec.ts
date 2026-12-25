@@ -6377,35 +6377,53 @@ describe('commandQueue store — more of the queue', () => {
         }
       })
 
-      void useCommandQueueStore().sendEverythingNow()
+      const sending = useCommandQueueStore().sendEverythingNow()
       await vi.advanceTimersByTimeAsync(100)
 
       expect(sendsTo(next)).toBe(1)
       expect(rows).toEqual([])
+      expect(await sending).toBe(1)
+    })
+
+    // Else it would be tried for ever, as the tries can't be counted
+    it('gives up at once when the storage fails', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      vi.mocked(setServerErrors).mockRejectedValue(new Error('Full'))
+      mockedApi.put.mockRejectedValue({ status: 500, message: 'Failed' })
+
+      await drain()
+      await vi.advanceTimersByTimeAsync(0)
+
+      expect(useCommandQueueStore().rejections).toHaveLength(1)
     })
   })
 
-  it("asks for the user's own details again when a change to them is undone", async () => {
-    shown.userId = 'user-1'
-    localStorage.setItem('tayaway_last_user_id', 'user-1')
-    useObjectPoolStore().importObjects([
-      makeMember({ id: 'me', userId: 'user-1' }),
-    ])
-    mockedApi.put.mockRejectedValueOnce({ status: 422, message: 'No' })
+  it.each([
+    ['saved', () => mockedApi.put.mockResolvedValueOnce(okResponse(null))],
+    [
+      'undone',
+      () => mockedApi.put.mockRejectedValueOnce({ status: 422, message: 'No' }),
+    ],
+  ])(
+    "asks for the user's own details again when a change to them is %s",
+    async (_outcome, answer) => {
+      shown.userId = 'user-1'
+      localStorage.setItem('tayaway_last_user_id', 'user-1')
+      useObjectPoolStore().importObjects([
+        makeMember({ id: 'me', userId: 'user-1' }),
+      ])
+      answer()
 
-    await expect(
-      useCommandQueueStore().enqueue(
-        'PUT',
-        '/users/user-1',
-        {},
-        overlayRef('member', 'me', { changes: { name: 'New' } })
-      )
-    ).rejects.toMatchObject({ status: 422 })
-    shown.userId = null
-    localStorage.removeItem('tayaway_last_user_id')
+      const change = overlayRef('member', 'me', { changes: { name: 'New' } })
+      await useCommandQueueStore()
+        .enqueue('PUT', '/users/user-1', {}, change)
+        .catch(() => {})
+      shown.userId = null
+      localStorage.removeItem('tayaway_last_user_id')
 
-    expect(shown.checkSession).toHaveBeenCalledOnce()
-  })
+      expect(shown.checkSession).toHaveBeenCalledOnce()
+    }
+  )
 
   it('[SYNC-G-401] counts a held command as waiting to go out the moment its window closes', async () => {
     vi.useFakeTimers({ now: 1_000_000, toFake: ['Date'] })

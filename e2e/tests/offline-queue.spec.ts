@@ -76,7 +76,9 @@ test.describe('Offline command queue', () => {
     await expect(page.getByTestId('pending-changes-pill')).toBeHidden({
       timeout: 20_000,
     })
-    await expect(page.getByRole('main').getByText('Offline Retry List')).toBeVisible()
+    await expect(
+      page.getByRole('main').getByText('Offline Retry List')
+    ).toBeVisible()
 
     // The replay reached the server, not just the local pool.
     const workspaceId = await getWorkspaceId(apiContext)
@@ -118,7 +120,7 @@ test.describe('Offline command queue', () => {
 
     // The replay's 422 undoes the optimistic card and says what was lost.
     await expect(
-      page.getByText(/offline task list change couldn't be saved/)
+      page.getByText(/Your task list .*change couldn't be saved/)
     ).toBeVisible({ timeout: 20_000 })
     await expect(page.getByRole('main').getByText('Doomed List')).toBeHidden()
 
@@ -134,7 +136,10 @@ test.describe('Offline command queue', () => {
     await page.unroute('**/api/task-lists')
   })
 
-  test('[SYNC-G-601] a refused change goes again from the sync panel', async ({ page, playwright }) => {
+  test('[SYNC-G-601] a refused change goes again from the sync panel', async ({
+    page,
+    playwright,
+  }) => {
     apiContext = await newApiContext(playwright)
     const { token } = await getTestSession(
       apiContext,
@@ -157,11 +162,16 @@ test.describe('Offline command queue', () => {
     })
     await page.unroute('**/api/**')
     const pill = page.getByTestId('pending-changes-pill')
-    await expect(pill).toHaveText(/1 change couldn't be saved/, { timeout: 20_000 })
+    await expect(pill).toHaveText(/1 change couldn't be saved/, {
+      timeout: 20_000,
+    })
 
     await page.unroute('**/api/task-lists')
     await pill.click()
-    await page.getByTestId('sync-status-panel').getByTestId('retry-rejection').click()
+    await page
+      .getByTestId('sync-status-panel')
+      .getByTestId('retry-rejection')
+      .click()
 
     await expect(pill).toBeHidden()
     const workspaceId = await getWorkspaceId(apiContext)
