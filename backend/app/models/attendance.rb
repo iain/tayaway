@@ -43,6 +43,13 @@ class Attendance < Data.define(:id, :event_id, :user_id, :guest_id, :host_user_i
       dataset.where(event_id: event_id).all
     end
 
+    # Locks an event's answers until the transaction ends. Before the event
+    # itself, in the order an RSVP and the triggers of expenses take them.
+    def lock_for_event(event_id)
+      DB[:attendances].where(event_id: event_id).order(:id).for_update.all
+      Success()
+    end
+
     def ids_for_event(event_id)
       DB[:attendances].where(event_id: event_id).order(:created_at, :id).select_map(:id)
     end

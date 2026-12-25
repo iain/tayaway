@@ -31,8 +31,7 @@ module Events
           # alone, but must not both apply (SYNC-G-506)
           DB.transaction do
             Success()
-              .bind { lock_event(event_id) }
-              .bind { Event.find_result(event_id) }
+              .bind { Event.lock_result(event_id) }
               .bind { |event| EventPolicy.enforce(:edit, event, membership: membership) }
               .bind { |event| validate_name_with_event(name, event) }
               .bind { |event| validate_text_lengths(description, location_name).fmap { event } }
@@ -51,11 +50,6 @@ module Events
       end
 
       private
-
-      def lock_event(event_id)
-        DB[:events].where(id: event_id).for_update.first
-        Success()
-      end
 
       def validate_name_with_event(name, event)
         if name.nil?

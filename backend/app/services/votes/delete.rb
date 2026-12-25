@@ -16,12 +16,15 @@ module Votes
           subject_type: "vote",
           subject_id: vote_id
         ) do
-          Success()
-            .bind { Vote.find_result(vote_id) }
-            .bind { |vote| VotePolicy.enforce(:delete, vote, membership: membership) }
-            .bind { |vote| validate_vote_belongs_to_event(vote, event_id) }
-            .bind { |vote| validate_poll_open(vote) }
-            .bind { |vote| delete_vote(vote) }
+          DB.transaction do
+            Success()
+              .bind { DatePoll.lock_for_event(event_id) }
+              .bind { Vote.find_result(vote_id) }
+              .bind { |vote| VotePolicy.enforce(:delete, vote, membership: membership) }
+              .bind { |vote| validate_vote_belongs_to_event(vote, event_id) }
+              .bind { |vote| validate_poll_open(vote) }
+              .bind { |vote| delete_vote(vote) }
+          end
         end
       end
 

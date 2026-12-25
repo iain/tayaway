@@ -10,6 +10,122 @@ RSpec.describe DatePolls::Close do
     WorkspaceMembership.find(row[:id])
   end
 
+  # Each checks that the poll is open. A closing between that check and the
+  # write would leave a closed poll with an option nobody could vote on, or
+  # an answer that wasn't counted.
+  {
+    DatePolls::AddDateRange => :insert_date_range,
+    DatePolls::RemoveDateRange => :delete_date_range,
+    described_class => :close_poll,
+    Votes::Upsert => :upsert_vote,
+    Votes::Delete => :delete_vote
+  }.each do |service, write|
+    it "[SYNC-G-506] waits for #{service} when that has checked the poll is open", :committed do
+      # Its writer threads outlive a timed-out mutant and stall evilution's
+      # in-process runs; it runs in every normal suite run
+      skip "not under mutation testing" if ENV.key?("MUTATION_RUN")
+
+      user = TestFactories.user
+      event = TestFactories.event(workspace: workspace, user: user)
+      poll = TestFactories.date_poll(event: event)
+      winner = TestFactories.date_range(date_poll: poll)
+      other = TestFactories.date_range(date_poll: poll)
+      vote = TestFactories.vote(date_range: other, user: user)
+      shared = { event_id: event[:id], membership: membership_for(user) }
+      arguments = {
+        DatePolls::AddDateRange => { start_date: "2026-08-01", end_date: "2026-08-02" },
+        DatePolls::RemoveDateRange => { date_range_id: other[:id] },
+        described_class => { selected_date_range_id: other[:id] },
+        Votes::Upsert => { date_range_id: winner[:id], vote_response: "yes", comment: nil, vote_id: nil },
+        Votes::Delete => { vote_id: vote[:id] }
+      }
+      allow(service).to receive(write).and_wrap_original do |original, *args|
+        Thread.current[:writer]&.pause
+        original.call(*args)
+      end
+      finished = []
+      interleaving = SyncInterleaving.new(
+        change: lambda do |writer|
+          Thread.current[:writer] = writer
+          finished << [:change, service.call(**shared, **arguments.fetch(service)).success?]
+        end,
+        close: lambda do |_writer|
+          finished << [:close, described_class.call(**shared, selected_date_range_id: winner[:id]).success?]
+        end
+      )
+
+      interleaving.advance(:change)
+      interleaving.advance(:close)
+      interleaving.finish
+
+      expect(finished).to eq([[:change, true], [:close, service != described_class]])
+    end
+  end
+
+  it "[SYNC-G-506] doesn't deadlock with adding a date range when the request has the poll locked", :committed do
+    skip "not under mutation testing" if ENV.key?("MUTATION_RUN")
+
+    user = TestFactories.user
+    event = TestFactories.event(workspace: workspace, user: user)
+    poll = TestFactories.date_poll(event: event)
+    winner = TestFactories.date_range(date_poll: poll)
+    shared = { event_id: event[:id], membership: membership_for(user) }
+    results = {}
+    interleaving = SyncInterleaving.new(
+      close: lambda do |writer|
+        DB.transaction do
+          # As SyncOverwrites does for the poll its user saw
+          DB[:date_polls].where(id: poll[:id]).for_update.first
+          writer.pause
+          results[:close] = described_class.call(**shared, selected_date_range_id: winner[:id])
+        end
+      end,
+      add: lambda do |_writer|
+        results[:add] = DatePolls::AddDateRange.call(**shared, start_date: "2026-08-01", end_date: "2026-08-02")
+      end
+    )
+
+    interleaving.advance(:close)
+    interleaving.advance(:add)
+    interleaving.finish
+
+    expect(results[:close].success?).to be true
+    expect(results[:add].failure.message).to eq("Poll is not open for changes")
+  end
+
+  it "[SYNC-G-506] doesn't deadlock with an answer whose request has it locked", :committed do
+    skip "not under mutation testing" if ENV.key?("MUTATION_RUN")
+
+    user = TestFactories.user
+    event = TestFactories.event(workspace: workspace, user: user)
+    DB[:events].where(id: event[:id]).update(start_date: Date.new(2026, 8, 1), end_date: Date.new(2026, 8, 2))
+    winner = TestFactories.date_range(date_poll: TestFactories.date_poll(event: event))
+    attendance = TestFactories.attendance(event: event, user: user)
+    shared = { event_id: event[:id], membership: membership_for(user) }
+    unused = { attendance_id: nil, guest_id: nil, guest: nil, days: nil, host_user_id: nil }
+    results = {}
+    interleaving = SyncInterleaving.new(
+      answer: lambda do |writer|
+        DB.transaction do
+          # As SyncOverwrites does for the answer its user saw
+          DB[:attendances].where(id: attendance[:id]).for_update.first
+          writer.pause
+          results[:answer] = Attendances::Upsert.call(**shared, **unused, user_id: user[:id], status: "going")
+        end
+      end,
+      close: lambda do |_writer|
+        results[:close] = described_class.call(**shared, selected_date_range_id: winner[:id])
+      end
+    )
+
+    interleaving.advance(:answer)
+    interleaving.advance(:close)
+    interleaving.finish
+
+    expect(results.transform_values(&:success?)).to eq(answer: true, close: true)
+    expect(DB[:attendances].where(event_id: event[:id]).select_map(:status)).to eq(["pending"])
+  end
+
   it "returns failure when user is not the event owner" do
     owner = TestFactories.user
     other_user = TestFactories.user

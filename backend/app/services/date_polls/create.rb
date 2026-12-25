@@ -15,8 +15,7 @@ module DatePolls
           # any other (SYNC-G-506)
           DB.transaction do
             Success()
-              .bind { lock_event(event_id) }
-              .bind { Event.find_result(event_id) }
+              .bind { Event.lock_result(event_id) }
               .bind { |event| EventPolicy.enforce(:create_poll, event, membership: membership) }
               .bind { |event| validate_no_existing_poll(event) }
               .bind { |event| validate_deadline(deadline, event) }
@@ -26,11 +25,6 @@ module DatePolls
       end
 
       private
-
-      def lock_event(event_id)
-        DB[:events].where(id: event_id).for_update.first
-        Success()
-      end
 
       def validate_no_existing_poll(event)
         existing = DatePoll.find_by_event(event.id)
