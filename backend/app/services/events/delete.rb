@@ -16,10 +16,12 @@ module Events
           subject_type: "event",
           subject_id: event_id
         ) do
-          Success()
-            .bind { Event.find_result(event_id) }
-            .bind { |event| EventPolicy.enforce(:delete, event, membership: membership, has_expenses: event_has_expenses?(event)) }
-            .bind { |event| delete_event(event) }
+          DB.transaction do
+            Success()
+              .bind { Event.lock_result(event_id) }
+              .bind { |event| EventPolicy.enforce(:delete, event, membership: membership, has_expenses: event_has_expenses?(event)) }
+              .bind { |event| delete_event(event) }
+          end
         end
       end
 
@@ -39,9 +41,7 @@ module Events
                                        .select { |a| a.going? && !a.guest? }
                                        .map { |a| a.user_id.to_s }
 
-        DB.transaction do
-          DB[:events].where(id: event_id).delete
-        end
+        DB[:events].where(id: event_id).delete
 
         APP_LOGGER.info { "[Events::Delete] Event #{event_id} deleted from workspace #{workspace_id}" }
         Events::OnCanceled.call(event: event, attending_user_ids: attending_user_ids)

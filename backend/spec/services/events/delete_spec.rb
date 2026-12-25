@@ -20,6 +20,41 @@ RSpec.describe Events::Delete do
     expect(DB[:events].where(id: event[:id]).count).to eq(1)
   end
 
+  it "[SYNC-G-506] keeps an event that someone is adding an expense to", :committed do
+    # Its writer threads outlive a timed-out mutant and stall evilution's
+    # in-process runs; it runs in every normal suite run
+    skip "not under mutation testing" if ENV.key?("MUTATION_RUN")
+
+    user = TestFactories.user
+    membership_row = TestFactories.workspace_membership(workspace: workspace, user: user)
+    membership = WorkspaceMembership.find(membership_row[:id])
+    event = TestFactories.event(workspace: workspace, user: user)
+    TestFactories.attendance(event: event, user: user)
+    results = {}
+    interleaving = SyncInterleaving.new(
+      add: lambda do |writer|
+        DB.transaction do
+          results[:add] = Expenses::Create.call(
+            event_id: event[:id], membership: membership, user_id: user[:id], workspace_id: workspace[:id],
+            description: "Firewood", amount: 12.0, start_date: "2026-08-01", end_date: "2026-08-01"
+          )
+          writer.pause
+        end
+      end,
+      delete: lambda do |_writer|
+        results[:delete] = described_class.call(event_id: event[:id], membership: membership)
+      end
+    )
+
+    interleaving.advance(:add)
+    interleaving.advance(:delete)
+    interleaving.finish
+
+    expect(results[:add].success?).to be true
+    expect(results[:delete].failure&.reason).to eq("has_expenses")
+    expect(DB[:expenses].select_map(:description)).to eq(["Firewood"])
+  end
+
   it "returns failure when event has expenses" do
     user = TestFactories.user
     membership_row = TestFactories.workspace_membership(workspace: workspace, user: user)
