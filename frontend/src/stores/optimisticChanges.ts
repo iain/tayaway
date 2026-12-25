@@ -4,7 +4,11 @@ import { Scope } from '@/api/scope'
 import { emitCursorDropped } from '@/api/syncEvents'
 import type { ObjectType, PoolObject } from '@/types/pool'
 import { plainCopy } from '@/utils/plainCopy'
-import { useObjectPoolStore, type RemovedEntry } from './objectPool'
+import {
+  isServerCopy,
+  useObjectPoolStore,
+  type RemovedEntry,
+} from './objectPool'
 
 type DestroyRef = Extract<OptimisticRef, { kind: 'destroy' }>
 
@@ -80,13 +84,23 @@ export function idsOf(removed: RemovedEntry[]): string[] {
 
 // Shows what a command did, once it is stored (SYNC-G-101). Again too: what
 // is still shown stays as it is. `mutationId` is the number a creation was
-// sent with, if it was (SYNC-G-304).
-export function showChange(ref: OptimisticRef, mutationId: number | null) {
+// sent with, if it was (SYNC-G-304). `memoryOnly` keeps a creation out of the
+// cache, which can have the server's copy by the time it is shown again.
+export function showChange(
+  ref: OptimisticRef,
+  {
+    mutationId = null,
+    memoryOnly = false,
+  }: { mutationId?: number | null; memoryOnly?: boolean } = {}
+): void {
   const pool = useObjectPoolStore()
   if (ref.kind === 'create') {
-    pool.markTemp(ref.objectId, mutationId)
+    const held = pool.getServer(ref.objectType, ref.objectId)
+    if (!isServerCopy(held, ref.object)) {
+      pool.markTemp(ref.objectId, mutationId)
+    }
     if (ref.object) {
-      pool.addIfMissing(ref.object, ref.scopes ?? [undefined])
+      pool.addIfMissing(ref.object, ref.scopes ?? [undefined], { memoryOnly })
     }
   } else if (ref.kind === 'update') {
     if (ref.overlay && !pool.hasPendingUpdate(ref.pendingId)) {

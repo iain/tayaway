@@ -16,7 +16,7 @@ export async function showingChange<T>(
     args[3] as OptimisticRef | OptimisticRef[] | undefined
   )
   const options = args[4] as { onStored?: () => void } | undefined
-  for (const ref of refs) showChange(ref, null)
+  for (const ref of refs) showChange(ref)
   options?.onStored?.()
   try {
     return await send()

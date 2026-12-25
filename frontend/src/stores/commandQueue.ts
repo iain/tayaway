@@ -205,10 +205,13 @@ function undoOptimistic(
 
 // Showing it is a courtesy: the command is sent either way, and a start that
 // stopped here would leave the app offline
-function showOptimistic(command: QueuedCommand): void {
+function showOptimistic(
+  command: QueuedCommand,
+  options?: { memoryOnly: boolean }
+): void {
   for (const ref of optimisticRefs(command.optimistic)) {
     try {
-      showChange(ref, command.mutationId ?? null)
+      showChange(ref, { mutationId: command.mutationId, ...options })
     } catch (error) {
       console.error('Could not show a queued change:', error)
       reportSyncEvent('unhandled', { messageType: 'queued_command' })
@@ -1032,7 +1035,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       )
     )
     for (const command of commands) {
-      showOptimistic(command)
+      showOptimistic(command, { memoryOnly: true })
     }
     // Listed before the drain that follows ends (SYNC-G-508)
     showPending(commands)
@@ -1059,7 +1062,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     if (startedIn === session && activeScopeId() === workspaceId) {
       for (const command of commands) {
         if (!hasOutcome(command)) {
-          showOptimistic(command)
+          showOptimistic(command, { memoryOnly: true })
         }
       }
     }

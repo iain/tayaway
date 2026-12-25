@@ -2093,6 +2093,31 @@ describe('commandQueue store', () => {
       expect(pool.get('event', 'evt-1')?.name).toBe('From the server')
     })
 
+    // Another tab got it from the server and cached it, and nothing newer
+    // comes to say so again
+    it('[SYNC-G-901] takes a queued create for saved when the cache has the copy of the server', async () => {
+      const pool = useObjectPoolStore()
+      pool.importObjects([makeEvent({ updatedAt: '2026-01-01T10:00:01Z' })], {
+        scope: Scope.workspace('ws-1'),
+        fromCache: true,
+      })
+      vi.mocked(getPendingCommands).mockResolvedValueOnce([
+        {
+          ...storedCommand('a'),
+          optimistic: {
+            kind: 'create' as const,
+            objectType: 'event' as const,
+            objectId: 'evt-1',
+            object: makeEvent({ updatedAt: '2026-01-01T10:00:00Z' }),
+          },
+        },
+      ])
+
+      await useCommandQueueStore().initialize()
+
+      expect(pool.isTemp('evt-1')).toBe(false)
+    })
+
     it('files a queued create the cache lost where it was filed', async () => {
       const scopes = [Scope.workspace('ws-1'), Scope.personal()]
       vi.mocked(getPendingCommands).mockResolvedValueOnce([
