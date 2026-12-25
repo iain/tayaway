@@ -4,7 +4,14 @@ import { createPinia, setActivePinia } from 'pinia'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useMembersStore } from '@/stores/members'
-import { makeMember, makeWorkspace, seedPool } from '@/test/factories'
+import { useNotificationsStore } from '@/stores/notifications'
+import InviteMemberModal from '@/components/members/InviteMemberModal.vue'
+import {
+  makeMember,
+  makeWorkspace,
+  makeWorkspaceInvite,
+  seedPool,
+} from '@/test/factories'
 import SettingsWorkspaceMembersPage from './SettingsWorkspaceMembersPage.vue'
 
 vi.mock('vue-router', () => ({
@@ -94,5 +101,55 @@ describe('SettingsWorkspaceMembersPage', () => {
 
     expect(page.find('[data-testid="member-role-select"]').exists()).toBe(false)
     expect(page.find('[data-testid="member-role"]').text()).toBe('owner')
+  })
+
+  describe.each([
+    [{ queued: false, data: undefined } as const, 'email sent'],
+    [{ queued: true } as const, 'will be sent as soon as possible'],
+  ])('says what became of an email: %o', (result, outcome) => {
+    function mountPage() {
+      const store = useMembersStore()
+      vi.spyOn(store, 'fetchMembers').mockResolvedValue(undefined)
+      vi.spyOn(store, 'fetchInvites').mockResolvedValue(undefined)
+      vi.spyOn(store, 'createInvite').mockResolvedValue(result)
+      vi.spyOn(store, 'sendReminder').mockResolvedValue(result)
+      seedPool(
+        pool,
+        makeWorkspace({ id: 'ws-2' }),
+        makeWorkspaceInvite({
+          id: 'invite-1',
+          workspaceId: 'ws-2',
+          createdAt: '2020-01-01T00:00:00Z',
+          expiresAt: '2099-01-01T00:00:00Z',
+          permissions: { remind: { allowed: true } },
+        })
+      )
+      return mount(SettingsWorkspaceMembersPage)
+    }
+
+    it('an invitation', async () => {
+      const showInfo = vi.spyOn(useNotificationsStore(), 'showInfo')
+      const page = mountPage()
+
+      page
+        .findComponent(InviteMemberModal)
+        .vm.$emit('save', 'Bob', 'bob@example.com')
+      await flushPromises()
+
+      expect(showInfo).toHaveBeenCalledWith(`Invitation ${outcome}`)
+    })
+
+    it('a reminder', async () => {
+      const showInfo = vi.spyOn(useNotificationsStore(), 'showInfo')
+      const page = mountPage()
+
+      await page
+        .findAll('button')
+        .find((button) => button.text() === 'Send reminder')!
+        .trigger('click')
+      await flushPromises()
+
+      expect(showInfo).toHaveBeenCalledWith(`Reminder ${outcome}`)
+    })
   })
 })
