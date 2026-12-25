@@ -506,8 +506,8 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
         handleAnswer('acceptance', () => {
           const answer = response.data as PoolApiResponse | null
           const change = acceptedProfile(command, answer)
-          emitProfileChangeAccepted(change)
           tabs.post({ type: 'accepted', change })
+          emitProfileChangeAccepted(change)
         })
       }
       await removeAnswered(id)

@@ -131,7 +131,7 @@ describe("the user's own details", () => {
     })
   })
 
-  it('takes over what the server made of an accepted change', async () => {
+  it('takes over what the server made of the changed fields, and no others', async () => {
     const member = makeMember({
       userId: 'user-1',
       name: 'Alicia',
@@ -145,9 +145,9 @@ describe("the user's own details", () => {
 
     expect(auth.user).toMatchObject({
       name: 'Alicia',
-      // Changed on another device
-      phoneNumber: '+31 6 1234',
-      // Refused without an error
+      // The answer to a repeat can be from before it changed again
+      phoneNumber: null,
+      // Ignored without an error
       locationName: null,
       iban: ME.iban,
     })
@@ -246,23 +246,29 @@ describe("the user's own details", () => {
       expect(user).toMatchObject({ name: 'Al', timezone: 'Europe/Paris' })
     })
 
-    it('[SYNC-G-901] hears of an accepted change while it is starting', async () => {
-      queue.$reset()
-      localStorage.removeItem('tayaway_auth_user')
-      let answer = () => {}
-      vi.mocked(fetch).mockImplementationOnce(async () => {
-        await new Promise<void>((resolve) => (answer = resolve))
-        return Response.json(ME)
-      })
-      setActivePinia(createPinia())
-      auth = useAuthStore()
-      const starting = auth.initialize()
+    it('caches the user again when what was cached is too old', async () => {
+      const cache = JSON.parse(localStorage.getItem('tayaway_auth_user')!)
+      cache.cachedAt = 0
+      localStorage.setItem('tayaway_auth_user', JSON.stringify(cache))
 
       deliver({ type: 'accepted', change })
-      answer()
-      await starting
 
-      expect(auth.user?.name).toBe('Al')
+      const { user } = JSON.parse(localStorage.getItem('tayaway_auth_user')!)
+      expect(user.name).toBe('Al')
+    })
+
+    it("[SYNC-G-901] tells the others also when this tab can't cache it", async () => {
+      const setItem = vi
+        .spyOn(localStorage, 'setItem')
+        .mockImplementation(() => {
+          throw new Error('Full')
+        })
+      put.mockResolvedValueOnce(okResponse({ objects: [] }))
+      await auth.updateProfile({ name: 'Al' })
+      expect(setItem).toHaveBeenCalled()
+      setItem.mockRestore()
+
+      expect(posted).toContainEqual({ type: 'accepted', change })
     })
 
     it('[SYNC-G-901] keeps an accepted change while signing in again', async () => {

@@ -68,25 +68,20 @@ export function memberFields(sent: ProfileFields): Partial<PoolMember> {
   return shared
 }
 
-// The answer has what others see of the user, as the server stored it. The
-// rest is only known from what was sent. An answer to a repeat has nothing.
+// The server can have stored something else than what was sent, which shows on
+// the member it answers with. Not used for the other fields: the answer to a
+// repeat is the first one, and those can have changed since.
 export function acceptedProfile(
   { path, body }: SentChange,
   answer: PoolApiResponse | null
 ): AcceptedProfile {
   const userId = path.slice(PATH_PREFIX.length)
-  const fields = savedFields(body as ProfileFields)
-  for (const object of answer?.objects ?? []) {
-    if (object.objectType === 'member' && object.userId === userId) {
-      fields.name = object.name
-      fields.phoneNumber = object.phoneNumber
-      fields.birthday = object.birthday
-      fields.locationName = object.locationName
-      fields.latitude = object.latitude
-      fields.longitude = object.longitude
-    }
-  }
-  return { userId, fields }
+  const sent = savedFields(body as ProfileFields)
+  const member = answer?.objects.find(
+    (object) => object.objectType === 'member' && object.userId === userId
+  )
+  const stored = Object.entries(member ?? {}).filter(([field]) => field in sent)
+  return { userId, fields: { ...sent, ...Object.fromEntries(stored) } }
 }
 
 export function withAcceptedProfiles(

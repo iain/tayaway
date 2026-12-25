@@ -206,8 +206,8 @@ export const useAuthStore = defineStore('auth', () => {
     if (account.value) {
       account.value = withAcceptedProfiles(account.value, [change])
     }
-    // Not what this tab has: another one can know more of the rest
-    const cached = getCachedUser()
+    // Another tab can have cached more recent values of the other fields
+    const cached = getCachedUser() ?? account.value
     if (cached?.id === change.userId) {
       cacheUser(withAcceptedProfiles(cached, [change]))
     }
@@ -216,8 +216,6 @@ export const useAuthStore = defineStore('auth', () => {
   // For asking the server who the user is: its answer can be from before a
   // change it accepted meanwhile
   function watchForAcceptedChanges(): (answered: AuthUser) => AuthUser {
-    // Which hears of those the other tabs sent
-    useCommandQueueStore()
     const countBefore = acceptedChanges.length
     return (answered) =>
       withAcceptedProfiles(answered, acceptedChanges.slice(countBefore))
