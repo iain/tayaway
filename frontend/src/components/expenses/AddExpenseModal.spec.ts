@@ -2,6 +2,11 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import AddExpenseModal from './AddExpenseModal.vue'
+import {
+  makeAttendance,
+  makeExpense,
+  makeExpenseParticipant,
+} from '@/test/factories'
 import type {
   PoolEvent,
   PoolAttendance,
@@ -511,5 +516,70 @@ describe('AddExpenseModal wizard', () => {
       await plus!.trigger('click')
     }
     expect(wrapper.find('[data-testid="factor-value-alice"]').text()).toBe('9½')
+  })
+})
+
+describe('AddExpenseModal, editing the participants', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    updateExpenseSpy.mockClear()
+    mockAttendances = ['alice', 'bob'].map((userId) =>
+      makeAttendance({ id: userId, eventId: 'event-1', userId })
+    )
+    mockMembers = [
+      mkMember({ id: 'm-alice', userId: 'alice', name: 'Alice' }),
+      mkMember({ id: 'm-bob', userId: 'bob', name: 'Bob' }),
+    ]
+    mockParticipants = [makeExpenseParticipant({ id: 'row-1', userId: 'bob' })]
+  })
+
+  async function openPeopleStep() {
+    const wrapper = await mountModalOpened(
+      mkEvent(),
+      makeExpense({
+        eventId: 'event-1',
+        startDate: '2026-07-01',
+        endDate: '2026-07-07',
+        participantIds: ['row-1'],
+      })
+    )
+    await wrapper.find('form').trigger('submit')
+    await wrapper.find('form').trigger('submit')
+    return wrapper
+  }
+
+  it('leaves out participants the user did not touch, as a partner may have changed them since', async () => {
+    const wrapper = await openPeopleStep()
+
+    await wrapper.find('form').trigger('submit')
+
+    const [, changes] = updateExpenseSpy.mock.calls[0]!
+    expect(changes.description).toBe('Hotel')
+    expect(changes.participants).toBeUndefined()
+  })
+
+  it('passes the participants the user chose', async () => {
+    const wrapper = await openPeopleStep()
+
+    await wrapper.find('[data-testid="participant-alice"] input').setValue(true)
+    await wrapper.find('form').trigger('submit')
+
+    const [, changes] = updateExpenseSpy.mock.calls[0]!
+    expect(changes.participants).toEqual([
+      { userId: 'bob', factor: 1 },
+      { userId: 'alice', factor: 1 },
+    ])
+  })
+
+  it('passes an empty list when everyone shares from now on', async () => {
+    const wrapper = await openPeopleStep()
+
+    await wrapper
+      .find('[data-testid="toggle-people-mode"] button')
+      .trigger('click')
+    await wrapper.find('form').trigger('submit')
+
+    const [, changes] = updateExpenseSpy.mock.calls[0]!
+    expect(changes.participants).toEqual([])
   })
 })

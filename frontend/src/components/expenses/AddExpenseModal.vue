@@ -81,6 +81,26 @@ const everyone = ref(true)
 const selectedUserIds = ref<string[]>([])
 const factorByUserId = ref<Record<string, number>>({})
 
+// Empty when everyone shares
+const participants = computed(() => {
+  if (everyone.value) {
+    return []
+  } else {
+    return selectedUserIds.value.map((userId) => ({
+      userId,
+      factor: factorByUserId.value[userId] ?? 1,
+    }))
+  }
+})
+const openedWith = ref('')
+const changedParticipants = computed(() => {
+  if (JSON.stringify(participants.value) !== openedWith.value) {
+    return participants.value
+  } else {
+    return undefined
+  }
+})
+
 const isEditing = computed(() => props.expense != null)
 
 const modalTitle = computed(() =>
@@ -163,6 +183,7 @@ watch(
           selectedUserIds.value = []
           factorByUserId.value = {}
         }
+        openedWith.value = JSON.stringify(participants.value)
       } else {
         description.value = ''
         amount.value = ''
@@ -255,14 +276,6 @@ async function handleSubmit(): Promise<void> {
   if (!desc || isNaN(amt) || amt <= 0) return
   if (!startDate.value || !endDate.value) return
 
-  const participants =
-    !everyone.value && selectedUserIds.value.length > 0
-      ? selectedUserIds.value.map((userId) => ({
-          userId,
-          factor: factorByUserId.value[userId] ?? 1,
-        }))
-      : undefined
-
   submitting.value = true
   try {
     if (props.expense) {
@@ -271,7 +284,7 @@ async function handleSubmit(): Promise<void> {
         amount: amt,
         startDate: startDate.value,
         endDate: endDate.value,
-        participants: participants ?? [],
+        participants: changedParticipants.value,
       })
     } else {
       const onBehalfOf =
@@ -284,7 +297,7 @@ async function handleSubmit(): Promise<void> {
         amt,
         startDate.value,
         endDate.value,
-        participants,
+        participants.value,
         onBehalfOf
       )
     }

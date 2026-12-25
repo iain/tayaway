@@ -225,22 +225,22 @@ describe('expenses store: updateExpense', () => {
     expect(args[3]).toMatchObject({ kind: 'update', base: { amount: 100 } })
   })
 
-  it('does not send participants that stay the same, as a partner may change them meanwhile', async () => {
-    let args: unknown[] = []
-    enqueue = async (given) => {
-      args = given
-      return okResponse({ objects: [] })
+  it('sends participants changed earlier along with a later change, as that one can be refused', async () => {
+    let body: ExpenseBody = {}
+    enqueue = (args) => {
+      body = args[2] as ExpenseBody
+      return showingChange(args, async () => {
+        throw new CommandQueuedError()
+      })
     }
+    const store = useExpensesStore()
+    await store.updateExpense('exp-1', changes)
+    const first = body.participants
 
-    await useExpensesStore().updateExpense('exp-1', {
-      amount: 80,
-      participants: [
-        { userId: 'user-2', factor: 1 },
-        { userId: 'user-1', factor: 1 },
-      ],
-    })
+    await store.updateExpense('exp-1', { amount: 80 })
 
-    expect(args[2]).toEqual({ amount: 80 })
+    expect(first).toHaveLength(2)
+    expect(body).toEqual({ amount: 80, participants: first })
   })
 
   it('sends that everyone shares, also when it does not have the participants yet', async () => {
