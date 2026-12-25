@@ -38,7 +38,8 @@ module Votes
               .bind { |date_range| validate_date_range_belongs_to_event(date_range, event_id) }
               .bind { |date_range| DateRangePolicy.enforce(:create_vote, date_range, membership: membership) }
               .bind { |date_range| validate_poll_open(date_range) }
-              .bind { |date_range| upsert_vote(date_range, user_id, vote_response, comment, resolved_vote_id) }
+              .bind { |date_range| resolve_id(date_range, user_id, resolved_vote_id).fmap { |id| [date_range, id] } }
+              .bind { |(date_range, id)| upsert_vote(date_range, user_id, vote_response, comment, id) }
           end
         end
       end
@@ -81,6 +82,16 @@ module Votes
           Success(date_range)
         else
           Failure(ServiceError.validation("Poll is not open for voting"))
+        end
+      end
+
+      # A vote that is changed keeps its id
+      def resolve_id(date_range, user_id, vote_id)
+        own_id = DB[:votes].where(date_range_id: date_range.id, user_id: user_id).get(:id)
+        if own_id
+          Success(own_id)
+        else
+          ClientId.unused(Vote, vote_id).fmap { vote_id }
         end
       end
 
