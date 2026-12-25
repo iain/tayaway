@@ -201,6 +201,13 @@ describe('switching workspaces', () => {
     await vi.waitFor(() => expect(socket.hasSynced).toBe(true))
   }
 
+  async function restart(): Promise<void> {
+    persistence.stopPersisting()
+    socket.disconnect()
+    queue.$reset()
+    await start()
+  }
+
   // Leaving the app stores what is buffered
   async function store(): Promise<void> {
     const visible = vi
@@ -361,6 +368,64 @@ describe('switching workspaces', () => {
 
       expect(pool.get('taskItem', itemId)?.content).toBe('Tent (2)')
       expect(pool.isTemp(itemId)).toBe(false)
+    })
+
+    describe('when another tab cached what the server made of a creation', () => {
+      const scope = Scope.workspace('ws-a')
+
+      async function cacheServerCopy(itemId: string): Promise<void> {
+        const saved = makeTaskItem({
+          id: itemId,
+          taskListId: 'list-a',
+          content: 'Tent (2)',
+        })
+        server.put(A, saved)
+        await poolDb.writeObjects(
+          [{ kind: 'put', scope, object: saved }],
+          [{ scope, cursor: { serverScope: A, cursor: '6' } }]
+        )
+      }
+
+      async function cachedCopy(
+        itemId: string
+      ): Promise<PoolObject | undefined> {
+        const rows = await poolDb.loadObjectsByType(scope, 'taskItem')
+        return rows.find(({ id }) => id === itemId)
+      }
+
+      it('[SYNC-G-304] shows it as saved when its workspace opens', async () => {
+        const created = await changeOffline()
+        await workspaces.switchWorkspace('ws-b')
+        await settle()
+        await cacheServerCopy(created)
+
+        await workspaces.switchWorkspace('ws-a')
+        await settle()
+
+        expect(pool.get('taskItem', created)?.content).toBe('Tent (2)')
+        expect(pool.isTemp(created)).toBe(false)
+        await store()
+        expect(await cachedCopy(created)).toMatchObject({
+          content: 'Tent (2)',
+        })
+      })
+
+      it('[SYNC-G-303] keeps it cached when the app starts in another workspace', async () => {
+        const created = await changeOffline()
+        await workspaces.switchWorkspace('ws-b')
+        await settle()
+        await cacheServerCopy(created)
+
+        await restart()
+        await queue.initialize()
+        await store()
+
+        expect(workspaces.currentWorkspaceId).toBe('ws-b')
+        expect(queue.pendingCount).toBe(3)
+        expect(await cachedCopy(created)).toMatchObject({
+          content: 'Tent (2)',
+        })
+      })
     })
 
     it('[SYNC-G-601] shows nothing of them once they were refused in the meantime', async () => {

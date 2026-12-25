@@ -79,17 +79,34 @@ export function idsOf(removed: RemovedEntry[]): string[] {
   return removed.map(({ object }) => object.id)
 }
 
-// Shows what a command did, once it is stored (SYNC-G-101). Again too: what
-// is still shown stays as it is. `mutationId` is the number a creation was
-// sent with, if it was (SYNC-G-304).
-export function showChange(ref: OptimisticRef, mutationId: number | null) {
+// Shows what a command did, once it is stored (SYNC-G-101)
+export function showChange(ref: OptimisticRef): void {
+  show(ref, null, { memoryOnly: false })
+}
+
+// Shows it again, after a restart or in a workspace that opens. What is still
+// shown stays as it is, and so does the cache, which can have a newer copy
+// from the server. `mutationId` is the number a creation was sent with, if it
+// was (SYNC-G-304).
+export function showChangeAgain(
+  ref: OptimisticRef,
+  mutationId: number | null
+): void {
+  show(ref, mutationId, { memoryOnly: true })
+}
+
+function show(
+  ref: OptimisticRef,
+  mutationId: number | null,
+  { memoryOnly }: { memoryOnly: boolean }
+): void {
   const pool = useObjectPoolStore()
   if (ref.kind === 'create') {
     if (!holdsServerCopy(ref)) {
       pool.markTemp(ref.objectId, mutationId)
     }
     if (ref.object) {
-      pool.addIfMissing(ref.object, ref.scopes ?? [undefined])
+      pool.addIfMissing(ref.object, ref.scopes ?? [undefined], { memoryOnly })
     }
   } else if (ref.kind === 'update') {
     if (ref.overlay && !pool.hasPendingUpdate(ref.pendingId)) {

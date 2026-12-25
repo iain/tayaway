@@ -1053,9 +1053,21 @@ describe('objectPool store', () => {
       expect(pool.get('event', 'temp-1')).toBeDefined()
     })
 
-    // importObjects treats an import as server confirmation and clears the
-    // temp mark — but cache hydration (startup, workspace switch-back) also
-    // goes through importObjects and is NOT confirmation.
+    // Changes queued by older builds don't always have the object
+    it('keeps the temp mark of an object that only the cache has', () => {
+      const pool = useObjectPoolStore()
+      pool.markTemp('temp-1')
+
+      pool.importObjects([makeEvent({ id: 'temp-1' })], {
+        scope: Scope.workspace('A'),
+        fromCache: true,
+      })
+
+      expect(pool.isTemp('temp-1')).toBe(true)
+    })
+
+    // The cache can hold the optimistic object itself, which says nothing
+    // about the server
     it('keeps the temp mark when the import comes from the cache', async () => {
       const pool = useObjectPoolStore()
       pool.importObjects([makeEvent({ id: 'temp-1' })], {

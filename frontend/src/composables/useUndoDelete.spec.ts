@@ -59,7 +59,7 @@ describe('useUndoDelete', () => {
     let held: OptimisticRef
     holdMock.mockReset().mockImplementation(async (...args: unknown[]) => {
       held = args[4] as OptimisticRef
-      showChange(held, null)
+      showChange(held)
       return 'cmd-1'
     })
     cancelHeldMock.mockReset().mockImplementation(async () => {

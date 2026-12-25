@@ -50,6 +50,15 @@ function resetsPermissions(
   )
 }
 
+// Whether a cached copy of a queued create is the server's, which another tab
+// can have cached, or the queued one. Only the server's has another time.
+function isServerCopy(
+  cached: PoolObject,
+  queued: PoolObject | undefined
+): boolean {
+  return queued !== undefined && cached.updatedAt !== queued.updatedAt
+}
+
 // For copies that carry the user's permissions as they are now
 function supersedes(incoming: PoolObject, existing: PoolObject): boolean {
   return (
@@ -597,10 +606,10 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
       // clock with the server's was wrong both ways (SYNC-G-403). The
       // command queue clears them when their command is confirmed.
 
-      // Server has confirmed this object — it's no longer an unconfirmed
-      // temp object. Cache hydration re-imports (startup, workspace
-      // switch-back) are not confirmations and keep the mark.
-      const confirmsTemp = !opts?.fromCache && tempObjectIds.has(obj.id)
+      // The server has it, so it's no longer an unconfirmed temp object
+      const confirmsTemp =
+        tempObjectIds.has(obj.id) &&
+        (!opts?.fromCache || isServerCopy(obj, existing))
       if (confirmsTemp) {
         tempObjectIds.delete(obj.id)
       }
@@ -857,11 +866,12 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
   // Files an object that isn't in the pool under each of these scopes
   function addIfMissing(
     object: PoolObject,
-    scopes: (Scope | undefined)[]
+    scopes: (Scope | undefined)[],
+    opts?: { memoryOnly?: boolean }
   ): void {
     if (!getServer(object.objectType, object.id)) {
       for (const scope of scopes) {
-        set(object, { scope })
+        set(object, { scope, memoryOnly: opts?.memoryOnly })
       }
     }
   }
@@ -875,9 +885,11 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
   // Pass `isTemp: true` when the object is an optimistic placeholder for a
   // create command still in the queue. This records the ID in tempObjectIds
   // so replaceScope() can preserve the object during a full sync.
+  //
+  // Pass `memoryOnly: true` to leave the cache as it is.
   function set<T extends ObjectType>(
     object: ObjectTypeMap[T],
-    opts?: { scope?: Scope; isTemp?: boolean }
+    opts?: { scope?: Scope; isTemp?: boolean; memoryOnly?: boolean }
   ): void {
     const typeMap = objects.value.get(object.objectType)
     if (!typeMap) return
@@ -906,8 +918,10 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     // the object belongs to. For the common single-scope case this is just
     // one event; for a multi-scope object (own member row) an update fans
     // out to both buckets without callers having to loop.
-    for (const scope of scopes) {
-      notifyChange({ type: 'set', scope, object })
+    if (!opts?.memoryOnly) {
+      for (const scope of scopes) {
+        notifyChange({ type: 'set', scope, object })
+      }
     }
   }
 
