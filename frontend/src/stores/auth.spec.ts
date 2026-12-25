@@ -130,6 +130,13 @@ function seedLegacyCache() {
   localStorage.setItem(AUTH_USER_KEY, JSON.stringify(CACHED_USER))
 }
 
+/** Only the first request: the app keeps asking, also after the test. */
+function failOnce(error: unknown) {
+  vi.mocked(fetch)
+    .mockRejectedValueOnce(error)
+    .mockReturnValue(new Promise(() => {}))
+}
+
 describe('auth store – initialize() error handling', () => {
   let consoleSpy: ReturnType<typeof vi.spyOn>
 
@@ -148,7 +155,7 @@ describe('auth store – initialize() error handling', () => {
 
   it('falls back to cached user silently on a TypeError (network error)', async () => {
     seedCache()
-    vi.mocked(fetch).mockRejectedValue(new TypeError('Failed to fetch'))
+    failOnce(new TypeError('Failed to fetch'))
 
     const { useAuthStore } = await import('./auth')
     const store = useAuthStore()
@@ -164,7 +171,7 @@ describe('auth store – initialize() error handling', () => {
       'The operation was aborted.',
       'AbortError'
     )
-    vi.mocked(fetch).mockRejectedValue(abortError)
+    failOnce(abortError)
 
     const { useAuthStore } = await import('./auth')
     const store = useAuthStore()
@@ -323,7 +330,7 @@ describe('auth store – cached user TTL', () => {
 
   it('uses a fresh cached user (within TTL) when the server is unreachable', async () => {
     seedCache(Date.now() - 60 * 60 * 1000) // 1 hour ago — well within 24h TTL
-    vi.mocked(fetch).mockRejectedValue(new TypeError('Failed to fetch'))
+    failOnce(new TypeError('Failed to fetch'))
 
     const { useAuthStore } = await import('./auth')
     const store = useAuthStore()
@@ -863,11 +870,12 @@ describe('auth store – initialize() with cached user (background validation)',
   it('keeps cached user when background /me check fails with a network error', async () => {
     seedCache()
     let rejectFetch!: (reason: unknown) => void
-    vi.mocked(fetch).mockReturnValue(
+    vi.mocked(fetch).mockReturnValueOnce(
       new Promise<Response>((_resolve, reject) => {
         rejectFetch = reject
       })
     )
+    vi.mocked(fetch).mockReturnValue(new Promise(() => {}))
 
     const { useAuthStore } = await import('./auth')
     const store = useAuthStore()
@@ -883,11 +891,12 @@ describe('auth store – initialize() with cached user (background validation)',
   it('keeps cached user when background /me check returns 5xx', async () => {
     seedCache()
     let resolveFetch!: (value: Response) => void
-    vi.mocked(fetch).mockReturnValue(
+    vi.mocked(fetch).mockReturnValueOnce(
       new Promise<Response>((resolve) => {
         resolveFetch = resolve
       })
     )
+    vi.mocked(fetch).mockReturnValue(new Promise(() => {}))
 
     const { useAuthStore } = await import('./auth')
     const store = useAuthStore()

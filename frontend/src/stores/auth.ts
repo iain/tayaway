@@ -1,4 +1,4 @@
-import { ref, computed, watch } from 'vue'
+import { computed, onScopeDispose, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { rawApi } from '@/api/client'
 import { useCommandQueueStore } from './commandQueue'
@@ -202,22 +202,23 @@ export const useAuthStore = defineStore('auth', () => {
   let lostSignOut: Set<string> | null = null
   // Every profile change the server accepted since the page loaded
   const acceptedChanges: AcceptedProfile[] = []
-  onProfileChangeAccepted((change) => {
+  const stopListening = onProfileChangeAccepted((change) => {
     acceptedChanges.push(change)
     if (account.value) {
       account.value = withAcceptedProfiles(account.value, [change])
+    }
+    // The answer to a repeat is the first one, and another device can have
+    // changed the same since. Before caching, which can fail.
+    if (change.userId === currentUserId.value) {
+      refreshIfNewer(memberChangedAt.value, change.memberChangedAt)
     }
     // Another tab can have cached more recent values of the other fields
     const cached = getCachedUser() ?? account.value
     if (cached?.id === change.userId) {
       cacheUser(withAcceptedProfiles(cached, [change]))
     }
-    // The answer to a repeat is the first one, and another device can have
-    // changed the same since
-    if (change.userId === currentUserId.value && isOutdated(change)) {
-      void refreshDetails()
-    }
   })
+  onScopeDispose(stopListening)
 
   // For asking the server who the user is: its answer can be from before a
   // change it accepted meanwhile
@@ -248,19 +249,13 @@ export const useAuthStore = defineStore('auth', () => {
       return undefined
     }
   })
-  function isOutdated(change: AcceptedProfile): boolean {
-    if (memberChangedAt.value && change.memberChangedAt) {
-      return isNewer(memberChangedAt.value, change.memberChangedAt)
-    } else {
-      return false
+  function refreshIfNewer(changedAt?: string, known?: string): void {
+    if (changedAt && known && isNewer(changedAt, known)) {
+      void refreshDetails()
     }
   }
 
-  watch(memberChangedAt, (changedAt, before) => {
-    if (changedAt && before && isNewer(changedAt, before)) {
-      void refreshDetails()
-    }
-  })
+  watch(memberChangedAt, refreshIfNewer)
 
   const isAuthenticated = computed(() => account.value !== null)
 
@@ -559,7 +554,8 @@ export const useAuthStore = defineStore('auth', () => {
    *
    * - 200: refresh user data
    * - 401/403: clear state and redirect to /login
-   * - Network error / 5xx: keep the cached state optimistically, and ask on
+   * - Network error / 5xx: keep the cached state, and keep asking for the
+   *   details that aren't cached
    */
   function checkSession(): void {
     const signedInSince = watchForSignIn()
@@ -574,7 +570,10 @@ export const useAuthStore = defineStore('auth', () => {
           // Session expired — full cleanup and redirect to login
           const { handleSessionExpired } = await import('@/api/sessionExpired')
           await handleSessionExpired({ confirmed: true })
-        } else if (answer.kind !== 'unknown') {
+        } else if (
+          answer.kind === 'unreachable' ||
+          answer.kind === 'intercepted'
+        ) {
           // Keep the cached state, which lacks the IBAN, and stay connected
           await refreshDetails()
         }

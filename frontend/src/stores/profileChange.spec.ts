@@ -83,7 +83,7 @@ describe("the user's own details", () => {
   })
 
   afterEach(() => {
-    queue.$reset()
+    close()
     setTabCoordinatorForTests(null)
     vi.unstubAllGlobals()
   })
@@ -94,6 +94,11 @@ describe("the user's own details", () => {
     queue = useCommandQueueStore()
     await auth.initialize()
     await queue.initialize()
+  }
+
+  function close(): void {
+    queue.$reset()
+    auth.$dispose()
   }
 
   async function sendQueue(): Promise<void> {
@@ -176,7 +181,7 @@ describe("the user's own details", () => {
 
   it('shows a waiting change on top of what the server says when the app starts', async () => {
     await auth.updateProfile({ iban: NEW_IBAN, name: 'Alicia' })
-    queue.$reset()
+    close()
 
     await open()
     await vi.waitFor(() => expect(auth.account?.iban).toBe(ME.iban))
@@ -198,7 +203,7 @@ describe("the user's own details", () => {
   })
 
   it('fills in what is not cached once the server answers after a start offline', async () => {
-    queue.$reset()
+    close()
     vi.useFakeTimers()
     vi.mocked(fetch).mockImplementationOnce(offline)
 
@@ -298,6 +303,24 @@ describe("the user's own details", () => {
       await auth.updateProfile({ iban: NEW_IBAN })
 
       await vi.waitFor(() => expect(auth.user?.iban).toMatch(/9999$/))
+    })
+
+    it("asks again after an older answer also when that can't be cached", async () => {
+      const setItem = vi
+        .spyOn(localStorage, 'setItem')
+        .mockImplementation(() => {
+          throw new Error('Full')
+        })
+      const first = { ...member, updatedAt: '2098-01-01T00:00:00Z' }
+      put.mockResolvedValueOnce(okResponse({ objects: [first] }))
+      vi.mocked(fetch).mockImplementation(async () =>
+        Response.json({ ...ME, iban: 'NL02 •••• •••• 9999' })
+      )
+
+      await auth.updateProfile({ iban: NEW_IBAN })
+
+      await vi.waitFor(() => expect(auth.user?.iban).toMatch(/9999$/))
+      setItem.mockRestore()
     })
 
     it('asks nothing when the answer to a change is the latest', async () => {
