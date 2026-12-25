@@ -119,54 +119,24 @@ RSpec.describe DatePolls::AddDateRange do
     expect(date_range[:id]).to eq(client_id)
   end
 
-  it "returns existing date range on idempotent replay with same id" do
+  it "[SYNC-G-203] refuses an id that is taken, without showing the date range that has it" do
     user = TestFactories.user
     event = TestFactories.event(workspace: workspace, user: user)
     TestFactories.date_poll(event: event)
-    client_id = SecureRandom.uuid
-    membership = membership_for(user)
-
-    result1 = described_class.call(
-      event_id: event[:id],
-      membership: membership,
-      start_date: "2024-06-01",
-      end_date: "2024-06-10",
-      id: client_id
-    )
-    result2 = described_class.call(
-      event_id: event[:id],
-      membership: membership,
-      start_date: "2024-06-01",
-      end_date: "2024-06-10",
-      id: client_id
-    )
-
-    expect(result1.success?).to be true
-    expect(result2.success?).to be true
-    expect(DB[:date_ranges].where(id: client_id).count).to eq(1)
-  end
-
-  it "returns the existing date range when the client-provided id already exists" do
-    user = TestFactories.user
-    event = TestFactories.event(workspace: workspace, user: user)
-    date_poll = TestFactories.date_poll(event: event)
-    client_id = SecureRandom.uuid
-
-    TestFactories.date_range(id: client_id, date_poll: date_poll, start_date: Date.new(2024, 5, 1), end_date: Date.new(2024, 5, 3))
+    other_poll = TestFactories.date_poll(event: TestFactories.event(workspace: TestFactories.workspace, user: TestFactories.user))
+    id = SecureRandom.uuid
+    TestFactories.date_range(id: id, date_poll: other_poll, start_date: Date.new(2024, 5, 1), end_date: Date.new(2024, 5, 3))
 
     result = described_class.call(
       event_id: event[:id],
       membership: membership_for(user),
       start_date: "2024-06-01",
       end_date: "2024-06-10",
-      id: client_id
+      id: id
     )
 
-    expect(result.success?).to be true
-    date_range = result.value![:objects].find { |o| o[:objectType] == "dateRange" }
-    expect(date_range[:id]).to eq(client_id)
-    # Conflict is a no-op: original dates are preserved.
-    expect(DB[:date_ranges].where(id: client_id).get(:start_date)).to eq(Date.new(2024, 5, 1))
-    expect(DB[:date_ranges].where(id: client_id).count).to eq(1)
+    expect(result.failure.message).to eq("Something with this id already exists")
+    expect(result.failure.http_status).to eq(409)
+    expect(DB[:date_ranges].where(id: id).select_map(:start_date)).to eq([Date.new(2024, 5, 1)])
   end
 end

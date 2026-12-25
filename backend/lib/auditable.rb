@@ -80,7 +80,7 @@ module Auditable
         result: result,
         actor_user_id: actor_user_id || actor&.user_id,
         subject_type: subject_type,
-        subject_id: subject_id || subject_id_from_result(result, subject_type),
+        subject_id: well_formed(subject_id) || subject_id_from_result(result, subject_type),
         workspace_id: workspace_id || actor&.workspace_id,
         context: context
       )
@@ -101,6 +101,13 @@ module Auditable
     end
 
     private
+
+    # Clients choose some ids, and the row can only hold a UUID
+    def well_formed(subject_id)
+      if UUID::REGEX.match?(subject_id.to_s)
+        subject_id
+      end
+    end
 
     def record(service:, result:, actor_user_id:, subject_type:, subject_id:, workspace_id:, context:)
       outcome, error_code, error_message = classify(result)

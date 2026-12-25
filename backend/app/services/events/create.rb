@@ -21,12 +21,14 @@ module Events
           service: "Events::Create",
           actor: membership,
           subject_type: "event",
+          subject_id: id,
           workspace_id: workspace_id,
           context: { name: name }
         ) do
           Success()
             .bind { Workspace.find_result(workspace_id) }
             .bind { |workspace| WorkspacePolicy.enforce(:create_event, workspace, membership: membership) }
+            .bind { ClientId.unused(Event, id) }
             .bind { validate_name(name) }
             .bind { |valid_name| validate_text_lengths(description, location_name).fmap { valid_name } }
             .bind { |valid_name| validate_coordinates(latitude, longitude).fmap { valid_name } }
@@ -101,26 +103,18 @@ module Events
           insert_data[:location_coordinates] = Sequel.lit("point(?, ?)", longitude, latitude)
         end
 
-        inserted = nil
         DB.transaction do
-          inserted = DB[:events]
-                     .returning(:id)
-                     .insert_conflict
-                     .insert(insert_data)
-                     .first
-
-          Broadcaster.object_changed("event", event_id) if inserted
+          DB[:events].insert(insert_data)
+          Broadcaster.object_changed("event", event_id)
         end
 
         event = Event.find(event_id)
 
-        if inserted
-          APP_LOGGER.info { "[Events::Create] User #{membership.user_id} created event #{event.id} in workspace #{workspace_id}" }
-          # Undated events are placeholders — silent until they land a
-          # date or a poll opens. DatePolls::Create handles the latter.
-          if event.start_date
-            Events::OnCreated.call(event: event, actor_user_id: membership.user_id)
-          end
+        APP_LOGGER.info { "[Events::Create] User #{membership.user_id} created event #{event.id} in workspace #{workspace_id}" }
+        # Undated events are placeholders — silent until they land a
+        # date or a poll opens. DatePolls::Create handles the latter.
+        if event.start_date
+          Events::OnCreated.call(event: event, actor_user_id: membership.user_id)
         end
 
         pool = PoolSerializer.new(membership: membership)

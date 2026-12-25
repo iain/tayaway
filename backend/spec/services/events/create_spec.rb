@@ -151,24 +151,6 @@ RSpec.describe Events::Create do
     expect(logged_messages).to include(a_string_including("[Events::Create]"))
   end
 
-  it "returns existing event on idempotent replay with same id" do
-    user = TestFactories.user
-    workspace = TestFactories.workspace
-    membership = membership_for(user, workspace)
-    client_id = SecureRandom.uuid
-
-    result1 = described_class.call(
-      workspace_id: workspace[:id], membership: membership, name: "Test", description: nil, id: client_id
-    )
-    result2 = described_class.call(
-      workspace_id: workspace[:id], membership: membership, name: "Test", description: nil, id: client_id
-    )
-
-    expect(result1.success?).to be true
-    expect(result2.success?).to be true
-    expect(DB[:events].where(id: client_id).count).to eq(1)
-  end
-
   it "creates event with valid coordinates" do
     user = TestFactories.user
     workspace = TestFactories.workspace
@@ -227,24 +209,20 @@ RSpec.describe Events::Create do
     expect(result.failure.message).to eq("Longitude must be between -180 and 180")
   end
 
-  it "returns the existing event when the client-provided id already exists" do
+  it "[SYNC-G-203] refuses an id that is taken, without showing the event that has it" do
     user = TestFactories.user
     workspace = TestFactories.workspace
-    membership = membership_for(user, workspace)
-    client_id = SecureRandom.uuid
-
-    TestFactories.event(id: client_id, user: user, workspace: workspace, name: "Original")
+    id = SecureRandom.uuid
+    TestFactories.event(id: id, user: TestFactories.user, workspace: TestFactories.workspace, name: "Someone else's")
 
     result = described_class.call(
-      workspace_id: workspace[:id], membership: membership, name: "Replayed", description: nil, id: client_id
+      workspace_id: workspace[:id], membership: membership_for(user, workspace), name: "Mine", description: nil, id: id
     )
 
-    expect(result.success?).to be true
-    event = result.value![:objects].find { |o| o[:objectType] == "event" }
-    expect(event[:id]).to eq(client_id)
-    # Conflict is a no-op: the original name is preserved.
-    expect(DB[:events].where(id: client_id).get(:name)).to eq("Original")
-    expect(DB[:events].where(id: client_id).count).to eq(1)
+    expect(result.failure.message).to eq("Something with this id already exists")
+    expect(result.failure.http_status).to eq(409)
+    expect(DB[:events].where(id: id).select_map(:name)).to eq(["Someone else's"])
+    expect(DB[:audit_log_entries].where(service: "Events::Create").select_map(:subject_id)).to eq([id])
   end
 
   describe "event_created notifications" do

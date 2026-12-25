@@ -131,6 +131,15 @@ RSpec.describe Auditable do
       expect(DB[:events].where(name: "Resilient").count).to eq(1)
     end
 
+    it "records the attempt without its subject when the client's id is malformed" do
+      described_class.around(service: "Test::Malformed", actor: membership, subject_type: "event", subject_id: "abc") do
+        Failure(ServiceError.validation("Id must be a UUID"))
+      end
+
+      row = DB[:audit_log_entries].where(service: "Test::Malformed").first
+      expect(row).to include(subject_id: nil, error_message: "Id must be a UUID")
+    end
+
     it "extracts subject_id from a pool-shaped success when not given explicitly" do
       generated_id = SecureRandom.uuid
       described_class.around(service: "Test::Created", actor: membership, subject_type: "event") do
