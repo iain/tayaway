@@ -504,6 +504,23 @@ RSpec.describe Expenses::Update do
       expect(result.failure.http_status).to eq(409)
     end
 
+    it "stamps a changed factor with when it changed, not when the request began" do
+      expense_id
+
+      update_participants([{ user_id: alice[:id], factor: 2.0 }])
+
+      changed_at = ExpenseParticipant.for_expense(expense_id).first.updated_at
+      expect(changed_at).to be > DB.get(Sequel::CURRENT_TIMESTAMP)
+    end
+
+    it "refuses factors that aren't numbers" do
+      [true, [1], {}, "many"].each do |factor|
+        result = update_participants([{ user_id: alice[:id], factor: factor }])
+
+        expect(result.failure.message).to eq("Participant factor must be a multiple of 0.5 between 0.5 and 9.5")
+      end
+    end
+
     it "rejects an invalid factor" do
       result = described_class.call(
         expense_id: expense_id,

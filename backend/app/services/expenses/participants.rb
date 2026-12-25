@@ -26,16 +26,14 @@ module Expenses
       # @param participant [Hash] as `validate` returns them
       def insert(expense_id, participant)
         now = Time.now
-        id = participant[:id] || SecureRandom.uuid
         DB[:expense_participants].insert(
-          id: id,
+          id: participant[:id] || SecureRandom.uuid,
           expense_id: expense_id,
           user_id: participant[:user_id],
           factor: participant[:factor] || 1.0,
           created_at: now,
           updated_at: now
         )
-        Broadcaster.object_changed("expense_participant", id)
       end
 
       private
@@ -58,8 +56,13 @@ module Expenses
         {
           id: participant[:id]&.to_s&.downcase,
           user_id: participant[:user_id].to_s.downcase,
-          factor: (participant[:factor] || 1.0).to_f
+          factor: read_factor(participant[:factor] || 1.0)
         }
+      end
+
+      # What isn't a number becomes 0, which is no valid factor
+      def read_factor(factor)
+        Float(factor, exception: false) || 0.0
       end
 
       def validate_people(wanted, workspace_id, current)

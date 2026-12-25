@@ -140,7 +140,6 @@ module Expenses
       def change_factor(row, factor)
         if factor && factor != row.factor
           DB[:expense_participants].where(id: row.id).update(factor: factor, updated_at: Time.now)
-          Broadcaster.object_changed("expense_participant", row.id)
         end
       end
     end
