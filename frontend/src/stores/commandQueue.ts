@@ -261,6 +261,7 @@ type SendResult<T> =
   | { kind: 'waiting'; retryAfterMs?: number }
   | { kind: 'stopped' }
   | { kind: 'refused'; command: QueuedCommand; error: unknown }
+  | { kind: 'sessionEnded'; error: unknown }
 
 export type MutationState = 'queued' | 'sent' | 'confirmed' | 'rejected'
 
@@ -1198,8 +1199,6 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     void refreshPending()
     const sentIn = session
 
-    // After a 401 or a 426 nothing more goes until the user signs in again
-    // or the app reloads (SYNC-G-108)
     let stopped = false
     try {
       const result = await numberAndSend<T>(queued, sentIn)
@@ -1213,10 +1212,10 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       } else if (result.kind === 'stopped') {
         stopped = true
         throw new CommandQueuedError()
+      } else if (result.kind === 'refused') {
+        await refuse(result.command, result.error)
+        throw result.error
       } else {
-        if (sentIn === session) {
-          await refuse(result.command, result.error)
-        }
         throw result.error
       }
     } finally {
@@ -1239,13 +1238,14 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     try {
       options = await sendOptionsFor(command)
     } catch (e) {
-      return failedSend(command, e, sentIn)
+      return failedSend(command, undefined, e, sentIn)
     }
     return send<T>(command, options, sentIn)
   }
 
-  // Sends one command and settles what its answer means for it. In a session
-  // that ended meanwhile it settles nothing (SYNC-G-115).
+  // Sends one command and settles its answer, except that the caller calls
+  // refuse() for a refused one. Settles nothing in a session that ended
+  // meanwhile (SYNC-G-115).
   async function send<T>(
     command: QueuedCommand,
     options: SendOptions,
@@ -1271,22 +1271,18 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       }
       return { kind: 'accepted', response }
     } catch (e) {
-      const { mutationId } = options.syncMutation
-      const result = await failedSend({ ...command, mutationId }, e, sentIn)
-      if (result.kind === 'refused' && sentIn === session) {
-        settled(options)
-      }
-      return result
+      return failedSend(command, options, e, sentIn)
     }
   }
 
   async function failedSend(
     command: QueuedCommand,
+    options: SendOptions | undefined,
     error: unknown,
     sentIn: object
   ): Promise<Exclude<SendResult<never>, { kind: 'accepted' }>> {
     if (sentIn !== session) {
-      return { kind: 'refused', command, error }
+      return { kind: 'sessionEnded', error }
     } else if (isRetryableError(error)) {
       // Still offline, or the backend is mid-deploy
       checkWhoseSession(error)
@@ -1301,7 +1297,9 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     } else if (isUpdateRequiredError(error)) {
       return { kind: 'stopped' }
     } else {
-      return { kind: 'refused', command, error }
+      if (options) settled(options)
+      const mutationId = options?.syncMutation.mutationId
+      return { kind: 'refused', command: { ...command, mutationId }, error }
     }
   }
 
@@ -1455,7 +1453,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
           if (drainedIn !== session) break
           setState(command.id, 'sent')
           const result = await send(command, options, drainedIn)
-          if (drainedIn !== session) break
+          if (drainedIn !== session || result.kind === 'sessionEnded') break
           if (result.kind === 'accepted') {
             advanceProgress()
             sent++
