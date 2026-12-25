@@ -26,10 +26,18 @@ export function isFromElsewhere(e: unknown): boolean {
   }
 }
 
-export class AnsweredElsewhereError extends Error {
+class AnsweredElsewhereError extends Error {
   constructor(status: number) {
     super(`Something other than the server answered with ${status}`)
     this.name = 'AnsweredElsewhereError'
+  }
+}
+
+// Throws when an error answer isn't the server's, so that nobody takes it for
+// the server's decision
+export function requireOwnAnswer(response: Response): void {
+  if (onlyServerDecides(response.status) && !isFromServer(response.headers)) {
+    throw new AnsweredElsewhereError(response.status)
   }
 }
 
@@ -38,18 +46,12 @@ export class AnsweredElsewhereError extends Error {
 const ABOUT_THE_REQUEST = [400, 413, 414, 431]
 const NETWORK_AUTHENTICATION_REQUIRED = 511
 
-// Throws when an error answer isn't the server's, so that nobody takes it for
-// the server's decision. A server error (5xx) says nothing about who answered:
-// a proxy sends those for the server.
-export function requireOwnAnswer(response: Response): void {
-  const { status, headers } = response
-  const refusal =
-    status >= 400 && status < 500 && !ABOUT_THE_REQUEST.includes(status)
-  if (
-    (refusal || status === NETWORK_AUTHENTICATION_REQUIRED) &&
-    !isFromServer(headers)
-  ) {
-    throw new AnsweredElsewhereError(status)
+// Not for a server error (5xx), which a proxy sends on the server's behalf
+function onlyServerDecides(status: number): boolean {
+  if (status >= 400 && status < 500) {
+    return !ABOUT_THE_REQUEST.includes(status)
+  } else {
+    return status === NETWORK_AUTHENTICATION_REQUIRED
   }
 }
 
