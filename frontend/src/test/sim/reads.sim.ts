@@ -12,7 +12,7 @@ import * as fc from 'fast-check'
 import { Scope } from '@/api/scope'
 import type { PoolTaskList } from '@/types/pool'
 import { SimClient } from './client'
-import { byKey, picked, taskListsOf, simOptions } from './helpers'
+import { byKey, picked, taskListsOf, simOptions, simTimeout } from './helpers'
 import { debug } from './transport'
 import { api, scopeState, signUp } from './server'
 import type { SimUser } from './server'
@@ -414,7 +414,7 @@ describe('generated reads against the real server', () => {
         { ...RUN_OPTIONS, examples: [[STALE_REPLAY]] }
       )
     },
-    RUNS * RUN_TIMEOUT_MS * 2
+    simTimeout(RUNS, RUN_TIMEOUT_MS)
   )
 
   it(
@@ -460,6 +460,6 @@ describe('generated reads against the real server', () => {
         }
       )
     },
-    RUNS * RUN_TIMEOUT_MS * 2
+    simTimeout(RUNS, RUN_TIMEOUT_MS)
   )
 })

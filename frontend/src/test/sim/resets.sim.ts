@@ -14,6 +14,7 @@ import {
   taskListsOf,
   until,
   simOptions,
+  simTimeout,
 } from './helpers'
 import { api, forceReset, scopeState, signUp, type SimUser } from './server'
 
@@ -182,6 +183,6 @@ describe('resets in a history', () => {
         simOptions(RUNS, RUN_TIMEOUT_MS)
       )
     },
-    RUNS * RUN_TIMEOUT_MS * 2
+    simTimeout(RUNS, RUN_TIMEOUT_MS)
   )
 })

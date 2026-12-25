@@ -10,21 +10,38 @@ import type { SimClient } from './client'
 // while
 const TAKEN_IN_MS = 1_000
 
+// Room for a failure to shrink, also when a replay runs one history
+const EXTRA_RUNS = 5
+
+function limitMs(runs: number, runTimeoutMs: number): number {
+  return (runs + EXTRA_RUNS) * runTimeoutMs
+}
+
 // How a property runs its histories, and how a failure is replayed (see
-// doc/sync/test-framework.md). Shrinking a failure can take longer than the
-// test may, which would hide the failure, so it stops at half that time.
+// doc/sync/test-framework.md). Shrinking a failure can take long, and stops
+// before the test times out (see simTimeout), which would hide the failure.
 export function simOptions(runs: number, runTimeoutMs: number) {
-  const limitMs = runs * runTimeoutMs
+  let seed: number | undefined
+  if (process.env.SIM_SEED) {
+    seed = Number(process.env.SIM_SEED)
+  }
   return {
     numRuns: runs,
     plugins: [
       fc.timeout(runTimeoutMs),
-      fc.interruptAfterTimeLimit(limitMs, { failOnInterrupt: true }),
+      fc.interruptAfterTimeLimit(limitMs(runs, runTimeoutMs), {
+        failOnInterrupt: true,
+      }),
     ],
-    seed: process.env.SIM_SEED ? Number(process.env.SIM_SEED) : undefined,
+    seed,
     path: process.env.SIM_PATH,
     endOnFailure: process.env.SIM_SHRINK === '0',
   }
+}
+
+// The timeout of a test that runs a property with simOptions
+export function simTimeout(runs: number, runTimeoutMs: number): number {
+  return limitMs(runs, runTimeoutMs) + runTimeoutMs
 }
 
 export function byKey(objects: { objectType: string; id: string }[]): string[] {

@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import * as fc from 'fast-check'
 import { Scope } from '@/api/scope'
 import { SimClient } from './client'
-import { byKey, picked, simOptions } from './helpers'
+import { byKey, picked, simOptions, simTimeout } from './helpers'
 import { debug } from './transport'
 import {
   api,
@@ -231,6 +231,6 @@ describe('permissions under generated role and membership changes', () => {
         simOptions(RUNS, RUN_TIMEOUT_MS)
       )
     },
-    RUNS * RUN_TIMEOUT_MS * 2
+    simTimeout(RUNS, RUN_TIMEOUT_MS)
   )
 })

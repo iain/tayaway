@@ -7,7 +7,14 @@ import * as fc from 'fast-check'
 import { Scope } from '@/api/scope'
 import type { PoolObject } from '@/types/pool'
 import { SimClient } from './client'
-import { byKey, idOfCreate, tap, taskListsOf, simOptions } from './helpers'
+import {
+  byKey,
+  idOfCreate,
+  tap,
+  taskListsOf,
+  simOptions,
+  simTimeout,
+} from './helpers'
 import {
   api,
   compactChangeLog,
@@ -130,6 +137,6 @@ describe('a device away for any length of time', () => {
         simOptions(RUNS, RUN_TIMEOUT_MS)
       )
     },
-    RUNS * RUN_TIMEOUT_MS * 2
+    simTimeout(RUNS, RUN_TIMEOUT_MS)
   )
 })

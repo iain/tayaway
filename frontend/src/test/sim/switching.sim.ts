@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import * as fc from 'fast-check'
 import { Scope } from '@/api/scope'
 import { SimClient } from './client'
-import { byKey, listsIn, picked, simOptions } from './helpers'
+import { byKey, listsIn, picked, simOptions, simTimeout } from './helpers'
 import { api, createElsewhere, scopeState, signUp } from './server'
 import { debug } from './transport'
 
@@ -176,6 +176,6 @@ describe('switching workspaces against the real server', () => {
         simOptions(RUNS, RUN_TIMEOUT_MS)
       )
     },
-    RUNS * RUN_TIMEOUT_MS * 2
+    simTimeout(RUNS, RUN_TIMEOUT_MS)
   )
 })

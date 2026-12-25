@@ -19,6 +19,7 @@ import {
   taskListsOf,
   until,
   simOptions,
+  simTimeout,
 } from './helpers'
 import { debug } from './transport'
 import type { Delivery } from './transport'
@@ -632,7 +633,7 @@ describe('generated histories against the real server', () => {
         PROPERTY_OPTIONS
       )
     },
-    RUNS * RUN_TIMEOUT_MS * 2
+    simTimeout(RUNS, RUN_TIMEOUT_MS)
   )
 
   it(
@@ -643,6 +644,6 @@ describe('generated histories against the real server', () => {
         PROPERTY_OPTIONS
       )
     },
-    RUNS * RUN_TIMEOUT_MS * 2
+    simTimeout(RUNS, RUN_TIMEOUT_MS)
   )
 })

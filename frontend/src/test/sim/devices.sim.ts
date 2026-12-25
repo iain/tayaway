@@ -10,7 +10,7 @@ import { Scope } from '@/api/scope'
 import { SimClient } from './client'
 import { debug } from './transport'
 import { api, scopeState, signIn, signUp } from './server'
-import { byKey, listsIn, simOptions } from './helpers'
+import { byKey, listsIn, simOptions, simTimeout } from './helpers'
 import {
   heal,
   run,
@@ -102,6 +102,6 @@ describe("a user's devices against the real server", () => {
         simOptions(RUNS, RUN_TIMEOUT_MS)
       )
     },
-    RUNS * RUN_TIMEOUT_MS * 2
+    simTimeout(RUNS, RUN_TIMEOUT_MS)
   )
 })

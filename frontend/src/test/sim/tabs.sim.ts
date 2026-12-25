@@ -12,7 +12,7 @@ import { Browser } from './browser'
 import { SimClient } from './client'
 import { debug } from './transport'
 import { scopeState, signUp } from './server'
-import { byKey, listsIn, simOptions } from './helpers'
+import { byKey, listsIn, simOptions, simTimeout } from './helpers'
 import { heal, run, stepArb, type Model } from './manyClients'
 import type { Step } from './manyClients'
 
@@ -112,6 +112,6 @@ describe('tabs of one browser against the real server', () => {
         PROPERTY_OPTIONS
       )
     },
-    RUNS * RUN_TIMEOUT_MS * 2
+    simTimeout(RUNS, RUN_TIMEOUT_MS)
   )
 })
