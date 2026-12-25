@@ -1,4 +1,4 @@
-import { openDB, type IDBPDatabase } from 'idb'
+import { deleteDB, openDB, type IDBPDatabase } from 'idb'
 import type { PoolObject, ObjectType, PendingUpdate } from '@/types/pool'
 import { Scope } from '@/api/scope'
 import { STORAGE_NAMES } from '@/api/storageNames'
@@ -88,7 +88,9 @@ interface PoolCacheDB {
 // each scope they arrive in; older caches can lack them.
 // Bumped to 31 when the cache came to notice that it closed; its shape is
 // the same.
-const CACHE_VERSION = 31
+// Bumped to 32 when a cache that can't be opened came to be replaced; its
+// shape is the same.
+const CACHE_VERSION = 32
 
 const CACHE_VERSION_META_KEY = 'cacheVersion'
 const SYNCED_AT_META_PREFIX = 'syncedAt:'
@@ -98,40 +100,74 @@ let dbPromise: Promise<IDBPDatabase<PoolCacheDB>> | null = null
 
 function getDb(): Promise<IDBPDatabase<PoolCacheDB>> {
   if (!dbPromise) {
-    dbPromise = openDB<PoolCacheDB>(STORAGE_NAMES.poolDb, 4, {
-      upgrade(db, oldVersion, _newVersion, tx) {
-        if (oldVersion < 1) {
-          db.createObjectStore('objects', { keyPath: 'key' })
-          db.createObjectStore('meta', { keyPath: 'key' })
-        }
-        if (oldVersion < 2) {
-          db.createObjectStore('pendingUpdates', { keyPath: 'key' })
-        }
-        const objectsStore = tx.objectStore('objects')
-        if (oldVersion < 3) {
-          // Multi-workspace cache: old entries lack `scope` and use a
-          // non-scoped key format. Wipe them and create the new index.
-          void objectsStore.clear()
-          // Nothing reads it any more, now that a scope goes by key range;
-          // dropping it takes a new database version
-          objectsStore.createIndex('scope', 'scope')
-          void tx.objectStore('meta').clear()
-          void tx.objectStore('pendingUpdates').clear()
-        }
-        // Versions 1-3 had a standalone `objectType` index. Hydration loads
-        // one (scope, objectType) bucket at a time; that index would force
-        // a full-scope scan plus filter. The compound index makes each
-        // load a single tight seek.
-        if (oldVersion >= 1) {
-          objectsStore.deleteIndex('objectType')
-        }
-        objectsStore.createIndex('scopeAndType', ['scope', 'objectType'])
-      },
-      ...whenClosed(noteCacheClosed),
-    })
+    dbPromise = openOrReplaceCache()
     dbPromise.catch(noteCacheClosed)
   }
   return dbPromise
+}
+
+// A cache can fail to open just once, so the user is asked to reload first.
+// When that doesn't help, it is damaged, or from a newer build than this one,
+// and would stay so. Everything in it is also at the server or in the command
+// queue. Remembered per tab, as another one can fail at the same moment.
+async function openOrReplaceCache(): Promise<IDBPDatabase<PoolCacheDB>> {
+  let cache: IDBPDatabase<PoolCacheDB>
+  try {
+    cache = await openCache()
+  } catch (error) {
+    if (sessionStorage.getItem(STORAGE_NAMES.cacheFailedKey) === null) {
+      sessionStorage.setItem(STORAGE_NAMES.cacheFailedKey, 'true')
+      throw error
+    } else {
+      console.warn("Starting a new cache, as the old one can't open:", error)
+      await deleteCache()
+      cache = await openCache()
+    }
+  }
+  sessionStorage.removeItem(STORAGE_NAMES.cacheFailedKey)
+  return cache
+}
+
+function deleteCache(): Promise<void> {
+  return new Promise((resolve, reject) => {
+    // Else it would wait for as long as a tab that doesn't let go has it open
+    const blocked = () => reject(new Error('Another tab uses the cache'))
+    deleteDB(STORAGE_NAMES.poolDb, { blocked }).then(resolve, reject)
+  })
+}
+
+function openCache(): Promise<IDBPDatabase<PoolCacheDB>> {
+  return openDB<PoolCacheDB>(STORAGE_NAMES.poolDb, 4, {
+    upgrade(db, oldVersion, _newVersion, tx) {
+      if (oldVersion < 1) {
+        db.createObjectStore('objects', { keyPath: 'key' })
+        db.createObjectStore('meta', { keyPath: 'key' })
+      }
+      if (oldVersion < 2) {
+        db.createObjectStore('pendingUpdates', { keyPath: 'key' })
+      }
+      const objectsStore = tx.objectStore('objects')
+      if (oldVersion < 3) {
+        // Multi-workspace cache: old entries lack `scope` and use a
+        // non-scoped key format. Wipe them and create the new index.
+        void objectsStore.clear()
+        // Nothing reads it any more, now that a scope goes by key range;
+        // dropping it takes a new database version
+        objectsStore.createIndex('scope', 'scope')
+        void tx.objectStore('meta').clear()
+        void tx.objectStore('pendingUpdates').clear()
+      }
+      // Versions 1-3 had a standalone `objectType` index. Hydration loads
+      // one (scope, objectType) bucket at a time; that index would force
+      // a full-scope scan plus filter. The compound index makes each
+      // load a single tight seek.
+      if (oldVersion >= 1) {
+        objectsStore.deleteIndex('objectType')
+      }
+      objectsStore.createIndex('scopeAndType', ['scope', 'objectType'])
+    },
+    ...whenClosed(noteCacheClosed),
+  })
 }
 
 function toKey(scope: Scope, objectType: string, id: string): string {

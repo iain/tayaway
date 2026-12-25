@@ -2,6 +2,9 @@ import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import 'fake-indexeddb/auto'
 import { forceCloseDatabase, IDBFactory } from 'fake-indexeddb'
 import { STORAGE_NAMES } from './storageNames'
+import { Scope } from './scope'
+import { makeEvent } from '@/test/factories'
+import type { PoolObject } from '@/types/pool'
 
 const databases = {
   'the command queue': async () => {
@@ -21,6 +24,7 @@ async function isClosed(): Promise<boolean> {
 describe('storageClosed', () => {
   beforeEach(() => {
     vi.stubGlobal('indexedDB', new IDBFactory())
+    sessionStorage.clear()
     vi.resetModules()
   })
 
@@ -87,12 +91,85 @@ describe('storageClosed', () => {
       expect(await isClosed()).toBe(true)
     }
   )
+
+  describe('after a start that could not open the pool cache', () => {
+    beforeEach(async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const { replaceScope } = await import('./poolDb')
+      await replaceScope(Scope.personal(), [makeEvent()])
+      vi.spyOn(indexedDB, 'open').mockImplementationOnce(() => {
+        throw new DOMException('Try again', 'UnknownError')
+      })
+      vi.resetModules()
+      await expect(databases['the pool cache']()).rejects.toThrow('Try again')
+      vi.resetModules()
+    })
+
+    afterEach(() => {
+      vi.mocked(console.warn).mockRestore()
+    })
+
+    it('[SYNC-G-105] still has it when the next start can open it', async () => {
+      expect(await cachedEvents()).toHaveLength(1)
+      expect(await isClosed()).toBe(false)
+    })
+
+    it('[SYNC-G-105] starts a new one when the next start cannot open it either', async () => {
+      await makeUnopenable(STORAGE_NAMES.poolDb)
+
+      expect(await cachedEvents()).toEqual([])
+      expect(await isClosed()).toBe(false)
+    })
+
+    it('[SYNC-G-105] keeps it when only a later start cannot open it', async () => {
+      await cachedEvents()
+      vi.resetModules()
+      vi.mocked(indexedDB.open).mockImplementationOnce(() => {
+        throw new DOMException('Try again', 'UnknownError')
+      })
+      await expect(cachedEvents()).rejects.toThrow('Try again')
+      vi.resetModules()
+
+      expect(await cachedEvents()).toHaveLength(1)
+    })
+
+    it('[SYNC-G-105] keeps it when it fails to open in another tab, which has not reloaded yet', async () => {
+      sessionStorage.clear()
+      vi.mocked(indexedDB.open).mockImplementationOnce(() => {
+        throw new DOMException('Try again', 'UnknownError')
+      })
+      await expect(cachedEvents()).rejects.toThrow('Try again')
+      vi.resetModules()
+
+      expect(await cachedEvents()).toHaveLength(1)
+    })
+
+    it('[SYNC-G-105] notices that another tab keeps one that cannot be opened', async () => {
+      const held = await openNewer(STORAGE_NAMES.poolDb)
+
+      await expect(cachedEvents()).rejects.toThrow()
+
+      expect(await isClosed()).toBe(true)
+      held.close()
+    })
+  })
 })
 
+async function cachedEvents(): Promise<PoolObject[]> {
+  const { loadObjectsByType } = await import('./poolDb')
+  return loadObjectsByType(Scope.personal(), 'event')
+}
+
 // A database newer than this build can't be opened
-function makeUnopenable(name: string): Promise<void> {
-  return new Promise((resolve) => {
+function openNewer(name: string): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
     const newer = indexedDB.open(name, 99)
-    newer.onsuccess = () => resolve(newer.result.close())
+    newer.onsuccess = () => resolve(newer.result)
+    newer.onerror = reject
   })
+}
+
+async function makeUnopenable(name: string): Promise<void> {
+  const newer = await openNewer(name)
+  newer.close()
 }

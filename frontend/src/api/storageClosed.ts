@@ -1,7 +1,8 @@
 import { ref } from 'vue'
 
 // Whether this page lost a database it had open, or couldn't open one. It
-// stays that way until a reload. Nothing is opened again:
+// stays that way until a reload, and then a pool cache that still can't be
+// opened is replaced (poolDb.ts). Until then nothing is opened again:
 // the browser may have emptied it, and what the page remembers (mutation
 // numbers, cursors, what is still unsent) would no longer match. A start
 // reads everything afresh (SYNC-G-105).
