@@ -24,6 +24,25 @@ RSpec.describe Notifications::Safely do
           expect(block.call).to include("[Some::Service]", "boom")
         end
       end
+
+      it "keeps what the surrounding transaction did when a query fails" do
+        user = TestFactories.user
+
+        described_class.deliver(context: "Some::Service") { DB[:events].insert(workspace_id: SecureRandom.uuid, name: "Party") }
+
+        expect(DB[:users].where(id: user[:id]).count).to eq(1)
+      end
+
+      it "keeps nothing of a delivery that fails half way" do
+        user = TestFactories.user
+
+        described_class.deliver(context: "Some::Service") do
+          DB[:users].where(id: user[:id]).update(name: "Changed")
+          raise "boom"
+        end
+
+        expect(DB[:users].where(id: user[:id]).get(:name)).to eq(user[:name])
+      end
     end
 
     context "when the block raises in test" do
