@@ -10,6 +10,58 @@ RSpec.describe DatePolls::Close do
     WorkspaceMembership.find(row[:id])
   end
 
+  # Each checks that the poll is open. A closing between that check and the
+  # write would leave a closed poll with an option nobody could vote on, or
+  # an answer that wasn't counted.
+  {
+    DatePolls::AddDateRange => :insert_date_range,
+    DatePolls::RemoveDateRange => :delete_date_range,
+    described_class => :close_poll,
+    Votes::Upsert => :upsert_vote,
+    Votes::Delete => :delete_vote
+  }.each do |service, write|
+    it "[SYNC-G-506] waits for #{service} when that has checked the poll is open", :committed do
+      # Its writer threads outlive a timed-out mutant and stall evilution's
+      # in-process runs; it runs in every normal suite run
+      skip "not under mutation testing" if ENV.key?("MUTATION_RUN")
+
+      user = TestFactories.user
+      event = TestFactories.event(workspace: workspace, user: user)
+      poll = TestFactories.date_poll(event: event)
+      winner = TestFactories.date_range(date_poll: poll)
+      other = TestFactories.date_range(date_poll: poll)
+      vote = TestFactories.vote(date_range: other, user: user)
+      shared = { event_id: event[:id], membership: membership_for(user) }
+      arguments = {
+        DatePolls::AddDateRange => { start_date: "2026-08-01", end_date: "2026-08-02" },
+        DatePolls::RemoveDateRange => { date_range_id: other[:id] },
+        described_class => { selected_date_range_id: other[:id] },
+        Votes::Upsert => { date_range_id: winner[:id], vote_response: "yes", comment: nil, vote_id: nil },
+        Votes::Delete => { vote_id: vote[:id] }
+      }
+      allow(service).to receive(write).and_wrap_original do |original, *args|
+        Thread.current[:writer]&.pause
+        original.call(*args)
+      end
+      finished = []
+      interleaving = SyncInterleaving.new(
+        change: lambda do |writer|
+          Thread.current[:writer] = writer
+          finished << [:change, service.call(**shared, **arguments.fetch(service)).success?]
+        end,
+        close: lambda do |_writer|
+          finished << [:close, described_class.call(**shared, selected_date_range_id: winner[:id]).success?]
+        end
+      )
+
+      interleaving.advance(:change)
+      interleaving.advance(:close)
+      interleaving.finish
+
+      expect(finished).to eq([[:change, true], [:close, service != described_class]])
+    end
+  end
+
   it "returns failure when user is not the event owner" do
     owner = TestFactories.user
     other_user = TestFactories.user

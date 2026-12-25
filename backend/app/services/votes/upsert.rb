@@ -30,13 +30,16 @@ module Votes
           subject_id: resolved_vote_id,
           context: { response: vote_response }
         ) do
-          Success()
-            .bind { validate_params(date_range_id, vote_response) }
-            .bind { |params| find_date_range(params[:date_range_id]) }
-            .bind { |date_range| validate_date_range_belongs_to_event(date_range, event_id) }
-            .bind { |date_range| DateRangePolicy.enforce(:create_vote, date_range, membership: membership) }
-            .bind { |date_range| validate_poll_open(date_range) }
-            .bind { |date_range| upsert_vote(date_range, user_id, vote_response, comment, resolved_vote_id) }
+          DB.transaction do
+            Success()
+              .bind { validate_params(date_range_id, vote_response) }
+              .bind { Event.lock_result(event_id) }
+              .bind { find_date_range(date_range_id) }
+              .bind { |date_range| validate_date_range_belongs_to_event(date_range, event_id) }
+              .bind { |date_range| DateRangePolicy.enforce(:create_vote, date_range, membership: membership) }
+              .bind { |date_range| validate_poll_open(date_range) }
+              .bind { |date_range| upsert_vote(date_range, user_id, vote_response, comment, resolved_vote_id) }
+          end
         end
       end
 
@@ -50,7 +53,7 @@ module Votes
         elsif !VoteResponse.valid?(vote_response)
           Failure(ServiceError.validation("Invalid response value"))
         else
-          Success({ date_range_id: date_range_id, vote_response: vote_response })
+          Success()
         end
       end
 
