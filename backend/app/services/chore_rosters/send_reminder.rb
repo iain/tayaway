@@ -6,9 +6,9 @@ module ChoreRosters
   # so it re-reads current state and quietly no-ops if the world moved on:
   # the assignment was deleted, the chore was removed, its time cleared or
   # edited (the job's `expected_time` no longer matches), the workspace no
-  # longer uses events, or the assignee has since left it. Time edits cancel the pending job up front;
-  # this re-check keeps harmless any job that slipped through (in flight, or
-  # left behind by a re-autofill).
+  # longer uses events, or the assignee has since left it. Time edits cancel
+  # the pending job up front; this re-check keeps harmless any job that
+  # slipped through (in flight, or left behind by a re-autofill).
   #
   # The re-checks read as a Result chain: each link looks up the next piece
   # of state the reminder needs, and any link that comes up empty short-
