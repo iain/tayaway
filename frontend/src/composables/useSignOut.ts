@@ -11,7 +11,7 @@ const STILL_SIGNED_IN =
   "Couldn't reach the server, so you're still signed in and nothing was deleted. Connect to the internet and try again."
 
 const RELOAD_FIRST =
-  "You're still signed in: reload the app first, so your data can be deleted from this device."
+  "You're still signed in, as your data couldn't be deleted from this device. Reload the app and sign out again."
 
 function unsentChangesQuestion(count: number): string {
   let changes = `${count} changes haven't`

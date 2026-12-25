@@ -153,6 +153,14 @@ export class StorageClosedError extends Error {
   }
 }
 
+// What a user stored can't be deleted without it, so they can't sign out
+// (SYNC-G-106)
+function requireOpenStorage(): void {
+  if (storageClosed.value) {
+    throw new StorageClosedError()
+  }
+}
+
 function sessionAlreadyGone(error: unknown): boolean {
   return statusOf(error) === 401
 }
@@ -580,11 +588,7 @@ export const useAuthStore = defineStore('auth', () => {
   // Signing out deletes the queue, so it first tries to send it; whatever
   // is left needs the user's say-so (SYNC-G-106).
   async function logout(options: LogoutOptions = {}): Promise<void> {
-    // What this user stored couldn't be deleted afterwards (SYNC-G-106)
-    if (storageClosed.value) {
-      throw new StorageClosedError()
-    }
-
+    requireOpenStorage()
     if (!options.discardUnsent) {
       const commandQueue = useCommandQueueStore()
       await commandQueue.sendEverythingNow()
@@ -599,6 +603,8 @@ export const useAuthStore = defineStore('auth', () => {
     // everything kept, or the next start would sign them straight back in.
     const commandQueue = useCommandQueueStore()
     const syncClientId = await commandQueue.clientId()
+    // It can have closed while the queue was sent
+    requireOpenStorage()
     const signedInSince = watchForSignIn()
     try {
       await rawApi.post<LogoutResponse>('/auth/logout', undefined, {

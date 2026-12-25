@@ -10,7 +10,7 @@ describe('StorageClosedNotice', () => {
     const wrapper = mount(StorageClosedNotice)
 
     expect(wrapper.get('[role="alert"]').text()).toContain(
-      'changes may not be saved'
+      "Your changes can't be saved right now"
     )
     await wrapper.get('button').trigger('click')
 

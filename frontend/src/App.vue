@@ -5,7 +5,9 @@ import { RouterView } from 'vue-router'
 import { useAuthStore } from '@/stores'
 import { watchForAccountChange } from '@/api/accountWatch'
 import { startSync } from '@/api/startSync'
+import { storageClosed } from '@/api/storageClosed'
 import { updateRequired } from '@/api/updateRequired'
+import StorageClosedNotice from '@/components/common/StorageClosedNotice.vue'
 import ToastContainer from '@/components/common/ToastContainer.vue'
 import UpdateRequiredOverlay from '@/components/common/UpdateRequiredOverlay.vue'
 
@@ -23,6 +25,7 @@ onMounted(async () => {
 </script>
 
 <template>
+  <StorageClosedNotice v-if="storageClosed" />
   <RouterView v-if="initialized" />
   <div
     v-else

@@ -1,9 +1,11 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
+import { storageClosed } from './storageClosed'
 import { createTabCoordinator } from './tabCoordinator'
 
 describe('createTabCoordinator', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
+    storageClosed.value = false
   })
 
   it('[SYNC-G-901] makes the tab holding the queue lock the sender', async () => {
@@ -29,6 +31,43 @@ describe('createTabCoordinator', () => {
 
     expect(coordinator.isSender()).toBe(true)
     expect(becameSender).toHaveBeenCalled()
+  })
+
+  // It can't read the queue any more, and would keep the others from sending
+  it('[SYNC-G-901] passes the lock on once its storage is closed', async () => {
+    const released = vi.fn()
+    vi.stubGlobal('navigator', {
+      locks: {
+        request: async (_name: string, callback: () => Promise<void>) => {
+          await callback()
+          released()
+        },
+      },
+    })
+    const coordinator = createTabCoordinator()
+    expect(coordinator.isSender()).toBe(true)
+
+    storageClosed.value = true
+    await vi.waitFor(() => expect(released).toHaveBeenCalledOnce())
+
+    expect(coordinator.isSender()).toBe(false)
+  })
+
+  it('[SYNC-G-901] does not become the sender when its storage closed while it waited', async () => {
+    let grant!: () => Promise<void>
+    vi.stubGlobal('navigator', {
+      locks: {
+        request: async (_name: string, callback: () => Promise<void>) => {
+          grant = callback
+        },
+      },
+    })
+    const coordinator = createTabCoordinator()
+
+    storageClosed.value = true
+    await grant()
+
+    expect(coordinator.isSender()).toBe(false)
   })
 
   it('lets every tab send where Web Locks are missing', () => {

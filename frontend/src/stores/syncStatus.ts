@@ -11,6 +11,7 @@ import { writeInOrder, writesDone } from '@/api/cacheWrites'
 import { checkStorage as checkStorageHealth } from '@/api/storageHealth'
 import { PROTOCOL_VERSION } from '@/api/protocolVersion'
 import { STORAGE_NAMES } from '@/api/storageNames'
+import { storageClosed } from '@/api/storageClosed'
 
 // The transparency API (doc/sync/spec.md, 10xx): what the user should be
 // able to see about sync, independent of screen design. Derived from the
@@ -304,11 +305,14 @@ export const useSyncStatusStore = defineStore('syncStatus', () => {
   }
 
   // SYNC-G-105: whether offline changes might not survive on this device
-  const storageAtRisk = ref(false)
+  const storageAtRisk = ref(storageClosed.value)
+  watch(storageClosed, (closed) => {
+    storageAtRisk.value = closed
+  })
 
   async function checkStorage(): Promise<void> {
     const health = await checkStorageHealth()
-    storageAtRisk.value = health.atRisk
+    storageAtRisk.value = health.atRisk || storageClosed.value
     if (health.lost) {
       const { reportSyncEvent } = await import('@/api/syncReporter')
       reportSyncEvent('storage_lost', {})

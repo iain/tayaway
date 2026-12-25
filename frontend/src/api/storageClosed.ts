@@ -1,6 +1,7 @@
 import { ref } from 'vue'
 
-// Whether this page lost a database it needs, which it does until a reload.
+// Whether this page lost a database it needs, or couldn't open it. It stays
+// that way until a reload.
 // It isn't opened again: the browser may have emptied it, and what the page
 // remembers (mutation numbers, cursors, what is still unsent) would no
 // longer match. A start reads everything afresh (SYNC-G-105).

@@ -478,6 +478,18 @@ describe('auth store – logout()', () => {
     expect(fetch).not.toHaveBeenCalled()
   })
 
+  it('[SYNC-G-106] refuses to sign out when the storage closes while changes are sent', async () => {
+    const { storageClosed } = await import('@/api/storageClosed')
+    queueMocks.sendEverythingNow.mockImplementationOnce(async () => {
+      storageClosed.value = true
+    })
+
+    const { useAuthStore, StorageClosedError } = await import('./auth')
+
+    await expect(useAuthStore().logout()).rejects.toThrow(StorageClosedError)
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
   it('[SYNC-G-106] refuses to sign out while changes are still unsent', async () => {
     queueMocks.storedCount.mockResolvedValueOnce(2)
 

@@ -60,16 +60,21 @@ describe('storageClosed', () => {
     })
   })
 
-  it('[SYNC-G-105] notices that the command queue could not be opened', async () => {
-    // A database newer than this build can't be opened
-    await new Promise((resolve) => {
-      const newer = indexedDB.open(STORAGE_NAMES.commandDb, 99)
-      newer.onsuccess = () => resolve(newer.result.close())
-    })
-    const { count } = await import('./commandDb')
+  it.each([
+    ['command queue', STORAGE_NAMES.commandDb, databases['the command queue']],
+    ['pool cache', STORAGE_NAMES.poolDb, databases['the pool cache']],
+  ])(
+    '[SYNC-G-105] notices that the %s could not be opened',
+    async (_, name, use) => {
+      // A database newer than this build can't be opened
+      await new Promise((resolve) => {
+        const newer = indexedDB.open(name, 99)
+        newer.onsuccess = () => resolve(newer.result.close())
+      })
 
-    await expect(count()).rejects.toThrow()
+      await expect(use()).rejects.toThrow()
 
-    expect(await isClosed()).toBe(true)
-  })
+      expect(await isClosed()).toBe(true)
+    }
+  )
 })

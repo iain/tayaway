@@ -8,7 +8,9 @@
 // Where Web Locks are missing every tab sends (the lock-free fallback);
 // that is only safe with one tab open.
 
+import { watch } from 'vue'
 import type { OptimisticRef } from '@/api/commandDb'
+import { storageClosed } from '@/api/storageClosed'
 import { STORAGE_NAMES } from '@/api/storageNames'
 
 export type TabMessage =
@@ -50,12 +52,15 @@ export function createTabCoordinator(): TabCoordinator {
     locks = navigator.locks
   }
   if (locks) {
-    // Held for the tab's lifetime; the next tab in line gets it when this
-    // one closes
-    void locks.request(LOCK_NAME, () => {
-      sender = true
-      for (const listener of becomeSenderListeners) listener()
-      return new Promise<never>(() => {})
+    // Held until this tab closes, or can't read the queue any more; then
+    // the next tab in line gets it
+    void locks.request(LOCK_NAME, async () => {
+      if (!storageClosed.value) {
+        sender = true
+        for (const listener of becomeSenderListeners) listener()
+        await untilStorageCloses()
+        sender = false
+      }
     })
   } else {
     // Every browser the build targets has Web Locks (Chrome 69, Firefox 96,
@@ -70,6 +75,12 @@ export function createTabCoordinator(): TabCoordinator {
     onMessage: (listener) => messageListeners.push(listener),
     onBecomeSender: (listener) => becomeSenderListeners.push(listener),
   }
+}
+
+function untilStorageCloses(): Promise<void> {
+  return new Promise((resolve) => {
+    watch(storageClosed, () => resolve(), { once: true, flush: 'sync' })
+  })
 }
 
 // One per tab

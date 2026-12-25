@@ -452,6 +452,7 @@ Edges are 1px rings or outlines in translucent black or white, so they work on a
 - **Alerts (`AlertBox`):** A message that belongs to a place in the page. Error, warning or success, in the state tints.
 - **Pending pill:** Bottom center, Attention Red. Counts changes that are waiting, stuck or couldn't be saved, and opens the sync panel.
 - **Staleness banner:** Above the nav in the warning tint, once the cache is a day old.
+- **Storage notice (`StorageClosedNotice`):** Above the page in the danger tint, and in view while scrolling, once the app lost its storage. It has no close button, because changes can't be saved until the app reloads.
 
 ### Top navigation (`AuthenticatedLayout`)
 

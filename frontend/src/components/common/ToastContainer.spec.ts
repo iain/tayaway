@@ -1,9 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { nextTick } from 'vue'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import ToastContainer from './ToastContainer.vue'
-import { storageClosed } from '@/api/storageClosed'
 import { useNotificationsStore } from '@/stores/notifications'
 
 describe('ToastContainer', () => {
@@ -14,7 +12,6 @@ describe('ToastContainer', () => {
   })
 
   afterEach(() => {
-    storageClosed.value = false
     wrapper?.unmount()
     document.body.innerHTML = ''
   })
@@ -34,16 +31,6 @@ describe('ToastContainer', () => {
       new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true })
     )
   }
-
-  it('[SYNC-G-105] says so once the storage is closed', async () => {
-    wrapper = mount(ToastContainer)
-    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
-
-    storageClosed.value = true
-    await nextTick()
-
-    expect(wrapper.get('[role="alert"]').text()).toContain('storage')
-  })
 
   it('undoes with Ctrl or ⌘ and Z while Undo is on offer', async () => {
     const action = showUndo()

@@ -92,7 +92,7 @@ describe('useSignOut', () => {
     await useSignOut().signOut()
 
     expect(showError).toHaveBeenCalledWith(
-      "You're still signed in: reload the app first, so your data can be deleted from this device."
+      "You're still signed in, as your data couldn't be deleted from this device. Reload the app and sign out again."
     )
     expect(push).not.toHaveBeenCalled()
   })
