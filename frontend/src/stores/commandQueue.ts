@@ -253,6 +253,16 @@ export function replayFailureMessage(
 // What a queued command is sent with: always numbered
 type SendOptions = MutationOptions & { syncMutation: SyncMutationHeaders }
 
+// What became of a command that was sent: waiting and stopped keep it
+// queued, and after stopped nothing more goes until the user signs in again
+// or the app reloads (SYNC-G-108)
+type SendResult<T> =
+  | { kind: 'accepted'; response: ApiResponse<T> }
+  | { kind: 'waiting'; connectionLost: boolean; retryAfterMs?: number }
+  | { kind: 'stopped' }
+  | { kind: 'refused'; command: QueuedCommand; error: unknown }
+  | { kind: 'sessionEnded'; error: unknown }
+
 export type MutationState = 'queued' | 'sent' | 'confirmed' | 'rejected'
 
 export interface PendingSummary {
@@ -808,8 +818,10 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   // timer would just burn failed fetches. The same holds when the socket
   // dropped after the retry was armed.
   function scheduleRetry(retryAfterMs?: number): void {
-    if (retryTimer !== undefined) return
+    // The server's own time replaces a guess (SYNC-G-104)
+    if (retryTimer !== undefined && retryAfterMs === undefined) return
     if (!isOnline()) return
+    clearTimeout(retryTimer)
     retryScheduled.value = true
     retryTimer = setTimeout(
       () => {
@@ -1183,74 +1195,134 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     }
 
     inFlightCommandIds.add(commandId)
-    setState(commandId, 'sent')
     // Listed while in flight too, so a contested change shows as not
     // certain until its outcome (SYNC-G-508)
     void refreshPending()
     const sentIn = session
 
-    let options: SendOptions | undefined
-    // After a 401 or a 426 nothing more goes until the user signs in again
-    // or the app reloads (SYNC-G-108)
-    let stopped = false
+    let mayDrain = true
     try {
-      options = await sendOptionsFor({
-        id: commandId,
-        optimistic,
-        issuerUserId: command.issuerUserId,
-      })
-      const response = await executeRequest<T>(
-        method,
-        path,
-        body,
-        options,
-        workspaceId,
-        overtakenFor(options)
-      )
-      if (sentIn !== session) return response
-      settled(options)
-      // Stryker disable next-line CallExpression: attempts are read only for rows still queued
-      attempts.delete(commandId)
-      await accepted(commandId, response, options, optimistic)
-      retryDelayMs = BASE_RETRY_DELAY_MS
-      void refreshPending()
-      return response
-    } catch (e) {
-      if (sentIn !== session) throw e
-      if (isRetryableError(e)) {
-        checkWhoseSession(e)
-        failedAttempt(commandId)
-        scheduleRetry(retryAfterMsOf(e))
+      const result = await send<T>(queued, sentIn)
+      if (result.kind === 'accepted') {
+        void refreshPending()
+        return result.response
+      } else if (result.kind === 'waiting') {
+        // A reconnect may have asked for the drain. After any other failure
+        // it waits out the backoff (SYNC-G-1108).
+        mayDrain = result.connectionLost
+        scheduleRetry(result.retryAfterMs)
         void refreshPending()
         throw new CommandQueuedError()
-      }
-      if (isAuthError(e)) {
-        // Session expired — keep command in queue for replay after re-auth
-        stopped = true
-        if (!(await sessionEndedAfter401())) {
-          scheduleRetry()
-        }
+      } else if (result.kind === 'stopped') {
+        mayDrain = false
         throw new CommandQueuedError()
+      } else if (result.kind === 'refused') {
+        await refuse(result.command, result.error)
+        throw result.error
+      } else {
+        throw result.error
       }
-      if (isUpdateRequiredError(e)) {
-        // Kept queued for replay after the forced update's reload
-        stopped = true
-        throw new CommandQueuedError()
-      }
-      if (options) settled(options)
-      await refuse(
-        { ...queued, mutationId: options?.syncMutation.mutationId },
-        e
-      )
-      throw e
     } finally {
       inFlightCommandIds.delete(commandId)
       if (drainAfterInFlight) {
         drainAfterInFlight = false
-        if (!stopped) {
+        if (mayDrain) {
           void processQueue()
         }
       }
+    }
+  }
+
+  // Sends one command and settles its answer, except that the caller calls
+  // refuse() for a refused one. Settles nothing in a session that ended
+  // meanwhile (SYNC-G-115).
+  async function send<T>(
+    command: QueuedCommand,
+    sentIn: object
+  ): Promise<SendResult<T>> {
+    setState(command.id, 'sent')
+    const options = await optionsOrNone(command)
+    if (sentIn !== session) {
+      return { kind: 'sessionEnded', error: new CommandQueuedError() }
+    } else if (options === undefined) {
+      setState(command.id, unsentState(command))
+      failedAttempt(command.id)
+      return { kind: 'waiting', connectionLost: false }
+    } else {
+      return request<T>(command, options, sentIn)
+    }
+  }
+
+  // None when this device's storage fails: the change stays queued
+  async function optionsOrNone(
+    command: QueuedCommand
+  ): Promise<SendOptions | undefined> {
+    try {
+      return await sendOptionsFor(command)
+    } catch (error) {
+      console.error('Could not number a queued change:', error)
+      return undefined
+    }
+  }
+
+  async function request<T>(
+    command: QueuedCommand,
+    options: SendOptions,
+    sentIn: object
+  ): Promise<SendResult<T>> {
+    try {
+      const response = await executeRequest<T>(
+        command.method,
+        command.path,
+        command.body,
+        options,
+        command.workspaceId,
+        overtakenFor(options)
+      )
+      if (sentIn === session) {
+        settled(options)
+        // Stryker disable next-line CallExpression: attempts are read only for rows still queued
+        attempts.delete(command.id)
+        await accepted(command.id, response, options, command.optimistic)
+      }
+      if (sentIn === session) {
+        retryDelayMs = BASE_RETRY_DELAY_MS
+      }
+      return { kind: 'accepted', response }
+    } catch (e) {
+      return failedSend(command, options, e, sentIn)
+    }
+  }
+
+  async function failedSend(
+    command: QueuedCommand,
+    options: SendOptions,
+    error: unknown,
+    sentIn: object
+  ): Promise<Exclude<SendResult<never>, { kind: 'accepted' }>> {
+    if (sentIn !== session) {
+      return { kind: 'sessionEnded', error }
+    } else if (isRetryableError(error)) {
+      // Still offline, or the backend is mid-deploy
+      checkWhoseSession(error)
+      failedAttempt(command.id)
+      return {
+        kind: 'waiting',
+        connectionLost: isNetworkError(error),
+        retryAfterMs: retryAfterMsOf(error),
+      }
+    } else if (isAuthError(error)) {
+      if (await sessionEndedAfter401()) {
+        return { kind: 'stopped' }
+      } else {
+        return { kind: 'waiting', connectionLost: false }
+      }
+    } else if (isUpdateRequiredError(error)) {
+      return { kind: 'stopped' }
+    } else {
+      settled(options)
+      const { mutationId } = options.syncMutation
+      return { kind: 'refused', command: { ...command, mutationId }, error }
     }
   }
 
@@ -1399,55 +1471,21 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
           // Yield to the event loop between commands so the browser can paint
           // frames and handle user input during a long offline replay.
           await new Promise<void>((r) => setTimeout(r, 0))
-          const options = await sendOptionsFor(command)
           // A reset started another session: the rest isn't its to send
           if (drainedIn !== session) break
-          setState(command.id, 'sent')
-          try {
-            const response = await executeRequest(
-              command.method,
-              command.path,
-              command.body,
-              options,
-              command.workspaceId,
-              overtakenFor(options)
-            )
-            if (drainedIn !== session) break
-            settled(options)
-            // Stryker disable next-line CallExpression: attempts are read only for rows still queued
-            attempts.delete(command.id)
-            await accepted(command.id, response, options, command.optimistic)
-            if (drainedIn !== session) break
-            retryDelayMs = BASE_RETRY_DELAY_MS
+          const result = await send(command, drainedIn)
+          if (drainedIn !== session || result.kind === 'sessionEnded') break
+          if (result.kind === 'accepted') {
             advanceProgress()
             sent++
-          } catch (e) {
-            if (drainedIn !== session) break
-            if (isAuthError(e)) {
-              // Session expired — keep commands, redirect to login
-              if (await sessionEndedAfter401()) {
-                stopped = true
-              } else {
-                sawRetryableFailure = true
-              }
-              break
-            }
-            if (isUpdateRequiredError(e)) {
-              // Client too old — keep every row untouched; the forced
-              // update reloads the app and re-drains on the new version
-              stopped = true
-              break
-            }
-            if (isRetryableError(e)) {
-              // Still offline (or the backend is mid-deploy) — stop
-              // processing; the queue replays on the next trigger.
-              checkWhoseSession(e)
-              sawRetryableFailure = true
-              retryAfterMs = retryAfterMsOf(e)
-              failedAttempt(command.id)
-              break
-            }
-            settled(options)
+          } else if (result.kind === 'waiting') {
+            sawRetryableFailure = true
+            retryAfterMs = result.retryAfterMs
+            break
+          } else if (result.kind === 'stopped') {
+            stopped = true
+            break
+          } else {
             advanceProgress()
             // Counted per command, for the combined toast below: one change
             // of the user's, however many objects it touched
@@ -1457,10 +1495,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
             } else {
               unlinkedFailures++
             }
-            await refuse(
-              { ...command, mutationId: options.syncMutation.mutationId },
-              e
-            )
+            await refuse(result.command, result.error)
           }
         }
       } while (
@@ -1470,8 +1505,9 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
         !sawRetryableFailure &&
         !stopped
       )
-    } catch {
-      // Unexpected error escaped the inner loop — resync to avoid drift
+    } catch (error) {
+      console.error('Could not send the queue:', error)
+      sawRetryableFailure = true
     } finally {
       if (drainedIn === session) {
         await finishDrain()
@@ -1499,10 +1535,16 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
           ms: Date.now() - drainStarted,
         })
       }
-      await resyncPendingCount()
-      await refreshPending()
+      let counted = false
+      try {
+        await resyncPendingCount()
+        counted = true
+        await refreshPending()
+      } catch (error) {
+        console.error('Could not read the queue:', error)
+      }
       tabs.post({ type: 'changed' })
-      if (pendingCount.value === 0) {
+      if (counted && pendingCount.value === 0) {
         // Fully drained — disarm any pending retry and reset the backoff
         clearRetry()
       } else if (sawRetryableFailure) {

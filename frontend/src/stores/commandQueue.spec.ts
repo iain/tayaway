@@ -1340,7 +1340,7 @@ describe('commandQueue store', () => {
         })
       )
       const old = store.enqueue('POST', '/api/events', {}).catch(() => {})
-      await vi.mocked(addCommand).mock.results[0]!.value
+      await vi.waitFor(() => expect(mockedApi.post).toHaveBeenCalledOnce())
       await store.reset()
       mockedApi.post.mockReturnValueOnce(new Promise(() => {}))
       void store.enqueue('POST', '/api/events', {}).catch(() => {})
@@ -1365,6 +1365,23 @@ describe('commandQueue store', () => {
       await old
 
       expect(processPoolResponse).not.toHaveBeenCalled()
+    })
+
+    it('[SYNC-G-106] sends nothing when the reset comes while numbering', async () => {
+      const store = useCommandQueueStore()
+      const numbers = { clientId: 'client-1', mutationId: 1 }
+      let number!: () => void
+      vi.mocked(assignMutationId).mockReturnValueOnce(
+        new Promise((resolve) => (number = () => resolve(numbers)))
+      )
+      const change = store.enqueue('POST', '/api/events', {})
+      await vi.waitFor(() => expect(assignMutationId).toHaveBeenCalledOnce())
+
+      await store.reset()
+      number()
+
+      await expect(change).rejects.toThrow(CommandQueuedError)
+      expect(mockedApi.post).not.toHaveBeenCalled()
     })
 
     it("stops a drain from sending the old session's other commands", async () => {
@@ -1653,6 +1670,147 @@ describe('commandQueue store', () => {
 
       expect(store.retryScheduled).toBe(false)
       expect(vi.getTimerCount()).toBe(0)
+    })
+
+    it('[SYNC-G-104] lets a drain asked for meanwhile wait as long as the server asks', async () => {
+      vi.useFakeTimers()
+      websocketMocks.state = 'authenticated'
+      const store = useCommandQueueStore()
+      let refuse!: (error: unknown) => void
+      mockedApi.post.mockImplementationOnce(
+        () => new Promise((_, reject) => (refuse = reject))
+      )
+      const change = store.enqueue('POST', '/api/events', {})
+      await vi.waitFor(() => expect(mockedApi.post).toHaveBeenCalledOnce())
+      vi.mocked(getPendingCommands).mockResolvedValue([
+        {
+          id: 'cmd-1',
+          method: 'POST' as const,
+          path: '/api/events',
+          body: {},
+          createdAt: 1,
+        },
+      ])
+      mockedApi.post.mockResolvedValue(okResponse(null))
+      await store.processQueue()
+
+      refuse({ status: 429, retryAfterMs: 30_000 })
+      await expect(change).rejects.toThrow(CommandQueuedError)
+
+      await vi.advanceTimersByTimeAsync(29_000)
+      expect(mockedApi.post).toHaveBeenCalledOnce()
+      await vi.advanceTimersByTimeAsync(3_000)
+      expect(mockedApi.post).toHaveBeenCalledTimes(2)
+    })
+
+    it('[SYNC-G-104] retries a stored change it could not number', async () => {
+      vi.useFakeTimers()
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      websocketMocks.state = 'authenticated'
+      const store = useCommandQueueStore()
+      vi.mocked(getPendingCommands).mockResolvedValue([
+        {
+          id: 'cmd-1',
+          method: 'POST' as const,
+          path: '/api/events',
+          body: {},
+          createdAt: 1,
+        },
+      ])
+      vi.mocked(dbCount).mockResolvedValue(1)
+      vi.mocked(assignMutationId).mockRejectedValueOnce(new Error('No disk'))
+      mockedApi.post.mockResolvedValue(okResponse(null))
+
+      void store.processQueue()
+      await vi.advanceTimersByTimeAsync(10)
+      expect(mockedApi.post).not.toHaveBeenCalled()
+      expect(store.mutationState('cmd-1')).toBe('queued')
+
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(mockedApi.post).toHaveBeenCalled()
+    })
+
+    describe('with a drain asked for while a direct change fails', () => {
+      async function failWith(error: unknown) {
+        vi.useFakeTimers()
+        websocketMocks.state = 'authenticated'
+        const store = useCommandQueueStore()
+        let fail!: () => void
+        mockedApi.post.mockImplementationOnce(
+          () => new Promise((_, reject) => (fail = () => reject(error)))
+        )
+        const change = store.enqueue('POST', '/api/events', {})
+        await vi.waitFor(() => expect(mockedApi.post).toHaveBeenCalledOnce())
+        vi.mocked(getPendingCommands).mockResolvedValue([
+          {
+            id: 'cmd-1',
+            method: 'POST' as const,
+            path: '/api/events',
+            body: {},
+            createdAt: 1,
+          },
+        ])
+        vi.mocked(dbCount).mockResolvedValue(1)
+        await store.processQueue()
+        fail()
+        await expect(change).rejects.toThrow(CommandQueuedError)
+      }
+
+      // The reconnect asked for it, and nothing else asks again
+      it('[SYNC-G-104] drains at once when the connection was lost', async () => {
+        mockedApi.post.mockResolvedValue(okResponse(null))
+        await failWith(new TypeError('Failed to fetch'))
+        await vi.advanceTimersByTimeAsync(10)
+
+        expect(mockedApi.post).toHaveBeenCalledTimes(2)
+      })
+
+      it('[SYNC-G-1108] waits out the backoff when the server is overloaded', async () => {
+        mockedApi.post.mockResolvedValue(okResponse(null))
+        await failWith({ status: 503 })
+        await vi.advanceTimersByTimeAsync(900)
+        expect(mockedApi.post).toHaveBeenCalledOnce()
+
+        await vi.advanceTimersByTimeAsync(5_000)
+        expect(mockedApi.post).toHaveBeenCalledTimes(2)
+      })
+
+      it('[SYNC-G-104] waits as long as the server asks that drain to', async () => {
+        mockedApi.post.mockRejectedValue({ status: 429, retryAfterMs: 30_000 })
+        await failWith(new TypeError('Failed to fetch'))
+        await vi.advanceTimersByTimeAsync(29_000)
+        expect(mockedApi.post).toHaveBeenCalledTimes(2)
+
+        await vi.advanceTimersByTimeAsync(3_000)
+        expect(mockedApi.post).toHaveBeenCalledTimes(3)
+      })
+    })
+
+    it('[SYNC-G-104] retries when it could not read the queue', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      vi.useFakeTimers()
+      websocketMocks.state = 'authenticated'
+      const store = useCommandQueueStore()
+      store.pendingCount = 1
+      vi.mocked(getPendingCommands).mockRejectedValueOnce(new Error('No disk'))
+      vi.mocked(dbCount).mockResolvedValueOnce(1)
+
+      await store.processQueue()
+
+      expect(store.retryScheduled).toBe(true)
+    })
+
+    it('[SYNC-G-104] retries when it could not count what another tab queued', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      vi.useFakeTimers()
+      websocketMocks.state = 'authenticated'
+      const store = useCommandQueueStore()
+      vi.mocked(getPendingCommands).mockRejectedValueOnce(new Error('No disk'))
+      vi.mocked(dbCount).mockRejectedValueOnce(new Error('No disk'))
+
+      await store.processQueue()
+
+      expect(store.retryScheduled).toBe(true)
     })
 
     // A refusal can be about the session before this one
@@ -5392,13 +5550,17 @@ describe('commandQueue store — draining', () => {
     expect(store.mutationState(rejectedId)).toBe('rejected')
   })
 
-  it('passes on the error when it cannot number a command', async () => {
-    const broken = new Error('IndexedDB failed')
-    vi.mocked(assignMutationId).mockRejectedValueOnce(broken)
+  it('[SYNC-G-101] keeps a change it could not number', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const store = useCommandQueueStore()
+    vi.mocked(assignMutationId).mockRejectedValueOnce(new Error('No disk'))
 
-    await expect(
-      useCommandQueueStore().enqueue('PUT', '/api/events/a', {})
-    ).rejects.toBe(broken)
+    await expect(store.enqueue('PUT', '/api/events/a', {})).rejects.toThrow(
+      CommandQueuedError
+    )
+
+    expect(removeCommand).not.toHaveBeenCalled()
+    expect(store.rejections).toEqual([])
   })
 
   it('[SYNC-G-303] lets the server bring back an object whose direct delete it rejected', async () => {
