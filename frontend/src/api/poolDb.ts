@@ -1,4 +1,4 @@
-import { openDB, type IDBPDatabase } from 'idb'
+import { deleteDB, openDB, type IDBPDatabase } from 'idb'
 import type { PoolObject, ObjectType, PendingUpdate } from '@/types/pool'
 import { Scope } from '@/api/scope'
 import { STORAGE_NAMES } from '@/api/storageNames'
@@ -98,40 +98,59 @@ let dbPromise: Promise<IDBPDatabase<PoolCacheDB>> | null = null
 
 function getDb(): Promise<IDBPDatabase<PoolCacheDB>> {
   if (!dbPromise) {
-    dbPromise = openDB<PoolCacheDB>(STORAGE_NAMES.poolDb, 4, {
-      upgrade(db, oldVersion, _newVersion, tx) {
-        if (oldVersion < 1) {
-          db.createObjectStore('objects', { keyPath: 'key' })
-          db.createObjectStore('meta', { keyPath: 'key' })
-        }
-        if (oldVersion < 2) {
-          db.createObjectStore('pendingUpdates', { keyPath: 'key' })
-        }
-        const objectsStore = tx.objectStore('objects')
-        if (oldVersion < 3) {
-          // Multi-workspace cache: old entries lack `scope` and use a
-          // non-scoped key format. Wipe them and create the new index.
-          void objectsStore.clear()
-          // Nothing reads it any more, now that a scope goes by key range;
-          // dropping it takes a new database version
-          objectsStore.createIndex('scope', 'scope')
-          void tx.objectStore('meta').clear()
-          void tx.objectStore('pendingUpdates').clear()
-        }
-        // Versions 1-3 had a standalone `objectType` index. Hydration loads
-        // one (scope, objectType) bucket at a time; that index would force
-        // a full-scope scan plus filter. The compound index makes each
-        // load a single tight seek.
-        if (oldVersion >= 1) {
-          objectsStore.deleteIndex('objectType')
-        }
-        objectsStore.createIndex('scopeAndType', ['scope', 'objectType'])
-      },
-      ...whenClosed(noteCacheClosed),
-    })
+    dbPromise = openCache().catch(startNewCache)
     dbPromise.catch(noteCacheClosed)
   }
   return dbPromise
+}
+
+// It is damaged, or from a newer build than this one, and would stay so
+// after every reload. It only holds what the server has too.
+async function startNewCache(): Promise<IDBPDatabase<PoolCacheDB>> {
+  await deleteCache()
+  return openCache()
+}
+
+function deleteCache(): Promise<void> {
+  return new Promise((resolve, reject) => {
+    // Else it would wait for as long as another tab has it open
+    const blocked = () => reject(new Error('Another tab uses the cache'))
+    deleteDB(STORAGE_NAMES.poolDb, { blocked }).then(resolve, reject)
+  })
+}
+
+function openCache(): Promise<IDBPDatabase<PoolCacheDB>> {
+  return openDB<PoolCacheDB>(STORAGE_NAMES.poolDb, 4, {
+    upgrade(db, oldVersion, _newVersion, tx) {
+      if (oldVersion < 1) {
+        db.createObjectStore('objects', { keyPath: 'key' })
+        db.createObjectStore('meta', { keyPath: 'key' })
+      }
+      if (oldVersion < 2) {
+        db.createObjectStore('pendingUpdates', { keyPath: 'key' })
+      }
+      const objectsStore = tx.objectStore('objects')
+      if (oldVersion < 3) {
+        // Multi-workspace cache: old entries lack `scope` and use a
+        // non-scoped key format. Wipe them and create the new index.
+        void objectsStore.clear()
+        // Nothing reads it any more, now that a scope goes by key range;
+        // dropping it takes a new database version
+        objectsStore.createIndex('scope', 'scope')
+        void tx.objectStore('meta').clear()
+        void tx.objectStore('pendingUpdates').clear()
+      }
+      // Versions 1-3 had a standalone `objectType` index. Hydration loads
+      // one (scope, objectType) bucket at a time; that index would force
+      // a full-scope scan plus filter. The compound index makes each
+      // load a single tight seek.
+      if (oldVersion >= 1) {
+        objectsStore.deleteIndex('objectType')
+      }
+      objectsStore.createIndex('scopeAndType', ['scope', 'objectType'])
+    },
+    ...whenClosed(noteCacheClosed),
+  })
 }
 
 function toKey(scope: Scope, objectType: string, id: string): string {

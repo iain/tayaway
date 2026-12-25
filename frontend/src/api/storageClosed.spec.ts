@@ -74,25 +74,42 @@ describe('storageClosed', () => {
     await vi.waitFor(() => expect(queueClosed.value).toBe(true))
   })
 
-  it.each([
-    ['the command queue', STORAGE_NAMES.commandDb],
-    ['the pool cache', STORAGE_NAMES.poolDb],
-  ] as const)(
-    '[SYNC-G-105] notices that %s could not be opened',
-    async (database, name) => {
-      await makeUnopenable(name)
+  it('[SYNC-G-105] notices that the command queue could not be opened', async () => {
+    await makeUnopenable(STORAGE_NAMES.commandDb)
 
-      await expect(databases[database]()).rejects.toThrow()
+    await expect(databases['the command queue']()).rejects.toThrow()
 
-      expect(await isClosed()).toBe(true)
-    }
-  )
+    expect(await isClosed()).toBe(true)
+  })
+
+  it('[SYNC-G-105] starts a new pool cache when the stored one could not be opened', async () => {
+    await makeUnopenable(STORAGE_NAMES.poolDb)
+
+    await databases['the pool cache']()
+
+    expect(await isClosed()).toBe(false)
+  })
+
+  it('[SYNC-G-105] notices that another tab keeps a pool cache that could not be opened', async () => {
+    const held = await openNewer(STORAGE_NAMES.poolDb)
+
+    await expect(databases['the pool cache']()).rejects.toThrow()
+
+    expect(await isClosed()).toBe(true)
+    held.close()
+  })
 })
 
 // A database newer than this build can't be opened
-function makeUnopenable(name: string): Promise<void> {
-  return new Promise((resolve) => {
+function openNewer(name: string): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
     const newer = indexedDB.open(name, 99)
-    newer.onsuccess = () => resolve(newer.result.close())
+    newer.onsuccess = () => resolve(newer.result)
+    newer.onerror = reject
   })
+}
+
+async function makeUnopenable(name: string): Promise<void> {
+  const newer = await openNewer(name)
+  newer.close()
 }
