@@ -43,22 +43,23 @@ RSpec.describe DatePolls::Close do
         Thread.current[:writer]&.pause
         original.call(*args)
       end
-      finished = []
+      succeeded = {}
       interleaving = SyncInterleaving.new(
         change: lambda do |writer|
           Thread.current[:writer] = writer
-          finished << [:change, service.call(**shared, **arguments.fetch(service)).success?]
+          succeeded[:change] = service.call(**shared, **arguments.fetch(service)).success?
         end,
         close: lambda do |_writer|
-          finished << [:close, described_class.call(**shared, selected_date_range_id: winner[:id]).success?]
+          succeeded[:close] = described_class.call(**shared, selected_date_range_id: winner[:id]).success?
         end
       )
 
       interleaving.advance(:change)
       interleaving.advance(:close)
-      interleaving.finish
+      expect(succeeded).to be_empty
 
-      expect(finished).to eq([[:change, true], [:close, service != described_class]])
+      interleaving.finish
+      expect(succeeded).to eq(change: true, close: service != described_class)
     end
   end
 
