@@ -258,7 +258,7 @@ type SendOptions = MutationOptions & { syncMutation: SyncMutationHeaders }
 // or the app reloads (SYNC-G-108)
 type SendResult<T> =
   | { kind: 'accepted'; response: ApiResponse<T> }
-  | { kind: 'waiting'; retryAfterMs?: number }
+  | { kind: 'waiting'; connectionLost: boolean; retryAfterMs?: number }
   | { kind: 'stopped' }
   | { kind: 'refused'; command: QueuedCommand; error: unknown }
   | { kind: 'sessionEnded'; error: unknown }
@@ -818,8 +818,10 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   // timer would just burn failed fetches. The same holds when the socket
   // dropped after the retry was armed.
   function scheduleRetry(retryAfterMs?: number): void {
-    if (retryTimer !== undefined) return
+    // The server's own time replaces a guess (SYNC-G-104)
+    if (retryTimer !== undefined && retryAfterMs === undefined) return
     if (!isOnline()) return
+    clearTimeout(retryTimer)
     retryScheduled.value = true
     retryTimer = setTimeout(
       () => {
@@ -1205,8 +1207,9 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
         void refreshPending()
         return result.response
       } else if (result.kind === 'waiting') {
-        // Not before the server asked (SYNC-G-104)
-        mayDrain = result.retryAfterMs === undefined
+        // A reconnect may have asked for the drain. After any other failure
+        // it waits out the backoff (SYNC-G-1108).
+        mayDrain = result.connectionLost
         scheduleRetry(result.retryAfterMs)
         void refreshPending()
         throw new CommandQueuedError()
@@ -1244,7 +1247,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     } else if (options === undefined) {
       setState(command.id, unsentState(command))
       failedAttempt(command.id)
-      return { kind: 'waiting' }
+      return { kind: 'waiting', connectionLost: false }
     } else {
       return request<T>(command, options, sentIn)
     }
@@ -1303,12 +1306,16 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       // Still offline, or the backend is mid-deploy
       checkWhoseSession(error)
       failedAttempt(command.id)
-      return { kind: 'waiting', retryAfterMs: retryAfterMsOf(error) }
+      return {
+        kind: 'waiting',
+        connectionLost: isNetworkError(error),
+        retryAfterMs: retryAfterMsOf(error),
+      }
     } else if (isAuthError(error)) {
       if (await sessionEndedAfter401()) {
         return { kind: 'stopped' }
       } else {
-        return { kind: 'waiting' }
+        return { kind: 'waiting', connectionLost: false }
       }
     } else if (isUpdateRequiredError(error)) {
       return { kind: 'stopped' }
@@ -1528,14 +1535,16 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
           ms: Date.now() - drainStarted,
         })
       }
+      let counted = false
       try {
         await resyncPendingCount()
+        counted = true
         await refreshPending()
       } catch (error) {
         console.error('Could not read the queue:', error)
       }
       tabs.post({ type: 'changed' })
-      if (pendingCount.value === 0) {
+      if (counted && pendingCount.value === 0) {
         // Fully drained — disarm any pending retry and reset the backoff
         clearRetry()
       } else if (sawRetryableFailure) {

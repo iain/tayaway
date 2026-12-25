@@ -1730,34 +1730,60 @@ describe('commandQueue store', () => {
       expect(mockedApi.post).toHaveBeenCalled()
     })
 
-    // The reconnect asked for it, and nothing else asks again
-    it('[SYNC-G-104] runs a drain asked for meanwhile at once when only the connection failed', async () => {
-      vi.useFakeTimers()
-      websocketMocks.state = 'authenticated'
-      const store = useCommandQueueStore()
-      let fail!: (error: unknown) => void
-      mockedApi.post.mockImplementationOnce(
-        () => new Promise((_, reject) => (fail = reject))
-      )
-      const change = store.enqueue('POST', '/api/events', {})
-      await vi.waitFor(() => expect(mockedApi.post).toHaveBeenCalledOnce())
-      vi.mocked(getPendingCommands).mockResolvedValue([
-        {
-          id: 'cmd-1',
-          method: 'POST' as const,
-          path: '/api/events',
-          body: {},
-          createdAt: 1,
-        },
-      ])
-      mockedApi.post.mockResolvedValue(okResponse(null))
-      await store.processQueue()
+    describe('with a drain asked for while a direct change fails', () => {
+      async function failWith(error: unknown) {
+        vi.useFakeTimers()
+        websocketMocks.state = 'authenticated'
+        const store = useCommandQueueStore()
+        let fail!: () => void
+        mockedApi.post.mockImplementationOnce(
+          () => new Promise((_, reject) => (fail = () => reject(error)))
+        )
+        const change = store.enqueue('POST', '/api/events', {})
+        await vi.waitFor(() => expect(mockedApi.post).toHaveBeenCalledOnce())
+        vi.mocked(getPendingCommands).mockResolvedValue([
+          {
+            id: 'cmd-1',
+            method: 'POST' as const,
+            path: '/api/events',
+            body: {},
+            createdAt: 1,
+          },
+        ])
+        vi.mocked(dbCount).mockResolvedValue(1)
+        await store.processQueue()
+        fail()
+        await expect(change).rejects.toThrow(CommandQueuedError)
+      }
 
-      fail(new TypeError('Failed to fetch'))
-      await expect(change).rejects.toThrow(CommandQueuedError)
-      await vi.advanceTimersByTimeAsync(10)
+      // The reconnect asked for it, and nothing else asks again
+      it('[SYNC-G-104] drains at once when the connection was lost', async () => {
+        mockedApi.post.mockResolvedValue(okResponse(null))
+        await failWith(new TypeError('Failed to fetch'))
+        await vi.advanceTimersByTimeAsync(10)
 
-      expect(mockedApi.post).toHaveBeenCalledTimes(2)
+        expect(mockedApi.post).toHaveBeenCalledTimes(2)
+      })
+
+      it('[SYNC-G-1108] waits out the backoff when the server is overloaded', async () => {
+        mockedApi.post.mockResolvedValue(okResponse(null))
+        await failWith({ status: 503 })
+        await vi.advanceTimersByTimeAsync(900)
+        expect(mockedApi.post).toHaveBeenCalledOnce()
+
+        await vi.advanceTimersByTimeAsync(5_000)
+        expect(mockedApi.post).toHaveBeenCalledTimes(2)
+      })
+
+      it('[SYNC-G-104] waits as long as the server asks that drain to', async () => {
+        mockedApi.post.mockRejectedValue({ status: 429, retryAfterMs: 30_000 })
+        await failWith(new TypeError('Failed to fetch'))
+        await vi.advanceTimersByTimeAsync(29_000)
+        expect(mockedApi.post).toHaveBeenCalledTimes(2)
+
+        await vi.advanceTimersByTimeAsync(3_000)
+        expect(mockedApi.post).toHaveBeenCalledTimes(3)
+      })
     })
 
     it('[SYNC-G-104] retries when it could not read the queue', async () => {
@@ -1774,12 +1800,11 @@ describe('commandQueue store', () => {
       expect(store.retryScheduled).toBe(true)
     })
 
-    it('[SYNC-G-104] retries when it could not count the queue either', async () => {
+    it('[SYNC-G-104] retries when it could not count what another tab queued', async () => {
       vi.spyOn(console, 'error').mockImplementation(() => {})
       vi.useFakeTimers()
       websocketMocks.state = 'authenticated'
       const store = useCommandQueueStore()
-      store.pendingCount = 1
       vi.mocked(getPendingCommands).mockRejectedValueOnce(new Error('No disk'))
       vi.mocked(dbCount).mockRejectedValueOnce(new Error('No disk'))
 
