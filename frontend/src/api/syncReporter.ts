@@ -34,7 +34,15 @@ function backlog(): SyncReport[] {
 }
 
 function save(reports: SyncReport[]): void {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(reports.slice(-MAX_BACKLOG)))
+  try {
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify(reports.slice(-MAX_BACKLOG))
+    )
+  } catch (error) {
+    // A lost report must not stop what it is about
+    console.error('Could not store a sync report:', error)
+  }
 }
 
 export function reportSyncEvent(

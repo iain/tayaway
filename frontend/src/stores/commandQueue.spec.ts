@@ -4126,6 +4126,7 @@ describe('commandQueue store — rejections', () => {
         rejectedAt: 1,
       },
     ])
+    mockedApi.put.mockResolvedValueOnce(okResponse(null))
     const store = useCommandQueueStore()
     await store.initialize()
 
@@ -5656,6 +5657,141 @@ describe('commandQueue store — draining', () => {
     await store.processQueue()
 
     expect(seen).toBe('1 left, 2 done')
+  })
+
+  describe('when an accepted change cannot be handled here', () => {
+    beforeEach(() => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      mockedApi.put.mockResolvedValue(okResponse(null))
+    })
+
+    it.each([new Error('Odd data'), new TypeError('Odd data')])(
+      '[SYNC-G-111] keeps a direct change and takes it off the queue: %o',
+      async (error) => {
+        const store = useCommandQueueStore()
+        vi.mocked(processPoolResponse).mockImplementationOnce(() => {
+          throw error
+        })
+
+        await store.enqueue('PUT', '/api/events/a', {})
+
+        const commandId = await vi.mocked(addCommand).mock.results[0]!.value
+        expect(removeCommand).toHaveBeenCalledWith(commandId)
+        expect(store.rejections).toEqual([])
+        expect(reporter.reportSyncEvent).toHaveBeenCalledWith('apply_failure', {
+          messageType: 'answer',
+        })
+      }
+    )
+
+    it('[SYNC-G-104] goes on with the next change', async () => {
+      vi.mocked(getPendingCommands).mockResolvedValueOnce([
+        queued('a'),
+        queued('b'),
+      ])
+      vi.mocked(processPoolResponse).mockImplementationOnce(() => {
+        throw new TypeError('Odd data')
+      })
+
+      await useCommandQueueStore().processQueue()
+
+      expect(removeCommand).toHaveBeenCalledWith('a')
+      expect(removeCommand).toHaveBeenCalledWith('b')
+    })
+
+    it.each(['acceptDeletion', 'confirmPending'] as const)(
+      '[SYNC-G-111] takes it off the queue when %s fails',
+      async (step) => {
+        const store = useCommandQueueStore()
+        vi.spyOn(useObjectPoolStore(), step).mockImplementationOnce(() => {
+          throw new Error('Odd data')
+        })
+
+        await store.enqueue(
+          'PUT',
+          '/api/events/a',
+          {},
+          {
+            kind: 'update',
+            objectType: 'event',
+            objectId: 'evt-1',
+            pendingId: 'pending-1',
+          }
+        )
+
+        const commandId = await vi.mocked(addCommand).mock.results[0]!.value
+        expect(removeCommand).toHaveBeenCalledWith(commandId)
+        expect(store.rejections).toEqual([])
+      }
+    )
+  })
+
+  describe('when showing a confirmed change fails', () => {
+    const update = {
+      kind: 'update' as const,
+      objectType: 'event' as const,
+      objectId: 'evt-1',
+      pendingId: 'pending-1',
+    }
+
+    function failOnce() {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      return vi
+        .spyOn(useObjectPoolStore(), 'confirmPending')
+        .mockImplementationOnce(() => {
+          throw new Error('Odd data')
+        })
+    }
+
+    it('[SYNC-G-111] still ends the other parts and calls it confirmed', async () => {
+      const store = useCommandQueueStore()
+      const confirmPending = failOnce()
+      mockedApi.put.mockResolvedValueOnce(okResponse(null))
+
+      await store.enqueue('PUT', '/api/events/a', {}, [
+        update,
+        { ...update, pendingId: 'pending-2' },
+      ])
+
+      const commandId = await vi.mocked(addCommand).mock.results[0]!.value
+      expect(confirmPending).toHaveBeenCalledWith('pending-2')
+      expect(store.mutationState(commandId)).toBe('confirmed')
+    })
+
+    it('[SYNC-G-111] ends the wait for its sync message', async () => {
+      const store = useCommandQueueStore()
+      failOnce()
+      websocketMocks.followed = ['workspace:ws-1']
+      mockedApi.put.mockResolvedValueOnce({
+        ...okResponse(null),
+        syncScopes: ['workspace:ws-1'],
+      })
+      await store.enqueue('PUT', '/api/events/a', {}, update)
+      expect(store.awaitingCount).toBe(1)
+
+      emitSyncApplied({
+        scope: 'workspace:ws-1',
+        reset: false,
+        confirmedMutations: [syncMutationOf(0).mutationId],
+      })
+
+      expect(store.awaitingCount).toBe(0)
+      websocketMocks.followed = []
+    })
+  })
+
+  // Such as a captive portal's login page: the server never saw the change,
+  // or answers the same number the same way again
+  it('[SYNC-G-104] keeps a change whose answer is not JSON', async () => {
+    const store = useCommandQueueStore()
+    mockedApi.put.mockRejectedValueOnce(new SyntaxError('Unexpected token <'))
+
+    await expect(store.enqueue('PUT', '/api/events/a', {})).rejects.toThrow(
+      CommandQueuedError
+    )
+
+    expect(removeCommand).not.toHaveBeenCalled()
+    expect(store.rejections).toEqual([])
   })
 
   it('[SYNC-G-108] keeps every command and sends nothing more after a 401', async () => {

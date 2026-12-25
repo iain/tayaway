@@ -54,6 +54,14 @@ describe('syncReporter', () => {
     expect(post).not.toHaveBeenCalled()
   })
 
+  it('lets the app go on when the storage is full', () => {
+    vi.spyOn(localStorage, 'setItem').mockImplementationOnce(() => {
+      throw new DOMException('Full', 'QuotaExceededError')
+    })
+
+    expect(() => reportSyncEvent('stuck', { attempts: 5 })).not.toThrow()
+  })
+
   it('keeps at most a bounded backlog', async () => {
     for (let i = 0; i < 300; i++) reportSyncEvent('stuck', { attempts: i })
     post.mockResolvedValue({ data: null, status: 204 })

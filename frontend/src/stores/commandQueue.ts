@@ -43,7 +43,7 @@ import { useAuthStore } from './auth'
 import { useWebSocketStore } from './websocket'
 import { activeScopeId } from '@/api/activeScope'
 import { EarlierSessionError, watchForSessionChange } from '@/api/signIns'
-import { useObjectPoolStore } from './objectPool'
+import { useObjectPoolStore, type RemovedEntry } from './objectPool'
 import {
   idsOf,
   optimisticRefs,
@@ -186,9 +186,13 @@ function confirmOptimistic(
   for (const ref of optimisticRefs(optimistic)) {
     // Stryker disable next-line ConditionalExpression: other refs carry no pending id, and confirmPending ignores a missing one
     if (ref.kind === 'update') {
-      pool.confirmPending(ref.pendingId)
+      handleAnswer('confirmation', () => pool.confirmPending(ref.pendingId))
     }
   }
+}
+
+function acceptDeletion(removed: RemovedEntry[]): void {
+  handleAnswer('deletion', () => useObjectPoolStore().acceptDeletion(removed))
 }
 
 function undoOptimistic(
@@ -417,21 +421,20 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   // after a restart only the queued command hides them. A stuck cache doesn't
   // hold up the queue.
   async function accepted(
-    commandId: string,
+    { id, optimistic }: QueuedCommand,
     response: ApiResponse<unknown>,
-    options: SendOptions,
-    optimistic: OptimisticRef | OptimisticRef[] | undefined
+    options: SendOptions
   ): Promise<void> {
     const acceptedIn = session
     const removed = removedBy(optimistic)
-    useObjectPoolStore().acceptDeletion(removed)
+    acceptDeletion(removed)
     if (removed.length > 0) {
       await withinLimit(writesDone(), CACHE_WRITE_LIMIT_MS, undefined)
     }
     // Else the queue is another session's by now
     if (acceptedIn === session) {
-      awaitConfirmation(commandId, response, options, optimistic)
-      await removeAnswered(commandId)
+      awaitConfirmation(id, response, options, optimistic)
+      await removeAnswered(id)
     }
   }
 
@@ -635,7 +638,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     synced: boolean
   ): void {
     confirmOptimistic(optimistic)
-    showKept(optimistic, synced)
+    handleAnswer('confirmation', () => showKept(optimistic, synced))
     setState(commandId, 'confirmed')
     announce('confirmed', optimistic)
   }
@@ -728,10 +731,10 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
 
   function applyOutcome({ outcome, optimistic }: OutcomeMessage): void {
     if (outcome === 'confirmed') {
-      useObjectPoolStore().acceptDeletion(removedBy(optimistic))
+      acceptDeletion(removedBy(optimistic))
       confirmOptimistic(optimistic)
       // The other tab has its own connection, which can be ahead
-      showKept(optimistic, false)
+      handleAnswer('confirmation', () => showKept(optimistic, false))
     } else {
       undoOptimistic(optimistic)
     }
@@ -1270,8 +1273,9 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     options: SendOptions,
     sentIn: object
   ): Promise<SendResult<T>> {
+    let response: ApiResponse<T>
     try {
-      const response = await executeRequest<T>(
+      response = await executeRequest<T>(
         command.method,
         command.path,
         command.body,
@@ -1279,19 +1283,19 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
         command.workspaceId,
         overtakenFor(options)
       )
-      if (sentIn === session) {
-        settled(options)
-        // Stryker disable next-line CallExpression: attempts are read only for rows still queued
-        attempts.delete(command.id)
-        await accepted(command.id, response, options, command.optimistic)
-      }
-      if (sentIn === session) {
-        retryDelayMs = BASE_RETRY_DELAY_MS
-      }
-      return { kind: 'accepted', response }
     } catch (e) {
       return failedSend(command, options, e, sentIn)
     }
+    if (sentIn === session) {
+      settled(options)
+      // Stryker disable next-line CallExpression: attempts are read only for rows still queued
+      attempts.delete(command.id)
+      await accepted(command, response, options)
+    }
+    if (sentIn === session) {
+      retryDelayMs = BASE_RETRY_DELAY_MS
+    }
+    return { kind: 'accepted', response }
   }
 
   async function failedSend(
@@ -1669,6 +1673,17 @@ function digestedText(value: unknown): string {
   }
 }
 
+// The server has the change by now, so failing to handle its answer must not
+// undo the change or send it again. The sync message brings the same state.
+function handleAnswer(step: string, handle: () => void): void {
+  try {
+    handle()
+  } catch (error) {
+    console.error('Could not handle the answer to a change:', error)
+    reportSyncEvent('apply_failure', { messageType: step })
+  }
+}
+
 async function executeRequest<T>(
   method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   path: string,
@@ -1707,7 +1722,9 @@ async function executeRequest<T>(
   // response into the new workspace's scope.
   const scope = workspaceId ? Scope.workspace(workspaceId) : undefined
   if (!sessionChangedSince()) {
-    processPoolResponse(response.data, scope, overtaken)
+    handleAnswer('answer', () =>
+      processPoolResponse(response.data, scope, overtaken)
+    )
   }
   return response
 }

@@ -10,7 +10,7 @@ import { useMutation, type CommandEnqueuer } from '@/composables/useMutation'
 
 import { teardownSession, untilTornDown } from '@/api/teardownSession'
 import { leavePreviousAccount } from '@/api/accountSwitch'
-import { isNetworkError, statusOf } from '@/api/networkError'
+import { isNetworkError, isNotJson, statusOf } from '@/api/networkError'
 import { poolPersistence } from '@/api/poolPersistence'
 import { reloadAt } from '@/api/autoUpdate'
 import { restartPage } from '@/api/restartPage'
@@ -51,10 +51,18 @@ const AUTH_USER_KEY = 'tayaway_auth_user'
 const AUTH_USER_TTL_MS = 24 * 60 * 60 * 1000 // 24 hours
 
 // What /api/auth/me said: unknown is an outdated client, a bug, or a session
-// that ended meanwhile, which asking again won't change
+// that ended meanwhile, which asking again won't change. Intercepted is an
+// answer from something in between, such as a captive portal.
 type MeAnswer =
   | { kind: 'user'; user: AuthUser }
-  | { kind: 'signed-in-since' | 'signed-out' | 'unreachable' | 'unknown' }
+  | {
+      kind:
+        | 'signed-in-since'
+        | 'signed-out'
+        | 'unreachable'
+        | 'intercepted'
+        | 'unknown'
+    }
 const FIRST_ANSWER_LIMIT_MS = 5_000
 const LONGEST_ANSWER_LIMIT_MS = 30_000
 const FIRST_RETRY_MS = 1_000
@@ -210,9 +218,13 @@ export const useAuthStore = defineStore('auth', () => {
         return { kind: 'unreachable' }
       }
     } catch (e) {
-      // A programming bug, logged so it doesn't disappear unnoticed
-      console.error('[auth] initialize() caught unexpected error:', e)
-      return { kind: 'unknown' }
+      if (isNotJson(e)) {
+        return { kind: 'intercepted' }
+      } else {
+        // A programming bug, logged so it doesn't disappear unnoticed
+        console.error('[auth] initialize() caught unexpected error:', e)
+        return { kind: 'unknown' }
+      }
     }
   }
 
@@ -233,7 +245,7 @@ export const useAuthStore = defineStore('auth', () => {
         return { status: response.status }
       }
     } catch (e) {
-      if (isNetworkError(e)) {
+      if (isNetworkError(e) && !isNotJson(e)) {
         return null
       } else {
         throw e
@@ -252,6 +264,7 @@ export const useAuthStore = defineStore('auth', () => {
     let answer = await fetchMe(limitMs)
     while (
       answer.kind === 'unreachable' ||
+      answer.kind === 'intercepted' ||
       (answer.kind === 'user' && storageOwner() !== ownerWhenAsked)
     ) {
       await new Promise((resolve) => setTimeout(resolve, delayMs))
