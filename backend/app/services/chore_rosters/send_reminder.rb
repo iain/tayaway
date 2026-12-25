@@ -82,8 +82,8 @@ module ChoreRosters
         end
       end
 
-      # Raises when it fails, for the worker to try again. In a transaction, so
-      # that repeats nothing the failed attempt already did.
+      # Raises when it fails, so the worker tries again. The transaction keeps
+      # that from repeating what the failed attempt already did.
       def deliver(ctx)
         chore, event = ctx.values_at(:chore, :event)
         DB.transaction do

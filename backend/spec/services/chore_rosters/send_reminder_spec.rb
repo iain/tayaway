@@ -25,13 +25,14 @@ RSpec.describe ChoreRosters::SendReminder do
     end
 
     it "raises when sending fails, so the worker tries again, and leaves nothing behind for that" do
-      allow(APP_CONFIG).to receive(:test?).and_return(false)
       allow(Notifications::Dispatch).to receive(:call) do
         TestFactories.notification(workspace: workspace, user: user)
         raise "Connection lost"
       end
 
-      expect { described_class.call(chore_assignment_id: assignment[:id]) }.to raise_error("Connection lost")
+      APP_CONFIG.with(app_env: "production") do
+        expect { described_class.call(chore_assignment_id: assignment[:id]) }.to raise_error("Connection lost")
+      end
 
       expect(DB[:notifications].count).to eq(0)
     end
