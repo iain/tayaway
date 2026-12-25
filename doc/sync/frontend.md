@@ -27,7 +27,7 @@ How the client works offline and catches up: changes go into a queue stored in I
 
 A change is described once, as data (`OptimisticRef`, made by `stores/optimisticChanges.ts`). The queue shows and undoes it from that, so a store doesn't have to. A deletion hides and shows only the objects it recorded.
 
-An object whose deletion waits stays in the pool and in the cache, and what the server sends of it merges as usual. Only `get`, `getAll` and `findBy` leave it out, so undoing the deletion is showing it again, and what the server deleted meanwhile stays gone. A start reads the queue before the cache, or the object would show until the queue starts. Once the server accepts the deletion, the cache lets go of it. When a sync message then includes the deletion and the object is still in the pool, the server kept it (a cleared task that someone had reopened), and it shows again.
+An object whose deletion waits stays in the pool and in the cache, and what the server sends of it merges as usual. Only `get`, `getAll` and `findBy` leave it out, so undoing the deletion is showing it again, and what the server deleted meanwhile stays gone. A start reads the queue before the cache, or the object would show until the queue starts. Once the server accepts the deletion, the object leaves the pool, and the cache before the command leaves the queue. Only a version newer than the one the user deleted stays, still hidden, as the server may have kept it (a cleared task that someone had reopened). When a sync message then includes the deletion and that version is still in the pool, it shows again.
 
 Components read the pool as usual: `pool.get()` returns the server's copy with pending changes merged in.
 

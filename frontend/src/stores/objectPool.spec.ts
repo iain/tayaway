@@ -1085,6 +1085,8 @@ describe('objectPool store', () => {
       updatedAt: '2026-03-01T00:00:00.000Z',
     })
 
+    const removed = [{ object: makeEvent(), scopes: [wsA] }]
+
     function poolWithDeleted() {
       const pool = useObjectPoolStore()
       pool.importObjects([makeEvent()], { scope: wsA })
@@ -1158,7 +1160,7 @@ describe('objectPool store', () => {
       'shows again when the server sends it in %s after accepting the deletion',
       (_, kind) => {
         const pool = poolWithDeleted()
-        pool.acceptDeletion(['evt-1'])
+        pool.acceptDeletion(removed)
         pool.importObjects([makeEvent()], { scope: wsA, fromCache: true })
         expect(pool.get('event', 'evt-1')).toBeUndefined()
 
@@ -1174,9 +1176,41 @@ describe('objectPool store', () => {
 
       pool.retainHidden(new Set(['evt-1']))
       expect(pool.getAll('event')).toEqual([])
-      pool.acceptDeletion(['evt-1'])
+      pool.importObjects([newer], { scope: wsA })
+      pool.acceptDeletion(removed)
       pool.retainHidden(new Set())
       expect(pool.getAll('event')).toEqual([])
+    })
+
+    it('goes once the server accepts its deletion, unless a newer version arrived meanwhile', () => {
+      const pool = poolWithDeleted()
+      pool.hide([makeEvent({ id: 'evt-2' })])
+      pool.importObjects(
+        [makeEvent({ id: 'evt-2' }), makeEvent({ id: 'not-hidden' })],
+        { scope: wsA }
+      )
+      pool.importObjects([newer], { scope: wsA })
+
+      pool.acceptDeletion(
+        ['evt-1', 'evt-2', 'not-hidden'].map((id) => ({
+          object: makeEvent({ id }),
+          scopes: [wsA],
+        }))
+      )
+
+      expect(pool.getServer('event', 'evt-1')).toEqual(newer)
+      expect(pool.getServer('event', 'evt-2')).toBeUndefined()
+      expect(pool.getAll('event').map(({ id }) => id)).toEqual(['not-hidden'])
+      expect(pool.hasUnconfirmedWork()).toBe(true)
+    })
+
+    it('leaves what depends on other types alone when nothing new is hidden', () => {
+      const pool = poolWithDeleted()
+      const version = pool.getVersion('event')
+
+      pool.hide([makeEvent()])
+
+      expect(pool.getVersion('event')).toBe(version)
     })
 
     it('shows when its deletion is no longer queued', () => {
@@ -2081,42 +2115,22 @@ describe('objectPool store — what it tells and keeps', () => {
     ])
   })
 
-  it('keeps an accepted deletion out of the cache, unless the server sent the object since or kept it', () => {
+  it('has the cache let go of an accepted deletion, wherever the object is filed', () => {
     const pool = useObjectPoolStore()
     const event = makeEvent()
-    const removed = [{ object: event, scopes: [ws1] }]
-    const taken = {
-      type: 'remove',
-      objectType: 'event',
-      id: 'evt-1',
-      scopes: [ws1],
-    }
     pool.importObjects([event], { scope: ws1, fromCache: true })
-    changes.length = 0
+    pool.importObjects([event], { scope: Scope.personal(), fromCache: true })
     pool.hide([event])
-
-    pool.removeDeletedFromCache(removed)
-    expect(changes).toEqual([taken])
-
-    pool.showKept(['evt-1'])
-    expect(changes).toEqual([taken, { type: 'set', scope: ws1, object: event }])
-
     changes.length = 0
-    pool.hide([event])
-    pool.importObjects([event], { scope: ws1 })
-    pool.removeDeletedFromCache(removed)
-    expect(changes).toEqual([])
-  })
 
-  it('forgets a deleted object that the server never sent, once its deletion is confirmed', () => {
-    const pool = useObjectPoolStore()
-    pool.set(makeEvent(), { scope: ws1, isTemp: true })
-    pool.hide([makeEvent()])
+    pool.acceptDeletion([{ object: event, scopes: [ws1] }])
 
-    pool.showKept(['evt-1'])
-
-    expect(pool.getServer('event', 'evt-1')).toBeUndefined()
-    expect(pool.hasUnconfirmedWork()).toBe(false)
+    expect(changes).toEqual([
+      {
+        type: 'acceptDeletion',
+        removed: [{ object: event, scopes: [ws1, Scope.personal()] }],
+      },
+    ])
   })
 
   it('tells listeners of an import once per scope, and nothing after they stop listening', () => {

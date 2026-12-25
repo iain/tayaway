@@ -1,11 +1,12 @@
 import 'fake-indexeddb/auto'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { rawApi } from '@/api/client'
 import * as commandDb from '@/api/commandDb'
 import type { OptimisticRef } from '@/api/commandDb'
 import * as activeScope from '@/api/activeScope'
 import { PROTOCOL_VERSION } from '@/api/protocolVersion'
+import { writeInOrder, writesDone } from '@/api/cacheWrites'
 import { Scope } from '@/api/scope'
 import { countSessionEnd } from '@/api/signIns'
 import { emitSyncApplied } from '@/api/syncEvents'
@@ -269,23 +270,116 @@ describe('what the queue shows of its changes', () => {
     expect(seen().list).toBeUndefined()
   })
 
-  it('[SYNC-G-303] shows what the server kept unchanged, once it accepted the deletion', async () => {
+  it('[SYNC-G-303] lets go of a deleted object at the answer, before its sync message', async () => {
     vi.spyOn(useWebSocketStore(), 'follows').mockReturnValue(true)
+    const pool = useObjectPoolStore()
     network.answer.mockResolvedValue({
       ...okResponse(null),
       syncScopes: ['workspace:ws-1'],
     })
 
     await useCommandQueueStore().enqueue('POST', '/x', {}, changes()[2])
-    expect(seen().list).toBeUndefined()
+    expect(pool.getServer('taskList', 'list-gone')).toBeUndefined()
+    // The server's checksum can still include it
+    expect(pool.hasUnconfirmedWork()).toBe(true)
     emitSyncApplied({
       scope: 'workspace:ws-1',
       reset: false,
       confirmedMutations: [1],
     })
 
-    expect(seen()).toEqual(before)
-    expect(useObjectPoolStore().hasUnconfirmedWork()).toBe(false)
+    expect(seen().list).toBeUndefined()
+    expect(pool.hasUnconfirmedWork()).toBe(false)
+  })
+
+  describe('while the cache is still writing at the answer', () => {
+    let finishWrite: () => void
+
+    beforeEach(() => {
+      network.answer.mockResolvedValue(okResponse(null))
+      writeInOrder(
+        () => new Promise<void>((resolve) => (finishWrite = resolve))
+      )
+    })
+
+    afterEach(async () => {
+      finishWrite()
+      await writesDone()
+    })
+
+    function deleteList(): Promise<unknown> {
+      return useCommandQueueStore().enqueue(
+        'DELETE',
+        '/x',
+        undefined,
+        changes()[2]
+      )
+    }
+
+    it('[SYNC-G-303] keeps a deletion queued until the cache let go of its objects', async () => {
+      const deleting = deleteList()
+      await vi.waitFor(() => expect(network.answer).toHaveBeenCalled())
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(await commandDb.count()).toBe(1)
+
+      finishWrite()
+      await deleting
+
+      expect(await commandDb.count()).toBe(0)
+    })
+
+    it("[SYNC-G-303] doesn't wait for ever", async () => {
+      await deleteList()
+
+      expect(await commandDb.count()).toBe(0)
+    })
+
+    it('leaves the queue of whoever signs in meanwhile alone', async () => {
+      const queue = useCommandQueueStore()
+      const deleting = deleteList()
+      await vi.waitFor(() => expect(network.answer).toHaveBeenCalled())
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      queue.$reset()
+
+      finishWrite()
+      await deleting
+
+      expect(queue.pendingCount).toBe(0)
+    })
+  })
+
+  describe('with a deletion an older build queued, which took the object out of the cache', () => {
+    beforeEach(async () => {
+      await commandDb.addCommand({
+        method: 'DELETE',
+        path: '/x',
+        protocolVersion: PROTOCOL_VERSION,
+        notBefore: Date.now() + 60_000,
+        optimistic: {
+          kind: 'destroy',
+          removed: [{ object: makeTaskList({ id: 'old' }), scopes: [scope] }],
+        },
+      })
+    })
+
+    it('[SYNC-G-601] can show it again', async () => {
+      vi.spyOn(activeScope, 'activeScopeId').mockReturnValue('ws-1')
+      const queue = useCommandQueueStore()
+      await queue.initialize()
+      const [stored] = await commandDb.getPendingCommands()
+
+      await queue.cancelHeld(stored!.id)
+
+      expect(useObjectPoolStore().get('taskList', 'old')).toBeDefined()
+    })
+
+    it("[SYNC-G-303] leaves another workspace's cache alone, which can be newer", async () => {
+      vi.spyOn(activeScope, 'activeScopeId').mockReturnValue('ws-2')
+
+      await useCommandQueueStore().initialize()
+
+      expect(useObjectPoolStore().getServer('taskList', 'old')).toBeUndefined()
+    })
   })
 
   describe('when the server changes an object whose deletion waits', () => {
@@ -519,6 +613,15 @@ describe('what the queue shows of its changes', () => {
       removed: pool.cascadeOf('event', 'evt-1'),
     }
     const held = await queue.hold('DELETE', '/y', 60_000, {}, [rename!, other])
+    pool.importObjects(
+      [
+        makeTaskList({
+          id: 'list-gone',
+          updatedAt: '2026-02-01T00:00:00.000Z',
+        }),
+      ],
+      { scope }
+    )
     network.answer.mockResolvedValue({
       ...okResponse(null),
       syncScopes: ['workspace:ws-1'],

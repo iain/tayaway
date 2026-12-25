@@ -2,6 +2,7 @@ import { openDB, type IDBPDatabase } from 'idb'
 import type { PoolObject, ObjectType, PendingUpdate } from '@/types/pool'
 import { Scope } from '@/api/scope'
 import { STORAGE_NAMES } from '@/api/storageNames'
+import { isNewer } from '@/utils/timestamps'
 
 interface StoredObject {
   key: string
@@ -139,7 +140,14 @@ function keysIn(scope: Scope): IDBKeyRange {
 
 export type ObjectWrite =
   | { kind: 'put'; scope: Scope; object: PoolObject }
-  | { kind: 'delete'; scope: Scope; objectType: string; id: string }
+  | {
+      kind: 'delete'
+      scope: Scope
+      objectType: string
+      id: string
+      // Leaves a version alone that is newer than this
+      upTo?: string
+    }
 
 function stored(scope: Scope, object: PoolObject): StoredObject {
   return {
@@ -172,7 +180,15 @@ export async function writeObjects(
     if (write.kind === 'put') {
       void objects.put(stored(write.scope, write.object))
     } else {
-      void objects.delete(toKey(write.scope, write.objectType, write.id))
+      const key = toKey(write.scope, write.objectType, write.id)
+      if (write.upTo === undefined) {
+        void objects.delete(key)
+      } else {
+        const existing = await objects.get(key)
+        if (existing && !isNewer(existing.data.updatedAt, write.upTo)) {
+          void objects.delete(key)
+        }
+      }
     }
   }
   const meta = tx.objectStore('meta')

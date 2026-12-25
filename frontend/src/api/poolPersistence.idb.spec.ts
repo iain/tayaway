@@ -77,6 +77,7 @@ describe('poolPersistence against IndexedDB', () => {
   let poolPersistence: typeof import('./poolPersistence').poolPersistence
   let objectPool: typeof import('@/stores/objectPool')
   let syncEvents: typeof import('./syncEvents')
+  let writesDone: typeof import('./cacheWrites').writesDone
   let ws: FakeSocketStore
 
   function store(scope: Scope, objects: PoolObject[]): Promise<void> {
@@ -92,6 +93,7 @@ describe('poolPersistence against IndexedDB', () => {
     poolPersistence = (await import('./poolPersistence')).poolPersistence
     objectPool = await import('@/stores/objectPool')
     syncEvents = await import('./syncEvents')
+    writesDone = (await import('./cacheWrites')).writesDone
     setActivePinia(createPinia())
     ws = fakeSocketStore()
     socket.store = ws
@@ -296,6 +298,35 @@ describe('poolPersistence against IndexedDB', () => {
       expect(pool.getAll('event').map(({ id }) => id)).toEqual(['e-1'])
     })
 
+    it('[SYNC-G-303] leaves out a deletion that is accepted while it loads, but not a newer version', async () => {
+      const deleted = makeEvent({ id: 'evt-deleted' })
+      const reopened = makeEvent({ id: 'evt-reopened' })
+      await seed()
+      await store(WORKSPACE, [
+        deleted,
+        { ...reopened, updatedAt: '2027-01-01T00:00:00.000Z' },
+      ])
+      const load = poolDb.loadObjectsByType
+      vi.spyOn(poolDb, 'loadObjectsByType').mockImplementation(
+        async (scope, type) => {
+          const objects = await load(scope, type)
+          objectPool.useObjectPoolStore().acceptDeletion([
+            { object: deleted, scopes: [WORKSPACE] },
+            { object: reopened, scopes: [WORKSPACE] },
+          ])
+          return objects
+        }
+      )
+
+      await poolPersistence.loadFromCache()
+
+      const pool = objectPool.useObjectPoolStore()
+      expect(pool.getAll('event').map(({ id }) => id)).toEqual([
+        'e-1',
+        'evt-reopened',
+      ])
+    })
+
     it("[SYNC-G-305] doesn't show what the user deleted while it loads", async () => {
       await seed()
       const event = makeEvent({ id: 'e-1' })
@@ -323,6 +354,19 @@ describe('poolPersistence against IndexedDB', () => {
       const commandDb = await import('./commandDb')
       vi.spyOn(commandDb, 'getPendingCommands').mockRejectedValue(
         new Error('Disk error')
+      )
+
+      await poolPersistence.loadFromCache()
+
+      const pool = objectPool.useObjectPoolStore()
+      expect(pool.get('event', 'e-1')).toBeDefined()
+    })
+
+    it('shows the cache when the queue does not answer', async () => {
+      await seed()
+      const commandDb = await import('./commandDb')
+      vi.spyOn(commandDb, 'getPendingCommands').mockReturnValue(
+        new Promise(() => {})
       )
 
       await poolPersistence.loadFromCache()
@@ -512,10 +556,27 @@ describe('poolPersistence against IndexedDB', () => {
       await settle()
       expect(await stored()).toEqual([event])
 
-      pool().removeDeletedFromCache(removed)
-      await settle()
+      pool().acceptDeletion(removed)
+      // At once, as nothing hides it any more after a restart
+      await writesDone()
 
       expect(await stored()).toEqual([])
+    })
+
+    it('[SYNC-G-303] keeps a version that is newer than the one the user deleted', async () => {
+      const event = makeEvent()
+      const newer = makeEvent({ updatedAt: '2027-01-01T00:00:00.000Z' })
+      poolPersistence.startPersisting()
+      pool().importObjects([event], { scope: WORKSPACE })
+      pool().hide([event])
+      pool().importObjects([newer], { scope: WORKSPACE })
+
+      pool().acceptDeletion([{ object: event, scopes: [WORKSPACE] }])
+      await writesDone()
+
+      expect(await poolDb.loadObjectsByType(WORKSPACE, 'event')).toEqual([
+        newer,
+      ])
     })
 
     it('waits for the debounce before writing', async () => {

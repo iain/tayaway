@@ -170,6 +170,38 @@ describe('poolDb', () => {
     })
   })
 
+  it('deletes an object up to a version, and keeps a newer one', async () => {
+    const ws = Scope.workspace('ws-1')
+    const old = makeEvent({ updatedAt: '2026-01-01T00:00:00.100Z' })
+    const newer = makeEvent({ updatedAt: '2026-01-01T00:00:00.100001Z' })
+    const upToOld = {
+      kind: 'delete',
+      scope: ws,
+      objectType: 'event',
+      id: old.id,
+      upTo: old.updatedAt,
+    } as const
+    const stored = () => poolDb.loadObjectsByType(ws, 'event')
+
+    await poolDb.writeObjects([
+      { kind: 'put', scope: ws, object: old },
+      upToOld,
+    ])
+    expect(await stored()).toEqual([])
+
+    await poolDb.writeObjects([
+      { kind: 'put', scope: ws, object: newer },
+      upToOld,
+    ])
+    expect(await stored()).toEqual([newer])
+
+    await poolDb.writeObjects([
+      { ...upToOld, upTo: newer.updatedAt },
+      { kind: 'put', scope: ws, object: newer },
+    ])
+    expect(await stored()).toEqual([newer])
+  })
+
   describe('replaceScope', () => {
     // A first load's first part brings no cursor, and the stored one no
     // longer describes what the scope holds

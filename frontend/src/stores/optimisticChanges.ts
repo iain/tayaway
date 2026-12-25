@@ -1,5 +1,6 @@
 import type { OptimisticRef, PendingOverlay } from '@/api/commandDb'
-import type { Scope } from '@/api/scope'
+import { activeScopeId } from '@/api/activeScope'
+import { Scope } from '@/api/scope'
 import type { ObjectType, PoolObject } from '@/types/pool'
 import { plainCopy } from '@/utils/plainCopy'
 import { useObjectPoolStore, type RemovedEntry } from './objectPool'
@@ -59,8 +60,21 @@ export function destroyOf(removed: RemovedEntry[]): DestroyRef {
   return { kind: 'destroy', removed, cached: true }
 }
 
-export function destroyedIds(ref: DestroyRef): string[] {
-  return ref.removed.map((entry) => entry.object.id)
+// What a command deleted
+export function removedBy(
+  optimistic: OptimisticRef | OptimisticRef[] | undefined
+): RemovedEntry[] {
+  return optimisticRefs(optimistic).flatMap((ref) => {
+    if (ref.kind === 'destroy') {
+      return ref.removed
+    } else {
+      return []
+    }
+  })
+}
+
+export function idsOf(removed: RemovedEntry[]): string[] {
+  return removed.map(({ object }) => object.id)
 }
 
 // Shows what a command did, once it is stored (SYNC-G-101). Again too: what
@@ -70,10 +84,8 @@ export function showChange(ref: OptimisticRef, mutationId: number | null) {
   const pool = useObjectPoolStore()
   if (ref.kind === 'create') {
     pool.markTemp(ref.objectId, mutationId)
-    if (ref.object && !pool.getServer(ref.objectType, ref.objectId)) {
-      for (const scope of ref.scopes ?? [undefined]) {
-        pool.set(ref.object, { scope })
-      }
+    if (ref.object) {
+      pool.addIfMissing(ref.object, ref.scopes ?? [undefined])
     }
   } else if (ref.kind === 'update') {
     if (ref.overlay && !pool.hasPendingUpdate(ref.pendingId)) {
@@ -94,14 +106,18 @@ export function showChange(ref: OptimisticRef, mutationId: number | null) {
   }
 }
 
+// Not into another workspace, whose cache can have a newer version. Opening
+// that one shows its waiting changes again.
 function importRemoved(removed: RemovedEntry[]): void {
-  const pool = useObjectPoolStore()
+  const open = activeScopeId()
   for (const { object, scopes } of removed) {
-    if (!pool.getServer(object.objectType, object.id)) {
-      for (const scope of scopes) {
-        pool.set(object, { scope })
-      }
-    }
+    useObjectPoolStore().addIfMissing(
+      object,
+      scopes.filter((scope) => {
+        const workspaceId = Scope.workspaceId(scope)
+        return !open || !workspaceId || workspaceId === open
+      })
+    )
   }
 }
 
@@ -116,6 +132,6 @@ export function undoChange(ref: OptimisticRef): void {
   } else if (ref.kind === 'update') {
     pool.removePending(ref.pendingId)
   } else {
-    pool.unhide(destroyedIds(ref))
+    pool.unhide(idsOf(ref.removed))
   }
 }

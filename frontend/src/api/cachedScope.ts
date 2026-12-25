@@ -7,17 +7,36 @@ import {
   type PoolChange,
 } from '@/stores/objectPool'
 import { OBJECT_TYPES, type ObjectType, type PoolObject } from '@/types/pool'
+import { isNewer } from '@/utils/timestamps'
 
 // Reads the cache, leaving out what was removed since it started, such as a
 // refused creation. Listens for that until stopped.
 export function startReadingCache() {
-  const removed = new Map<Scope, Set<string>>()
+  // Per object up to which version, or 'all'
+  const removed = new Map<Scope, Map<string, string>>()
+
+  function leaveOut(id: string, scopes: Scope[], upTo: string): void {
+    for (const scope of scopes) {
+      const versions = removed.get(scope) ?? new Map<string, string>()
+      removed.set(scope, versions.set(id, upTo))
+    }
+  }
+
+  function isLeftOut(scope: Scope, { id, updatedAt }: PoolObject): boolean {
+    const upTo = removed.get(scope)?.get(id)
+    if (upTo === undefined) {
+      return false
+    } else {
+      return upTo === 'all' || !isNewer(updatedAt, upTo)
+    }
+  }
 
   function listen(change: PoolChange): void {
     if (change.type === 'remove') {
-      for (const scope of change.scopes) {
-        const ids = removed.get(scope) ?? new Set()
-        removed.set(scope, ids.add(change.id))
+      leaveOut(change.id, change.scopes, 'all')
+    } else if (change.type === 'acceptDeletion') {
+      for (const { object, scopes } of change.removed) {
+        leaveOut(object.id, scopes, object.updatedAt)
       }
     }
   }
@@ -26,7 +45,7 @@ export function startReadingCache() {
   return {
     async read(scope: Scope, type: ObjectType): Promise<PoolObject[]> {
       const stored = await loadObjectsByType(scope, type)
-      return stored.filter(({ id }) => !removed.get(scope)?.has(id))
+      return stored.filter((object) => !isLeftOut(scope, object))
     },
     stop: () => offPoolChange(listen),
   }

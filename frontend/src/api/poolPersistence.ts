@@ -19,11 +19,12 @@ import {
 } from '@/api/syncEvents'
 import { startReadingCache } from '@/api/cachedScope'
 import { getPendingCommands, type StoredCommand } from '@/api/commandDb'
-import { optimisticRefs } from '@/stores/optimisticChanges'
+import { removedBy } from '@/stores/optimisticChanges'
 import type { PoolChange } from '@/stores/objectPool'
 import type { PoolObject, ObjectType, PendingUpdate } from '@/types/pool'
 import { OBJECT_TYPES, PRIORITY_TYPES } from '@/types/pool'
 import { plainCopy } from '@/utils/plainCopy'
+import { withinLimit } from '@/utils/withinLimit'
 
 // Remaining types, in a sensible dependency order so parent objects always
 // arrive in the pool before their children.
@@ -31,6 +32,8 @@ import { plainCopy } from '@/utils/plainCopy'
 const DEFERRED_TYPES: ObjectType[] = OBJECT_TYPES.filter(
   (t) => !PRIORITY_TYPES.includes(t)
 )
+
+const QUEUE_READ_LIMIT_MS = 1_000
 
 type PutWrite = Extract<poolDb.ObjectWrite, { kind: 'put' }>
 
@@ -182,11 +185,14 @@ function dropIfOvertaken(loadingWorkspaceId: string): boolean {
   return overtaken
 }
 
-function deletedObjectsOf(commands: StoredCommand[]): PoolObject[] {
-  return commands
-    .flatMap(({ optimistic }) => optimisticRefs(optimistic))
-    .flatMap((ref) => (ref.kind === 'destroy' ? ref.removed : []))
-    .map(({ object }) => object)
+// None when a stuck queue doesn't answer: the cache shows without it too, and
+// what the user deleted then shows until the queue starts
+function queuedCommands(): Promise<StoredCommand[]> {
+  return withinLimit(
+    getPendingCommands().catch(() => []),
+    QUEUE_READ_LIMIT_MS,
+    []
+  )
 }
 
 async function loadFromCache(): Promise<void> {
@@ -210,14 +216,14 @@ async function loadFromCache(): Promise<void> {
     // represent commands still in the queue — the replay's rollback needs
     // their ids registered, and the user's offline changes must be visible
     // — regardless of how the object cache races the first sync.
-    const pendingUpdates = await poolDb.loadPendingUpdatesFromDb()
+    const [pendingUpdates, commands] = await Promise.all([
+      poolDb.loadPendingUpdatesFromDb(),
+      queuedCommands(),
+    ])
     if (sessionChangedSince()) return
     pool.restorePendingUpdates(pendingUpdates)
-    // Else what the user deleted shows until the queue starts. The cache
-    // shows without the queue too.
-    const commands = await getPendingCommands().catch(() => [])
-    if (sessionChangedSince()) return
-    pool.hide(deletedObjectsOf(commands))
+    const removed = commands.flatMap((command) => removedBy(command.optimistic))
+    pool.hide(removed.map(({ object }) => object))
 
     // Whether a link's workspace is cached shows in the user's own list
     const workspaces = useWorkspaceStore()
@@ -386,6 +392,21 @@ function startPersisting(): void {
         })
       }
       scheduleFlush()
+      schedulePendingFlush()
+    } else if (change.type === 'acceptDeletion') {
+      for (const { object, scopes } of change.removed) {
+        for (const scope of scopes) {
+          pendingWrites.push({
+            kind: 'delete',
+            scope,
+            objectType: object.objectType,
+            id: object.id,
+            upTo: object.updatedAt,
+          })
+        }
+      }
+      // At once, as the queue waits for it (see commandQueue)
+      flushWrites()
       schedulePendingFlush()
     } else if (change.type === 'forgetScope') {
       persistForgetScope(change.scope)

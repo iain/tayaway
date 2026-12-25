@@ -4454,6 +4454,30 @@ describe('commandQueue store — several tabs', () => {
     expect(pool.hasPending('event', 'evt-1')).toBe(false)
   })
 
+  it('[SYNC-G-901] tells other tabs that a held deletion was taken back', async () => {
+    const optimistic: OptimisticRef = {
+      kind: 'destroy',
+      removed: [{ object: makeEvent(), scopes: [Scope.workspace('ws-1')] }],
+    }
+    vi.mocked(getCommand).mockResolvedValueOnce({
+      id: 'held',
+      method: 'DELETE',
+      path: '/api/events/evt-1',
+      createdAt: 1,
+      protocolVersion: 3,
+      notBefore: Date.now() + 5_000,
+      optimistic,
+    })
+
+    await useCommandQueueStore().cancelHeld('held')
+
+    expect(posted).toContainEqual({
+      type: 'outcome',
+      outcome: 'rejected',
+      optimistic,
+    })
+  })
+
   it("[SYNC-G-901] no longer hides what another tab's confirmed delete removed", () => {
     useCommandQueueStore()
     const pool = useObjectPoolStore()
@@ -4478,7 +4502,9 @@ describe('commandQueue store — several tabs', () => {
     const pool = useObjectPoolStore()
     const scope = Scope.workspace('ws-1')
     deleteHere(makeEvent())
-    pool.importObjects([makeEvent()], { scope })
+    pool.importObjects([makeEvent({ updatedAt: '2027-01-01T00:00:00.000Z' })], {
+      scope,
+    })
 
     deliver({
       type: 'outcome',
