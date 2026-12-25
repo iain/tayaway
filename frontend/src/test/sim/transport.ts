@@ -105,8 +105,6 @@ export class Transport {
   private responses: Delivery[] = []
   private sockets: SimSocket[] = []
   private inFlight = 0
-  private pullsUnanswered = 0
-  private lastPull = 0
   private pushExpectedAt = 0
   private lastArrival = Date.now()
   private dead = false
@@ -200,13 +198,7 @@ export class Transport {
     this.inFlight -= 1
   }
 
-  pulled(): void {
-    this.pullsUnanswered += 1
-    this.lastPull = Date.now()
-  }
-
-  answered(): void {
-    this.pullsUnanswered = Math.max(0, this.pullsUnanswered - 1)
+  synced(): void {
     this.pushExpectedAt = 0
   }
 
@@ -223,9 +215,7 @@ export class Transport {
   }
 
   private awaitingPull(): boolean {
-    return (
-      this.pullsUnanswered > 0 && Date.now() - this.lastPull < PULL_ANSWER_MS
-    )
+    return this.sockets.some((socket) => socket.awaitingPull)
   }
 
   // Waits for requests already sent to reach the server and be answered,
@@ -405,6 +395,8 @@ export class SimSocket {
   private events: Delivery[] = []
   private delivered: Delivery[] = []
   private closed = false
+  private pullsUnanswered = 0
+  private lastPull = 0
 
   constructor(transport: Transport, url: string) {
     this.transport = transport
@@ -438,7 +430,8 @@ export class SimSocket {
         sync &&
         (JSON.parse(data) as { complete?: boolean }).complete !== false
       ) {
-        this.transport.answered()
+        this.pullsUnanswered = Math.max(0, this.pullsUnanswered - 1)
+        this.transport.synced()
       }
       const label = `message ${describeMessage(data, sync)}`
       // Browsers drop a message that arrives once the page closed the socket
@@ -464,6 +457,16 @@ export class SimSocket {
 
   get open(): boolean {
     return !this.closed && this.real.readyState === RealWebSocket.OPEN
+  }
+
+  // A lost connection never answers its pulls, though the app may not know
+  // yet that it is lost
+  get awaitingPull(): boolean {
+    return (
+      this.open &&
+      this.pullsUnanswered > 0 &&
+      Date.now() - this.lastPull < PULL_ANSWER_MS
+    )
   }
 
   get replayable(): Delivery[] {
@@ -494,7 +497,8 @@ export class SimSocket {
     }
     if (!this.transport.isDead()) {
       if (data.includes('"type":"pull"')) {
-        this.transport.pulled()
+        this.pullsUnanswered += 1
+        this.lastPull = Date.now()
       }
       this.real.send(data)
     }
