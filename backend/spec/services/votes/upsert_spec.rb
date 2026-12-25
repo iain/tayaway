@@ -35,6 +35,17 @@ RSpec.describe Votes::Upsert do
     expect(result.failure.message).to eq("Invalid response value")
   end
 
+  it "records the vote that was changed in the audit log, whatever id the client sent" do
+    date_range = TestFactories.date_range(date_poll: TestFactories.date_poll(event: event))
+    vote = { event_id: event[:id], membership: membership_for(user), date_range_id: date_range[:id], comment: nil }
+    id = SecureRandom.uuid
+
+    described_class.call(**vote, vote_response: "yes", vote_id: id)
+    described_class.call(**vote, vote_response: "no", vote_id: SecureRandom.uuid)
+
+    expect(DB[:audit_log_entries].select_map(:subject_id)).to eq([id, id])
+  end
+
   it "generates a server-side vote_id when none is provided" do
     date_poll = TestFactories.date_poll(event: event)
     date_range = TestFactories.date_range(date_poll: date_poll)

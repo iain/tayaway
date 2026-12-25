@@ -22,7 +22,9 @@
 #     `success` / `denied` / `error` plus the error code and message,
 #   * extracts the actor from the `actor:` argument (a WorkspaceMembership,
 #     or nil for system-initiated calls),
-#   * uses `subject_id` directly when given, or falls back to extracting
+#   * takes the subject from the `<subject_type>_id` a success returns, as
+#     an upsert may keep the id of the row that was there,
+#   * otherwise uses `subject_id` when given, or falls back to extracting
 #     it from a pool-shaped success value (useful for create services
 #     whose id is generated inside the block),
 #   * suppresses inner cascaded calls so a service-of-services produces
@@ -80,7 +82,7 @@ module Auditable
         result: result,
         actor_user_id: actor_user_id || actor&.user_id,
         subject_type: subject_type,
-        subject_id: well_formed(subject_id) || subject_id_from_result(result, subject_type),
+        subject_id: returned_id(result, subject_type) || well_formed(subject_id) || subject_id_from_result(result, subject_type),
         workspace_id: workspace_id || actor&.workspace_id,
         context: context
       )
@@ -101,6 +103,12 @@ module Auditable
     end
 
     private
+
+    def returned_id(result, subject_type)
+      if result.success? && result.value!.is_a?(Hash)
+        result.value![:"#{subject_type}_id"]
+      end
+    end
 
     # Clients choose some ids, and the row can only hold a UUID
     def well_formed(subject_id)

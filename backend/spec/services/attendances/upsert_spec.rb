@@ -101,6 +101,15 @@ RSpec.describe Attendances::Upsert do
     )
   end
 
+  it "records the answer that was changed in the audit log, whatever id the client sent" do
+    set_event_dates
+    attendance = TestFactories.attendance(event: event, user: user)
+
+    upsert(user_id: user[:id], attendance_id: SecureRandom.uuid)
+
+    expect(DB[:audit_log_entries].select_map(:subject_id)).to eq([attendance[:id]])
+  end
+
   it "records an existing guest's id in the audit log" do
     set_event_dates
     guest_row = TestFactories.guest(workspace: workspace)
