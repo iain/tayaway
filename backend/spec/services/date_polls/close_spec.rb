@@ -62,6 +62,37 @@ RSpec.describe DatePolls::Close do
     end
   end
 
+  it "[SYNC-G-506] doesn't deadlock with adding a date range when the request has the poll locked", :committed do
+    skip "not under mutation testing" if ENV.key?("MUTATION_RUN")
+
+    user = TestFactories.user
+    event = TestFactories.event(workspace: workspace, user: user)
+    poll = TestFactories.date_poll(event: event)
+    winner = TestFactories.date_range(date_poll: poll)
+    shared = { event_id: event[:id], membership: membership_for(user) }
+    results = {}
+    interleaving = SyncInterleaving.new(
+      close: lambda do |writer|
+        DB.transaction do
+          # As SyncOverwrites does for the poll its user saw
+          DB[:date_polls].where(id: poll[:id]).for_update.first
+          writer.pause
+          results[:close] = described_class.call(**shared, selected_date_range_id: winner[:id])
+        end
+      end,
+      add: lambda do |_writer|
+        results[:add] = DatePolls::AddDateRange.call(**shared, start_date: "2026-08-01", end_date: "2026-08-02")
+      end
+    )
+
+    interleaving.advance(:close)
+    interleaving.advance(:add)
+    interleaving.finish
+
+    expect(results[:close].success?).to be true
+    expect(results[:add].failure.message).to eq("Poll is not open for changes")
+  end
+
   it "returns failure when user is not the event owner" do
     owner = TestFactories.user
     other_user = TestFactories.user

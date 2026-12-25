@@ -13,7 +13,8 @@ module DatePolls
         ) do
           DB.transaction do
             Success()
-              .bind { Event.lock_result(event_id) }
+              .bind { DatePoll.lock_for_event(event_id) }
+              .bind { Event.find_result(event_id) }
               .bind { |event| DatePoll.find_by_event_result(event.id).fmap { |poll| [event, poll] } }
               .bind { |(event, poll)| DatePoll.validate_open(poll).fmap { |_| [event, poll] } }
               .bind { |(event, poll)| validate_date_range(event, poll, date_range_id) }

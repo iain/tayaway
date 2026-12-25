@@ -51,6 +51,14 @@ class DatePoll < Data.define(:id, :event_id, :deadline, :selected_date_range_id,
       end
     end
 
+    # Locks it until the transaction ends, so a poll checked to be open is
+    # still open when it is written (SYNC-G-506). The poll rather than its
+    # event, as the request can have locked the poll already (SyncOverwrites).
+    def lock_for_event(event_id)
+      DB[:date_polls].where(event_id: event_id).for_update.first
+      Success()
+    end
+
     def validate_open(poll)
       if poll.open?
         Success(poll)

@@ -59,7 +59,7 @@ module Attendances
         Success()
           .bind { validate_status(status) }
           .bind { validate_subject_params(user_id, guest_id, guest) }
-          .bind { find_event(event_id) }
+          .bind { Event.lock_result(event_id) }
           .bind { |event| EventPolicy.enforce(:create_attendance, event, membership: membership) }
           .bind { |event| validate_event_has_dates(event) }
           .bind { |event| resolve_subject(event, user_id, guest_id, guest) }
@@ -101,15 +101,6 @@ module Attendances
 
       def given?(value)
         !value.to_s.empty?
-      end
-
-      def find_event(event_id)
-        event = Event.find(DB[:events].where(id: event_id).for_update.get(:id))
-        if event
-          Success(event)
-        else
-          Failure(ServiceError.not_found("Event not found"))
-        end
       end
 
       def validate_event_has_dates(event)
