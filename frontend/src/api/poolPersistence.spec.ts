@@ -9,7 +9,6 @@ import {
   onTestFinished,
 } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { reactive } from 'vue'
 import { poolPersistence } from './poolPersistence'
 import * as poolDb from '@/api/poolDb'
 import {
@@ -50,7 +49,6 @@ function flushIdleCallbacks(): void {
 
 vi.mock('@/api/poolDb', () => ({
   writeObjects: vi.fn().mockResolvedValue(undefined),
-  savePendingUpdates: vi.fn().mockResolvedValue(undefined),
   replaceScope: vi.fn().mockResolvedValue(undefined),
   clearScope: vi.fn().mockResolvedValue(undefined),
   loadMeta: vi.fn().mockResolvedValue({
@@ -58,14 +56,11 @@ vi.mock('@/api/poolDb', () => ({
     cursors: new Map(),
   }),
   loadObjectsByType: vi.fn().mockResolvedValue([]),
-  loadPendingUpdatesFromDb: vi.fn().mockResolvedValue(new Map()),
 }))
 
 vi.mock('@/stores/objectPool', () => ({
   useObjectPoolStore: vi.fn(() => ({
-    pendingUpdates: new Map(),
     importObjects: vi.fn(),
-    restorePendingUpdates: vi.fn(),
     hide: vi.fn(),
     getServer: vi.fn(() => undefined),
   })),
@@ -585,9 +580,7 @@ describe('poolPersistence — multi-workspace scope routing', () => {
       updatedAt: '2026-01-02T00:00:00.000Z',
     } as PoolObject
     vi.mocked(useObjectPoolStore).mockReturnValue({
-      pendingUpdates: new Map(),
       importObjects: vi.fn(),
-      restorePendingUpdates: vi.fn(),
       hide: vi.fn(),
       getServer: vi.fn(() => newer),
     } as unknown as ReturnType<typeof useObjectPoolStore>)
@@ -715,15 +708,10 @@ describe('poolPersistence — progressive cache loading', () => {
         cursors: new Map(),
       })
     vi.mocked(poolDb.loadObjectsByType).mockReset().mockResolvedValue([])
-    vi.mocked(poolDb.loadPendingUpdatesFromDb)
-      .mockReset()
-      .mockResolvedValue(new Map())
 
     clearPoolScope.mockClear()
     vi.mocked(useObjectPoolStore).mockReturnValue({
-      pendingUpdates: new Map(),
       importObjects: vi.fn(),
-      restorePendingUpdates: vi.fn(),
       hide: vi.fn(),
       clearScope: clearPoolScope,
     } as unknown as ReturnType<typeof useObjectPoolStore>)
@@ -932,87 +920,6 @@ describe('poolPersistence — progressive cache loading', () => {
     expect(useObjectPoolStore().importObjects).not.toHaveBeenCalled()
   })
 
-  it('[SYNC-G-106] shows no unsent changes any more once the session ended', async () => {
-    vi.mocked(poolDb.loadPendingUpdatesFromDb).mockImplementation(async () => {
-      countSessionEnd()
-      return new Map()
-    })
-
-    const loadPromise = poolPersistence.loadFromCache()
-    await vi.runAllTimersAsync()
-    await loadPromise
-
-    expect(useObjectPoolStore().restorePendingUpdates).not.toHaveBeenCalled()
-  })
-
-  it('loads pending updates after all objects are loaded', async () => {
-    const pendingMap = new Map([
-      [
-        'event:e-1',
-        [
-          {
-            id: 'p-1',
-            objectType: 'event',
-            objectId: 'e-1',
-            changes: { name: 'New' },
-          },
-        ],
-      ],
-    ])
-    vi.mocked(poolDb.loadPendingUpdatesFromDb).mockResolvedValue(
-      pendingMap as unknown as Awaited<
-        ReturnType<typeof poolDb.loadPendingUpdatesFromDb>
-      >
-    )
-    vi.mocked(poolDb.loadObjectsByType).mockImplementation(
-      async (scope, type) => {
-        if (scope === Scope.workspace('ws-1') && type === 'member') {
-          return [
-            {
-              id: 'm-1',
-              objectType: 'member',
-              updatedAt: '2026-01-01T00:00:00.000Z',
-            } as PoolObject,
-          ]
-        }
-        return []
-      }
-    )
-
-    const pool = useObjectPoolStore()
-    const { loadFromCache } = poolPersistence
-    const loadPromise = loadFromCache()
-    await vi.runAllTimersAsync()
-    await loadPromise
-
-    expect(poolDb.loadPendingUpdatesFromDb).toHaveBeenCalledTimes(1)
-    expect(pool.restorePendingUpdates).toHaveBeenCalledWith(pendingMap)
-  })
-
-  // Pending overlays represent commands still in the queue — the replay's
-  // rollback needs their ids restored, and the user needs to see their
-  // offline changes, no matter how the object cache races the first sync.
-  it('restores pending updates even when the server synced first', async () => {
-    const wsStore = useWebSocketStore()
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    ;(wsStore as any).hasSynced = true
-    const pendingMap = new Map([['event:e-1', []]])
-    vi.mocked(poolDb.loadPendingUpdatesFromDb).mockResolvedValue(
-      pendingMap as unknown as Awaited<
-        ReturnType<typeof poolDb.loadPendingUpdatesFromDb>
-      >
-    )
-
-    const pool = useObjectPoolStore()
-    const { loadFromCache } = poolPersistence
-    await loadFromCache()
-
-    // Object loading is skipped (server data is authoritative), but the
-    // overlays are restored regardless
-    expect(poolDb.loadObjectsByType).not.toHaveBeenCalled()
-    expect(pool.restorePendingUpdates).toHaveBeenCalledWith(pendingMap)
-  })
-
   it('restores the pull cursors of the scopes it loaded', async () => {
     vi.mocked(poolDb.loadMeta).mockResolvedValue({
       syncedAt: new Map(),
@@ -1073,90 +980,6 @@ describe('poolPersistence — progressive cache loading', () => {
   })
 })
 
-describe('poolPersistence — pending overlays', () => {
-  beforeEach(() => {
-    vi.useFakeTimers()
-    installIdlePolyfill()
-    vi.mocked(poolDb.savePendingUpdates)
-      .mockReset()
-      .mockResolvedValue(undefined)
-    vi.mocked(onPoolChange).mockReset()
-  })
-
-  afterEach(() => {
-    poolPersistence.stopPersisting()
-    vi.useRealTimers()
-  })
-
-  it('logs overlays it fails to save, without throwing', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    const failure = new Error('quota exceeded')
-    vi.mocked(poolDb.savePendingUpdates).mockRejectedValueOnce(failure)
-    vi.mocked(useObjectPoolStore).mockReturnValue({
-      pendingUpdates: new Map(),
-    } as unknown as ReturnType<typeof useObjectPoolStore>)
-    let handler: ((change: PoolChange) => void) | null = null
-    vi.mocked(onPoolChange).mockImplementation((h) => {
-      handler = h
-    })
-    poolPersistence.startPersisting()
-
-    handler!({
-      type: 'set',
-      scope: Scope.workspace('ws-1'),
-      object: { id: 'item-1', objectType: 'taskItem' } as PoolObject,
-    })
-    await vi.advanceTimersByTimeAsync(500)
-
-    expect(warn).toHaveBeenCalledWith(
-      'Failed to persist pending updates to IndexedDB',
-      failure
-    )
-    warn.mockRestore()
-  })
-
-  // The store hands out a reactive Map whose values are Vue proxies, and
-  // IndexedDB refuses to clone a proxy
-  it('saves overlays IndexedDB can clone', async () => {
-    const pendingUpdates = reactive(
-      new Map([
-        [
-          'taskItem:item-1',
-          [
-            {
-              id: 'p-1',
-              objectType: 'taskItem',
-              objectId: 'item-1',
-              changes: { content: 'Milk' },
-            },
-          ],
-        ],
-      ])
-    )
-    vi.mocked(useObjectPoolStore).mockReturnValue({
-      pendingUpdates,
-    } as unknown as ReturnType<typeof useObjectPoolStore>)
-    let handler: ((change: PoolChange) => void) | null = null
-    vi.mocked(onPoolChange).mockImplementation((h) => {
-      handler = h
-    })
-    poolPersistence.startPersisting()
-
-    handler!({
-      type: 'set',
-      scope: Scope.workspace('ws-1'),
-      object: { id: 'item-1', objectType: 'taskItem' } as PoolObject,
-    })
-    await vi.advanceTimersByTimeAsync(500)
-
-    const saved = vi.mocked(poolDb.savePendingUpdates).mock.calls[0]![0]
-    expect(() => structuredClone(saved)).not.toThrow()
-    expect(structuredClone(saved).get('taskItem:item-1')![0]!.changes).toEqual({
-      content: 'Milk',
-    })
-  })
-})
-
 describe("poolPersistence — once the storage is another user's", () => {
   const OWNER = STORAGE_NAMES.queueOwnerKey
   let change: (change: PoolChange) => void
@@ -1166,11 +989,10 @@ describe("poolPersistence — once the storage is another user's", () => {
     installIdlePolyfill()
     vi.clearAllMocks()
     vi.mocked(poolDb.writeObjects).mockReset().mockResolvedValue(undefined)
-    vi.mocked(poolDb.savePendingUpdates).mockReset().mockResolvedValue()
     vi.mocked(poolDb.replaceScope).mockReset().mockResolvedValue(undefined)
-    vi.mocked(useObjectPoolStore).mockReturnValue({
-      pendingUpdates: new Map(),
-    } as unknown as ReturnType<typeof useObjectPoolStore>)
+    vi.mocked(useObjectPoolStore).mockReturnValue(
+      {} as unknown as ReturnType<typeof useObjectPoolStore>
+    )
     vi.mocked(useWebSocketStore).mockReturnValue({
       getSyncedAt: () => '2026-01-01T00:00:00Z',
       serverScopeOf: () => 'workspace:ws-1',
@@ -1233,7 +1055,6 @@ describe("poolPersistence — once the storage is another user's", () => {
     await flush()
 
     expect(objectWrites()).toHaveLength(1)
-    expect(poolDb.savePendingUpdates).toHaveBeenCalledOnce()
     expect(poolDb.writeObjects).toHaveBeenCalledWith(expect.anything(), [
       {
         scope: Scope.workspace('ws-1'),
@@ -1257,7 +1078,6 @@ describe("poolPersistence — once the storage is another user's", () => {
 
     expect(objectWrites()).toEqual([])
     expect(poolDb.clearScope).not.toHaveBeenCalled()
-    expect(poolDb.savePendingUpdates).not.toHaveBeenCalled()
     expect(poolDb.replaceScope).not.toHaveBeenCalled()
   })
 
@@ -1267,6 +1087,5 @@ describe("poolPersistence — once the storage is another user's", () => {
     await flush()
 
     expect(objectWrites()).toEqual([])
-    expect(poolDb.savePendingUpdates).not.toHaveBeenCalled()
   })
 })

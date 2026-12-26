@@ -7,7 +7,7 @@ import {
   type MutationOptions,
   type SyncMutationHeaders,
 } from '@/api/client'
-import { writesDone } from '@/api/cacheWrites'
+import { writesDoneWithin } from '@/api/cacheWrites'
 import { sha256Hex } from '@/api/checksum'
 import { deletesSomethingGone } from '@/api/deletesSomethingGone'
 import { isNetworkError, statusOf } from '@/api/networkError'
@@ -44,7 +44,6 @@ import {
 } from '@/api/syncEvents'
 import { tabCoordinator, type TabMessage } from '@/api/tabCoordinator'
 import { reportSyncEvent } from '@/api/syncReporter'
-import { withinLimit } from '@/utils/withinLimit'
 import type { PoolApiResponse } from '@/types/pool'
 import { useAuthStore } from './auth'
 import { useWebSocketStore } from './websocket'
@@ -234,13 +233,10 @@ function undoOptimistic(
 
 // Showing it is a courtesy: the command is sent either way, and a start that
 // stopped here would leave the app offline
-function showOptimistic(
-  command: QueuedCommand,
-  options?: { memoryOnly: boolean }
-): void {
+function showOptimistic(command: QueuedCommand): void {
   for (const ref of optimisticRefs(command.optimistic)) {
     try {
-      showChange(ref, { mutationId: command.mutationId, ...options })
+      showChange(ref, command.mutationId)
     } catch (error) {
       console.error('Could not show a queued change:', error)
       reportSyncEvent('unhandled', { messageType: 'queued_command' })
@@ -498,9 +494,9 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     }
   }
 
-  // The server applied the command. Its deletions leave the cache first, as
-  // after a restart only the queued command hides them. A stuck cache doesn't
-  // hold up the queue.
+  // The server applied the command. Until the cache has caught up, only the
+  // queued command knows after a restart what the user changed. So that goes
+  // last, but a stuck cache doesn't hold up the queue.
   async function accepted(
     command: QueuedCommand,
     response: ApiResponse<unknown>,
@@ -508,10 +504,9 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   ): Promise<void> {
     const { id, optimistic } = command
     const acceptedIn = session
-    const removed = removedBy(optimistic)
-    acceptDeletion(removed)
-    if (removed.length > 0) {
-      await withinLimit(writesDone(), CACHE_WRITE_LIMIT_MS, undefined)
+    acceptDeletion(removedBy(optimistic))
+    if (optimistic) {
+      await writesDoneWithin(CACHE_WRITE_LIMIT_MS)
     }
     // Else the queue is another session's by now
     if (acceptedIn === session) {
@@ -1180,8 +1175,8 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       heldUntil.set(command.id, command.notBefore ?? 0)
     }
 
-    // An overlay whose command is gone (confirmed or rejected while its
-    // overlay write was still debounced, then a reload) would never end.
+    // Loading the cache showed what the queue had then. An overlay whose
+    // command another tab has settled since would never end.
     useObjectPoolStore().retainPending(pendingIdsOf(commands))
     useObjectPoolStore().retainHidden(
       new Set(
@@ -1189,7 +1184,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       )
     )
     for (const command of commands) {
-      showOptimistic(command, { memoryOnly: true })
+      showOptimistic(command)
     }
     // Listed before the drain that follows ends (SYNC-G-508)
     showPending(commands)
@@ -1212,7 +1207,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     if (startedIn === session && activeScopeId() === workspaceId) {
       for (const command of commands) {
         if (!hasOutcome(command)) {
-          showOptimistic(command, { memoryOnly: true })
+          showOptimistic(command)
         }
       }
     }
@@ -1249,6 +1244,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
         if (!sessionChangedSince()) {
           await recordRejection(command, new Error(OLDER_VERSION_REASON))
           await removeQueued(command.id)
+          undoOptimistic(command.optimistic)
         }
       }
       // The user can have made a change meanwhile

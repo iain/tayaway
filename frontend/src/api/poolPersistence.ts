@@ -18,11 +18,14 @@ import {
 } from '@/api/syncEvents'
 import { startReadingCache } from '@/api/cachedScope'
 import { getPendingCommands, type StoredCommand } from '@/api/commandDb'
-import { removedBy } from '@/stores/optimisticChanges'
+import {
+  optimisticRefs,
+  showCreationsOf,
+  showOnCachedObjects,
+} from '@/stores/optimisticChanges'
 import type { PoolChange } from '@/stores/objectPool'
-import type { PoolObject, ObjectType, PendingUpdate } from '@/types/pool'
+import type { PoolObject, ObjectType } from '@/types/pool'
 import { OBJECT_TYPES, PRIORITY_TYPES } from '@/types/pool'
-import { plainCopy } from '@/utils/plainCopy'
 import { withinLimit } from '@/utils/withinLimit'
 
 // Remaining types, in a sensible dependency order so parent objects always
@@ -37,7 +40,6 @@ const QUEUE_READ_LIMIT_MS = 1_000
 type PutWrite = Extract<poolDb.ObjectWrite, { kind: 'put' }>
 
 let flushTimer: ReturnType<typeof setTimeout> | undefined
-let pendingFlushTimer: ReturnType<typeof setTimeout> | undefined
 let pendingWrites: poolDb.ObjectWrite[] = []
 // Scopes that synced since the last flush, whether that brought objects or not
 const syncedScopes = new Set<Scope>()
@@ -103,28 +105,6 @@ async function write(
   }
 }
 
-function plainPendingUpdates(): Map<string, PendingUpdate[]> {
-  const plain = new Map<string, PendingUpdate[]>()
-  for (const [key, updates] of useObjectPoolStore().pendingUpdates) {
-    plain.set(key, plainCopy(updates))
-  }
-  return plain
-}
-
-function schedulePendingFlush(): void {
-  if (pendingFlushTimer) return
-  pendingFlushTimer = setTimeout(() => {
-    pendingFlushTimer = undefined
-    if (storageIsOurs()) {
-      // Stryker disable next-line BlockStatement: logging only
-      poolDb.savePendingUpdates(plainPendingUpdates()).catch((e) => {
-        // Stryker disable next-line StringLiteral: logging only
-        console.warn('Failed to persist pending updates to IndexedDB', e)
-      })
-    }
-  }, 500)
-}
-
 // Defers a write to an idle period so IndexedDB I/O doesn't compete with
 // user interactions. Safari has no requestIdleCallback.
 function whenIdle(callback: () => void): void {
@@ -185,7 +165,7 @@ function dropIfOvertaken(loadingWorkspaceId: string): boolean {
 }
 
 // None when a stuck queue doesn't answer: the cache shows without it too, and
-// what the user deleted then shows until the queue starts
+// what the user changed doesn't until the queue starts
 function queuedCommands(): Promise<StoredCommand[]> {
   return withinLimit(
     getPendingCommands().catch(() => []),
@@ -205,18 +185,13 @@ async function loadFromCache(): Promise<void> {
     // The server's data is newer, or the cache isn't the current user's
     const cacheIsOvertaken = () => wsStore.hasSynced || sessionChangedSince()
 
-    // Restore pending overlays before anything can abort the load: they
-    // represent commands still in the queue — the replay's rollback needs
-    // their ids registered, and the user's offline changes must be visible
-    // — regardless of how the object cache races the first sync.
-    const [pendingUpdates, commands] = await Promise.all([
-      poolDb.loadPendingUpdatesFromDb(),
-      queuedCommands(),
-    ])
+    // Before the objects, so that they don't show for a moment as they were
+    // before a change that waits to be sent
+    const commands = await queuedCommands()
     if (sessionChangedSince()) return
-    pool.restorePendingUpdates(pendingUpdates)
-    const removed = commands.flatMap((command) => removedBy(command.optimistic))
-    pool.hide(removed.map(({ object }) => object))
+    commands
+      .flatMap(({ optimistic }) => optimisticRefs(optimistic))
+      .forEach(showOnCachedObjects)
 
     // Whether a link's workspace is cached shows in the user's own list
     const workspaces = useWorkspaceStore()
@@ -254,6 +229,8 @@ async function loadFromCache(): Promise<void> {
 
     if (dropIfOvertaken(workspaceId) || !anyLoaded) return
 
+    // Now their workspace is known, and before the page could miss them
+    commands.forEach(showCreationsOf)
     wsStore.appShown = true
 
     // Restore the cursors, so the next pull brings only what came after them.
@@ -365,7 +342,6 @@ function startPersisting(): void {
         pendingWrites.push({ kind: 'put', scope: change.scope, object })
       }
       scheduleFlush()
-      schedulePendingFlush()
     } else if (change.type === 'set') {
       pendingWrites.push({
         kind: 'put',
@@ -373,7 +349,6 @@ function startPersisting(): void {
         object: change.object,
       })
       scheduleFlush()
-      schedulePendingFlush()
     } else if (change.type === 'remove') {
       for (const scope of change.scopes) {
         pendingWrites.push({
@@ -385,7 +360,6 @@ function startPersisting(): void {
         })
       }
       scheduleFlush()
-      schedulePendingFlush()
     } else if (change.type === 'acceptDeletion') {
       for (const { object, scopes } of change.removed) {
         for (const scope of scopes) {
@@ -400,7 +374,6 @@ function startPersisting(): void {
       }
       // At once, as the queue waits for it (see commandQueue)
       flushWrites()
-      schedulePendingFlush()
     } else if (change.type === 'forgetScope') {
       persistForgetScope(change.scope)
     } else if (change.type === 'clearScope') {
@@ -451,8 +424,6 @@ function stopPersisting(): void {
   // Stryker disable next-line CallExpression: a flush after stop finds the buffer empty
   clearTimeout(flushTimer)
   flushTimer = undefined
-  clearTimeout(pendingFlushTimer)
-  pendingFlushTimer = undefined
   pendingWrites = []
   syncedScopes.clear()
   scopesBehind.clear()

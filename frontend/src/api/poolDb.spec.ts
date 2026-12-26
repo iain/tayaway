@@ -102,7 +102,7 @@ describe('poolDb', () => {
     const open = vi.spyOn(indexedDB, 'open')
 
     await poolDb.loadMeta()
-    await poolDb.loadPendingUpdatesFromDb()
+    await poolDb.loadObjectsByType(Scope.personal(), 'workspace')
 
     expect(open).toHaveBeenCalledTimes(1)
   })
@@ -164,9 +164,6 @@ describe('poolDb', () => {
       old.close()
 
       expect(await poolDb.loadObjectsByType(scope, 'event')).toEqual([event])
-      expect(await poolDb.loadPendingUpdatesFromDb()).toEqual(
-        new Map([['event:e-1', []]])
-      )
       const db = await openAt(4)
       expect(await shape(db)).toEqual(CURRENT_SHAPE)
       db.close()
@@ -175,7 +172,6 @@ describe('poolDb', () => {
 
   describe('opening it again', () => {
     const ws = Scope.workspace('ws-1')
-    const waiting = new Map([['event:e-1', []]])
 
     async function openAgain(): Promise<void> {
       vi.resetModules()
@@ -184,22 +180,11 @@ describe('poolDb', () => {
 
     it('keeps what this version stored', async () => {
       const event = makeEvent()
-      await poolDb.savePendingUpdates(waiting)
       await poolDb.replaceScope(ws, [event])
 
       await openAgain()
 
       expect(await poolDb.loadObjectsByType(ws, 'event')).toEqual([event])
-      expect(await poolDb.loadPendingUpdatesFromDb()).toEqual(waiting)
-    })
-
-    it("[SYNC-G-804] keeps the waiting changes after the server's data was cleared", async () => {
-      await poolDb.savePendingUpdates(waiting)
-      await poolDb.clearServerData()
-
-      await openAgain()
-
-      expect(await poolDb.loadPendingUpdatesFromDb()).toEqual(waiting)
     })
 
     // Another tab can store its latest changes in a cache that was just emptied
@@ -215,9 +200,9 @@ describe('poolDb', () => {
     })
 
     it('empties what another version stored', async () => {
-      await poolDb.savePendingUpdates(waiting)
       await poolDb.replaceScope(ws, [makeEvent()], 't1')
       const db = await openAt(4)
+      await putRows(db, 'pendingUpdates', [{ key: 'event:e-1', updates: [] }])
       await putRows(db, 'meta', [
         { key: 'cacheVersion', cacheVersion: poolDb.CACHE_VERSION - 1 },
       ])

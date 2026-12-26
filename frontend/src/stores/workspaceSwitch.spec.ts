@@ -495,7 +495,6 @@ describe('switching workspaces', () => {
         async (scope, type) => {
           const objects = await load(scope, type)
           if (type === 'taskItem') {
-            expect(objects.map(({ id }) => id)).toContain(created)
             change.mockRejectedValue({ status: 422, message: 'No' })
             await queue.processQueue()
           }
@@ -892,8 +891,8 @@ describe('switching workspaces', () => {
       scope: Scope.workspace('ws-a'),
     })
 
-    const empty = poolDb.clearServerData
-    vi.spyOn(poolDb, 'clearServerData').mockImplementation(async () => {
+    const empty = poolDb.clearAll
+    vi.spyOn(poolDb, 'clearAll').mockImplementation(async () => {
       const emptied = empty()
       await store()
       await emptied

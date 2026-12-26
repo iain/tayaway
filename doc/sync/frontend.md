@@ -70,13 +70,14 @@ An error page from something in between, such as a captive portal, counts as a n
 
 `api/poolDb.ts`, `api/poolPersistence.ts`; IndexedDB database `tayaway-pool-cache`
 
-| Store            | Contents                                                                    |
-| ---------------- | --------------------------------------------------------------------------- |
-| `objects`        | Pool objects, per scope (the personal scope, or a workspace)                |
-| `meta`           | `cacheVersion`, and per scope the pull cursor and the time of the last sync |
-| `pendingUpdates` | Pending changes not yet confirmed                                           |
+| Store     | Contents                                                                    |
+| --------- | --------------------------------------------------------------------------- |
+| `objects` | Pool objects, per scope (the personal scope, or a workspace)                |
+| `meta`    | `cacheVersion`, and per scope the pull cursor and the time of the last sync |
 
-**Starting up** (`api/startSync.ts`): load the cache, start persisting, initialise the queue, then connect. The order matters: the queue rolls back changes the cache restored, and the cursors must describe objects that are in the pool. The cache is shown however old it is; the server resets a cursor it can no longer serve. Loading gives up after 5 seconds, so a stuck IndexedDB can't keep the app from connecting.
+The cache holds only what the server sent. A change that waits to be sent is stored in the queue alone, with what is needed to show it, so the two can't disagree. A sent change stays in the queue until the server's answer is in the cache, so a crash in between can't lose sight of it. While the cache is slow or stuck, the queue waits for it once, for a second; what is sent after that can show its old value after a crash, until the next pull. (The database also has an empty `pendingUpdates` store, from before.)
+
+**Starting up** (`api/startSync.ts`): load the cache, start persisting, initialise the queue, then connect. Loading the cache first reads the queue, so cached objects show with the edits and deletions that wait in it, and adds the creations before the app shows. The order matters: the answers to what the queue sends change objects that have to be in the pool and end up in the cache, and the cursors must describe objects that are in the pool. The cache is shown however old it is; the server resets a cursor it can no longer serve. Loading gives up after 5 seconds, so a stuck IndexedDB can't keep the app from connecting.
 
 **Writing.** Changes are buffered for 500 ms and written when the browser is idle, or at once when a workspace leaves memory. Writes happen one at a time, and each stores its objects and the cursor that describes them in one transaction. When one fails, the stored cursor stays where it is until the scope is loaded from the cache again or stored whole, so the next start pulls what is missing. When a scope has to load whole again (a failed checksum, a repair), its stored cursor is emptied, in case the user leaves before the answer.
 
