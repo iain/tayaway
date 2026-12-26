@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { askingToReload, queueFailedAgain } from '@/api/storageClosed'
 import { restartPage } from '@/api/restartPage'
 import { SignOutFailedError, useAuthStore } from '@/stores/auth'
@@ -14,6 +15,7 @@ import BaseModal from '@/components/common/BaseModal.vue'
 const QUESTION =
   "This device can't read your saved changes. Any that weren't sent yet will be lost if you sign out."
 
+const router = useRouter()
 const authStore = useAuthStore()
 const signingOut = ref(false)
 const failure = ref('')
@@ -32,6 +34,7 @@ async function signOut(): Promise<void> {
     failure.value = ''
     try {
       await authStore.signOutWithoutQueue()
+      await router.push('/login')
     } catch (error) {
       if (error instanceof SignOutFailedError) {
         failure.value =

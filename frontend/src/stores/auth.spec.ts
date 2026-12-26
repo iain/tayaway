@@ -104,6 +104,7 @@ vi.mock('@/api/updateRequired', () => ({
 
 // Cache key and TTL must match the constants in auth.ts
 const AUTH_USER_KEY = 'tayaway_auth_user'
+const LAST_USER_ID_KEY = 'tayaway_last_user_id'
 const AUTH_USER_TTL_MS = 24 * 60 * 60 * 1000 // 24 hours
 
 const CACHED_USER = {
@@ -581,6 +582,7 @@ describe('auth store – logout()', () => {
     const { queueClosed, storageClosed } = await import('@/api/storageClosed')
     queueClosed.value = true
     storageClosed.value = true
+    localStorage.setItem(LAST_USER_ID_KEY, 'u1')
     const { useAuthStore } = await import('./auth')
     const store = useAuthStore()
     store.account = { id: 'u1', email: 'a@example.com', name: 'A' } as never
@@ -592,7 +594,22 @@ describe('auth store – logout()', () => {
     expect(store.user).toBeNull()
   })
 
+  it('[SYNC-G-106] only starts again when someone else signed in from another tab meanwhile', async () => {
+    localStorage.setItem(LAST_USER_ID_KEY, 'u2')
+    const { useAuthStore } = await import('./auth')
+    const store = useAuthStore()
+    store.account = { id: 'u1', email: 'a@example.com', name: 'A' } as never
+
+    await store.signOutWithoutQueue()
+
+    expect(fetch).not.toHaveBeenCalled()
+    expect(mockStopPersisting).not.toHaveBeenCalled()
+    expect(localStorage.getItem(LAST_USER_ID_KEY)).toBe('u2')
+    expect(mockRestartPage).toHaveBeenCalledOnce()
+  })
+
   it('[SYNC-G-106] keeps a queue that cannot be read when the server never heard the sign-out', async () => {
+    localStorage.setItem(LAST_USER_ID_KEY, 'u1')
     vi.mocked(fetch).mockRejectedValue(new TypeError('Failed to fetch'))
     const { useAuthStore, SignOutFailedError } = await import('./auth')
     const store = useAuthStore()
@@ -956,7 +973,6 @@ describe('auth store – initialize() with cached user (background validation)',
 
 describe('auth store – completeLogin() user switch', () => {
   // Key must match the constant in auth.ts
-  const LAST_USER_ID_KEY = 'tayaway_last_user_id'
 
   beforeEach(() => {
     vi.resetModules()
@@ -1338,8 +1354,6 @@ describe('auth store – initialize() finding the session ended', () => {
 // Someone can sign in outside this page: from another tab, or in a sign-in
 // that set the cookie but got no further
 describe('auth store – initialize() finding a sign-in made elsewhere', () => {
-  const LAST_USER_ID_KEY = 'tayaway_last_user_id'
-
   beforeEach(() => {
     vi.resetModules()
     setActivePinia(createPinia())

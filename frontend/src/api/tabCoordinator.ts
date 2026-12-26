@@ -58,14 +58,24 @@ export function createTabCoordinator(): TabCoordinator {
   if (locks) {
     // Held until this tab closes, or can't read the queue any more; then
     // the next tab in line gets it
-    void locks.request(LOCK_NAME, async () => {
-      if (!queueClosed.value) {
-        sender = true
-        for (const listener of becomeSenderListeners) listener()
-        await untilQueueCloses()
-        sender = false
-      }
-    })
+    const waitForTurn = () =>
+      void locks.request(LOCK_NAME, async () => {
+        if (!queueClosed.value) {
+          sender = true
+          for (const listener of becomeSenderListeners) listener()
+          await untilQueueCloses()
+          sender = false
+        }
+      })
+    waitForTurn()
+    // Signing out replaces a closed queue
+    watch(
+      queueClosed,
+      (closed) => {
+        if (!closed) waitForTurn()
+      },
+      { flush: 'sync' }
+    )
   } else {
     // Every browser the build targets has Web Locks (Chrome 69, Firefox 96,
     // Safari 15.4); without them, as in an older browser, each tab sends,

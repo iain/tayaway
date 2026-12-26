@@ -7,6 +7,7 @@ import { deleteDatabase } from '@/api/deleteDatabase'
 import {
   noteQueueClosed,
   noteQueueOpened,
+  noteQueueReplaced,
   whenClosed,
 } from '@/api/storageClosed'
 
@@ -379,13 +380,21 @@ export async function getRejections(): Promise<Rejection[]> {
   return all.sort((a, b) => a.rejectedAt - b.rejectedAt)
 }
 
-// For a queue that can't be opened, so the next start makes a new one
-export async function deleteQueue(): Promise<void> {
-  await deleteDatabase(STORAGE_NAMES.commandDb)
+// Everything this user's queue holds, rejections included (SYNC-G-106). One
+// that can't be cleared is replaced by a new one, which is safe to open: the
+// caller forgets everything the page knew of the old one.
+export async function clearAll(): Promise<void> {
+  try {
+    await clearStores()
+  } catch (error) {
+    console.warn("Replacing the queue, as it can't be cleared:", error)
+    await deleteDatabase(STORAGE_NAMES.commandDb)
+    dbPromise = null
+    noteQueueReplaced()
+  }
 }
 
-// Everything this user's queue holds, rejections included (SYNC-G-106)
-export async function clearAll(): Promise<void> {
+async function clearStores(): Promise<void> {
   const db = await getDb()
   const tx = db.transaction(['commands', 'meta', 'rejections'], 'readwrite')
   await tx.objectStore('commands').clear()

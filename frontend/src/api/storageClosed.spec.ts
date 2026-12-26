@@ -165,22 +165,42 @@ describe('storageClosed', () => {
       count.mockRestore()
     })
 
-    it('[SYNC-G-106] can be deleted, so the next start has a new one', async () => {
+    it('[SYNC-G-106] clearing it makes a new one, which can be used at once', async () => {
+      vi.spyOn(console, 'warn').mockImplementationOnce(() => {})
       await makeUnopenable(STORAGE_NAMES.commandDb)
       await failedAgain()
 
-      await (await import('./commandDb')).deleteQueue()
-      vi.resetModules()
+      const { clearAll, count } = await import('./commandDb')
+      await clearAll()
 
-      const { count } = await import('./commandDb')
       expect(await count()).toBe(0)
+      const closed = await import('./storageClosed')
+      expect(closed.queueClosed.value).toBe(false)
+      expect(closed.storageClosed.value).toBe(false)
+      expect(closed.queueFailedAgain.value).toBe(false)
+      expect(closed.askingToReload.value).toBe(false)
+    })
+
+    it('[SYNC-G-106] a new one does not hide that the pool cache is closed', async () => {
+      vi.spyOn(console, 'warn').mockImplementationOnce(() => {})
+      await makeUnopenable(STORAGE_NAMES.commandDb)
+      await failedAgain()
+      const closed = await import('./storageClosed')
+      closed.noteCacheClosed()
+
+      await (await import('./commandDb')).clearAll()
+
+      expect(closed.queueClosed.value).toBe(false)
+      expect(closed.storageClosed.value).toBe(true)
     })
 
     it('says so when another tab keeps it from being deleted', async () => {
       const held = await openNewer(STORAGE_NAMES.commandDb)
 
-      const { deleteQueue } = await import('./commandDb')
-      await expect(deleteQueue()).rejects.toThrow('Another tab')
+      vi.spyOn(console, 'warn').mockImplementationOnce(() => {})
+      const { clearAll } = await import('./commandDb')
+      await expect(clearAll()).rejects.toThrow('Another tab')
+      expect(await isClosed()).toBe(true)
 
       held.close()
     })

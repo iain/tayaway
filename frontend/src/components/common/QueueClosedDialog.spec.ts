@@ -4,10 +4,12 @@ import { askingToReload, queueFailedAgain } from '@/api/storageClosed'
 import { SignOutFailedError } from '@/stores/auth'
 import QueueClosedDialog from './QueueClosedDialog.vue'
 
-const { reload, auth } = vi.hoisted(() => ({
+const { reload, push, auth } = vi.hoisted(() => ({
   reload: vi.fn(),
+  push: vi.fn(),
   auth: { isAuthenticated: true, signOutWithoutQueue: vi.fn() },
 }))
+vi.mock('vue-router', () => ({ useRouter: () => ({ push }) }))
 vi.mock('@/api/restartPage', () => ({ restartPage: reload }))
 vi.mock('@/stores/auth', () => ({
   SignOutFailedError: class extends Error {},
@@ -24,6 +26,7 @@ describe('QueueClosedDialog', () => {
     auth.isAuthenticated = true
     auth.signOutWithoutQueue.mockReset()
     reload.mockReset()
+    push.mockReset()
   })
 
   afterEach(() => {
@@ -65,6 +68,8 @@ describe('QueueClosedDialog', () => {
         "This device can't read your saved changes. Any that weren't sent yet will be lost if you sign out."
       )
       expect(auth.signOutWithoutQueue).toHaveBeenCalledOnce()
+      await flushPromises()
+      expect(push).toHaveBeenCalledWith('/login')
     })
 
     it('[SYNC-G-106] deletes nothing when the user did not agree', async () => {
@@ -87,6 +92,7 @@ describe('QueueClosedDialog', () => {
       expect(wrapper.get('[role="alert"]').text()).toContain(
         "you're still signed in"
       )
+      expect(push).not.toHaveBeenCalled()
     })
 
     it('offers no sign-out when nobody is signed in', () => {

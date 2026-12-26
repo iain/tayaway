@@ -53,6 +53,21 @@ describe('createTabCoordinator', () => {
     expect(coordinator.isSender()).toBe(false)
   })
 
+  it('[SYNC-G-106] sends again once a new queue replaced the closed one', async () => {
+    vi.stubGlobal('navigator', {
+      locks: {
+        request: (_name: string, callback: () => Promise<void>) => callback(),
+      },
+    })
+    const coordinator = createTabCoordinator()
+    queueClosed.value = true
+    await vi.waitFor(() => expect(coordinator.isSender()).toBe(false))
+
+    queueClosed.value = false
+
+    expect(coordinator.isSender()).toBe(true)
+  })
+
   it('[SYNC-G-901] does not become the sender when its storage closed while it waited', async () => {
     let grant!: () => Promise<void>
     vi.stubGlobal('navigator', {

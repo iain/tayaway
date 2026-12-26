@@ -45,6 +45,21 @@ describe('leavePreviousAccount', () => {
     expect(mocks.teardownSession).not.toHaveBeenCalled()
   })
 
+  it.each([mocks.storedCount, mocks.storedRejectionCount])(
+    '[SYNC-G-103] says that changes may be lost when it cannot count them',
+    async (counting) => {
+      vi.spyOn(console, 'warn').mockImplementationOnce(() => {})
+      counting.mockRejectedValueOnce(new Error('Damaged'))
+
+      await leavePreviousAccount('user-1', 'user-2')
+
+      expect(mocks.teardownSession).toHaveBeenCalledOnce()
+      expect(mocks.showError).toHaveBeenCalledWith(
+        "This device couldn't read the saved changes of the account previously signed in here. Any that weren't sent yet are lost."
+      )
+    }
+  )
+
   it.each([
     [
       1,

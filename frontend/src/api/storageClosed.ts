@@ -6,8 +6,10 @@ import { STORAGE_NAMES } from '@/api/storageNames'
 // opened is replaced (poolDb.ts). Until then nothing is opened again:
 // the browser may have emptied it, and what the page remembers (mutation
 // numbers, cursors, what is still unsent) would no longer match. A start
-// reads everything afresh (SYNC-G-105).
+// reads everything afresh (SYNC-G-105). Signing out forgets all that too, so
+// it can replace a closed queue.
 export const storageClosed = ref(false)
+let cacheClosed = false
 
 // Whether that includes the command queue. Without only the pool cache, the
 // app can go on sending.
@@ -20,6 +22,7 @@ export const queueFailedAgain = ref(false)
 export const askingToReload = ref(false)
 
 export function noteCacheClosed(): void {
+  cacheClosed = true
   storageClosed.value = true
 }
 
@@ -40,6 +43,14 @@ export function noteQueueClosed(): void {
       storage.getItem(STORAGE_NAMES.queueFailedKey) !== null
     storage.setItem(STORAGE_NAMES.queueFailedKey, 'true')
   })
+}
+
+export function noteQueueReplaced(): void {
+  queueClosed.value = false
+  storageClosed.value = cacheClosed
+  queueFailedAgain.value = false
+  askingToReload.value = false
+  noteQueueOpened()
 }
 
 // Whatever closed the queue can also be wrong with this

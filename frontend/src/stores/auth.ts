@@ -813,10 +813,15 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   // For a queue that can't be read, once the user agreed to lose what is in it
-  // (SYNC-G-106)
+  // (SYNC-G-106). While they were asked, another tab can have signed someone
+  // else in, whose session and storage these are then.
   async function signOutWithoutQueue(): Promise<void> {
-    await endSessionAtServer()
-    await clearAfterSignOut()
+    if (storageOwner() === currentUserId.value) {
+      await endSessionAtServer()
+      await clearAfterSignOut()
+    } else {
+      await restartPage()
+    }
   }
 
   async function clearAfterSignOut(): Promise<void> {
