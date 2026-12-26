@@ -26,7 +26,8 @@ module Expenses
               .bind { |expense| lock_with_event(expense) }
               .bind { |expense, event| ExpensePolicy.enforce(:revert, expense, membership: membership, event: event).fmap { [expense, event] } }
               .bind { |expense, event| check_event_ready(expense, event) }
-              .bind { |expense| insert_revert(expense, membership, workspace_id) }
+              .bind { |expense| check_not_reverted(expense) }
+              .bind { |expense| insert_revert(expense, membership) }
           end
         end
       end
@@ -50,55 +51,41 @@ module Expenses
         end
       end
 
-      def insert_revert(original, membership, workspace_id)
+      def check_not_reverted(expense)
+        if Expense.reverted_ids([expense.id]).any?
+          Failure(ServiceError.validation("This expense has already been reverted"))
+        else
+          Success(expense)
+        end
+      end
+
+      def insert_revert(original, membership)
         revert_id = SecureRandom.uuid
         now = Time.now
 
-        inserted = nil
-        DB.transaction do
-          # ON CONFLICT on the partial unique index means concurrent revert
-          # attempts serialize at the DB; the loser gets back nil and we bail.
-          inserted = DB[:expenses]
-                     .returning(:id)
-                     .insert_conflict(
-                       target: :reverts_expense_id,
-                       conflict_where: Sequel.lit("reverts_expense_id IS NOT NULL")
-                     )
-                     .insert(
-                       id: revert_id,
-                       event_id: original.event_id,
-                       user_id: original.user_id,
-                       created_by_user_id: membership.user_id,
-                       reverts_expense_id: original.id,
-                       amount: -original.amount,
-                       description: "Reverts: #{original.description}",
-                       start_date: original.start_date,
-                       end_date: original.end_date,
-                       created_at: now,
-                       updated_at: now
-                     )
-                     .first
-
-          next unless inserted
-
-          ExpenseParticipant.for_expense(original.id).each do |participant|
-            Participants.insert(revert_id, { user_id: participant.user_id, factor: participant.factor })
-          end
-
-          Broadcaster.object_changed("expense", revert_id)
-          # The original's permissions change (revert becomes disallowed) so
-          # clients need to refresh it too.
-          Broadcaster.object_changed("expense", original.id)
+        DB[:expenses].insert(
+          id: revert_id,
+          event_id: original.event_id,
+          user_id: original.user_id,
+          created_by_user_id: membership.user_id,
+          reverts_expense_id: original.id,
+          amount: -original.amount,
+          description: "Reverts: #{original.description}",
+          start_date: original.start_date,
+          end_date: original.end_date,
+          created_at: now,
+          updated_at: now
+        )
+        ExpenseParticipant.for_expense(original.id).each do |participant|
+          Participants.insert(revert_id, { user_id: participant.user_id, factor: participant.factor })
         end
 
-        return Failure(ServiceError.validation("This expense has already been reverted")) unless inserted
+        Broadcaster.object_changed("expense", revert_id)
+        # Why the original can't be changed is another reason now
+        Broadcaster.object_changed("expense", original.id)
 
         pool = PoolSerializer.new(membership: membership)
-        revert = Expense.find(revert_id)
-        return Failure(ServiceError.conflict("Revert was not persisted; retry")) if revert.nil?
-
-        refreshed_original = Expense.find(original.id)
-        pool.add(:expense, [revert, refreshed_original].compact)
+        pool.add(:expense, [Expense.find(revert_id), Expense.find(original.id)])
         Success({ objects: pool.to_a })
       end
     end

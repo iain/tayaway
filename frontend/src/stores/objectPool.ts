@@ -1024,7 +1024,6 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     const collected = new Set<string>()
 
     function collect(type: ObjectType, id: string): void {
-      if (collected.has(id)) return
       collected.add(id)
       const obj = objects.value.get(type)!.get(id)
       if (obj) {
@@ -1040,7 +1039,9 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
           id
         )
         for (const childId of childIds) {
-          collect(rule.childType, childId)
+          if (!collected.has(childId)) {
+            collect(rule.childType, childId)
+          }
         }
       }
     }

@@ -5,7 +5,7 @@ class ExpensePolicy
 
   ACTIONS = %i[edit delete revert].freeze
 
-  # `reverted` is whether another expense reverts this one, for `edit`.
+  # `reverted` is whether another expense reverts this one.
   # `event` and `membership` are only consulted by `revert`. `edit` and
   # `delete` are pure invariant checks; the actor's workspace membership is
   # already established at the route layer.
@@ -28,7 +28,7 @@ class ExpensePolicy
     if @is_revert
       Failure(:is_revert)
     elsif @settled
-      Failure(:settled)
+      settled_failure
     elsif @is_reverted
       Failure(:reverted)
     else
@@ -40,7 +40,7 @@ class ExpensePolicy
     if @is_revert
       Failure(:is_revert)
     elsif @settled
-      Failure(:settled)
+      settled_failure
     else
       Success()
     end
@@ -75,6 +75,15 @@ class ExpensePolicy
   end
 
   private
+
+  # Pointing at the revert only helps before there is one
+  def settled_failure
+    if @is_reverted
+      Failure(:settled_and_reverted)
+    else
+      Failure(:settled)
+    end
+  end
 
   def authorized_to_revert?
     actor_id = @membership.user_id

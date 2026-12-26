@@ -262,6 +262,8 @@ RSpec.describe Expenses::Revert do
         { objectType: "expense", id: revert_id.to_s }
       )
       expect(DB[:expenses].count).to eq(0)
+      expect(DB[:audit_log_entries].where(service: "Expenses::Delete").get(:action_params)["revert_expense_id"])
+        .to eq(revert_id.to_s)
     end
 
     it "keeps the expense from being edited, as it would no longer offset it" do
@@ -278,6 +280,13 @@ RSpec.describe Expenses::Revert do
       expect(pool.to_a.find { |object| object[:id] == expense_id }[:permissions])
         .to include(edit: { allowed: false, reason: "reverted" }, delete: { allowed: true })
     end
+  end
+
+  it "refuses to delete the expense while the settlement counts it, as reverted already" do
+    given = { expense_id: create_and_settle_expense(amount: 30), membership: membership, workspace_id: workspace[:id] }
+    described_class.call(**given)
+
+    expect(Expenses::Delete.call(**given).failure.reason).to eq("settled_and_reverted")
   end
 
   it "re-broadcasts the original so clients refresh its permissions" do

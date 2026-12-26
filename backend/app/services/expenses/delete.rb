@@ -26,16 +26,20 @@ module Expenses
               .bind { |expense| Event.lock_result(expense.event_id) }
               .bind { Expense.lock_result(expense_id) }
               .bind { |expense| Auditable.record_subject_user_id(audit_context, expense) }
-              .bind { |expense| ExpensePolicy.enforce(:delete, expense, membership: membership) }
-              .bind { |expense| delete_expense(expense) }
+              .bind { |expense| ExpensePolicy.enforce(:delete, expense, membership: membership, reverted: Expense.reverted_ids([expense_id]).any?) }
+              .bind { |expense| delete_expense(expense, audit_context) }
           end
         end
       end
 
       private
 
-      def delete_expense(expense)
-        ids = DB[:expenses].where(Sequel.|({ id: expense.id }, { reverts_expense_id: expense.id })).select_map(:id)
+      def delete_expense(expense, audit_context)
+        revert_id = DB[:expenses].where(reverts_expense_id: expense.id).get(:id)
+        if revert_id
+          audit_context[:revert_expense_id] = revert_id.to_s
+        end
+        ids = [expense.id, revert_id].compact
         DB[:expenses].where(id: ids).delete
 
         Success({ deleted: ids.map { |id| { objectType: "expense", id: id.to_s } } })
