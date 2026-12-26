@@ -104,6 +104,31 @@ test.describe('Named guests', () => {
     expect(guests.some((g) => g.name === 'Emma' && !g.placeholder)).toBe(true)
   })
 
+  test('a host who declines elsewhere is dropped from the form being filled in', async ({
+    page,
+  }) => {
+    const { eventId } = await createResolvedEvent(apiContext, 'Guest host')
+    await setupAuthenticatedPage(page, sessionToken)
+    await page.goto(`/events/${eventId}/rsvp`)
+    await expect(page.getByTestId('rsvp-section')).toBeVisible({
+      timeout: PAGE_LOAD_TIMEOUT,
+    })
+    await page.getByTestId('rsvp-add-guest').click()
+    await page.getByTestId('guest-name-input').fill('Nora')
+
+    const declined = await apiContext.post(
+      `${API_BASE}/api/events/${eventId}/attendances`,
+      { data: { status: 'declined' } }
+    )
+    expect(declined.ok()).toBeTruthy()
+
+    await expect(page.getByTestId('guest-notice')).toHaveText(
+      'You are no longer attending, so choose another host.'
+    )
+    await expect(page.getByTestId('guest-name-input')).toHaveValue('Nora')
+    await expect(page.getByTestId('guest-save')).toBeDisabled()
+  })
+
   test('declining is blocked while your guests are going; removing them unblocks and keeps their identity', async ({
     page,
   }) => {

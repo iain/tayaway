@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import CalendarMonth from '@/components/calendar/CalendarMonth.vue'
 import RsvpSection from './RsvpSection.vue'
 import type {
   HydratedAttendance,
@@ -34,6 +35,11 @@ vi.mock('@/stores/attendances', () => ({
     removeGuest: removeGuestSpy,
     upsertGuestAttendance: upsertGuestAttendanceSpy,
   }),
+}))
+
+const showInfoSpy = vi.fn()
+vi.mock('@/stores/notifications', () => ({
+  useNotificationsStore: () => ({ showInfo: showInfoSpy }),
 }))
 
 const renameGuestSpy = vi.fn()
@@ -212,6 +218,7 @@ beforeEach(() => {
   removeGuestSpy.mockReset()
   upsertGuestAttendanceSpy.mockReset()
   renameGuestSpy.mockReset()
+  showInfoSpy.mockReset()
   mockExpenses = []
   mockGuests = []
   mockMembers = [
@@ -591,20 +598,297 @@ describe('RsvpSection guests', () => {
     expect(wrapper.find('[data-testid="guest-save"]').exists()).toBe(false)
   })
 
-  it("keeps the form for a new guest open when the event's dates change", async () => {
-    const wrapper = mountSection([mkAttendance()])
-    await wrapper.find('[data-testid="rsvp-add-guest"]').trigger('click')
-    const name = wrapper.find('[data-testid="guest-name-input"]')
-    await name.setValue('Milo')
+  async function openDaysFor(wrapper: VueWrapper, menu: string) {
+    await wrapper.get(menu).trigger('click')
+    await wrapper
+      .findAll('[role="menuitem"]')
+      .find((item) => item.text() === 'Choose days')!
+      .trigger('click')
+  }
+
+  it.each([
+    ['declined', 'declined', false],
+    ['had their answer cleared', 'pending', true],
+  ] as const)(
+    'follows a guest who %s while their days are open',
+    async (_what, status, open) => {
+      const wrapper = mountSection([mkAttendance(), mkGuestAttendance()])
+      await openDaysFor(wrapper, '[data-testid="rsvp-other-menu"]')
+
+      await wrapper.setProps({
+        event: mkEvent([mkAttendance(), mkGuestAttendance({ status })]),
+      })
+
+      expect(wrapper.find('[data-testid="guest-save"]').exists()).toBe(open)
+      if (open) {
+        expect(showInfoSpy).not.toHaveBeenCalled()
+      } else {
+        expect(showInfoSpy).toHaveBeenCalledExactlyOnceWith(
+          'Emma is no longer attending.'
+        )
+      }
+    }
+  )
+
+  it('closes the days of a member who declined meanwhile', async () => {
+    const bob = (status: 'going' | 'declined') =>
+      mkAttendance({
+        id: 'att-bob',
+        userId: 'user-bob',
+        status,
+        attendee: {
+          ...mkAttendance().attendee,
+          name: 'Bob',
+          billingUserId: 'user-bob',
+          member: mkMember({
+            id: 'member-bob',
+            userId: 'user-bob',
+            name: 'Bob',
+          }),
+        },
+      })
+    const wrapper = mountSection([mkAttendance(), bob('going')])
+    await openDaysFor(wrapper, '[data-testid="rsvp-other-menu"]')
+    expect(wrapper.text()).toContain('Tap the days')
 
     await wrapper.setProps({
-      event: { ...mkEvent([mkAttendance()]), endDate: '2030-01-01' },
+      event: mkEvent([mkAttendance(), bob('declined')]),
     })
 
-    expect(
-      wrapper.find<HTMLInputElement>('[data-testid="guest-name-input"]').element
-        .value
-    ).toBe('Milo')
+    expect(wrapper.text()).not.toContain('Tap the days')
+    expect(showInfoSpy).toHaveBeenCalledExactlyOnceWith(
+      'Bob is no longer attending.'
+    )
+  })
+
+  describe('adding a guest', () => {
+    const emma = mkGuestAttendance().attendee.guest!
+
+    async function openForm(attendances = [mkAttendance()]) {
+      const wrapper = mountSection(attendances)
+      await wrapper.get('[data-testid="rsvp-add-guest"]').trigger('click')
+      return wrapper
+    }
+
+    async function pickEmma(wrapper: VueWrapper) {
+      await wrapper
+        .get('[data-testid="guest-picker-existing"] button')
+        .trigger('click')
+    }
+
+    const addedByBob = () =>
+      mkEvent([mkAttendance(), mkGuestAttendance({ hostUserId: 'user-bob' })])
+    const notice = (wrapper: VueWrapper) =>
+      wrapper.get('[data-testid="guest-notice"]').text()
+    const save = (wrapper: VueWrapper) =>
+      wrapper.get('[data-testid="guest-save"]').trigger('click')
+
+    it('lets go of a picked guest someone else added meanwhile', async () => {
+      mockGuests = [emma]
+      const wrapper = await openForm()
+      await pickEmma(wrapper)
+
+      await wrapper.setProps({ event: addedByBob() })
+      await save(wrapper)
+
+      expect(upsertGuestAttendanceSpy).not.toHaveBeenCalled()
+      expect(notice(wrapper)).toBe('Emma is already on this event.')
+    })
+
+    it('lets go of a picked guest someone else added during a refused save', async () => {
+      mockGuests = [emma]
+      const wrapper = await openForm()
+      await pickEmma(wrapper)
+      upsertGuestAttendanceSpy.mockImplementationOnce(async () => {
+        await wrapper.setProps({ event: addedByBob() })
+        throw new Error('Refused')
+      })
+
+      await save(wrapper)
+      await flushPromises()
+
+      expect(notice(wrapper)).toBe('Emma is already on this event.')
+    })
+
+    it('lets go of a picked guest who was deleted meanwhile', async () => {
+      mockGuests = [emma]
+      const wrapper = await openForm()
+      await pickEmma(wrapper)
+
+      mockGuests = []
+      await wrapper.setProps({ event: mkEvent([mkAttendance()]) })
+
+      expect(notice(wrapper)).toBe('Emma was removed from your guests.')
+      expect(wrapper.find('[data-testid="guest-name-input"]').exists()).toBe(
+        true
+      )
+    })
+
+    it('asks for another host when the chosen one declined meanwhile', async () => {
+      const wrapper = await openForm()
+      await wrapper.get('[data-testid="guest-name-input"]').setValue('Milo')
+
+      await wrapper.setProps({
+        event: {
+          ...mkEvent([mkAttendance({ status: 'declined' })]),
+          workspace: mkWorkspace([{ userId: 'user-alice', name: 'Alice' }]),
+        },
+      })
+      await save(wrapper)
+
+      expect(upsertGuestAttendanceSpy).not.toHaveBeenCalled()
+      expect(notice(wrapper)).toBe(
+        'You are no longer attending, so choose another host.'
+      )
+    })
+
+    it('explains each changed field until you change it yourself', async () => {
+      mockGuests = [emma]
+      const wrapper = await openForm()
+      await pickEmma(wrapper)
+      wrapper.getComponent(CalendarMonth).vm.$emit('select', '2026-07-02')
+      const event = {
+        ...mkEvent([
+          mkAttendance({ status: 'declined' }),
+          mkGuestAttendance({ hostUserId: 'user-bob' }),
+        ]),
+        workspace: mkWorkspace([
+          { userId: 'user-alice', name: 'Alice' },
+          { userId: 'user-bob', name: 'Bob' },
+        ]),
+      }
+      await wrapper.setProps({ event })
+      await wrapper.setProps({ event: { ...event, endDate: '2026-07-05' } })
+
+      const guest = 'Emma is already on this event.'
+      const host = 'You are no longer attending, so choose another host.'
+      const days = "The event's dates changed, so check the days."
+      expect(notice(wrapper)).toBe(`${guest} ${host} ${days}`)
+
+      await wrapper.get('[data-testid="guest-name-input"]').setValue('Milo')
+      expect(notice(wrapper)).toBe(`${host} ${days}`)
+
+      await wrapper
+        .get('[data-testid="guest-host-select"]')
+        .setValue('user-bob')
+      expect(notice(wrapper)).toBe(days)
+
+      wrapper.getComponent(CalendarMonth).vm.$emit('select', '2026-07-02')
+      await flushPromises()
+      expect(wrapper.find('[data-testid="guest-notice"]').exists()).toBe(false)
+    })
+
+    it('adds a guest once when saved twice', async () => {
+      const wrapper = await openForm()
+      await wrapper.get('[data-testid="guest-name-input"]').setValue('Milo')
+      upsertGuestAttendanceSpy.mockReturnValue(new Promise(() => {}))
+
+      await save(wrapper)
+      await save(wrapper)
+
+      expect(upsertGuestAttendanceSpy).toHaveBeenCalledOnce()
+    })
+
+    it('stays open when the save of an earlier form finishes', async () => {
+      const wrapper = await openForm()
+      await wrapper.get('[data-testid="guest-name-input"]').setValue('Milo')
+      let finish = () => {}
+      upsertGuestAttendanceSpy.mockReturnValueOnce(
+        new Promise<void>((resolve) => (finish = resolve))
+      )
+      await save(wrapper)
+
+      await wrapper
+        .findAll('button')
+        .find((button) => button.text() === 'Cancel')!
+        .trigger('click')
+      await wrapper.get('[data-testid="rsvp-add-guest"]').trigger('click')
+      await wrapper.get('[data-testid="guest-name-input"]').setValue('Nora')
+      finish()
+      await flushPromises()
+
+      expect(wrapper.find('[data-testid="guest-save"]').exists()).toBe(true)
+    })
+
+    it('keeps showing the month you were looking at when it still counts', async () => {
+      const event = mkEvent([mkAttendance()])
+      const wrapper = await openForm()
+      await wrapper.setProps({ event: { ...event, endDate: '2026-09-07' } })
+      await wrapper.get('[label="Next month"]').trigger('click')
+      const month = () =>
+        wrapper.getComponent(CalendarMonth).attributes('month')
+      expect(month()).toBe('7')
+
+      await wrapper.setProps({ event: { ...event, endDate: '2026-09-08' } })
+      expect(month()).toBe('7')
+
+      await wrapper.setProps({ event: { ...event, endDate: '2026-07-08' } })
+      expect(month()).toBe('6')
+    })
+
+    it('says nothing about a picked guest being saved', async () => {
+      mockGuests = [emma]
+      const wrapper = await openForm()
+      await pickEmma(wrapper)
+      upsertGuestAttendanceSpy.mockImplementationOnce(() =>
+        wrapper.setProps({
+          event: mkEvent([mkAttendance(), mkGuestAttendance()]),
+        })
+      )
+
+      await wrapper.get('[data-testid="guest-save"]').trigger('click')
+      await flushPromises()
+
+      expect(showInfoSpy).not.toHaveBeenCalled()
+      expect(wrapper.find('[data-testid="guest-save"]').exists()).toBe(false)
+    })
+
+    // The event is on 1-7 July
+    it.each([
+      ['the whole event', [], '2026-07-03', '2026-07-10', null],
+      [
+        'those that are left',
+        ['2026-07-01'],
+        '2026-07-02',
+        '2026-07-08',
+        [
+          '2026-07-02',
+          '2026-07-03',
+          '2026-07-04',
+          '2026-07-05',
+          '2026-07-06',
+          '2026-07-07',
+        ],
+      ],
+      [
+        'the whole event when none is',
+        ['2026-07-01'],
+        '2026-08-01',
+        '2026-08-04',
+        null,
+      ],
+    ] as const)(
+      'keeps the name and %s when the dates change',
+      async (_what, removed, startDate, endDate, days) => {
+        const wrapper = await openForm()
+        await wrapper.get('[data-testid="guest-name-input"]').setValue('Milo')
+        for (const day of removed) {
+          wrapper.getComponent(CalendarMonth).vm.$emit('select', day)
+        }
+        await flushPromises()
+
+        await wrapper.setProps({
+          event: { ...mkEvent([mkAttendance()]), startDate, endDate },
+        })
+        await wrapper.get('[data-testid="guest-save"]').trigger('click')
+
+        expect(upsertGuestAttendanceSpy).toHaveBeenCalledWith(
+          'event-1',
+          'ws-1',
+          { name: 'Milo', days, hostUserId: 'user-alice' }
+        )
+      }
+    )
   })
 
   it('offers existing non-placeholder guests in the picker', async () => {
