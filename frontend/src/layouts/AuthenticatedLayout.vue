@@ -77,16 +77,29 @@ const { pendingCount, isProcessing } = storeToRefs(commandQueueStore)
 
 const showConnectionBadge = computed(() => wsState.value !== 'authenticated')
 
+// The full-page loader is only for a start with nothing to show yet. Going
+// back to it later, for the next attempt to connect or for a workspace still
+// loading, would take away the page with what was typed in it (SYNC-G-1013).
+const appShown = ref(false)
+watch(
+  () => hasSynced.value || hasCachedData.value || connectionFailed.value,
+  (somethingToShow) => {
+    if (somethingToShow) {
+      appShown.value = true
+    }
+  },
+  { immediate: true }
+)
+
 // Escape hatch: never trap the user on the full-page loader. If neither a
 // sync nor cached data arrives in time (cold cache + workspace sync failing
 // server-side), fall through to the app shell — skeletons and the
 // connection badge communicate the state better than an eternal spinner.
 const LOADER_TIMEOUT_MS = 15_000
-const loaderTimedOut = ref(false)
 let loaderTimer: ReturnType<typeof setTimeout> | null = null
 onMounted(() => {
   loaderTimer = setTimeout(() => {
-    loaderTimedOut.value = true
+    appShown.value = true
   }, LOADER_TIMEOUT_MS)
 })
 onBeforeUnmount(() => {
@@ -338,7 +351,7 @@ const { signOut: handleSignOut } = useSignOut()
 <template>
   <!-- Loading screen while waiting for initial sync -->
   <div
-    v-if="!hasSynced && !hasCachedData && !connectionFailed && !loaderTimedOut"
+    v-if="!appShown"
     class="bg-surface-page flex min-h-screen flex-col items-center justify-center"
   >
     <div class="text-center">
