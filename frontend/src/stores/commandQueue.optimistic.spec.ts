@@ -16,7 +16,11 @@ import {
   makeTaskList,
   okResponse,
 } from '@/test/factories'
-import { CommandQueuedError, useCommandQueueStore } from './commandQueue'
+import {
+  ChangeNotStoredError,
+  CommandQueuedError,
+  useCommandQueueStore,
+} from './commandQueue'
 import {
   offPoolChange,
   onPoolChange,
@@ -149,7 +153,7 @@ describe('what the queue shows of its changes', () => {
     const queue = useCommandQueueStore()
 
     await expect(queue.enqueue('POST', '/x', {}, changes())).rejects.toThrow(
-      'Disk full'
+      ChangeNotStoredError
     )
     await expect(queue.hold('POST', '/x', 1000, {}, changes())).rejects.toThrow(
       'Disk full'

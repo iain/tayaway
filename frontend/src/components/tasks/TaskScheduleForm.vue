@@ -51,16 +51,24 @@ export interface DueChanges {
   repeatFrom?: RepeatFrom
 }
 
+// Whether the device stored them. What it couldn't is still only here.
+export interface StoredParts {
+  schedule: boolean
+  reminder: boolean
+}
+
 // The parts of the schedule that save on their own
 type Part = 'due' | 'remind' | 'repeat'
 
 const props = defineProps<{
   item: PoolTaskItem
   alertOffset: string | null
+  save: (changes: DueChanges, seen: PoolTaskItem) => Promise<StoredParts>
 }>()
 
 const emit = defineEmits<{
-  save: [changes: DueChanges, seen: PoolTaskItem]
+  // Edited back to what the task has, so there is nothing to save
+  unchanged: []
 }>()
 
 const notifications = useNotificationsStore()
@@ -135,7 +143,7 @@ fromTask()
 function edit(part: Part): void {
   edited.add(part)
   clearTimeout(saveTimer)
-  saveTimer = setTimeout(save, SAVE_DELAY_MS)
+  saveTimer = setTimeout(saveEdited, SAVE_DELAY_MS)
 }
 
 // A change made elsewhere shows at once
@@ -154,7 +162,7 @@ watch(
 // Leaving saves what's whole, and says what it couldn't
 onBeforeUnmount(() => {
   if (edited.size > 0) {
-    save()
+    saveEdited()
   }
   if (edited.has('due')) {
     notifications.showError('Your date wasn’t saved: it wasn’t finished.')
@@ -387,7 +395,7 @@ function repeatUnfinished(): boolean {
 }
 
 // The edited parts that are whole; the rest waits for the next edit
-function save(): void {
+function saveEdited(): void {
   clearTimeout(saveTimer)
   saveTimer = undefined
   if (dueUnfinished()) {
@@ -397,16 +405,17 @@ function save(): void {
   } else {
     const changes = editedChanges()
     const scheduleEdited = edited.has('due') || edited.has('repeat')
+    const parts = [...edited]
     edited.clear()
     if (repeatUnfinished()) {
       edited.add('repeat')
     }
     const { due, recurrenceRules, alertOffset } = changes
     if (due !== undefined || recurrenceRules !== undefined) {
-      saveSchedule(changes)
+      void saveSchedule(changes, parts)
     } else {
       if (alertOffset !== undefined) {
-        emit('save', changes, seen.value)
+        void saveReminder(alertOffset)
       }
       if (scheduleEdited && date.value === '') {
         notifications.showError(
@@ -416,16 +425,38 @@ function save(): void {
       // Put back to what it was, so it shows what became of it elsewhere
       if (scheduleEdited) {
         fromTask()
+        emit('unchanged')
       }
     }
   }
 }
 
-function saveSchedule(changes: DueChanges): void {
+async function saveSchedule(changes: DueChanges, parts: Part[]): Promise<void> {
   const before = seen.value
   // The task may not show it yet when the next edit starts
   seen.value = { ...before, ...changes }
-  emit('save', changes, before)
+  const stored = await props.save(changes, before)
+  if (!stored.schedule) {
+    seen.value = before
+    parts.forEach((part) => edited.add(part))
+  } else if (!stored.reminder) {
+    keepReminder(changes.alertOffset!)
+  }
+}
+
+async function saveReminder(alertOffset: string | null): Promise<void> {
+  const stored = await props.save({ alertOffset }, seen.value)
+  if (!stored.reminder) {
+    keepReminder(alertOffset)
+  }
+}
+
+// The date it was saved with may have shown the old one again
+function keepReminder(alertOffset: string | null): void {
+  if (!edited.has('remind')) {
+    edited.add('remind')
+    remind.value = alertOffset ?? NO_REMINDER
+  }
 }
 
 function editedChanges(): DueChanges {
@@ -494,11 +525,27 @@ function clearDate(): void {
     time.value = ''
     remind.value = NO_REMINDER
     repeat.value = 'never'
-    saveSchedule({ due: null, showWithoutTime: false, alertOffset: null })
-    seen.value = { ...seen.value, recurrenceRules: null, repeatFrom: null }
+    void sendClearedDate()
   }
   // The button goes with the date, so the cursor goes back to the date
   void nextTick(focus)
+}
+
+async function sendClearedDate(): Promise<void> {
+  const before = seen.value
+  const changes = { due: null, showWithoutTime: false }
+  seen.value = {
+    ...before,
+    ...changes,
+    recurrenceRules: null,
+    repeatFrom: null,
+  }
+  const stored = await props.save({ ...changes, alertOffset: null }, before)
+  if (!stored.schedule) {
+    // With the date back, there is a button to try again
+    seen.value = before
+    fromTask()
+  }
 }
 </script>
 

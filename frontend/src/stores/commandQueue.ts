@@ -72,6 +72,15 @@ export class CommandQueuedError extends Error {
   }
 }
 
+// The device couldn't store the change, so it isn't shown and won't be sent.
+// Unlike one the server refused, only the editor it was made in still has it.
+export class ChangeNotStoredError extends Error {
+  constructor(cause: unknown) {
+    super('This device could not store the change', { cause })
+    this.name = 'ChangeNotStoredError'
+  }
+}
+
 // Failures where the command should stay queued for a later retry. A resend
 // carries the same mutation number, so retrying is safe even when the
 // original request reached the server (SYNC-G-102).
@@ -1331,7 +1340,12 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       optimistic,
       ...(queueOptions.contested ? { contested: true } : {}),
     })
-    const commandId = await addCommand(command)
+    let commandId: string
+    try {
+      commandId = await addCommand(command)
+    } catch (error) {
+      throw new ChangeNotStoredError(error)
+    }
     const queued = { ...command, id: commandId }
     showQueued(queued, queueOptions.onStored)
 

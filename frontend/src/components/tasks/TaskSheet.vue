@@ -1,5 +1,13 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  reactive,
+  ref,
+  watch,
+} from 'vue'
 import {
   ArrowTopRightOnSquareIcon,
   ChevronDownIcon,
@@ -10,7 +18,10 @@ import {
 } from '@heroicons/vue/20/solid'
 import IconButton from '@/components/common/IconButton.vue'
 import TextButton from '@/components/common/TextButton.vue'
-import TaskScheduleForm, { type DueChanges } from './TaskScheduleForm.vue'
+import TaskScheduleForm, {
+  type DueChanges,
+  type StoredParts,
+} from './TaskScheduleForm.vue'
 import TaskAssigneeChooser from './TaskAssigneeChooser.vue'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useTaskItemsStore } from '@/stores'
@@ -19,7 +30,10 @@ import { useAuthStore } from '@/stores/auth'
 import { useNotificationsStore } from '@/stores/notifications'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useSyncStatusStore } from '@/stores/syncStatus'
-import { useCommandQueueStore } from '@/stores/commandQueue'
+import {
+  ChangeNotStoredError,
+  useCommandQueueStore,
+} from '@/stores/commandQueue'
 import { useLocale } from '@/composables/useLocale'
 import { getMemberName } from '@/utils/member'
 import { TEXT_LIMITS } from '@/constants/limits'
@@ -172,9 +186,12 @@ const assigneeName = computed(() => {
 // Saving happens as you go, so the sheet says where it stands: only once
 // something has changed here, not for a task merely opened
 const changedHere = ref(false)
+// What the device couldn't store, so that only the sheet has it
+type SavedPart = 'title' | 'note' | 'assignee' | 'schedule' | 'reminder'
+const notStored = reactive(new Set<SavedPart>())
 const status = computed(() => {
   const state = syncStatus.objectState('taskItem', props.itemId)
-  if (failure.value) {
+  if (failure.value || notStored.size > 0) {
     return 'Couldn’t save'
   } else if (!changedHere.value) {
     return ''
@@ -297,16 +314,37 @@ function listId(): string {
   return item.value!.taskListId
 }
 
-async function update(
+// 'saved' can still be waiting to be sent. The store shows a refusal, and the
+// change can be sent again from the banner.
+type Outcome = 'saved' | 'refused' | 'not stored'
+
+async function save(
+  part: SavedPart,
+  change: () => Promise<unknown>
+): Promise<Outcome> {
+  changedHere.value = true
+  notStored.delete(part)
+  try {
+    await change()
+    return 'saved'
+  } catch (error) {
+    if (error instanceof ChangeNotStoredError) {
+      notStored.add(part)
+      return 'not stored'
+    } else {
+      return 'refused'
+    }
+  }
+}
+
+function update(
+  part: SavedPart,
   changes: Parameters<typeof taskItemsStore.updateItem>[2],
   seen?: PoolTaskItem
-): Promise<void> {
-  changedHere.value = true
-  try {
-    await taskItemsStore.updateItem(listId(), props.itemId, changes, seen)
-  } catch {
-    // error shown via store
-  }
+): Promise<Outcome> {
+  return save(part, () =>
+    taskItemsStore.updateItem(listId(), props.itemId, changes, seen)
+  )
 }
 
 function saveTitle(): void {
@@ -314,14 +352,24 @@ function saveTitle(): void {
   if (!item.value) {
     return
   }
-  if (titleSeen !== null && content && content !== titleSeen.trim()) {
-    const seen = { ...item.value, content: titleSeen }
+  const before = titleSeen
+  titleSeen = null
+  if (before !== null && content && content !== before.trim()) {
     savedTitle = content
-    void update({ content }, seen)
+    void sendTitle(content, before)
   } else {
     title.value = savedTitle
+    notStored.delete('title')
   }
-  titleSeen = null
+}
+
+async function sendTitle(content: string, before: string): Promise<void> {
+  const seen = { ...item.value!, content: before }
+  const outcome = await update('title', { content }, seen)
+  if (outcome === 'not stored') {
+    savedTitle = before
+    titleSeen = before
+  }
 }
 
 function titleChanged(): void {
@@ -337,16 +385,28 @@ function noteChanged(): void {
 function saveNote(): void {
   clearTimeout(noteTimer)
   noteTimer = undefined
-  if (item.value && noteSeen !== null) {
-    if (note.value.trim() !== noteSeen.trim()) {
-      const seen = { ...item.value, description: noteSeen || null }
+  const before = noteSeen
+  noteSeen = null
+  if (item.value && before !== null) {
+    if (note.value.trim() !== before.trim()) {
       savedNote = note.value
-      void update({ description: note.value }, seen)
-    } else if (savedNote.trim() !== noteSeen.trim()) {
-      note.value = savedNote
+      void sendNote(note.value, before)
+    } else {
+      notStored.delete('note')
+      if (savedNote.trim() !== before.trim()) {
+        note.value = savedNote
+      }
     }
   }
-  noteSeen = null
+}
+
+async function sendNote(description: string, before: string): Promise<void> {
+  const seen = { ...item.value!, description: before || null }
+  const outcome = await update('note', { description }, seen)
+  if (outcome === 'not stored') {
+    savedNote = before
+    noteSeen = before
+  }
 }
 
 function toggleDone(): void {
@@ -357,40 +417,52 @@ function toggleDone(): void {
 async function saveSchedule(
   { alertOffset: offset, ...changes }: DueChanges,
   seen: PoolTaskItem
-): Promise<void> {
+): Promise<StoredParts> {
   const current = item.value
   if (!current) {
-    return
+    return { schedule: true, reminder: true }
   }
+  let undoToast: string | undefined
   if (changes.due === null && current.due !== null) {
-    offerUndoClear(current, alertOffset.value)
+    undoToast = offerUndoClear(current, alertOffset.value)
   }
-  changedHere.value = true
-  try {
-    if (Object.keys(changes).length > 0) {
-      await taskItemsStore.updateItem(listId(), props.itemId, changes, seen)
-    }
-    if (offset !== undefined && offset !== alertOffset.value) {
-      await taskAlertsStore.setAlert(
+  // The reminder is relative to the date, so it's only set with that
+  let schedule: Outcome = 'saved'
+  let reminder: Outcome = 'saved'
+  if (Object.keys(changes).length > 0) {
+    schedule = await update('schedule', changes, seen)
+  }
+  if (schedule === 'not stored' && undoToast) {
+    notifications.dismiss(undoToast)
+  }
+  if (
+    schedule === 'saved' &&
+    offset !== undefined &&
+    offset !== alertOffset.value
+  ) {
+    reminder = await save('reminder', () =>
+      taskAlertsStore.setAlert(
         taskList.value!.workspaceId,
         listId(),
         props.itemId,
         offset
       )
-    }
-  } catch {
-    // error shown via store
+    )
+  }
+  return {
+    schedule: schedule !== 'not stored',
+    reminder: reminder !== 'not stored',
   }
 }
 
 // Clearing takes the time, reminder and repeat with it, and a custom repeat
 // is work to set up again. The toast outlives the sheet, so the undo works
 // from what it captured rather than from the sheet.
-function offerUndoClear(before: PoolTaskItem, offset: string | null): void {
+function offerUndoClear(before: PoolTaskItem, offset: string | null): string {
   const workspaceId = taskList.value!.workspaceId
   const taskListId = before.taskListId
   const itemId = before.id
-  notifications.showInfo('Date cleared', {
+  return notifications.showInfo('Date cleared', {
     actionLabel: 'Undo',
     duration: 10_000,
     action: () => {
@@ -421,7 +493,7 @@ function offerUndoClear(before: PoolTaskItem, offset: string | null): void {
 function pickAssignee(userId: string | null): void {
   foldAssignees()
   if (userId !== item.value?.assigneeUserId) {
-    void update({ assigneeUserId: userId })
+    void update('assignee', { assigneeUserId: userId })
   }
 }
 
@@ -716,7 +788,8 @@ onBeforeUnmount(() => {
           class="mt-3"
           :item="item"
           :alert-offset="alertOffset"
-          @save="saveSchedule"
+          :save="saveSchedule"
+          @unchanged="notStored.delete('schedule')"
         />
       </div>
     </div>
