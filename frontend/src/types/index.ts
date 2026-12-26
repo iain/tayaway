@@ -96,9 +96,9 @@ export interface UpdateEventRequest {
   description?: string | null
   startDate?: string | null
   endDate?: string | null
-  locationName?: string
-  latitude?: number
-  longitude?: number
+  locationName?: string | null
+  latitude?: number | null
+  longitude?: number | null
   // IANA zone; omit/blank to leave unchanged.
   timezone?: string
 }

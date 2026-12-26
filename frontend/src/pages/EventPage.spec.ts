@@ -1,5 +1,10 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import {
+  flushPromises,
+  mount,
+  type DOMWrapper,
+  type VueWrapper,
+} from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useEventsStore } from '@/stores'
@@ -17,6 +22,21 @@ function mountPage() {
     attachTo: document.body,
     global: { stubs: { StaticMap: true } },
   })
+}
+
+// The dates dialog has one too
+function saveButton(page: VueWrapper) {
+  return page
+    .findAll('button')
+    .filter((button) => !button.element.closest('dialog'))
+    .find((button) => button.text() === 'Save')!
+}
+
+async function eraseText(
+  input: Pick<DOMWrapper<Element>, 'setValue' | 'trigger'>
+) {
+  await input.setValue('')
+  await input.trigger('blur')
 }
 
 describe('EventPage', () => {
@@ -44,6 +64,73 @@ describe('EventPage', () => {
     await flushPromises()
 
     expect(page.find('[data-testid="edit-name-input"]').exists()).toBe(false)
+    page.unmount()
+  })
+
+  it.each([
+    [
+      'with the clear button',
+      (page: VueWrapper) =>
+        page.get('button[aria-label="Clear"]').trigger('click'),
+    ],
+    [
+      'by erasing its text',
+      (page: VueWrapper) => eraseText(page.get('input[aria-label="Location"]')),
+    ],
+  ])('removes the location %s', async (_how, clear) => {
+    seedPool(
+      useObjectPoolStore(),
+      makeEvent({
+        id: 'evt-1',
+        name: 'Weekend away',
+        locationName: 'Texel',
+        latitude: 53.1,
+        longitude: 4.8,
+        updatedAt: '2030-01-01T00:00:00.000Z',
+        permissions: { edit: { allowed: true } },
+      })
+    )
+    const update = vi.spyOn(useEventsStore(), 'updateEvent').mockResolvedValue()
+    const page = mountPage()
+
+    await page.get('[data-testid="edit-location-button"]').trigger('click')
+    await clear(page)
+    await saveButton(page).trigger('click')
+
+    expect(update).toHaveBeenCalledWith(
+      'evt-1',
+      expect.objectContaining({
+        locationName: null,
+        latitude: null,
+        longitude: null,
+      })
+    )
+    page.unmount()
+  })
+
+  it('leaves a location someone else added while the editor was open', async () => {
+    const update = vi.spyOn(useEventsStore(), 'updateEvent').mockResolvedValue()
+    const page = mountPage()
+
+    await page.get('[data-testid="edit-location-button"]').trigger('click')
+    seedPool(
+      useObjectPoolStore(),
+      makeEvent({
+        id: 'evt-1',
+        name: 'Weekend away',
+        locationName: 'Texel',
+        latitude: 53.1,
+        longitude: 4.8,
+        updatedAt: '2030-01-01T00:00:00.000Z',
+        permissions: { edit: { allowed: true } },
+      })
+    )
+    await saveButton(page).trigger('click')
+
+    expect(update).toHaveBeenCalledWith(
+      'evt-1',
+      expect.objectContaining({ locationName: 'Texel' })
+    )
     page.unmount()
   })
 

@@ -46,12 +46,20 @@ module Events
       def summarize_changes(before, after)
         parts = []
         parts << "new dates" if before.start_date != after.start_date || before.end_date != after.end_date
-        parts << "new location" if before.location_name != after.location_name
+        parts << location_change(after) if before.location_name != after.location_name
         return nil if parts.empty?
 
         case parts.length
         when 1 then parts.first.capitalize
         else parts.join(" and ").capitalize
+        end
+      end
+
+      def location_change(after)
+        if after.location_name
+          "new location"
+        else
+          "location removed"
         end
       end
     end

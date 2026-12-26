@@ -274,6 +274,35 @@ describe('events store', () => {
       })
     })
 
+    it('shows no location at once when it is removed', async () => {
+      useObjectPoolStore().importObjects(
+        [makeEvent({ locationName: 'Cafe', latitude: 52.1, longitude: 4.3 })],
+        { scope: Scope.workspace('test') }
+      )
+      enqueueCalls.length = 0
+      enqueueImpl = async () => {
+        throw new CommandQueuedError()
+      }
+
+      await useEventsStore().updateEvent('evt-1', {
+        name: 'Test Event',
+        locationName: null,
+        latitude: null,
+        longitude: null,
+      })
+
+      expect(enqueueCalls[0]![2]).toEqual({
+        location_name: null,
+        latitude: null,
+        longitude: null,
+      })
+      expect(useObjectPoolStore().get('event', 'evt-1')).toMatchObject({
+        locationName: null,
+        latitude: null,
+        longitude: null,
+      })
+    })
+
     it('optimistically applies changes to the pool during the API call', async () => {
       const pool = useObjectPoolStore()
       pool.importObjects([makeEvent({ name: 'Old Name' })], {

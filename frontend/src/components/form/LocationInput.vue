@@ -68,8 +68,7 @@ function handleInput(e: Event): void {
   if (debounceTimer) clearTimeout(debounceTimer)
 
   if (!value.trim()) {
-    suggestions.value = []
-    showDropdown.value = false
+    dropSuggestions()
     return
   }
 
@@ -77,6 +76,19 @@ function handleInput(e: Event): void {
   debounceTimer = setTimeout(() => {
     void fetchSuggestions(value.trim())
   }, 300)
+}
+
+function dropSuggestions(): void {
+  if (debounceTimer) clearTimeout(debounceTimer)
+  if (abortController) abortController.abort()
+  suggestions.value = []
+  showDropdown.value = false
+}
+
+// Once done typing, as an erased text may be the start of another place. Not
+// on the change event: picking a place and erasing it again leaves none.
+function removeWhenErased(): void {
+  if (!query.value.trim() && props.modelValue) clear()
 }
 
 async function fetchSuggestions(q: string): Promise<void> {
@@ -98,6 +110,7 @@ async function fetchSuggestions(q: string): Promise<void> {
 }
 
 function handleKeydown(e: KeyboardEvent): void {
+  if (e.key === 'Enter') removeWhenErased()
   if (!showDropdown.value || suggestions.value.length === 0) return
 
   if (e.key === 'ArrowDown') {
@@ -135,14 +148,14 @@ function selectSuggestion(feature: PhotonFeature): void {
 
 function clear(): void {
   query.value = ''
-  suggestions.value = []
-  showDropdown.value = false
+  dropSuggestions()
   emit('update:modelValue', '')
   emit('update:latitude', null)
   emit('update:longitude', null)
 }
 
 function handleBlur(): void {
+  removeWhenErased()
   // Delay to allow click on suggestion
   setTimeout(() => {
     showDropdown.value = false
@@ -150,8 +163,7 @@ function handleBlur(): void {
 }
 
 onBeforeUnmount(() => {
-  if (debounceTimer) clearTimeout(debounceTimer)
-  if (abortController) abortController.abort()
+  dropSuggestions()
 })
 
 const inputEl = useTemplateRef<HTMLInputElement>('inputEl')
@@ -190,6 +202,7 @@ defineExpose({
       <button
         v-if="query"
         type="button"
+        aria-label="Clear"
         class="text-ink-muted hover:text-ink absolute inset-y-0 right-0 flex items-center pr-3"
         @click="clear"
       >
