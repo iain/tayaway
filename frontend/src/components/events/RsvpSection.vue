@@ -347,8 +347,8 @@ interface GuestModalState {
   /** Which opening of the window this is. */
   opening: number
   saving: boolean
-  /** What changed in the form because of someone else. */
-  notice: string
+  /** What someone else's change did to a field, until it's changed here. */
+  notices: { guest?: string; host?: string; days?: string }
 }
 const guestModal = ref<GuestModalState | null>(null)
 let guestModalOpenings = 0
@@ -381,7 +381,10 @@ function moveGuestDays(
     next.days = new Set(remaining)
   }
   if (!wasWholeEvent && remaining.length < modal.days.size) {
-    next.notice = "The event's dates changed, so check the days."
+    next.notices = {
+      ...modal.notices,
+      days: "The event's dates changed, so check the days.",
+    }
   }
   guestModal.value = next
   if (!eventDays.value.some(isInShownMonth)) {
@@ -410,11 +413,17 @@ function closeDayPickerIfOffEvent(): void {
   const seen = dayPickerSeen.value
   if (showDayPicker.value && seen && isOffEvent(seen)) {
     showDayPicker.value = false
-    if (seen.userId === props.currentUserId) {
-      notifications.showInfo('You are no longer attending.')
-    } else {
-      notifications.showInfo(`${seen.attendee.name} is no longer attending.`)
-    }
+    notifications.showInfo(
+      `${noLongerAttending(seen.userId, seen.attendee.name)}.`
+    )
+  }
+}
+
+function noLongerAttending(userId: string | null, name: string): string {
+  if (userId === props.currentUserId) {
+    return 'You are no longer attending'
+  } else {
+    return `${name} is no longer attending`
   }
 }
 
@@ -502,28 +511,23 @@ watch([pickableGuests, hostOptions], dropStaleGuestChoices)
 function dropStaleGuestChoices(): void {
   const modal = guestModal.value
   if (modal && !modal.seen && !modal.saving) {
-    const next = { ...modal }
-    const notices: string[] = []
+    const next = { ...modal, notices: { ...modal.notices } }
     const { guestId } = modal
     if (guestId && !pickableGuests.value.some((g) => g.id === guestId)) {
       next.guestId = null
       next.name = ''
       if (activeGuestIds.value.has(guestId)) {
-        notices.push(`${modal.name} is already on this event.`)
+        next.notices.guest = `${modal.name} is already on this event.`
       } else {
-        notices.push(`${modal.name} was removed from your guests.`)
+        next.notices.guest = `${modal.name} was removed from your guests.`
       }
     }
     const host = hostOptions.value.find((h) => h.userId === modal.hostUserId)
     if (host?.declined) {
       next.hostUserId = ''
-      notices.push(
-        `${host.name} is no longer attending, so choose another host.`
-      )
+      next.notices.host = `${noLongerAttending(host.userId, host.name)}, so choose another host.`
     }
-    if (notices.length > 0) {
-      guestModal.value = { ...next, notice: notices.join(' ') }
-    }
+    guestModal.value = next
   }
 }
 
@@ -540,7 +544,7 @@ function openAddGuest(): void {
     days: new Set(eventDays.value),
     opening: guestModalOpenings,
     saving: false,
-    notice: '',
+    notices: {},
   }
   navigateToEventStart()
 }
@@ -558,14 +562,27 @@ function openGuestDays(attendance: HydratedAttendance): void {
     days: new Set(current.length > 0 ? current : eventDays.value),
     opening: guestModalOpenings,
     saving: false,
-    notice: '',
+    notices: {},
   }
   navigateToEventStart()
 }
 
-function pickExistingGuest(guestId: string, name: string): void {
+function changeGuest(guestId: string | null, name: string): void {
   if (!guestModal.value) return
-  guestModal.value = { ...guestModal.value, guestId, name, notice: '' }
+  const notices = { ...guestModal.value.notices, guest: undefined }
+  guestModal.value = { ...guestModal.value, guestId, name, notices }
+}
+
+function changeHost(hostUserId: string): void {
+  if (!guestModal.value) return
+  const notices = { ...guestModal.value.notices, host: undefined }
+  guestModal.value = { ...guestModal.value, hostUserId, notices }
+}
+
+function changeGuestDays(days: Set<string>): void {
+  if (!guestModal.value) return
+  const notices = { ...guestModal.value.notices, days: undefined }
+  guestModal.value = { ...guestModal.value, days, notices }
 }
 
 function toggleGuestDay(dateString: string): void {
@@ -573,7 +590,7 @@ function toggleGuestDay(dateString: string): void {
   const next = new Set(guestModal.value.days)
   if (next.has(dateString)) next.delete(dateString)
   else next.add(dateString)
-  guestModal.value = { ...guestModal.value, days: next }
+  changeGuestDays(next)
 }
 
 function selectGuestDayRange(from: string, to: string): void {
@@ -581,8 +598,13 @@ function selectGuestDayRange(from: string, to: string): void {
   const [start, end] = from <= to ? [from, to] : [to, from]
   const next = new Set(guestModal.value.days)
   for (const d of enumerateDates(start, end)) next.add(d)
-  guestModal.value = { ...guestModal.value, days: next }
+  changeGuestDays(next)
 }
+
+const guestNotice = computed(() => {
+  const { guest, host, days } = guestModal.value?.notices ?? {}
+  return [guest, host, days].filter(Boolean).join(' ')
+})
 
 const guestModalTitle = computed(() =>
   guestModal.value?.seen ? `Days for ${guestModal.value.name}` : 'Add a guest'
@@ -835,12 +857,12 @@ function guestOfLabel(attendance: HydratedAttendance): string {
       >
         <template v-if="guestModal">
           <AlertBox
-            v-if="guestModal.notice"
+            v-if="guestNotice"
             class="mb-4"
             data-testid="guest-notice"
             variant="warning"
           >
-            {{ guestModal.notice }}
+            {{ guestNotice }}
           </AlertBox>
 
           <template v-if="guestModal.seen === null">
@@ -861,7 +883,7 @@ function guestOfLabel(attendance: HydratedAttendance): string {
                         ? 'bg-green-800 text-white'
                         : 'bg-btn-secondary-fill text-btn-secondary-ink hover:bg-btn-secondary-fill-hover'
                     "
-                    @click="pickExistingGuest(guest.id, guest.name)"
+                    @click="changeGuest(guest.id, guest.name)"
                   >
                     {{ guest.name }}
                   </button>
@@ -879,9 +901,7 @@ function guestOfLabel(attendance: HydratedAttendance): string {
                 :model-value="guestModal.name"
                 placeholder="Guest's name"
                 :maxlength="255"
-                @update:model-value="
-                  guestModal = { ...guestModal, name: $event }
-                "
+                @update:model-value="changeGuest(null, $event)"
               />
             </div>
           </template>
@@ -893,9 +913,7 @@ function guestOfLabel(attendance: HydratedAttendance): string {
               :label="hostSelectLabel"
               :model-value="guestModal.hostUserId"
               :options="hostSelectOptions"
-              @update:model-value="
-                guestModal = { ...guestModal, hostUserId: $event }
-              "
+              @update:model-value="changeHost($event)"
             />
           </div>
 

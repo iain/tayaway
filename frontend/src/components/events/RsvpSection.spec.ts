@@ -738,8 +738,44 @@ describe('RsvpSection guests', () => {
 
       expect(upsertGuestAttendanceSpy).not.toHaveBeenCalled()
       expect(notice(wrapper)).toBe(
-        'Alice is no longer attending, so choose another host.'
+        'You are no longer attending, so choose another host.'
       )
+    })
+
+    it('explains each changed field until you change it yourself', async () => {
+      mockGuests = [emma]
+      const wrapper = await openForm()
+      await pickEmma(wrapper)
+      wrapper.getComponent(CalendarMonth).vm.$emit('select', '2026-07-02')
+      const event = {
+        ...mkEvent([
+          mkAttendance({ status: 'declined' }),
+          mkGuestAttendance({ hostUserId: 'user-bob' }),
+        ]),
+        workspace: mkWorkspace([
+          { userId: 'user-alice', name: 'Alice' },
+          { userId: 'user-bob', name: 'Bob' },
+        ]),
+      }
+      await wrapper.setProps({ event })
+      await wrapper.setProps({ event: { ...event, endDate: '2026-07-05' } })
+
+      const guest = 'Emma is already on this event.'
+      const host = 'You are no longer attending, so choose another host.'
+      const days = "The event's dates changed, so check the days."
+      expect(notice(wrapper)).toBe(`${guest} ${host} ${days}`)
+
+      await wrapper.get('[data-testid="guest-name-input"]').setValue('Milo')
+      expect(notice(wrapper)).toBe(`${host} ${days}`)
+
+      await wrapper
+        .get('[data-testid="guest-host-select"]')
+        .setValue('user-bob')
+      expect(notice(wrapper)).toBe(days)
+
+      wrapper.getComponent(CalendarMonth).vm.$emit('select', '2026-07-02')
+      await flushPromises()
+      expect(wrapper.find('[data-testid="guest-notice"]').exists()).toBe(false)
     })
 
     it('adds a guest once when saved twice', async () => {
