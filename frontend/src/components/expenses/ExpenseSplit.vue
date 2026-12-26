@@ -189,6 +189,14 @@ const rows = computed((): SplitRow[] => {
     rowByUser.set(billingUserId, acc)
   }
 
+  // Who paid or shares an expense counts, also when they aren't going
+  const payerIds = expenses.flatMap((e) => (e.userId ? [e.userId] : []))
+  for (const userId of [...payerIds, ...participantShareByUser.keys()]) {
+    if (!rowByUser.has(userId)) {
+      rowByUser.set(userId, { days: 0, ownShare: 0, guests: [] })
+    }
+  }
+
   return [...rowByUser].map(([userId, { days, ownShare, guests }]) => {
     const member = pool.findBy('member', 'userId', userId)
     const share = ownShare + (participantShareByUser.get(userId) ?? 0)
