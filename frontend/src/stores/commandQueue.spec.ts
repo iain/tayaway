@@ -4684,6 +4684,87 @@ describe('commandQueue store — several tabs', () => {
     expect(pool.hasPending('event', 'evt-1')).toBe(false)
   })
 
+  // As a response to an event someone else had responded to for this user
+  describe('[SYNC-G-304] when the server kept another object than the one created here', () => {
+    const scope = Scope.workspace('ws-1')
+    const created: OptimisticRef = {
+      kind: 'create',
+      objectType: 'event',
+      objectId: 'temp-1',
+    }
+
+    function includes(...confirmedMutations: number[]): void {
+      emitSyncApplied({
+        scope: 'workspace:ws-1',
+        confirmedMutations,
+        reset: false,
+      })
+    }
+
+    function hearConfirmed(
+      optimistic: OptimisticRef,
+      mutationId: number
+    ): void {
+      deliver({ type: 'outcome', outcome: 'confirmed', optimistic, mutationId })
+    }
+
+    beforeEach(() => {
+      useCommandQueueStore()
+      useObjectPoolStore().set(makeEvent({ id: 'temp-1' }), {
+        isTemp: true,
+        scope,
+      })
+    })
+
+    it('drops that one once the sender says it was sent, after the sync message', () => {
+      includes(3)
+      expect(useObjectPoolStore().get('event', 'temp-1')).toBeDefined()
+
+      hearConfirmed(created, 3)
+
+      expect(useObjectPoolStore().get('event', 'temp-1')).toBeUndefined()
+    })
+
+    it('drops it at the sync message when the sender said so before', () => {
+      hearConfirmed(created, 3)
+      expect(useObjectPoolStore().get('event', 'temp-1')).toBeDefined()
+
+      includes(3)
+
+      expect(useObjectPoolStore().get('event', 'temp-1')).toBeUndefined()
+    })
+
+    it('shows a later change to it until that is included too', () => {
+      const pool = useObjectPoolStore()
+      const pendingId = pool.addPending('event', 'temp-1', { name: 'Later' })
+      hearConfirmed(created, 3)
+
+      includes(3)
+      expect(pool.get('event', 'temp-1')?.name).toBe('Later')
+
+      includes(4)
+      const later = { objectType: 'event', objectId: 'temp-1' } as const
+      hearConfirmed({ kind: 'update', ...later, pendingId }, 4)
+      expect(pool.get('event', 'temp-1')).toBeUndefined()
+    })
+
+    it('drops it when a later change to it is refused', () => {
+      const pool = useObjectPoolStore()
+      const pendingId = pool.addPending('event', 'temp-1', { name: 'Later' })
+      hearConfirmed(created, 3)
+      includes(3)
+
+      const later = { objectType: 'event', objectId: 'temp-1' } as const
+      deliver({
+        type: 'outcome',
+        outcome: 'rejected',
+        optimistic: { kind: 'update', ...later, pendingId },
+      })
+
+      expect(pool.get('event', 'temp-1')).toBeUndefined()
+    })
+  })
+
   it('[SYNC-G-901] tells other tabs that a held deletion was taken back', async () => {
     const optimistic: OptimisticRef = {
       kind: 'destroy',
@@ -5259,6 +5340,7 @@ describe('commandQueue store — several tabs', () => {
       expect.objectContaining({
         type: 'outcome',
         outcome: 'confirmed',
+        mutationId: 1,
       })
     )
   })
