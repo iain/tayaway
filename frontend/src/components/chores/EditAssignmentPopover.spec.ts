@@ -116,7 +116,7 @@ describe('EditAssignmentPopover', () => {
     await input.trigger('keydown.enter')
 
     expect(updateAssignmentSpy).toHaveBeenCalledWith('roster-1', 'a1', {
-      note: '',
+      note: null,
     })
     expect(wrapper.emitted('close')).toBeTruthy()
   })

@@ -98,7 +98,7 @@ async function handleSaveNote() {
   await choreRostersStore.updateAssignment(
     props.rosterId,
     props.assignment.id,
-    { note: trimmed }
+    { note: trimmed || null }
   )
   emit('close')
 }

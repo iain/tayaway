@@ -158,7 +158,7 @@ RSpec.describe ChoreRosters::UpdateAssignment do
 
     expect(result.success?).to be true
     updated = result.value![:objects].find { |o| o[:objectType] == "choreAssignment" }
-    expect(updated[:note]).to eq("")
+    expect(updated[:note]).to be_nil
   end
 
   it "fails when the note is too long" do

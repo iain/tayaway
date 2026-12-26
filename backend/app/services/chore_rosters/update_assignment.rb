@@ -97,7 +97,7 @@ module ChoreRosters
       def update(ctx, workspace_id, note, pinned, membership)
         assignment, attendance = ctx.values_at(:assignment, :attendance)
         updates = {}
-        updates[:note] = note unless note.nil?
+        updates[:note] = note_value(note) unless note.nil?
         if attendance
           updates[:user_id] = attendance.user_id&.to_s
           updates[:attendance_id] = attendance.id.to_s
@@ -122,6 +122,15 @@ module ChoreRosters
         pool.add(:chore, [chore])
 
         Success({ objects: pool.to_a })
+      end
+
+      # An empty note clears it
+      def note_value(note)
+        if note.empty?
+          nil
+        else
+          note
+        end
       end
     end
   end
