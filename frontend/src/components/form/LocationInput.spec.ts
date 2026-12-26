@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount, type DOMWrapper } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import LocationInput from './LocationInput.vue'
 
 const berlin = {
@@ -22,12 +22,6 @@ function mountInput() {
   })
 }
 
-// setValue would also say the user is done typing
-async function type(input: DOMWrapper<HTMLInputElement>, text: string) {
-  input.element.value = text
-  await input.trigger('input')
-}
-
 describe('LocationInput', () => {
   beforeEach(() => {
     vi.useFakeTimers()
@@ -38,25 +32,31 @@ describe('LocationInput', () => {
     vi.unstubAllGlobals()
   })
 
-  it('removes the location when the text was erased', async () => {
-    const wrapper = mountInput()
-    const input = wrapper.find('input')
+  it.each([
+    ['leaving the field', 'blur', {}],
+    ['pressing Enter', 'keydown', { key: 'Enter' }],
+  ])(
+    'removes the location on %s when the text was erased',
+    async (_how, done, options) => {
+      const wrapper = mountInput()
+      const input = wrapper.get('input')
 
-    await type(input, '')
-    await input.trigger('change')
+      await input.setValue('')
+      await input.trigger(done, options)
 
-    expect(wrapper.emitted('update:modelValue')).toEqual([['']])
-    expect(wrapper.emitted('update:latitude')).toEqual([[null]])
-    expect(wrapper.emitted('update:longitude')).toEqual([[null]])
-  })
+      expect(wrapper.emitted('update:modelValue')).toEqual([['']])
+      expect(wrapper.emitted('update:latitude')).toEqual([[null]])
+      expect(wrapper.emitted('update:longitude')).toEqual([[null]])
+    }
+  )
 
   it('keeps the location while another is typed over it', async () => {
     const wrapper = mountInput()
-    const input = wrapper.find('input')
+    const input = wrapper.get('input')
 
-    await type(input, '')
-    await type(input, 'Berl')
-    await input.trigger('change')
+    await input.setValue('')
+    await input.setValue('Berl')
+    await input.trigger('blur')
 
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
   })
@@ -76,7 +76,7 @@ describe('LocationInput', () => {
       )
     )
     const wrapper = mountInput()
-    await type(wrapper.find('input'), 'Berl')
+    await wrapper.get('input').setValue('Berl')
     await vi.advanceTimersByTimeAsync(300)
 
     await wrapper.get('button[aria-label="Clear"]').trigger('click')

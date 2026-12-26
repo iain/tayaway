@@ -85,9 +85,10 @@ function dropSuggestions(): void {
   showDropdown.value = false
 }
 
-// Once done typing, as an erased text may be the start of another place
-function handleChange(): void {
-  if (!query.value.trim()) clear()
+// Once done typing, as an erased text may be the start of another place. Not
+// on the change event: picking a place and erasing it again leaves none.
+function removeWhenErased(): void {
+  if (!query.value.trim() && props.modelValue) clear()
 }
 
 async function fetchSuggestions(q: string): Promise<void> {
@@ -109,6 +110,7 @@ async function fetchSuggestions(q: string): Promise<void> {
 }
 
 function handleKeydown(e: KeyboardEvent): void {
+  if (e.key === 'Enter') removeWhenErased()
   if (!showDropdown.value || suggestions.value.length === 0) return
 
   if (e.key === 'ArrowDown') {
@@ -153,6 +155,7 @@ function clear(): void {
 }
 
 function handleBlur(): void {
+  removeWhenErased()
   // Delay to allow click on suggestion
   setTimeout(() => {
     showDropdown.value = false
@@ -192,7 +195,6 @@ defineExpose({
         autocomplete="off"
         class="bg-surface-sunken text-ink placeholder:text-ink-placeholder outline-line focus:outline-focus block w-full rounded-md py-1.5 pr-9 pl-9 text-base outline-1 -outline-offset-1 focus:outline-2 focus:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm/6"
         @input="handleInput"
-        @change="handleChange"
         @keydown="handleKeydown"
         @focus="showDropdown = suggestions.length > 0"
         @blur="handleBlur"

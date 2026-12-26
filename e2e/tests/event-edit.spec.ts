@@ -305,10 +305,10 @@ test.describe('Event Edit', () => {
     // Location should be displayed on the event page
     await expect(page.getByText('Amsterdam, Netherlands')).toBeVisible()
 
-    // Clearing it removes it on the server
+    // Erasing it removes it on the server
     await page.getByTestId('edit-location-button').locator('..').hover()
     await page.getByTestId('edit-location-button').click()
-    await page.getByRole('button', { name: 'Clear', exact: true }).click()
+    await page.getByLabel('Location', { exact: true }).fill('')
     await page.getByRole('button', { name: 'Save' }).click()
     await expect(page.getByText('No location set')).toBeVisible()
     await page.reload()

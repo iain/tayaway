@@ -1,5 +1,10 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import {
+  flushPromises,
+  mount,
+  type DOMWrapper,
+  type VueWrapper,
+} from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useEventsStore } from '@/stores'
@@ -25,6 +30,13 @@ function saveButton(page: VueWrapper) {
     .findAll('button')
     .filter((button) => !button.element.closest('dialog'))
     .find((button) => button.text() === 'Save')!
+}
+
+async function eraseText(
+  input: Pick<DOMWrapper<Element>, 'setValue' | 'trigger'>
+) {
+  await input.setValue('')
+  await input.trigger('blur')
 }
 
 describe('EventPage', () => {
@@ -63,8 +75,7 @@ describe('EventPage', () => {
     ],
     [
       'by erasing its text',
-      (page: VueWrapper) =>
-        page.get('input[aria-label="Location"]').setValue(''),
+      (page: VueWrapper) => eraseText(page.get('input[aria-label="Location"]')),
     ],
   ])('removes the location %s', async (_how, clear) => {
     seedPool(
