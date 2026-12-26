@@ -670,33 +670,130 @@ describe('RsvpSection guests', () => {
       return wrapper
     }
 
-    it('lets go of a picked guest someone else added meanwhile', async () => {
-      mockGuests = [emma]
-      const wrapper = await openForm()
+    async function pickEmma(wrapper: VueWrapper) {
       await wrapper
         .get('[data-testid="guest-picker-existing"] button')
         .trigger('click')
+    }
 
-      await wrapper.setProps({
-        event: mkEvent([
-          mkAttendance(),
-          mkGuestAttendance({ hostUserId: 'user-bob' }),
-        ]),
-      })
-      await wrapper.get('[data-testid="guest-save"]').trigger('click')
+    const addedByBob = () =>
+      mkEvent([mkAttendance(), mkGuestAttendance({ hostUserId: 'user-bob' })])
+    const notice = (wrapper: VueWrapper) =>
+      wrapper.get('[data-testid="guest-notice"]').text()
+    const save = (wrapper: VueWrapper) =>
+      wrapper.get('[data-testid="guest-save"]').trigger('click')
+
+    it('lets go of a picked guest someone else added meanwhile', async () => {
+      mockGuests = [emma]
+      const wrapper = await openForm()
+      await pickEmma(wrapper)
+
+      await wrapper.setProps({ event: addedByBob() })
+      await save(wrapper)
 
       expect(upsertGuestAttendanceSpy).not.toHaveBeenCalled()
-      expect(showInfoSpy).toHaveBeenCalledExactlyOnceWith(
-        'Emma is already on this event.'
+      expect(notice(wrapper)).toBe('Emma is already on this event.')
+    })
+
+    it('lets go of a picked guest someone else added during a refused save', async () => {
+      mockGuests = [emma]
+      const wrapper = await openForm()
+      await pickEmma(wrapper)
+      upsertGuestAttendanceSpy.mockImplementationOnce(async () => {
+        await wrapper.setProps({ event: addedByBob() })
+        throw new Error('Refused')
+      })
+
+      await save(wrapper)
+      await flushPromises()
+
+      expect(notice(wrapper)).toBe('Emma is already on this event.')
+    })
+
+    it('lets go of a picked guest who was deleted meanwhile', async () => {
+      mockGuests = [emma]
+      const wrapper = await openForm()
+      await pickEmma(wrapper)
+
+      mockGuests = []
+      await wrapper.setProps({ event: mkEvent([mkAttendance()]) })
+
+      expect(notice(wrapper)).toBe('Emma was removed from your guests.')
+      expect(wrapper.find('[data-testid="guest-name-input"]').exists()).toBe(
+        true
       )
+    })
+
+    it('asks for another host when the chosen one declined meanwhile', async () => {
+      const wrapper = await openForm()
+      await wrapper.get('[data-testid="guest-name-input"]').setValue('Milo')
+
+      await wrapper.setProps({
+        event: {
+          ...mkEvent([mkAttendance({ status: 'declined' })]),
+          workspace: mkWorkspace([{ userId: 'user-alice', name: 'Alice' }]),
+        },
+      })
+      await save(wrapper)
+
+      expect(upsertGuestAttendanceSpy).not.toHaveBeenCalled()
+      expect(notice(wrapper)).toBe(
+        'Alice is no longer attending, so choose another host.'
+      )
+    })
+
+    it('adds a guest once when saved twice', async () => {
+      const wrapper = await openForm()
+      await wrapper.get('[data-testid="guest-name-input"]').setValue('Milo')
+      upsertGuestAttendanceSpy.mockReturnValue(new Promise(() => {}))
+
+      await save(wrapper)
+      await save(wrapper)
+
+      expect(upsertGuestAttendanceSpy).toHaveBeenCalledOnce()
+    })
+
+    it('stays open when the save of an earlier form finishes', async () => {
+      const wrapper = await openForm()
+      await wrapper.get('[data-testid="guest-name-input"]').setValue('Milo')
+      let finish = () => {}
+      upsertGuestAttendanceSpy.mockReturnValueOnce(
+        new Promise<void>((resolve) => (finish = resolve))
+      )
+      await save(wrapper)
+
+      await wrapper
+        .findAll('button')
+        .find((button) => button.text() === 'Cancel')!
+        .trigger('click')
+      await wrapper.get('[data-testid="rsvp-add-guest"]').trigger('click')
+      await wrapper.get('[data-testid="guest-name-input"]').setValue('Nora')
+      finish()
+      await flushPromises()
+
+      expect(wrapper.find('[data-testid="guest-save"]').exists()).toBe(true)
+    })
+
+    it('keeps showing the month you were looking at when it still counts', async () => {
+      const event = mkEvent([mkAttendance()])
+      const wrapper = await openForm()
+      await wrapper.setProps({ event: { ...event, endDate: '2026-09-07' } })
+      await wrapper.get('[label="Next month"]').trigger('click')
+      const month = () =>
+        wrapper.getComponent(CalendarMonth).attributes('month')
+      expect(month()).toBe('7')
+
+      await wrapper.setProps({ event: { ...event, endDate: '2026-09-08' } })
+      expect(month()).toBe('7')
+
+      await wrapper.setProps({ event: { ...event, endDate: '2026-07-08' } })
+      expect(month()).toBe('6')
     })
 
     it('says nothing about a picked guest being saved', async () => {
       mockGuests = [emma]
       const wrapper = await openForm()
-      await wrapper
-        .get('[data-testid="guest-picker-existing"] button')
-        .trigger('click')
+      await pickEmma(wrapper)
       upsertGuestAttendanceSpy.mockImplementationOnce(() =>
         wrapper.setProps({
           event: mkEvent([mkAttendance(), mkGuestAttendance()]),

@@ -19,6 +19,7 @@ import type {
   HydratedEvent,
 } from '@/composables/useHydratedEvent'
 import { useCalendar } from '@/composables/useCalendar'
+import AlertBox from '@/components/common/AlertBox.vue'
 import BaseCard from '@/components/common/BaseCard.vue'
 import BaseModal from '@/components/common/BaseModal.vue'
 import AppButton from '@/components/common/AppButton.vue'
@@ -27,7 +28,7 @@ import IconButton from '@/components/common/IconButton.vue'
 import FormInput from '@/components/form/FormInput.vue'
 import FormSelect from '@/components/form/FormSelect.vue'
 import CalendarMonth from '@/components/calendar/CalendarMonth.vue'
-import { attendanceDates, enumerateDates } from '@/utils/event'
+import { attendanceDates, countDays, enumerateDates } from '@/utils/event'
 
 const props = defineProps<{
   event: HydratedEvent
@@ -218,6 +219,7 @@ const selectedDays = computed(() => [...selectedDaySet.value].sort())
 const dayPickerUserId = ref<string | null>(null)
 // Their answer when the picker opened, which it keeps showing
 const dayPickerSeen = shallowRef<HydratedAttendance>()
+let dayPickerOpenings = 0
 
 // Calendar navigation — start on the month of the event start date
 const calYear = ref(new Date().getFullYear())
@@ -252,6 +254,7 @@ function openDayPicker(forUserId?: string): void {
       : eventDays.value
   selectedDaySet.value = new Set(preset)
   dayPickerSeen.value = attendance
+  dayPickerOpenings++
   navigateToEventStart()
   showDayPicker.value = true
 }
@@ -315,13 +318,16 @@ async function handleSaveDays(): Promise<void> {
   // Selecting every day is just "the whole event" — send null so it's
   // stored canonically, matching the server's normalization.
   const isWholeEvent = days.length === eventDays.value.length
+  const opening = dayPickerOpenings
   try {
     await attendancesStore.submitMemberAttendance(props.event.id, 'going', {
       days: isWholeEvent ? null : days,
       onBehalfOfUserId: dayPickerUserId.value ?? undefined,
       seen: dayPickerSeen.value,
     })
-    showDayPicker.value = false
+    if (opening === dayPickerOpenings) {
+      showDayPicker.value = false
+    }
   } catch {
     // Error handled by store
   }
@@ -338,9 +344,14 @@ interface GuestModalState {
   /** The member hosting (and billed for) the guest; '' = not picked yet. */
   hostUserId: string
   days: Set<string>
+  /** Which opening of the window this is. */
+  opening: number
+  saving: boolean
+  /** What changed in the form because of someone else. */
+  notice: string
 }
 const guestModal = ref<GuestModalState | null>(null)
-const savingGuest = ref(false)
+let guestModalOpenings = 0
 
 // The days chosen so far are for the old dates, and every answer is cleared
 watch(
@@ -350,57 +361,62 @@ watch(
     if (guestModal.value?.seen) {
       guestModal.value = null
     } else if (guestModal.value) {
-      const oldDays = oldStart && oldEnd ? enumerateDates(oldStart, oldEnd) : []
-      guestModal.value = {
-        ...guestModal.value,
-        days: daysAfterDateChange(guestModal.value.days, oldDays),
-      }
-      navigateToEventStart()
+      moveGuestDays(guestModal.value, oldStart, oldEnd)
     }
   }
 )
 
-function daysAfterDateChange(
-  chosen: Set<string>,
-  oldDays: string[]
-): Set<string> {
-  const remaining = eventDays.value.filter((day) => chosen.has(day))
-  const wasWholeEvent = chosen.size === oldDays.length
+function moveGuestDays(
+  modal: GuestModalState,
+  oldStart: string | null,
+  oldEnd: string | null
+): void {
+  const wasWholeEvent =
+    oldStart && oldEnd && modal.days.size === countDays(oldStart, oldEnd)
+  const remaining = eventDays.value.filter((day) => modal.days.has(day))
+  const next = { ...modal }
   if (wasWholeEvent || remaining.length === 0) {
-    return new Set(eventDays.value)
+    next.days = new Set(eventDays.value)
   } else {
-    return new Set(remaining)
+    next.days = new Set(remaining)
+  }
+  if (!wasWholeEvent && remaining.length < modal.days.size) {
+    next.notice = "The event's dates changed, so check the days."
+  }
+  guestModal.value = next
+  if (!eventDays.value.some(isInShownMonth)) {
+    navigateToEventStart()
   }
 }
 
-// Saving the days of someone who declined or was removed since would put them
-// back on the event
+function isInShownMonth(day: string): boolean {
+  const [year, month] = day.split('-').map(Number)
+  return year === calYear.value && month === calMonth.value + 1
+}
+
 watch(
   () => props.event.attendances,
   () => {
-    const member = dayPickerSeen.value
-    if (showDayPicker.value && member && isOffEvent(member)) {
-      showDayPicker.value = false
-      notifications.showInfo(
-        dayPickerUserId.value == null
-          ? 'You are no longer attending.'
-          : `${memberName(dayPickerUserId.value)} is no longer attending.`
-      )
-    }
-
-    const modal = guestModal.value
-    if (modal?.seen && isOffEvent(modal.seen)) {
+    closeDayPickerIfOffEvent()
+    if (guestModal.value?.seen && isOffEvent(guestModal.value.seen)) {
+      notifications.showInfo(`${guestModal.value.name} is no longer attending.`)
       guestModal.value = null
-      notifications.showInfo(`${modal.name} is no longer attending.`)
-    } else if (modal && !modal.seen && !savingGuest.value) {
-      // Saving would replace the days someone else gave them
-      if (modal.guestId && activeGuestIds.value.has(modal.guestId)) {
-        guestModal.value = { ...modal, guestId: null, name: '' }
-        notifications.showInfo(`${modal.name} is already on this event.`)
-      }
     }
   }
 )
+
+// Saving changed days would put someone who declined back on the event
+function closeDayPickerIfOffEvent(): void {
+  const seen = dayPickerSeen.value
+  if (showDayPicker.value && seen && isOffEvent(seen)) {
+    showDayPicker.value = false
+    if (seen.userId === props.currentUserId) {
+      notifications.showInfo('You are no longer attending.')
+    } else {
+      notifications.showInfo(`${seen.attendee.name} is no longer attending.`)
+    }
+  }
+}
 
 function isOffEvent(seen: HydratedAttendance): boolean {
   const current = props.event.attendances.find(
@@ -480,7 +496,39 @@ const pickableGuests = computed(() =>
     .sort((a, b) => a.name.localeCompare(b.name))
 )
 
+watch([pickableGuests, hostOptions], dropStaleGuestChoices)
+
+// A save shows its own change before the answer, so that one doesn't count
+function dropStaleGuestChoices(): void {
+  const modal = guestModal.value
+  if (modal && !modal.seen && !modal.saving) {
+    const next = { ...modal }
+    const notices: string[] = []
+    const { guestId } = modal
+    if (guestId && !pickableGuests.value.some((g) => g.id === guestId)) {
+      next.guestId = null
+      next.name = ''
+      if (activeGuestIds.value.has(guestId)) {
+        notices.push(`${modal.name} is already on this event.`)
+      } else {
+        notices.push(`${modal.name} was removed from your guests.`)
+      }
+    }
+    const host = hostOptions.value.find((h) => h.userId === modal.hostUserId)
+    if (host?.declined) {
+      next.hostUserId = ''
+      notices.push(
+        `${host.name} is no longer attending, so choose another host.`
+      )
+    }
+    if (notices.length > 0) {
+      guestModal.value = { ...next, notice: notices.join(' ') }
+    }
+  }
+}
+
 function openAddGuest(): void {
+  guestModalOpenings++
   // A declined actor can't host — leave the host unpicked so they must
   // choose an attending member instead of hitting the server guard.
   const actorDeclined = currentUserAttendance.value?.status === 'declined'
@@ -490,11 +538,15 @@ function openAddGuest(): void {
     name: '',
     hostUserId: actorDeclined ? '' : (props.currentUserId ?? ''),
     days: new Set(eventDays.value),
+    opening: guestModalOpenings,
+    saving: false,
+    notice: '',
   }
   navigateToEventStart()
 }
 
 function openGuestDays(attendance: HydratedAttendance): void {
+  guestModalOpenings++
   // A non-going row covers no days, so re-confirming a pending guest
   // starts from the whole event, like a fresh add.
   const current = daysFor(attendance)
@@ -504,13 +556,16 @@ function openGuestDays(attendance: HydratedAttendance): void {
     name: attendance.attendee.name,
     hostUserId: attendance.hostUserId ?? '',
     days: new Set(current.length > 0 ? current : eventDays.value),
+    opening: guestModalOpenings,
+    saving: false,
+    notice: '',
   }
   navigateToEventStart()
 }
 
 function pickExistingGuest(guestId: string, name: string): void {
   if (!guestModal.value) return
-  guestModal.value = { ...guestModal.value, guestId, name }
+  guestModal.value = { ...guestModal.value, guestId, name, notice: '' }
 }
 
 function toggleGuestDay(dateString: string): void {
@@ -535,7 +590,7 @@ const guestModalTitle = computed(() =>
 
 const canSaveGuest = computed(() => {
   const modal = guestModal.value
-  if (!modal) return false
+  if (!modal || modal.saving) return false
   if (modal.days.size === 0 || modal.hostUserId === '') return false
   return modal.guestId != null || modal.name.trim().length > 0
 })
@@ -545,7 +600,7 @@ async function handleSaveGuest(): Promise<void> {
   if (!modal || !canSaveGuest.value) return
   const sorted = [...modal.days].sort()
   const days = sorted.length === eventDays.value.length ? null : sorted
-  savingGuest.value = true
+  guestModal.value = { ...modal, saving: true }
   try {
     await attendancesStore.upsertGuestAttendance(
       props.event.id,
@@ -559,11 +614,15 @@ async function handleSaveGuest(): Promise<void> {
           }
         : { name: modal.name.trim(), days, hostUserId: modal.hostUserId }
     )
-    guestModal.value = null
+    if (guestModal.value?.opening === modal.opening) {
+      guestModal.value = null
+    }
   } catch {
     // Error handled by store
-  } finally {
-    savingGuest.value = false
+    if (guestModal.value?.opening === modal.opening) {
+      guestModal.value = { ...guestModal.value, saving: false }
+      dropStaleGuestChoices()
+    }
   }
 }
 
@@ -775,6 +834,15 @@ function guestOfLabel(attendance: HydratedAttendance): string {
         @close="guestModal = null"
       >
         <template v-if="guestModal">
+          <AlertBox
+            v-if="guestModal.notice"
+            class="mb-4"
+            data-testid="guest-notice"
+            variant="warning"
+          >
+            {{ guestModal.notice }}
+          </AlertBox>
+
           <template v-if="guestModal.seen === null">
             <div v-if="pickableGuests.length > 0" class="mb-4">
               <p class="text-ink-muted mb-2 text-sm">
