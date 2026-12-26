@@ -86,7 +86,8 @@ export const useAttendancesStore = defineStore('attendances', () => {
     const keepDays = leftDaysAlone(seen, temp)
     const newHost = Boolean(body['host_user_id'])
 
-    if (existing && keepDays && !newHost) {
+    // Someone whose answer was cleared meanwhile still has to be confirmed
+    if (existing && existing.status !== 'pending' && keepDays && !newHost) {
       return { attendanceId: existing.id, queued: false }
     } else if (existing) {
       const changes: Partial<PoolAttendance> = { status: temp.status }

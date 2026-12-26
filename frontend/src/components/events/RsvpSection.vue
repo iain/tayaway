@@ -338,10 +338,16 @@ interface GuestModalState {
 }
 const guestModal = ref<GuestModalState | null>(null)
 
-// The days chosen so far are for the old dates, and every answer is cleared
+// The days chosen so far are for the old dates, and every answer is cleared.
+// Someone new has no answer yet, so their form only gets the new days.
 watch([() => props.event.startDate, () => props.event.endDate], () => {
-  guestModal.value = null
   showDayPicker.value = false
+  if (guestModal.value?.seen) {
+    guestModal.value = null
+  } else if (guestModal.value) {
+    guestModal.value = { ...guestModal.value, days: new Set(eventDays.value) }
+    navigateToEventStart()
+  }
 })
 
 // Hosts to offer: every workspace member, with decliners kept visible but
