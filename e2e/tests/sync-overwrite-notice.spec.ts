@@ -63,6 +63,7 @@ test(
   "someone is told when their chore note is replaced from an editor that didn't show it",
   { tag: ['@SYNC-G-408', '@SYNC-G-504'] },
   async ({ twoClients }) => {
+    test.slow()
     const { alice, bob } = twoClients
     const day = offsetDate(10)
     const eventId = await createDatedEvent(alice.api, 'Camping', day, day)

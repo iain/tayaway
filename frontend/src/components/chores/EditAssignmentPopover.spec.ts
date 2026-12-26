@@ -156,12 +156,11 @@ describe('EditAssignmentPopover', () => {
       .setValue('Bring towels')
     await act(wrapper)
 
-    expect(updateAssignmentSpy).toHaveBeenCalledWith(
-      'roster-1',
-      'a1',
-      { ...change, note: 'Bring towels' },
-      expect.anything()
-    )
+    // Apart, so the note is saved even when the other is refused
+    expect(updateAssignmentSpy.mock.calls.map((call) => call[2])).toEqual([
+      { note: 'Bring towels' },
+      change,
+    ])
   })
 
   it('says which note it was opened with', async () => {

@@ -149,7 +149,11 @@ export function useMutation() {
       also = [],
       unseen = [],
       seen,
-    }: { also?: OptimisticRef[]; unseen?: string[]; seen?: object } = {}
+    }: {
+      also?: OptimisticRef[]
+      unseen?: string[]
+      seen?: ObjectTypeMap[ObjectType]
+    } = {}
   ): Promise<MutationResult<T>> {
     const pool = useObjectPoolStore()
     const base = baseValues(seen ?? pool.get(objectType, objectId), changes)
