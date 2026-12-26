@@ -7,6 +7,8 @@ import {
   ChevronRightIcon,
   UsersIcon,
 } from '@heroicons/vue/24/outline'
+import AlertBox from '@/components/common/AlertBox.vue'
+import NewEventWorkspaceNotice from '@/components/events/NewEventWorkspaceNotice.vue'
 import BaseModal from '@/components/common/BaseModal.vue'
 import FormInput from '@/components/form/FormInput.vue'
 import FormTextarea from '@/components/form/FormTextarea.vue'
@@ -23,7 +25,7 @@ import {
   useNotificationsStore,
   useWorkspaceStore,
 } from '@/stores'
-import { useLeaving } from '@/composables/useLeaving'
+import { useSubmit } from '@/composables/useSubmit'
 import { useCalendar } from '@/composables/useCalendar'
 import { localIsoDate } from '@/utils/date'
 import { timezoneForCoordinates, effectiveEventZone } from '@/utils/geoTimezone'
@@ -37,7 +39,6 @@ const emit = defineEmits<{
 }>()
 
 const router = useRouter()
-const watchForLeaving = useLeaving()
 const eventsStore = useEventsStore()
 const datePollsStore = useDatePollsStore()
 const workspaceStore = useWorkspaceStore()
@@ -45,7 +46,7 @@ const { formatDateDisplay } = useCalendar()
 
 // Wizard step
 const step = ref(1)
-const submitting = ref(false)
+const form = useSubmit('Failed to create event')
 
 // Step 1: Details
 const name = ref('')
@@ -93,6 +94,7 @@ watch(
   () => props.open,
   (isOpen) => {
     if (isOpen) {
+      form.reset()
       step.value = 1
       name.value = ''
       description.value = ''
@@ -212,60 +214,49 @@ function selectMode(mode: DateMode): void {
 }
 
 // Submit
+async function createEvent(): Promise<{ path: string; queued: boolean }> {
+  const knowsDates = dateMode.value === 'known'
+  const { eventId, queued } = await eventsStore.createEvent({
+    name: name.value.trim(),
+    description: description.value.trim() || undefined,
+    startDate: (knowsDates && selectedStart.value) || undefined,
+    endDate: (knowsDates && selectedEnd.value) || undefined,
+    locationName: locationName.value || undefined,
+    latitude: latitude.value ?? undefined,
+    longitude: longitude.value ?? undefined,
+    // Explicit override, else the location-derived zone; undefined lets the
+    // server fall back to the workspace default.
+    timezone:
+      timezone.value ||
+      timezoneForCoordinates(latitude.value, longitude.value) ||
+      undefined,
+  })
+  let path = `/events/${eventId}`
+
+  // If poll mode, also create the poll. When the event waits to be sent, the
+  // poll waits behind it.
+  if (dateMode.value === 'poll' && pollDeadline.value) {
+    try {
+      await datePollsStore.createPoll(eventId, pollDeadline.value)
+      path = `/events/${eventId}/planning/date-ranges`
+    } catch {
+      // Event created but poll failed — still navigate to event
+    }
+  }
+  if (queued) {
+    useNotificationsStore().showInfo('Event will be created when back online')
+  }
+  return { path, queued }
+}
+
 async function handleSubmit(): Promise<void> {
-  if (!canSubmit.value || submitting.value) return
-
-  submitting.value = true
-  const hasLeft = watchForLeaving()
-  try {
-    const { eventId, queued } = await eventsStore.createEvent({
-      name: name.value.trim(),
-      description: description.value.trim() || undefined,
-      startDate:
-        dateMode.value === 'known' && selectedStart.value
-          ? selectedStart.value
-          : undefined,
-      endDate:
-        dateMode.value === 'known' && selectedEnd.value
-          ? selectedEnd.value
-          : undefined,
-      locationName: locationName.value || undefined,
-      latitude: latitude.value ?? undefined,
-      longitude: longitude.value ?? undefined,
-      // Explicit override, else the location-derived zone; undefined lets the
-      // server fall back to the workspace default.
-      timezone:
-        timezone.value ||
-        timezoneForCoordinates(latitude.value, longitude.value) ||
-        undefined,
+  if (canSubmit.value) {
+    await form.submit(createEvent, ({ path, queued }, movedWorkspace) => {
+      emit('close')
+      if (!queued && !movedWorkspace) {
+        void router.push(path)
+      }
     })
-
-    // If poll mode, also create the poll. When the event waits to be sent, the
-    // poll waits behind it.
-    let hasPoll = false
-    if (dateMode.value === 'poll' && pollDeadline.value) {
-      try {
-        await datePollsStore.createPoll(eventId, pollDeadline.value)
-        hasPoll = true
-      } catch {
-        // Event created but poll failed — still navigate to event
-      }
-    }
-
-    emit('close')
-    if (queued) {
-      useNotificationsStore().showInfo('Event will be created when back online')
-    } else if (!hasLeft()) {
-      if (hasPoll) {
-        void router.push(`/events/${eventId}/planning/date-ranges`)
-      } else {
-        void router.push(`/events/${eventId}`)
-      }
-    }
-  } catch {
-    // Error handled by store
-  } finally {
-    submitting.value = false
   }
 }
 
@@ -287,9 +278,14 @@ const submitLabel = computed(() => {
     :open="open"
     :title="modalTitle"
     size="2xl"
-    :prevent-close="submitting"
+    :prevent-close="form.saving"
     @close="emit('close')"
   >
+    <template v-if="open">
+      <NewEventWorkspaceNotice :saving="form.saving" class="mb-4" />
+      <AlertBox v-if="form.error" class="mb-4">{{ form.error }}</AlertBox>
+    </template>
+
     <!-- Step 1: Details -->
     <div v-if="step === 1">
       <form class="space-y-4" @submit.prevent="goToStep2">
@@ -302,7 +298,7 @@ const submitLabel = computed(() => {
           autofocus
           required
           :maxlength="TEXT_LIMITS.name"
-          :disabled="submitting"
+          :disabled="form.saving"
         />
         <FormTextarea
           id="event-description"
@@ -312,7 +308,7 @@ const submitLabel = computed(() => {
           :rows="2"
           :maxlength="TEXT_LIMITS.longText"
           show-count
-          :disabled="submitting"
+          :disabled="form.saving"
         />
         <LocationInput
           v-model="locationName"
@@ -320,7 +316,7 @@ const submitLabel = computed(() => {
           v-model:longitude="longitude"
           label="Location (optional)"
           :maxlength="TEXT_LIMITS.name"
-          :disabled="submitting"
+          :disabled="form.saving"
         />
         <TimezoneSelect
           id="event-timezone"
@@ -328,7 +324,7 @@ const submitLabel = computed(() => {
           label="Time zone"
           auto-label="Automatic (from location)"
           :effective-zone="effectiveTimezone"
-          :disabled="submitting"
+          :disabled="form.saving"
         />
 
         <div class="flex items-center justify-end gap-3 pt-2">
@@ -377,7 +373,7 @@ const submitLabel = computed(() => {
         <TextButton variant="secondary" @click="goBack"> Back </TextButton>
         <AppButton
           variant="secondary"
-          :loading="submitting"
+          :loading="form.saving"
           @click="handleSubmit"
         >
           Skip — no dates yet
@@ -425,7 +421,7 @@ const submitLabel = computed(() => {
         <TextButton variant="secondary" @click="goBack"> Back </TextButton>
         <AppButton
           :disabled="!canSubmit"
-          :loading="submitting"
+          :loading="form.saving"
           @click="handleSubmit"
         >
           {{ submitLabel }}
@@ -464,7 +460,7 @@ const submitLabel = computed(() => {
         <TextButton variant="secondary" @click="goBack"> Back </TextButton>
         <AppButton
           :disabled="!canSubmit"
-          :loading="submitting"
+          :loading="form.saving"
           @click="handleSubmit"
         >
           {{ submitLabel }}

@@ -322,6 +322,25 @@ describe('leaving a page', () => {
       expect(app.text()).toContain('This event will be created in Beta.')
     })
 
+    it('says where an event being created in steps will go', async () => {
+      await open('/')
+      await app.get('input').setValue('Trip')
+      expect(app.text()).not.toContain('will be created in')
+
+      await switchTo('ws-2')
+
+      expect(app.text()).toContain('This event will be created in Beta.')
+      expect(app.get<HTMLInputElement>('input').element.value).toBe('Trip')
+    })
+
+    it('says so when an event created in steps is refused', async () => {
+      await open('/')
+      void saves[1]!.save(Promise.reject(new Error('Refused')))
+      await flushPromises()
+
+      expect(app.text()).toContain('Failed to create event')
+    })
+
     it('says where an event that was being filled in will go', async () => {
       await open('/events/new')
       await app.get('#name').setValue('Trip')
