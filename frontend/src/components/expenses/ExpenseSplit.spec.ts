@@ -390,16 +390,7 @@ describe('ExpenseSplit', () => {
       mkAttendance({ id: 'a-1', userId: 'user-1', status: 'pending' }),
       mkAttendance({ id: 'a-2', userId: 'user-2' }),
     ]
-    mockParticipants = [
-      {
-        ...BASE,
-        id: 'p-3',
-        objectType: 'expenseParticipant',
-        expenseId: 'present',
-        userId: 'user-3',
-        factor: 1,
-      },
-    ]
+    mockParticipants = [{ id: 'p-3', userId: 'user-3', factor: 1 }]
     mockExpenses = [
       mkExpense({ id: 'hotel', userId: 'user-1', amount: 60 }),
       mkExpense({
