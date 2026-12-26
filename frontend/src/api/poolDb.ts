@@ -270,9 +270,10 @@ export interface SyncState {
 // what is stored never claims more, or less, than it holds (SYNC-G-316).
 //
 // The changes belong to the copy that this page stored or went on from.
-// Another tab can have replaced it since. A whole copy takes them too, but
-// keeps its own cursor, as changes between the two can be missing. A first
-// part, or nothing at all, doesn't: they would pass for all of it.
+// Another tab can have replaced it since. A whole copy takes them too, so it
+// can still be shown offline, but is then a mix of two tabs that no cursor
+// describes: it belongs to neither, and has to load again. A first part, or
+// nothing at all, takes none: they would pass for all of it.
 export async function writeObjects(
   writes: ObjectWrite[],
   syncStates: SyncState[] = []
@@ -287,9 +288,17 @@ export async function writeObjects(
   const storedCopies = copiesIn(rows)
   const isOurs = ({ scope }: { scope: Scope }) =>
     storedCopies.has(scope) && storedCopies.get(scope) === ourCopies.get(scope)
-  const isWhole = ({ scope }: { scope: Scope }) =>
-    rows.some(({ key }) => key === `${CURSOR_META_PREFIX}${scope}`)
-  const takesChanges = (write: ObjectWrite) => isOurs(write) || isWhole(write)
+  const cursorRowOf = ({ scope }: { scope: Scope }) =>
+    rows.find(({ key }) => key === `${CURSOR_META_PREFIX}${scope}`)
+  for (const write of writes.filter((write) => !isOurs(write))) {
+    const cursorRow = cursorRowOf(write)
+    if (cursorRow) {
+      void meta.put({ ...cursorRow, cursor: null })
+      void meta.delete(`${COPY_META_PREFIX}${write.scope}`)
+    }
+  }
+  const takesChanges = (write: ObjectWrite) =>
+    isOurs(write) || cursorRowOf(write) !== undefined
   for (const write of writes.filter(takesChanges)) {
     if (write.kind === 'put') {
       void objects.put(stored(write.scope, write.object))
