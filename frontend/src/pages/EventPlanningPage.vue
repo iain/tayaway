@@ -19,12 +19,12 @@ import OpenPollModal from '@/components/events/OpenPollModal.vue'
 import AppButton from '@/components/common/AppButton.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
-import { useStillOpen } from '@/composables/useStillOpen'
+import { useLeaving } from '@/composables/useLeaving'
 import { can } from '@/composables/usePermission'
 
 const route = useRoute()
 const router = useRouter()
-const stillOpen = useStillOpen()
+const watchForLeaving = useLeaving()
 const authStore = useAuthStore()
 const datePollsStore = useDatePollsStore()
 const { currentUserId } = storeToRefs(authStore)
@@ -63,12 +63,13 @@ function handleReopenPoll(): void {
 }
 
 async function handlePollModalConfirm(deadline: string): Promise<void> {
+  const hasLeft = watchForLeaving()
   try {
     if (pollModalMode.value === 'reopen') {
       await datePollsStore.reopenPoll(eventId.value, deadline)
     } else {
       await datePollsStore.createPoll(eventId.value, deadline)
-      if (stillOpen()) {
+      if (!hasLeft()) {
         void router.push(`/events/${eventId.value}/planning/date-ranges`)
       }
     }

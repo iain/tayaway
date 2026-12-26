@@ -167,6 +167,23 @@ describe('leaving a page', () => {
     }
   )
 
+  it.each(saves.slice(0, 3))(
+    'stays in the workspace you went to while $what took long',
+    async ({ from, save }) => {
+      await open(from)
+      let finish = () => {}
+      await save(new Promise((resolve) => (finish = resolve)))
+      useWorkspaceStore().currentWorkspaceId = 'ws-2'
+      await flushPromises()
+      const push = vi.spyOn(router, 'push')
+
+      finish()
+      await flushPromises()
+
+      expect(push).not.toHaveBeenCalled()
+    }
+  )
+
   it('leaves the other pages of an event it deleted', async () => {
     await open('/events/evt-1')
     let finish = () => {}
@@ -198,27 +215,50 @@ describe('leaving a page', () => {
       expect(app.find(nameInput).exists()).toBe(false)
     })
 
-    it('keeps the list being typed there when an earlier one is saved', async () => {
-      await open('/tasks')
-      await app.get('[data-testid="add-task-list-button"]').trigger('click')
-      await flushPromises()
-      await app.get(nameInput).setValue('Alpha groceries')
-      let finish = () => {}
-      vi.spyOn(useTaskListsStore(), 'createTaskList').mockReturnValue(
-        new Promise<void>((resolve) => (finish = resolve)).then(() => ({
-          listId: 'list-1',
-          queued: false,
-        })) as never
-      )
-      await app.get('[data-testid="new-list-form"] form').trigger('submit')
+    it.each([
+      ['there', ['ws-2']],
+      ['after coming back', ['ws-2', 'ws-1']],
+    ])(
+      'keeps a list being typed %s when an earlier one is saved',
+      async (_where, workspaces) => {
+        await open('/tasks')
+        await app.get('[data-testid="add-task-list-button"]').trigger('click')
+        await flushPromises()
+        await app.get(nameInput).setValue('Alpha groceries')
+        let finish = () => {}
+        vi.spyOn(useTaskListsStore(), 'createTaskList').mockReturnValue(
+          new Promise<void>((resolve) => (finish = resolve)).then(() => ({
+            listId: 'list-1',
+            queued: false,
+          })) as never
+        )
+        await app.get('[data-testid="new-list-form"] form').trigger('submit')
+
+        for (const id of workspaces) {
+          await switchTo(id)
+        }
+        await app.get('[data-testid="add-task-list-button"]').trigger('click')
+        await flushPromises()
+        const input = app.get<HTMLInputElement>(nameInput)
+        expect(input.element.disabled).toBe(false)
+        await input.setValue('Camping gear')
+        finish()
+        await flushPromises()
+
+        expect(app.get<HTMLInputElement>(nameInput).element.value).toBe(
+          'Camping gear'
+        )
+      }
+    )
+
+    it('leaves the form of an event that is already on its way', async () => {
+      await open('/events/new')
+      saves[0]!.save(new Promise(() => {}))
 
       await switchTo('ws-2')
-      await app.get('[data-testid="add-task-list-button"]').trigger('click')
-      await flushPromises()
-      finish()
       await flushPromises()
 
-      expect(app.find(nameInput).exists()).toBe(true)
+      expect(router.currentRoute.value.path).toBe('/events')
     })
 
     it('says where an event that was being filled in will go', async () => {

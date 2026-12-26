@@ -23,7 +23,7 @@ import {
   useNotificationsStore,
   useWorkspaceStore,
 } from '@/stores'
-import { useStillOpen } from '@/composables/useStillOpen'
+import { useLeaving } from '@/composables/useLeaving'
 import { useCalendar } from '@/composables/useCalendar'
 import { localIsoDate } from '@/utils/date'
 import { timezoneForCoordinates, effectiveEventZone } from '@/utils/geoTimezone'
@@ -37,7 +37,7 @@ const emit = defineEmits<{
 }>()
 
 const router = useRouter()
-const stillOpen = useStillOpen()
+const watchForLeaving = useLeaving()
 const eventsStore = useEventsStore()
 const datePollsStore = useDatePollsStore()
 const workspaceStore = useWorkspaceStore()
@@ -216,6 +216,7 @@ async function handleSubmit(): Promise<void> {
   if (!canSubmit.value || submitting.value) return
 
   submitting.value = true
+  const hasLeft = watchForLeaving()
   try {
     const { eventId, queued } = await eventsStore.createEvent({
       name: name.value.trim(),
@@ -254,7 +255,7 @@ async function handleSubmit(): Promise<void> {
     emit('close')
     if (queued) {
       useNotificationsStore().showInfo('Event will be created when back online')
-    } else if (stillOpen()) {
+    } else if (!hasLeft()) {
       if (hasPoll) {
         void router.push(`/events/${eventId}/planning/date-ranges`)
       } else {
