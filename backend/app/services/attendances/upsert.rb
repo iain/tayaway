@@ -221,9 +221,9 @@ module Attendances
       # Days carry meaning only when going; otherwise they are stored NULL.
       # A full-coverage or empty day set normalizes to NULL ("whole event").
       def resolve_days(ctx, status, days, keep_days)
-        current = going_row(ctx) if keep_days
-        if status == "going" && current
-          Success({ **ctx, days: current[:days]&.map { |day| Date.iso8601(day) } })
+        current = current_row(ctx) if keep_days
+        if status == "going" && current&.going?
+          Success({ **ctx, days: current.days })
         elsif status == "going"
           case days
           in nil then Success({ **ctx, days: nil })
@@ -235,9 +235,14 @@ module Attendances
         end
       end
 
-      def going_row(ctx)
-        person = ctx.fetch(:subject).slice(:user_id, :guest_id)
-        DB[:attendances].where(event_id: ctx.fetch(:event).id, status: "going", **person).first
+      def current_row(ctx)
+        subject = ctx.fetch(:subject)
+        event_id = ctx.fetch(:event).id
+        if subject.fetch(:kind) == :member
+          Attendance.find_by_event_and_user(event_id, subject.fetch(:user_id))
+        else
+          Attendance.find_by_event_and_guest(event_id, subject.fetch(:guest_id))
+        end
       end
 
       def parse_days(ctx, days)

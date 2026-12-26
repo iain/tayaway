@@ -8,7 +8,7 @@ import { CommandQueuedError } from '@/stores/commandQueue'
 import { makeAttendance, makeGuest, okResponse } from '@/test/factories'
 import { showingChange } from '@/test/fakeQueue'
 import type { ApiResponse } from '@/api/client'
-import type { ObjectTypeMap } from '@/types/pool'
+import type { ObjectTypeMap, PoolAttendance } from '@/types/pool'
 
 let enqueueImpl: (
   method: string,
@@ -321,7 +321,11 @@ describe('attendances store', () => {
       status: 'going',
       days: ['2026-07-01', '2026-07-02'],
     })
-    const save = (options: { days: string[] | null; hostUserId: string }) =>
+    const save = (options: {
+      days: string[] | null
+      hostUserId: string
+      seen?: PoolAttendance
+    }) =>
       useAttendancesStore().upsertGuestAttendance('evt-1', 'ws-1', {
         guestId: 'guest-7',
         seen,
@@ -363,6 +367,25 @@ describe('attendances store', () => {
       await save({ days: seen.days, hostUserId: 'user-2' })
 
       expect(enqueueSpy).not.toHaveBeenCalled()
+    })
+
+    it('confirms someone whose answer was cleared meanwhile', async () => {
+      seed({ ...seen, status: 'pending', days: null, updatedAt: '2030-01-01' })
+
+      await save({ days: seen.days, hostUserId: 'user-2' })
+
+      expect(sentBody()).toMatchObject({ status: 'going', days: seen.days })
+    })
+
+    it("chooses the days of someone who hadn't answered yet", async () => {
+      await save({
+        days: null,
+        hostUserId: 'user-2',
+        seen: { ...seen, status: 'pending', days: null },
+      })
+
+      expect(sentBody()).toMatchObject({ status: 'going', days: null })
+      expect(sentBody()).not.toHaveProperty('keep_days')
     })
 
     it('says which values its user saw', async () => {

@@ -248,7 +248,7 @@ function openDayPicker(forUserId?: string): void {
       ? daysFor(attendance)
       : eventDays.value
   selectedDaySet.value = new Set(preset)
-  dayPickerSeen.value = attendance && { ...attendance }
+  dayPickerSeen.value = attendance
   navigateToEventStart()
   showDayPicker.value = true
 }
@@ -422,7 +422,7 @@ function openGuestDays(attendance: HydratedAttendance): void {
   // starts from the whole event, like a fresh add.
   const current = daysFor(attendance)
   guestModal.value = {
-    seen: { ...attendance },
+    seen: attendance,
     guestId: attendance.guestId,
     name: attendance.attendee.name,
     hostUserId: attendance.hostUserId ?? '',

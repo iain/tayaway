@@ -53,6 +53,18 @@ RSpec.describe "Attendance and guest endpoints" do
       expect(attendance["status"]).to eq("going")
     end
 
+    it "keeps the days someone has when the app says they weren't changed" do
+      theirs = [(Date.today + 2).iso8601]
+      TestFactories.attendance(event: event, user: user, days: theirs)
+
+      post "/api/events/#{event[:id]}/attendances",
+           { status: "going", days: [Date.today.iso8601], keep_days: true }.to_json,
+           auth_headers
+
+      attendance = JSON.parse(last_response.body)["objects"].find { |o| o["objectType"] == "attendance" }
+      expect(attendance["days"]).to eq(theirs)
+    end
+
     it "creates guest and attendance from an inline payload and pools both" do
       post "/api/events/#{event[:id]}/attendances",
            { id: SecureRandom.uuid, status: "going", guest: { id: SecureRandom.uuid, name: "Emma" } }.to_json,

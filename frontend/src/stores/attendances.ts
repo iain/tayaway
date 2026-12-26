@@ -27,9 +27,16 @@ export const useAttendancesStore = defineStore('attendances', () => {
     return [...days].sort()
   }
 
-  // No days means the whole event
-  function sameDays(a: string[] | null, b: string[] | null): boolean {
-    return JSON.stringify(a && [...a].sort()) === JSON.stringify(b)
+  // Only someone who was going had days to leave alone
+  function leftDaysAlone(
+    seen: PoolAttendance | undefined,
+    chosen: PoolAttendance
+  ): boolean {
+    return (
+      seen?.status === 'going' &&
+      chosen.status === 'going' &&
+      JSON.stringify(seen.days) === JSON.stringify(chosen.days)
+    )
   }
 
   function findMemberRow(eventId: string, userId: string) {
@@ -76,18 +83,23 @@ export const useAttendancesStore = defineStore('attendances', () => {
   ): Promise<{ attendanceId: string; queued: boolean }> {
     const pool = useObjectPoolStore()
 
-    if (existing) {
-      const daysLeftAlone = seen !== undefined && sameDays(seen.days, temp.days)
-      const newHost = Boolean(body['host_user_id'])
-      if (daysLeftAlone && !newHost && seen.status === temp.status) {
-        return { attendanceId: existing.id, queued: false }
-      }
+    const keepDays = leftDaysAlone(seen, temp)
+    const newHost = Boolean(body['host_user_id'])
+
+    // Someone whose answer was cleared meanwhile still has to be confirmed
+    if (existing && existing.status !== 'pending' && keepDays && !newHost) {
+      return { attendanceId: existing.id, queued: false }
+    } else if (existing) {
       const changes: Partial<PoolAttendance> = { status: temp.status }
       const sent: Record<string, unknown> = { ...body, id: existing.id }
-      if (newHost) changes.hostUserId = temp.hostUserId
-      if (daysLeftAlone) sent['keep_days'] = true
+      if (newHost) {
+        changes.hostUserId = temp.hostUserId
+      }
+      if (keepDays) {
+        sent['keep_days'] = true
+      }
       // Only someone who is going has days to keep
-      if (!daysLeftAlone || existing.status !== 'going') {
+      if (!keepDays || existing.status !== 'going') {
         changes.days = temp.days
       }
       const result = await update(
