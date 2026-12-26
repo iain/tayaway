@@ -6,7 +6,7 @@ import {
   createTaskList,
   getObjectsByType,
 } from '../helpers'
-import { addListItem, listItem } from '../scenarios'
+import { addListItem, listItem, untilStored } from '../scenarios'
 
 const DAY = 24 * 60 * 60 * 1000
 
@@ -41,6 +41,7 @@ for (const days of [21, 35]) {
       await expect(listItem(phone, 'Camping', 'Stove')).toBeVisible({
         timeout: pageLoadTimeout(),
       })
+      await untilStored(phone, 'Stove')
       await bob.goOffline()
       await addListItem(phone, 'Camping', 'Pegs')
       await bob.leave()

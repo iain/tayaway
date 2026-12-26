@@ -1,6 +1,6 @@
 import { test, expect, pageLoadTimeout } from '../fixtures'
 import { API_BASE, addTaskItem, createDatedEvent, createTaskList, offsetDate } from '../helpers'
-import { storedText } from '../scenarios'
+import { untilStored } from '../scenarios'
 
 test(
   '[SYNC-S-016] first open on a new device from a link to one event: the event shows first, and lists still on their way say so',
@@ -46,7 +46,7 @@ test(
     await expect(phone.getByRole('heading', { name: 'Lake weekend' })).toBeVisible({ timeout: pageLoadTimeout() })
     await expect.poll(() => held).toBeGreaterThan(0)
     // What the event needs came with it
-    await expect.poll(() => storedText(phone)).toContain('Firewood')
+    await untilStored(phone, 'Firewood')
     await phone.getByRole('link', { name: 'Tasks' }).first().click()
     await expect(phone.getByTestId('task-lists-loading')).toBeVisible()
 
