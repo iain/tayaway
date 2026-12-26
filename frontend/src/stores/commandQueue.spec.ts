@@ -5000,22 +5000,24 @@ describe('commandQueue store — several tabs', () => {
     it("[SYNC-G-401] sends the older changes first when it couldn't read the queue", async () => {
       const store = useCommandQueueStore()
       mockedApi.put.mockResolvedValue(okResponse(null))
+      vi.spyOn(console, 'error').mockImplementationOnce(() => {})
       vi.mocked(getRejections).mockRejectedValueOnce(new Error('Broken'))
       vi.mocked(getPendingCommands).mockResolvedValueOnce([queuedPut])
 
-      await expect(store.initialize()).rejects.toThrow('Broken')
+      await store.initialize()
 
       await vi.waitFor(() => expect(mockedApi.put).toHaveBeenCalledOnce())
     })
 
     it("[SYNC-G-807] reports a change of an old version also when it couldn't read the queue", async () => {
       const store = useCommandQueueStore()
+      vi.spyOn(console, 'error').mockImplementationOnce(() => {})
       vi.mocked(getRejections).mockRejectedValueOnce(new Error('Broken'))
       vi.mocked(getPendingCommands).mockResolvedValueOnce([
         { ...queuedPut, protocolVersion: 2 },
       ])
 
-      await expect(store.initialize()).rejects.toThrow('Broken')
+      await store.initialize()
 
       await vi.waitFor(() => expect(addRejection).toHaveBeenCalledOnce())
       expect(mockedApi.put).not.toHaveBeenCalled()

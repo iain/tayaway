@@ -71,6 +71,19 @@ describe('LoginPage', () => {
     expect(wrapper.find('[data-testid="kept-changes"]').exists()).toBe(false)
   })
 
+  it("offers a passkey also when it can't read what is queued", async () => {
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {})
+    vi.stubGlobal('PublicKeyCredential', class {})
+    routeQuery = { reason: 'session_revoked' }
+    storedCount.mockRejectedValueOnce(new Error('Closed'))
+
+    const wrapper = mount(LoginPage)
+    await flushPromises()
+    vi.unstubAllGlobals()
+
+    expect(wrapper.text()).toMatch(/passkey/i)
+  })
+
   it('offers the login link directly when the response includes one (dev)', async () => {
     requestLoginLink.mockResolvedValue({
       message:

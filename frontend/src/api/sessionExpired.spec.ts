@@ -59,6 +59,10 @@ vi.mock('@/stores/workspace', () => ({
   }),
 }))
 
+// Not where the page is: that can be a login link that is used up
+const mockRestartAtHome = vi.fn()
+vi.mock('@/api/restartPage', () => ({ restartAtHome: mockRestartAtHome }))
+
 vi.mock('@/router', () => ({
   default: { push: mockRouterPush },
 }))
@@ -122,6 +126,38 @@ describe('handleSessionExpired', () => {
     localStorage.setItem('tayaway_last_user_id', 'user-1')
     await callHandler()
     expect(localStorage.getItem('tayaway_last_user_id')).toBe('user-1')
+  })
+
+  // A start clears what an ended session left behind
+  it('[SYNC-G-106] starts again when the storage is closed', async () => {
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {})
+    mockPoolDbClearAll.mockRejectedValueOnce(new Error('Closed'))
+
+    await callHandler()
+
+    expect(mockRestartAtHome).toHaveBeenCalledOnce()
+    expect(mockRouterPush).not.toHaveBeenCalled()
+  })
+
+  // Signing in as someone else has to read it
+  it('[SYNC-G-106] starts again when only the queue is closed', async () => {
+    const { noteQueueClosed } = await import('./storageClosed')
+    noteQueueClosed()
+
+    await callHandler()
+
+    expect(mockRestartAtHome).toHaveBeenCalledOnce()
+    expect(mockRouterPush).not.toHaveBeenCalled()
+  })
+
+  it("[SYNC-G-106] starts again, without the user, when it can't finish a sign-out", async () => {
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {})
+    mockFinishLostSignOut.mockRejectedValueOnce(new Error('Closed'))
+
+    await callHandler()
+
+    expect(mockReset).toHaveBeenCalledBefore(mockRestartAtHome)
+    expect(mockRestartAtHome).toHaveBeenCalledOnce()
   })
 
   it('clears IndexedDB pool cache', async () => {

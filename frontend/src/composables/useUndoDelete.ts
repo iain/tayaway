@@ -50,11 +50,29 @@ export function useUndoDelete() {
 
     async function undo(): Promise<void> {
       undone = true
-      const cancelled = await commandQueue.cancelHeld(commandId)
+      let cancelled: boolean
+      try {
+        cancelled = await commandQueue.cancelHeld(commandId)
+      } catch (error) {
+        console.error('Could not take a delete back:', error)
+        notifications.showError(
+          "Couldn't undo: this device couldn't save the change."
+        )
+        return
+      }
       if (cancelled) {
         options.onUndone?.()
       } else {
         notifications.showError("Couldn't undo: the delete was already sent.")
+      }
+    }
+
+    // It then goes at the end of its time, or after a restart
+    async function release(): Promise<void> {
+      try {
+        await commandQueue.releaseHeld(commandId)
+      } catch (error) {
+        console.error('Could not send a delete early:', error)
       }
     }
 
@@ -64,7 +82,7 @@ export function useUndoDelete() {
       duration: UNDO_WINDOW_MS,
       onDismiss: () => {
         if (!undone) {
-          void commandQueue.releaseHeld(commandId)
+          void release()
         }
       },
     })

@@ -13,10 +13,11 @@ vi.mock('@/api/poolPersistence', () => ({
 }))
 
 const mockRestartPage = vi.hoisted(() => vi.fn())
-vi.mock('@/api/restartPage', () => ({ restartPage: mockRestartPage }))
-
-const mockReloadAt = vi.hoisted(() => vi.fn())
-vi.mock('@/api/autoUpdate', () => ({ reloadAt: mockReloadAt }))
+const mockRestartAtHome = vi.hoisted(() => vi.fn())
+vi.mock('@/api/restartPage', () => ({
+  restartPage: mockRestartPage,
+  restartAtHome: mockRestartAtHome,
+}))
 
 const queueMocks = vi.hoisted(() => ({
   clientId: vi.fn(async (): Promise<string | undefined> => undefined),
@@ -463,6 +464,19 @@ describe('auth store – logout()', () => {
     const [url, init] = vi.mocked(fetch).mock.calls[0]!
     expect(String(url)).toMatch(/\/auth\/logout$/)
     expect(init!.headers).toMatchObject({ 'Sync-Client-ID': 'client-9' })
+  })
+
+  it('[SYNC-G-106] starts the page again when the storage closes while signing out', async () => {
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {})
+    mockRestartAtHome.mockClear()
+    vi.mocked(fetch).mockResolvedValue(Response.json({}))
+    const { clearAll } = await import('@/api/poolDb')
+    vi.mocked(clearAll).mockRejectedValueOnce(new Error('Closed'))
+
+    const { useAuthStore } = await import('./auth')
+    await useAuthStore().logout()
+
+    expect(mockRestartAtHome).toHaveBeenCalledOnce()
   })
 
   // The session would end, but the user's data couldn't be deleted
@@ -1235,6 +1249,16 @@ describe('auth store – initialize() finding the session ended', () => {
     expect(store.sessionExpired).toBe(true)
   })
 
+  it('[SYNC-G-106] finishes a sign-out that could not clear everything', async () => {
+    localStorage.setItem(OWNER, BEING_CLEARED)
+
+    const store = await start()
+
+    expect(await clearPool()).toHaveBeenCalledOnce()
+    expect(localStorage.getItem(OWNER)).toBeNull()
+    expect(store.sessionExpired).toBe(false)
+  })
+
   it('clears nothing when nobody was signed in', async () => {
     const store = await start()
 
@@ -1476,7 +1500,7 @@ describe('auth store – initialize() finding a sign-in made elsewhere', () => {
   it('starts again at home when that clean-up never ends', async () => {
     vi.useFakeTimers()
     vi.spyOn(console, 'error').mockImplementation(() => {})
-    mockReloadAt.mockClear()
+    mockRestartAtHome.mockClear()
     localStorage.setItem(LAST_USER_ID_KEY, 'user-1')
     queueMocks.storedCount.mockReturnValueOnce(new Promise(() => {}))
     meAnswers(me('user-2'))
@@ -1490,11 +1514,11 @@ describe('auth store – initialize() finding a sign-in made elsewhere', () => {
       'in time'
     )
     await vi.advanceTimersByTimeAsync(14_000)
-    expect(mockReloadAt).not.toHaveBeenCalled()
+    expect(mockRestartAtHome).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(1_000)
     await signingIn
 
-    expect(mockReloadAt).toHaveBeenCalledExactlyOnceWith('/')
+    expect(mockRestartAtHome).toHaveBeenCalledOnce()
     expect(store.user).toBeNull()
   })
 

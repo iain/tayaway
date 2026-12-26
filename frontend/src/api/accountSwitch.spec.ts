@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { STORAGE_NAMES } from '@/api/storageNames'
-import { leavePreviousAccount } from './accountSwitch'
+import { BEING_CLEARED, STORAGE_NAMES } from '@/api/storageNames'
+import { finishClearing, leavePreviousAccount } from './accountSwitch'
 
 const mocks = vi.hoisted(() => ({
   storedCount: vi.fn(async () => 0),
@@ -172,5 +172,34 @@ describe('leavePreviousAccount in several tabs at once', () => {
 
     expect(mocks.teardownSession).toHaveBeenCalledOnce()
     expect(localStorage.getItem(OWNER)).toBe('user-2')
+  })
+})
+
+describe('finishClearing', () => {
+  beforeEach(() => vi.clearAllMocks())
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('[SYNC-G-106] clears what a sign-out left behind', async () => {
+    localStorage.setItem(STORAGE_NAMES.queueOwnerKey, BEING_CLEARED)
+
+    await finishClearing()
+
+    expect(mocks.teardownSession).toHaveBeenCalledExactlyOnceWith()
+  })
+
+  it('[SYNC-G-106] leaves the data of someone who signed in from another tab meanwhile', async () => {
+    localStorage.setItem(STORAGE_NAMES.queueOwnerKey, BEING_CLEARED)
+    vi.stubGlobal('navigator', {
+      locks: {
+        request: async (_name: string, work: () => Promise<void>) => {
+          localStorage.setItem(STORAGE_NAMES.queueOwnerKey, 'user-2')
+          await work()
+        },
+      },
+    })
+
+    await finishClearing()
+
+    expect(mocks.teardownSession).not.toHaveBeenCalled()
   })
 })
