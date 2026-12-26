@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { useEventActions } from '@/composables/useEventActions'
 import { useCommandQueueStore } from '@/stores/commandQueue'
 import { useEventsStore, useWorkspaceStore } from '@/stores'
 import { useObjectPoolStore } from '@/stores/objectPool'
@@ -49,25 +48,37 @@ it('goes on showing the events when a change to one is refused', async () => {
   expect(page.find('[data-testid="events-list"]').exists()).toBe(true)
 })
 
-describe('asked for a new event from elsewhere', () => {
+describe('an address that asks for a new event', () => {
   const wizardIsOpen = () => page.getComponent(CreateEventWizard).props('open')
 
   it('opens the wizard, once', async () => {
     page.unmount()
-    useEventActions().triggerNewEvent()
+    await openAt('/events?new&from=mail')
 
-    await openAt('/events')
     expect(wizardIsOpen()).toBe(true)
-
-    page.unmount()
-    await openAt('/events')
-    expect(wizardIsOpen()).toBe(false)
+    expect(router.currentRoute.value.fullPath).toBe('/events?from=mail')
   })
 
   it('opens the wizard on the page you are on', async () => {
-    useEventActions().triggerNewEvent()
+    expect(wizardIsOpen()).toBe(false)
+
+    await router.push('/events?new')
     await flushPromises()
 
     expect(wizardIsOpen()).toBe(true)
+  })
+
+  it('stays out of the way in a workspace without events, which the layout leaves', async () => {
+    page.unmount()
+    seedPool(
+      useObjectPoolStore(),
+      makeWorkspace({ id: 'ws-2', features: ['tasks'] })
+    )
+    useWorkspaceStore().currentWorkspaceId = 'ws-2'
+
+    await openAt('/events?new')
+
+    expect(wizardIsOpen()).toBe(false)
+    expect(router.currentRoute.value.fullPath).toBe('/events?new')
   })
 })

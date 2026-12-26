@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useCollectionReady } from '@/composables/useCollectionReady'
 import { ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import {
   ArchiveBoxIcon,
   BoltIcon,
@@ -11,7 +11,8 @@ import {
   PlusIcon,
 } from '@heroicons/vue/24/outline'
 import { formatDateRange } from '@/utils/date'
-import { useEventActions } from '@/composables/useEventActions'
+import { hasArea } from '@/utils/workspaceAreas'
+import { useWorkspaceStore } from '@/stores'
 import { useEventsList } from '@/composables/useEventsList'
 import CreateEventWizard from '@/components/events/CreateEventWizard.vue'
 import EventListItem from '@/components/events/EventListItem.vue'
@@ -21,17 +22,25 @@ import EmptyState from '@/components/common/EmptyState.vue'
 import DateRangeDisplay from '@/components/common/DateRangeDisplay.vue'
 import AppButton from '@/components/common/AppButton.vue'
 
+const route = useRoute()
 const router = useRouter()
 
-const { pendingNewEvent, resetNewEvent } = useEventActions()
 const showWizard = ref(false)
 
+// In the address, so that it survives a reload for a new version. Taken out
+// again, as going back or reloading shouldn't open it a second time.
+//
+// Not without events: the layout goes to another page then, and a change of
+// address here would stop it.
 watch(
-  pendingNewEvent,
+  () => route.query.new,
   (asked) => {
-    if (asked) {
-      resetNewEvent()
+    const hasEventsOn = hasArea(useWorkspaceStore().currentWorkspace, 'events')
+    if (asked !== undefined && hasEventsOn) {
+      const query = { ...route.query }
+      delete query.new
       showWizard.value = true
+      void router.replace({ path: route.path, query })
     }
   },
   { immediate: true }
