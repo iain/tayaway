@@ -573,6 +573,23 @@ describe('RsvpSection guests', () => {
     )
   })
 
+  it("closes the windows for choosing days when the event's dates change", async () => {
+    const attendances = [mkAttendance(), mkGuestAttendance()]
+    const wrapper = mountSection(attendances)
+    await wrapper.find('[data-testid="rsvp-other-menu"]').trigger('click')
+    await wrapper
+      .findAll('[role="menuitem"]')
+      .find((b) => b.text() === 'Choose days')!
+      .trigger('click')
+    expect(wrapper.find('[data-testid="guest-save"]').exists()).toBe(true)
+
+    await wrapper.setProps({
+      event: { ...mkEvent(attendances), endDate: '2030-01-01' },
+    })
+
+    expect(wrapper.find('[data-testid="guest-save"]').exists()).toBe(false)
+  })
+
   it('offers existing non-placeholder guests in the picker', async () => {
     mockGuests = [
       {

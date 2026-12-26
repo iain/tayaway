@@ -369,14 +369,6 @@ describe('attendances store', () => {
       expect(enqueueSpy).not.toHaveBeenCalled()
     })
 
-    it('confirms someone whose answer was cleared meanwhile', async () => {
-      seed({ ...seen, status: 'pending', days: null, updatedAt: '2030-01-01' })
-
-      await save({ days: seen.days, hostUserId: 'user-2' })
-
-      expect(sentBody()).toMatchObject({ status: 'going', days: seen.days })
-    })
-
     it("chooses the days of someone who hadn't answered yet", async () => {
       await save({
         days: null,

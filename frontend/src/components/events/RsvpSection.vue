@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { CheckCircleIcon, XCircleIcon } from '@heroicons/vue/24/solid'
 import {
   UserIcon,
@@ -337,6 +337,12 @@ interface GuestModalState {
   days: Set<string>
 }
 const guestModal = ref<GuestModalState | null>(null)
+
+// The days chosen so far are for the old dates, and every answer is cleared
+watch([() => props.event.startDate, () => props.event.endDate], () => {
+  guestModal.value = null
+  showDayPicker.value = false
+})
 
 // Hosts to offer: every workspace member, with decliners kept visible but
 // unpickable — the server refuses a going guest under an absent host.
