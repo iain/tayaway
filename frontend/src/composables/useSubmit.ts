@@ -46,14 +46,20 @@ export function useSubmit(refusal: string): Submit {
       saving.value = true
       error.value = null
       try {
-        const result = await save()
-        if (before === timesReset) {
-          await done(result, hasLeft())
-        }
-      } catch {
-        if (before === timesReset) {
-          error.value = refusal
-        }
+        // Only a failed save is a refusal. After that it exists, and trying
+        // again would make a second one.
+        await save().then(
+          async (result) => {
+            if (before === timesReset) {
+              await done(result, hasLeft())
+            }
+          },
+          () => {
+            if (before === timesReset) {
+              error.value = refusal
+            }
+          }
+        )
       } finally {
         if (before === timesReset) {
           saving.value = false

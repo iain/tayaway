@@ -78,6 +78,16 @@ describe('useSubmit', () => {
     expect(form.error).toBeNull()
   })
 
+  it("doesn't call it refused when what comes after goes wrong", async () => {
+    done.mockRejectedValue(new Error('Page not found'))
+    const submitted = form.submit(save, done)
+    answer('new')
+
+    await expect(submitted).rejects.toThrow('Page not found')
+    expect(form.error).toBeNull()
+    expect(form.saving).toBe(false)
+  })
+
   it('leaves the user alone once the page is gone', async () => {
     const submitted = form.submit(save, done)
     page.unmount()

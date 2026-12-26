@@ -7,6 +7,7 @@ import EventForm, {
 import NewEventWorkspaceNotice from '@/components/events/NewEventWorkspaceNotice.vue'
 import { useSubmit } from '@/composables/useSubmit'
 import { useEventsStore, useNotificationsStore } from '@/stores'
+import { useSyncStatusStore } from '@/stores/syncStatus'
 import AlertBox from '@/components/common/AlertBox.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import BaseCard from '@/components/common/BaseCard.vue'
@@ -27,14 +28,14 @@ async function handleSubmit(data: EventFormData): Promise<void> {
         latitude: data.latitude ?? undefined,
         longitude: data.longitude ?? undefined,
       })
-      if (queued) {
+      if (queued && useSyncStatusStore().waitingForNetwork) {
         useNotificationsStore().showInfo(
           'Event will be created when back online'
         )
       }
     },
     // Also in another workspace, as the form still holds this event
-    () => router.push('/events')
+    () => void router.push('/events')
   )
 }
 

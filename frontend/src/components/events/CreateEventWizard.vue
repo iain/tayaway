@@ -25,6 +25,7 @@ import {
   useNotificationsStore,
   useWorkspaceStore,
 } from '@/stores'
+import { useSyncStatusStore } from '@/stores/syncStatus'
 import { useSubmit } from '@/composables/useSubmit'
 import { useCalendar } from '@/composables/useCalendar'
 import { localIsoDate } from '@/utils/date'
@@ -216,6 +217,8 @@ function selectMode(mode: DateMode): void {
 // Submit
 async function createEvent(): Promise<{ path: string; queued: boolean }> {
   const knowsDates = dateMode.value === 'known'
+  const wantsPoll = dateMode.value === 'poll'
+  const deadline = pollDeadline.value
   const { eventId, queued } = await eventsStore.createEvent({
     name: name.value.trim(),
     description: description.value.trim() || undefined,
@@ -235,15 +238,15 @@ async function createEvent(): Promise<{ path: string; queued: boolean }> {
 
   // If poll mode, also create the poll. When the event waits to be sent, the
   // poll waits behind it.
-  if (dateMode.value === 'poll' && pollDeadline.value) {
+  if (wantsPoll && deadline) {
     try {
-      await datePollsStore.createPoll(eventId, pollDeadline.value)
+      await datePollsStore.createPoll(eventId, deadline)
       path = `/events/${eventId}/planning/date-ranges`
     } catch {
       // Event created but poll failed — still navigate to event
     }
   }
-  if (queued) {
+  if (queued && useSyncStatusStore().waitingForNetwork) {
     useNotificationsStore().showInfo('Event will be created when back online')
   }
   return { path, queued }
@@ -370,7 +373,9 @@ const submitLabel = computed(() => {
       </div>
 
       <div class="mt-6 flex items-center justify-between">
-        <TextButton variant="secondary" @click="goBack"> Back </TextButton>
+        <TextButton variant="secondary" :disabled="form.saving" @click="goBack">
+          Back
+        </TextButton>
         <AppButton
           variant="secondary"
           :loading="form.saving"
@@ -418,7 +423,9 @@ const submitLabel = computed(() => {
       </div>
 
       <div class="mt-6 flex items-center justify-between">
-        <TextButton variant="secondary" @click="goBack"> Back </TextButton>
+        <TextButton variant="secondary" :disabled="form.saving" @click="goBack">
+          Back
+        </TextButton>
         <AppButton
           :disabled="!canSubmit"
           :loading="form.saving"
@@ -457,7 +464,9 @@ const submitLabel = computed(() => {
       </div>
 
       <div class="mt-6 flex items-center justify-between">
-        <TextButton variant="secondary" @click="goBack"> Back </TextButton>
+        <TextButton variant="secondary" :disabled="form.saving" @click="goBack">
+          Back
+        </TextButton>
         <AppButton
           :disabled="!canSubmit"
           :loading="form.saving"
