@@ -14,11 +14,13 @@ import {
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useAuthStore } from '@/stores/auth'
 import { useSyncStatusStore } from '@/stores/syncStatus'
+import { useEditor } from '@/composables/useEditor'
 import { useUndoDelete } from '@/composables/useUndoDelete'
 import { useMediaQuery } from '@/composables/useMediaQuery'
 import { useMinuteTicker } from '@/composables/useMinuteTicker'
 import { useTaskListPrefs } from '@/composables/useTaskListPrefs'
 import TaskItemRow from './TaskItemRow.vue'
+import EditorError from '@/components/form/EditorError.vue'
 import BaseCard from '@/components/common/BaseCard.vue'
 import { groupTaskItems } from './groupTaskItems'
 import { TEXT_LIMITS } from '@/constants/limits'
@@ -62,11 +64,20 @@ const historyPanelId = useId()
 const newItemContent = ref('')
 const isAddingItem = ref(false)
 const newItemInput = ref<HTMLInputElement | null>(null)
-const isRenaming = ref(false)
-const renameValue = ref('')
-// The list as it was when the user started renaming it
-let renamedFrom = props.taskList
 const renameInput = ref<HTMLInputElement | null>(null)
+const nameEditor = useEditor({
+  values: () => ({ name: props.taskList.name }),
+  tidy: ({ name }) => ({ name: name.trim() }),
+  save: ({ name }, seen) =>
+    taskListsStore.updateTaskList(props.taskList.id, name!, seen),
+  // Explicitly, as the overflow menu gives the focus back to its button
+  focus: () => {
+    renameInput.value?.focus()
+    renameInput.value?.select()
+  },
+})
+// The list shows its new name while that is being saved
+const isRenaming = computed(() => nameEditor.isOpen && !nameEditor.saving)
 
 // The add box hard-caps at TEXT_LIMITS.shortText; only surface a counter once
 // someone pushes past ~80% so the compact input stays clean in normal use.
@@ -232,7 +243,7 @@ const listMenuActions = computed<ActionMenuAction[]>(() => {
     {
       label: 'Rename list',
       testid: 'rename-list-button',
-      onPick: () => void startRename(),
+      onPick: () => nameEditor.open(),
     },
     {
       label: 'Delete list',
@@ -394,29 +405,11 @@ async function handleClearCompleted(): Promise<void> {
   }
 }
 
-// Focus explicitly: the rename action now arrives via the overflow menu,
-// which restores focus to its trigger on close — without this the input
-// would render unfocused.
-async function startRename(): Promise<void> {
-  renamedFrom = props.taskList
-  renameValue.value = props.taskList.name
-  isRenaming.value = true
-  await nextTick()
-  renameInput.value?.focus()
-  renameInput.value?.select()
-}
-
-async function commitRename(): Promise<void> {
-  // Closing the input can take its focus away, which gets here again
-  if (!isRenaming.value) return
-  isRenaming.value = false
-  const name = renameValue.value.trim()
-  if (name && name !== renamedFrom.name) {
-    try {
-      await taskListsStore.updateTaskList(props.taskList.id, name, renamedFrom)
-    } catch {
-      // error shown via store
-    }
+async function saveName(): Promise<void> {
+  if (nameEditor.draft.name.trim()) {
+    await nameEditor.save()
+  } else {
+    nameEditor.cancel()
   }
 }
 
@@ -484,15 +477,16 @@ defineExpose({
         <div v-if="isRenaming" class="flex flex-1 items-center gap-2">
           <input
             ref="renameInput"
-            v-model="renameValue"
+            v-model="nameEditor.draft.name"
             type="text"
             data-testid="rename-list-input"
             :maxlength="TEXT_LIMITS.name"
             class="bg-surface-sunken text-ink outline-line focus:outline-focus min-w-0 flex-1 rounded-md px-2 py-1.5 text-base font-semibold outline-1 -outline-offset-1 focus:outline-2 focus:outline-offset-2"
-            @keyup.enter="commitRename"
-            @keyup.escape="isRenaming = false"
-            @blur="commitRename"
+            @keyup.enter="saveName"
+            @keyup.escape="nameEditor.cancel()"
+            @blur="saveName"
           />
+          <EditorError :message="nameEditor.error" />
         </div>
         <!-- The heading doubles as the accordion toggle (disclosure pattern:
              button with aria-expanded/aria-controls inside the heading). -->

@@ -17,8 +17,8 @@ export const useGuestsStore = defineStore('guests', () => {
     workspaceId: string,
     guestId: string,
     name: string,
-    // The guest as an editor that stayed open shows them
-    seen?: PoolGuest
+    // What the user had in front of them
+    seen?: Partial<PoolGuest>
   ) {
     await update(
       'Failed to rename guest',

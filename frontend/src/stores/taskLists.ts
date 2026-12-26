@@ -38,7 +38,11 @@ export const useTaskListsStore = defineStore('taskLists', () => {
   }
 
   // `seen` is the list as an editor that stayed open shows it
-  async function updateTaskList(id: string, name: string, seen?: PoolTaskList) {
+  async function updateTaskList(
+    id: string,
+    name: string,
+    seen?: Partial<PoolTaskList>
+  ) {
     await update(
       'Failed to update task list',
       'taskList',
