@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 const post = vi.fn()
 vi.mock('@/api/client', () => ({
@@ -46,6 +46,70 @@ describe('syncReporter', () => {
 
     expect(post).toHaveBeenCalledTimes(2)
     expect(post.mock.calls[1]![1].reports).toHaveLength(1)
+  })
+
+  describe('with several tabs, which share the backlog', () => {
+    function sentAttempts(): number[] {
+      return post.mock.calls.flatMap(([, body]) =>
+        body.reports.map(
+          (report: { details: { attempts: number } }) => report.details.attempts
+        )
+      )
+    }
+
+    beforeEach(() => {
+      for (let i = 0; i < 100; i++) reportSyncEvent('stuck', { attempts: i })
+      post.mockResolvedValue({ data: null, status: 204 })
+    })
+
+    afterEach(() => vi.unstubAllGlobals())
+
+    it('[SYNC-G-1102] loses none when two send at once', async () => {
+      await Promise.all([
+        flushSyncReports('client-1'),
+        flushSyncReports('client-1'),
+      ])
+      await flushSyncReports('client-1')
+
+      expect(new Set(sentAttempts()).size).toBe(100)
+    })
+
+    it('[SYNC-G-1102] loses none when the backlog overflows meanwhile', async () => {
+      post.mockImplementationOnce(async () => {
+        for (let i = 100; i < 210; i++) {
+          reportSyncEvent('stuck', { attempts: i })
+        }
+      })
+
+      for (let i = 0; i < 5; i++) await flushSyncReports('client-1')
+
+      expect(new Set(sentAttempts()).size).toBe(210)
+    })
+
+    it('sends each only once, as only one tab sends at a time', async () => {
+      let held = false
+      const request = async (
+        _name: string,
+        _options: { ifAvailable: true },
+        work: (lock: object | null) => Promise<void>
+      ) => {
+        if (held) {
+          await work(null)
+        } else {
+          held = true
+          await work({})
+          held = false
+        }
+      }
+      vi.stubGlobal('navigator', { locks: { request } })
+
+      await Promise.all([
+        flushSyncReports('client-1'),
+        flushSyncReports('client-1'),
+      ])
+
+      expect(sentAttempts()).toHaveLength(50)
+    })
   })
 
   it('sends nothing when there is nothing to report', async () => {

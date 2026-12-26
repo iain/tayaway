@@ -16,6 +16,7 @@ export type SyncReportKind =
   | 'unhandled'
 
 interface SyncReport {
+  id: string
   kind: SyncReportKind
   details: Record<string, string | number>
 }
@@ -49,22 +50,43 @@ export function reportSyncEvent(
   kind: SyncReportKind,
   details: Record<string, string | number> = {}
 ): void {
-  save([...backlog(), { kind, details }])
+  save([...backlog(), { id: crypto.randomUUID(), kind, details }])
 }
 
+// Every tab sends from the same backlog, so one at a time
 export async function flushSyncReports(
   clientId: string | undefined
 ): Promise<void> {
-  const pending = backlog()
-  if (pending.length === 0) return
-  const batch = pending.slice(0, BATCH)
+  if (navigator.locks) {
+    await navigator.locks.request(
+      STORAGE_NAMES.syncReportsLockName,
+      { ifAvailable: true },
+      async (lock) => {
+        if (lock) {
+          await sendBatch(clientId)
+        }
+      }
+    )
+  } else {
+    await sendBatch(clientId)
+  }
+}
+
+async function sendBatch(clientId: string | undefined): Promise<void> {
+  const batch = backlog().slice(0, BATCH)
+  if (batch.length === 0) return
   try {
     await rawApi.post(
       '/sync/reports',
-      { clientId, reports: batch },
+      {
+        clientId,
+        reports: batch.map(({ kind, details }) => ({ kind, details })),
+      },
       { silent: true }
     )
-    save(backlog().slice(batch.length))
+    // By id, as the backlog can have changed meanwhile
+    const sent = new Set(batch.map(({ id }) => id))
+    save(backlog().filter(({ id }) => !sent.has(id)))
   } catch {
     // Offline or refused: try again on the next flush
   }
