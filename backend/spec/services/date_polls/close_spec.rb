@@ -312,6 +312,29 @@ RSpec.describe DatePolls::Close do
     expect(row[:days].to_a).to eq(picked)
   end
 
+  {
+    "drops picked days that fall outside the new dates" => [[-1, 1], [1]],
+    "takes a yes as the whole event when no picked day is left" => [[-2, -1], nil]
+  }.each do |name, (picked, kept)|
+    it name do
+      owner = TestFactories.user
+      voter = TestFactories.user
+      event = TestFactories.event(workspace: workspace, user: owner)
+      first_day = Date.new(2026, 7, 10)
+      DB[:events].where(id: event[:id]).update(start_date: first_day - 5, end_date: first_day + 1)
+      date_poll = TestFactories.date_poll(event: event)
+      date_range = TestFactories.date_range(date_poll: date_poll, start_date: first_day, end_date: first_day + 3)
+      TestFactories.attendance(event: event, user: voter, days: picked.map { |offset| (first_day + offset).iso8601 })
+      TestFactories.vote(user: voter, date_range: date_range, response: "yes")
+
+      described_class.call(event_id: event[:id], membership: membership_for(owner), selected_date_range_id: date_range[:id])
+
+      row = DB[:attendances].where(event_id: event[:id], user_id: voter[:id]).first
+      expect(row[:status]).to eq("going")
+      expect(row[:days]&.to_a).to eq(kept&.map { |offset| (first_day + offset).iso8601 })
+    end
+  end
+
   it "resets non-voters' answers when closing changes the dates" do
     owner = TestFactories.user
     yes_voter = TestFactories.user

@@ -76,6 +76,8 @@ Presence-side tables reference `attendances`, so deleting a row would rewrite ch
 - **Declining** makes a member's row `declined`. A member can't decline while they have `going` guests (`:has_going_guests`), or their guests would keep billing a host who isn't coming, nor while they have expenses on the event (`:has_expenses`). A guest can't be `going` while their host has declined. Upserts hold the event's row lock, since these checks read each other's rows.
 - **Removing a guest** makes their row `declined`. Adding them again brings the same row back to `going`.
 - **Changing the event's dates or reopening the poll** keeps the people and clears the answers: every row reverts to `pending` with `days = NULL`, in the owning service's transaction (`Events::Update`, `DatePolls::Reopen`). Ordering rule: notification recipients come from the _going_ rows, so resolve them before the reset.
+- **Closing a poll** makes whoever said yes to the winning dates going, and keeps the days they had picked as far as those fall within the new dates. When none do, they come to the whole event.
+- **Settling** is refused while there's an expense on days nobody attends, for example after the event's dates changed: whoever paid it would count as owed money that nobody owes.
 - **Hard deletes** happen only when the event, user or workspace goes.
 
 ## Sync

@@ -34,6 +34,101 @@ type ParticipantResolver = (
   participantId: string
 ) => { userId: string; factor: number } | undefined
 
+interface Share {
+  userId: string
+  amount: number
+}
+
+/**
+ * Splits each expense among its participants, by factor, or else among who
+ * attends on its days: one head per attended day within the expense's own
+ * window, guests being their own entries billed to their host. The shares are
+ * empty when nobody does. Mirrors backend Settlements::BalanceMath.
+ */
+function splitExpenses<T extends ExpenseLike>(
+  expenses: T[],
+  attendances: AttendanceShareLike[],
+  eventStartDate: string,
+  eventEndDate: string,
+  resolveParticipant: ParticipantResolver = () => undefined
+): { expense: T; shares: Share[] }[] {
+  const daySets = attendances.flatMap((attendance) =>
+    attendance.billingUserId
+      ? [
+          {
+            userId: attendance.billingUserId,
+            days: attendanceDates(attendance, eventStartDate, eventEndDate),
+          },
+        ]
+      : []
+  )
+
+  function weightsOf(expense: T): { userId: string; weight: number }[] {
+    const participants = (expense.participantIds ?? [])
+      .map((id) => resolveParticipant(id))
+      .filter((participant) => participant !== undefined)
+    if (participants.length > 0) {
+      return participants.map(({ userId, factor }) => ({
+        userId,
+        weight: factor,
+      }))
+    } else {
+      return daySets.map(({ userId, days }) => ({
+        userId,
+        weight: days.filter(
+          (day) => day >= expense.startDate && day <= expense.endDate
+        ).length,
+      }))
+    }
+  }
+
+  return expenses.map((expense) => {
+    const weights = weightsOf(expense)
+    const total = weights.reduce((sum, { weight }) => sum + weight, 0)
+    const shares = weights
+      .filter(({ weight }) => weight > 0)
+      .map(({ userId, weight }) => ({
+        userId,
+        amount: (weight / total) * expense.amount,
+      }))
+    return { expense, shares }
+  })
+}
+
+/**
+ * The expenses nobody shares, which can't be settled. An expense and its
+ * revert cancel out, so those don't count.
+ */
+export function unsharedExpenses<
+  T extends ExpenseLike & { id: string; revertsExpenseId: string | null },
+>(
+  expenses: T[],
+  attendances: AttendanceShareLike[],
+  eventStartDate: string,
+  eventEndDate: string,
+  resolveParticipant?: ParticipantResolver
+): T[] {
+  const unshared = splitExpenses(
+    expenses,
+    attendances,
+    eventStartDate,
+    eventEndDate,
+    resolveParticipant
+  )
+    .filter(({ shares }) => shares.length === 0)
+    .map(({ expense }) => expense)
+
+  const leftOver = new Map<string, number>()
+  for (const expense of unshared) {
+    const id = expense.revertsExpenseId ?? expense.id
+    leftOver.set(id, (leftOver.get(id) ?? 0) + expense.amount)
+  }
+  return unshared.filter((expense) => {
+    const amount = leftOver.get(expense.revertsExpenseId ?? expense.id) ?? 0
+    return Math.abs(amount) >= 0.005
+  })
+}
+
 /**
  * Compute net balance for each user: fair share - amount paid.
  * Positive balance means user owes money; negative means user is owed.
@@ -49,66 +144,21 @@ export function computeBalances(
   const shareByUser = new Map<string, number>()
   const paidByUser = new Map<string, number>()
 
-  const daySets = attendances.flatMap((attendance) =>
-    attendance.billingUserId
-      ? [
-          {
-            userId: attendance.billingUserId,
-            days: attendanceDates(attendance, eventStartDate, eventEndDate),
-          },
-        ]
-      : []
-  )
-
-  for (const expense of expenses) {
+  for (const { expense, shares } of splitExpenses(
+    expenses,
+    attendances,
+    eventStartDate,
+    eventEndDate,
+    resolveParticipant
+  )) {
     if (expense.userId) {
       paidByUser.set(
         expense.userId,
         (paidByUser.get(expense.userId) ?? 0) + expense.amount
       )
     }
-
-    // Check for explicit participants
-    const participantIds = expense.participantIds ?? []
-    if (participantIds.length > 0 && resolveParticipant) {
-      // Factor-weighted split among explicit participants
-      const participants = participantIds
-        .map((pid) => resolveParticipant(pid))
-        .filter((p): p is { userId: string; factor: number } => p !== undefined)
-
-      if (participants.length > 0) {
-        const totalFactor = participants.reduce((s, p) => s + p.factor, 0)
-        if (totalFactor > 0) {
-          for (const p of participants) {
-            const share = (p.factor / totalFactor) * expense.amount
-            shareByUser.set(p.userId, (shareByUser.get(p.userId) ?? 0) + share)
-          }
-        }
-        continue
-      }
-    }
-
-    // Attendance overlap logic (default path). Each entry's share is
-    // proportional to its head-days within the expense's own window — one
-    // head per attended day, guests being their own entries billed to their
-    // host. Mirrors backend Settlements::BalanceMath.
-    const overlaps: { userId: string; heads: number }[] = []
-
-    for (const rd of daySets) {
-      const heads = rd.days.filter(
-        (d) => d >= expense.startDate && d <= expense.endDate
-      ).length
-      if (heads > 0) {
-        overlaps.push({ userId: rd.userId, heads })
-      }
-    }
-
-    const totalHeads = overlaps.reduce((sum, o) => sum + o.heads, 0)
-    if (totalHeads === 0) continue
-
-    for (const { userId, heads } of overlaps) {
-      const share = (heads / totalHeads) * expense.amount
-      shareByUser.set(userId, (shareByUser.get(userId) ?? 0) + share)
+    for (const { userId, amount } of shares) {
+      shareByUser.set(userId, (shareByUser.get(userId) ?? 0) + amount)
     }
   }
 

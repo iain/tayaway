@@ -19,13 +19,17 @@ import {
   minimizeTransfers,
   annotateTransfers,
   deriveBalancesFromTransfers,
+  unsharedExpenses,
   type PreviewTransfer,
   type AnnotatedTransfer,
 } from '@/utils/settlement'
 import TimeAnchor from '@/components/common/TimeAnchor.vue'
 import LedgerAmount from '@/components/common/LedgerAmount.vue'
+import { useLocale } from '@/composables/useLocale'
+import { formatDateRange } from '@/utils/date'
 import { getMemberName } from '@/utils/member'
 import AppButton from '@/components/common/AppButton.vue'
+import AlertBox from '@/components/common/AlertBox.vue'
 import AppBadge from '@/components/common/AppBadge.vue'
 import BaseCard from '@/components/common/BaseCard.vue'
 import IconButton from '@/components/common/IconButton.vue'
@@ -48,6 +52,7 @@ const props = defineProps<{
 
 const pool = useObjectPoolStore()
 const settlementsStore = useSettlementsStore()
+const { locale } = useLocale()
 
 const settlements = computed(() =>
   pool
@@ -165,6 +170,20 @@ const previewBalances = computed((): Map<string, number> => {
     resolveParticipant
   )
 })
+
+// Settling counts every expense of the event, the settled ones too
+const previewUnsharedExpenses = computed(() => {
+  if (!props.event.startDate || !props.event.endDate) return []
+  return unsharedExpenses(
+    pool.getAll('expense').filter((e) => e.eventId === props.event.id),
+    billableAttendances.value,
+    props.event.startDate,
+    props.event.endDate,
+    resolveParticipant
+  )
+})
+
+const nobodyGoing = computed(() => billableAttendances.value.length === 0)
 
 const previewTransfers = computed((): PreviewTransfer[] => {
   return minimizeTransfers(previewBalances.value)
@@ -561,73 +580,104 @@ async function handlePaidClick(
         Nothing has been settled yet.
       </p>
 
-      <p v-if="unsettledExpenseCount > 0" class="text-ink-muted mb-3 text-sm">
-        {{ unsettledExpenseCount }}
-        expense{{ unsettledExpenseCount === 1 ? '' : 's' }} will be locked to
-        this settlement.
-      </p>
-      <p v-else-if="hasTip" class="text-ink-muted mb-3 text-sm">
-        This top-up covers the drift since the last settlement — no new expenses
-        are being locked.
-      </p>
-
-      <div v-if="previewTransfers.length > 0" class="mb-3">
-        <button
-          type="button"
-          class="text-ink-muted hover:bg-btn-secondary-fill focus-visible:outline-focus flex w-full cursor-pointer items-center justify-between rounded-md px-2 py-1 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2"
-          data-testid="preview-math-toggle"
-          :aria-expanded="previewMathOpen"
-          aria-controls="preview-math-panel"
-          @click="previewMathOpen = !previewMathOpen"
-        >
-          <span>{{
-            previewMathOpen ? 'Hide breakdown' : 'Show breakdown'
-          }}</span>
-          <ChevronDownIcon
-            class="size-4 transition-transform"
-            :class="{ 'rotate-180': previewMathOpen }"
-            aria-hidden="true"
-          />
-        </button>
-        <div v-if="previewMathOpen" id="preview-math-panel" class="mt-2">
-          <SettlementMath
-            :balances="previewBalances"
-            :transfers="previewAnnotatedTransfers"
-            :name-for="(uid) => getMemberName(uid, pool)"
-          />
-        </div>
-      </div>
-
-      <div
-        v-if="previewTransfers.length > 0 && !previewMathOpen"
-        class="border-line overflow-hidden rounded-lg border border-dashed"
+      <AlertBox
+        v-if="nobodyGoing"
+        variant="warning"
+        class="text-sm"
+        data-testid="nobody-going"
       >
-        <div class="divide-line-faint divide-y">
-          <div
-            v-for="(transfer, i) in previewTransfers"
-            :key="i"
-            class="flex items-center gap-2 px-3 py-2"
+        Nobody is going to this event yet, so there&rsquo;s no one to split the
+        expenses. People need to RSVP first.
+      </AlertBox>
+
+      <AlertBox
+        v-else-if="previewUnsharedExpenses.length > 0"
+        variant="warning"
+        class="text-sm"
+        data-testid="unshared-expenses"
+      >
+        <p class="font-medium">Nobody attends on the days of:</p>
+        <ul class="my-2 list-disc space-y-1 pl-5">
+          <li v-for="expense in previewUnsharedExpenses" :key="expense.id">
+            {{ expense.description }},
+            {{ formatDateRange(expense.startDate, expense.endDate, locale) }}
+          </li>
+        </ul>
+        <p>
+          Change the dates or people before you settle, or revert what&rsquo;s
+          already settled.
+        </p>
+      </AlertBox>
+
+      <template v-else>
+        <p v-if="unsettledExpenseCount > 0" class="text-ink-muted mb-3 text-sm">
+          {{ unsettledExpenseCount }}
+          expense{{ unsettledExpenseCount === 1 ? '' : 's' }} will be locked to
+          this settlement.
+        </p>
+        <p v-else-if="hasTip" class="text-ink-muted mb-3 text-sm">
+          This top-up covers the drift since the last settlement — no new
+          expenses are being locked.
+        </p>
+
+        <div v-if="previewTransfers.length > 0" class="mb-3">
+          <button
+            type="button"
+            class="text-ink-muted hover:bg-btn-secondary-fill focus-visible:outline-focus flex w-full cursor-pointer items-center justify-between rounded-md px-2 py-1 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2"
+            data-testid="preview-math-toggle"
+            :aria-expanded="previewMathOpen"
+            aria-controls="preview-math-panel"
+            @click="previewMathOpen = !previewMathOpen"
           >
-            <span class="text-ink truncate text-sm">
-              {{ getMemberName(transfer.fromUserId, pool) }}
-            </span>
-            <span class="text-ink-muted shrink-0 text-xs"> &rarr; </span>
-            <span class="text-ink truncate text-sm">
-              {{ getMemberName(transfer.toUserId, pool) }}
-            </span>
-            <span class="text-ink ml-auto shrink-0 text-sm font-medium">
-              <LedgerAmount :amount="transfer.amount" />
-            </span>
+            <span>{{
+              previewMathOpen ? 'Hide breakdown' : 'Show breakdown'
+            }}</span>
+            <ChevronDownIcon
+              class="size-4 transition-transform"
+              :class="{ 'rotate-180': previewMathOpen }"
+              aria-hidden="true"
+            />
+          </button>
+          <div v-if="previewMathOpen" id="preview-math-panel" class="mt-2">
+            <SettlementMath
+              :balances="previewBalances"
+              :transfers="previewAnnotatedTransfers"
+              :name-for="(uid) => getMemberName(uid, pool)"
+            />
           </div>
         </div>
-      </div>
 
-      <p
-        v-else-if="previewTransfers.length === 0"
-        class="text-ink-muted text-sm"
-      >
-        All balances are settled &mdash; no transfers needed.
-      </p>
+        <div
+          v-if="previewTransfers.length > 0 && !previewMathOpen"
+          class="border-line overflow-hidden rounded-lg border border-dashed"
+        >
+          <div class="divide-line-faint divide-y">
+            <div
+              v-for="(transfer, i) in previewTransfers"
+              :key="i"
+              class="flex items-center gap-2 px-3 py-2"
+            >
+              <span class="text-ink truncate text-sm">
+                {{ getMemberName(transfer.fromUserId, pool) }}
+              </span>
+              <span class="text-ink-muted shrink-0 text-xs"> &rarr; </span>
+              <span class="text-ink truncate text-sm">
+                {{ getMemberName(transfer.toUserId, pool) }}
+              </span>
+              <span class="text-ink ml-auto shrink-0 text-sm font-medium">
+                <LedgerAmount :amount="transfer.amount" />
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <p
+          v-else-if="previewTransfers.length === 0"
+          class="text-ink-muted text-sm"
+        >
+          All balances are settled &mdash; no transfers needed.
+        </p>
+      </template>
 
       <div class="mt-6 flex justify-end gap-3">
         <AppButton
@@ -641,6 +691,8 @@ async function handlePaidClick(
           size="sm"
           :loading="settling"
           loading-label="Settling..."
+          :disabled="nobodyGoing || previewUnsharedExpenses.length > 0"
+          data-testid="confirm-settlement-button"
           @click="confirmSettle"
         >
           <LockClosedIcon class="size-4" />

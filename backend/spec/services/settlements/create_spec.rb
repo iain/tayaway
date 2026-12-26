@@ -99,6 +99,25 @@ RSpec.describe Settlements::Create do
       expect(result.failure.http_status).to eq(400)
     end
 
+    it "fails when nobody attends on the days of an expense" do
+      alice = TestFactories.user(name: "Alice")
+      event = TestFactories.event(workspace: workspace, user: creator)
+      event = set_event_dates(event, Date.new(2026, 1, 1), Date.new(2026, 1, 7))
+      TestFactories.attendance(event: event, user: alice, status: "going")
+      insert_expense(event: event, user: creator, amount: 60, start_date: Date.new(2026, 1, 1), end_date: Date.new(2026, 1, 1))
+      left_over = insert_expense(event: event, user: alice, amount: 100, start_date: Date.new(2025, 12, 1), end_date: Date.new(2025, 12, 1))
+      DB[:expenses].where(id: left_over).update(description: "Lunch")
+
+      result = described_class.call(event_id: event[:id], membership: creator_membership, workspace_id: workspace[:id])
+
+      expect(result.failure.http_status).to eq(409)
+      expect(result.failure.message).to eq(
+        "Nobody attends on the days of “Lunch”, so it can't be split. " \
+        "Change its dates or people, or revert it if it's already settled."
+      )
+      expect(DB[:expenses].exclude(settlement_id: nil).count).to eq(0)
+    end
+
     it "fails when there are no attending RSVPs" do
       alice = TestFactories.user(name: "Alice")
       event = TestFactories.event(workspace: workspace, user: creator)
