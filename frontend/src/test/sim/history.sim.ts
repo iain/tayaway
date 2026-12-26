@@ -556,6 +556,7 @@ async function checkHistory(steps: Step[]): Promise<void> {
   debug('phase: heal')
   await client.crash()
   await client.untilCaughtUp(workspaceId)
+  await client.untilSent()
   expect(client.app.commandQueue.pendingCount).toBe(0)
   // SYNC-G-114: every edit was valid, whatever its size or encoding. Only
   // a rename of a list deleted elsewhere may be refused; a delete of one

@@ -24,8 +24,9 @@ import { Browser } from './browser'
 
 const COMMAND_QUEUE = 'tayaway-command-queue'
 const SYNC_REPORTS = 'tayaway_sync_reports'
-// Well within the time a history gets, or that runs out first and hides why
-const CATCH_UP_LIMIT_MS = 8_000
+// Longer than the transport waits for one answer. A history waits a few times,
+// and when its own time runs out first, that hides what it waited for
+const CATCH_UP_LIMIT_MS = 5_000
 
 // What a crash that struck mid-step left behind: what the user saw at that
 // moment, and the commands the disk held
@@ -209,19 +210,33 @@ export class SimClient {
     workspaceId: string,
     { limitMs = CATCH_UP_LIMIT_MS } = {}
   ): Promise<void> {
-    const giveUpAt = Date.now() + limitMs
     const behind = () =>
       [Scope.personal(), Scope.workspace(workspaceId)].filter(
         (scope) => !this.app.websocket.caughtUpScopes.includes(scope)
       )
-    do {
-      await this.transport.deliverAll()
-    } while (behind().length > 0 && Date.now() < giveUpAt)
+    await this.deliverUntil(() => behind().length === 0, limitMs)
     if (behind().length > 0) {
       throw new Error(
         `The app did not catch up in ${limitMs} ms: ${behind().join(', ')}`
       )
     }
+  }
+
+  // Delivers everything until the queue is empty. The app starts sending by
+  // itself, which can be after it caught up
+  async untilSent(): Promise<void> {
+    const sent = () => this.app.commandQueue.pendingCount === 0
+    await this.deliverUntil(sent, CATCH_UP_LIMIT_MS)
+  }
+
+  private async deliverUntil(
+    done: () => boolean,
+    limitMs: number
+  ): Promise<void> {
+    const giveUpAt = Date.now() + limitMs
+    do {
+      await this.transport.deliverAll()
+    } while (!done() && Date.now() < giveUpAt)
   }
 
   // Runs code as this start of the app, as a user's tap does

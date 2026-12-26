@@ -357,11 +357,12 @@ async function settleNetwork(client: SimClient): Promise<void> {
 
 // The user comes back to the app once the network has settled, with any
 // crash still armed disarmed, so it can't strike in the middle of the checks
-async function comeBack(client: SimClient): Promise<void> {
+async function comeBack(client: SimClient, workspaceId: string): Promise<void> {
   await settleNetwork(client)
   client.disarm()
   hideAndShow()
   await settleNetwork(client)
+  await client.untilCaughtUp(workspaceId)
 }
 
 async function expectServerState(
@@ -396,7 +397,7 @@ describe('generated reads against the real server', () => {
 
           // Coming back to the app catches up on whatever was lost
           debug('phase: catch up')
-          await comeBack(client)
+          await comeBack(client, workspaceId)
           expectForward(client, scope, history, held)
           await expectServerState(client, user, scope)
 
@@ -438,7 +439,7 @@ describe('generated reads against the real server', () => {
             }
 
             debug('phase: check')
-            await comeBack(client)
+            await comeBack(client, workspaceId)
             client.run(() => client.app.websocket.verifyWorkspace())
             await settleNetwork(client)
             await expectServerState(client, user, scope)
