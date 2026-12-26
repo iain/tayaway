@@ -82,6 +82,7 @@ Presence-side tables reference `attendances`, so deleting a row would rewrite ch
 
 - `Attendances::Upsert` is the write path for members and guests alike (`EnsureMemberRow` only adds a `pending` row where something else needs one to reference). It accepts an inline `guest: { id, name }` and creates the guest in the same transaction, so a new guest with their attendance is one command that can't be half applied. Renaming and deleting a guest are separate commands.
 - Upserting a person who already has a row on the event keeps that row's id and original filer; the client drops its differently numbered temporary row when the answer arrives.
+- For that reason a client that gives a chore to someone whose attendance is still queued sends the person (`user_id` or `guest_id`) instead of `attendance_id`, and `ChoreRosters::FindHolder` finds their row. This is the one exception to the containment contract.
 - Changes others can refuse (a guest going, a member declining) are queued as contested, so they show as not certain until confirmed (`SYNC-G-508`).
 
 ## Authorization

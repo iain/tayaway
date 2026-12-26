@@ -196,7 +196,7 @@ RSpec.describe ChoreRosters::CreateAssignment do
       expect(DB[:chore_assignments].select_map(%i[attendance_id user_id])).to eq([[attendance[:id], nil]])
     end
 
-    it "requires attendance_id or user_id, but not both" do
+    it "requires one of attendance_id, user_id and guest_id" do
       membership = membership_for(user)
       attendance = TestFactories.attendance(event: event, user: user)
 
@@ -206,11 +206,13 @@ RSpec.describe ChoreRosters::CreateAssignment do
       )
       expect(neither.failure.message).to eq("attendance_id, user_id or guest_id is required")
 
-      both = described_class.call(
-        roster_id: roster[:id], workspace_id: workspace[:id], membership: membership,
-        chore_id: chore[:id].to_s, attendance_id: attendance[:id].to_s, user_id: user[:id].to_s, date: "2026-03-02"
-      )
-      expect(both.failure.message).to eq("attendance_id, user_id and guest_id are mutually exclusive")
+      [{ user_id: user[:id].to_s }, { guest_id: SecureRandom.uuid }].each do |other|
+        both = described_class.call(
+          roster_id: roster[:id], workspace_id: workspace[:id], membership: membership,
+          chore_id: chore[:id].to_s, attendance_id: attendance[:id].to_s, date: "2026-03-02", **other
+        )
+        expect(both.failure.message).to eq("attendance_id, user_id and guest_id are mutually exclusive")
+      end
     end
   end
 

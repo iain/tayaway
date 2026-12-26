@@ -10,22 +10,23 @@ module ChoreRosters
   # the one the server keeps can have another id.
   module FindHolder
     class << self
-      # The id given, as { name: id }, or an empty Hash
-      def given(attendance_id:, user_id:, guest_id:)
-        ids = { attendance_id: attendance_id, user_id: user_id, guest_id: guest_id }
-        given = ids.reject { |_name, id| id.to_s.empty? }
-        if given.size > 1
+      # The one that was given, as { name: id }, or an empty Hash
+      def given(**ids)
+        named = ids.reject { |_name, id| id.to_s.empty? }
+        if named.size > 1
           Failure(ServiceError.validation("attendance_id, user_id and guest_id are mutually exclusive"))
         else
-          Success(given)
+          Success(named)
         end
       end
 
       def call(event:, holder:, created_by_user_id:)
         if holder[:attendance_id]
-          at_event(Attendance.find_result(holder[:attendance_id]), event)
+          Success()
+            .bind { Attendance.find_result(holder[:attendance_id]) }
+            .bind { |attendance| at_event(attendance, event) }
         elsif holder[:guest_id]
-          at_event(Success(Attendance.find_by_event_and_guest(event.id, holder[:guest_id])), event)
+          at_event(Attendance.find_by_event_and_guest(event.id, holder[:guest_id]), event)
         else
           Attendances::EnsureMemberRow.call(event: event, user_id: holder[:user_id], created_by_user_id: created_by_user_id)
         end
@@ -33,13 +34,11 @@ module ChoreRosters
 
       private
 
-      def at_event(found, event)
-        found.bind do |attendance|
-          if attendance && attendance.event_id.to_s == event.id.to_s
-            Success(attendance)
-          else
-            Failure(ServiceError.not_found("Attendance not found on this event"))
-          end
+      def at_event(attendance, event)
+        if attendance&.event_id.to_s == event.id.to_s
+          Success(attendance)
+        else
+          Failure(ServiceError.not_found("Attendance not found on this event"))
         end
       end
     end

@@ -274,6 +274,23 @@ RSpec.describe "Chore rosters endpoints" do
       updated = body["objects"].find { |o| o["objectType"] == "choreAssignment" }
       expect(updated["note"]).to eq("Bring gloves")
     end
+
+    it "gives a guest's chore to another guest, both named by guest_id" do
+      emma, milo = %w[Emma Milo].map { |name| TestFactories.guest(workspace: workspace, name: name) }
+      attendances = [emma, milo].map { |guest| TestFactories.attendance(event: event, guest: guest, host: user) }
+      roster = TestFactories.chore_roster(event: event, user: user)
+      path = "/api/chore-rosters/#{roster[:id]}/assignments"
+      json = auth_headers.merge("CONTENT_TYPE" => "application/json")
+      id = SecureRandom.uuid
+      holder = -> { DB[:chore_assignments].where(id: id).get(:attendance_id) }
+
+      post path, { id: id, chore_id: TestFactories.chore(chore_roster: roster)[:id], guest_id: emma[:id],
+                   date: Date.today.iso8601 }.to_json, json
+      expect(holder.call).to eq(attendances.first[:id])
+
+      put "#{path}/#{id}", { guest_id: milo[:id] }.to_json, json
+      expect(holder.call).to eq(attendances.last[:id])
+    end
   end
 
   describe "DELETE /api/chore-rosters/:id/assignments/:aid" do
