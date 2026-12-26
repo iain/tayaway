@@ -87,18 +87,31 @@ describe('syncReporter', () => {
       expect(new Set(sentAttempts()).size).toBe(210)
     })
 
-    it('sends each only once, as only one tab sends at a time', async () => {
-      let last: Promise<unknown> = Promise.resolve()
-      const request = (_name: string, work: () => Promise<unknown>) => {
-        last = last.then(work)
-        return last
+    it("leaves it to the tab that is sending, and doesn't wait for it", async () => {
+      let taken = false
+      const request = async (
+        _name: string,
+        _options: { ifAvailable: true },
+        work: (lock: object | null) => Promise<void>
+      ) => {
+        if (taken) {
+          await work(null)
+        } else {
+          taken = true
+          await work({})
+          taken = false
+        }
       }
       vi.stubGlobal('navigator', { locks: { request } })
+      let answer = () => {}
+      post.mockReturnValueOnce(new Promise<void>((done) => (answer = done)))
 
-      await Promise.all([
-        flushSyncReports('client-1'),
-        flushSyncReports('client-1'),
-      ])
+      const sending = flushSyncReports('client-1')
+      await flushSyncReports('client-1')
+      expect(post).toHaveBeenCalledOnce()
+      answer()
+      await sending
+      await flushSyncReports('client-1')
 
       expect(sentAttempts()).toEqual([...Array(100).keys()])
     })
@@ -124,6 +137,23 @@ describe('syncReporter', () => {
 
       expect(sentAttempts()).toEqual([...Array(100).keys()])
     })
+  })
+
+  it("doesn't keep sending reports it can't give an id, when the storage is full", async () => {
+    const stored = [{ kind: 'stuck', details: { attempts: 5 } }]
+    localStorage.setItem(STORAGE_NAMES.syncReportsKey, JSON.stringify(stored))
+    post.mockResolvedValue({ data: null, status: 204 })
+    const full = vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
+      throw new DOMException('Full', 'QuotaExceededError')
+    })
+
+    await flushSyncReports('client-1')
+    await flushSyncReports('client-1')
+    full.mockRestore()
+    await flushSyncReports('client-1')
+    await flushSyncReports('client-1')
+
+    expect(post).toHaveBeenCalledOnce()
   })
 
   it('sends nothing when there is nothing to report', async () => {

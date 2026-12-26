@@ -1,5 +1,4 @@
 import { rawApi } from '@/api/client'
-import { oneTabAtATime } from '@/api/oneTabAtATime'
 import { STORAGE_NAMES } from '@/api/storageNames'
 
 // Sync health reports for operators (SYNC-G-1102): codes and counts only,
@@ -43,12 +42,13 @@ function backlog(): SyncReport[] {
   }
 }
 
+function store(reports: SyncReport[]): void {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(reports.slice(-MAX_BACKLOG)))
+}
+
 function save(reports: SyncReport[]): void {
   try {
-    localStorage.setItem(
-      STORAGE_KEY,
-      JSON.stringify(reports.slice(-MAX_BACKLOG))
-    )
+    store(reports)
   } catch (error) {
     // A lost report must not stop what it is about
     console.error('Could not store a sync report:', error)
@@ -62,14 +62,26 @@ export function reportSyncEvent(
   save([...backlog(), { id: crypto.randomUUID(), kind, details }])
 }
 
-// Every tab sends from the same backlog, so one at a time
+// Every tab sends from the same backlog, so one at a time. The others leave it
+// to the next flush: waiting ones would pile up behind a suspended tab.
 export async function flushSyncReports(
   clientId: string | undefined
 ): Promise<void> {
   try {
-    await oneTabAtATime(STORAGE_NAMES.syncReportsLockName, () =>
-      sendBatch(clientId)
-    )
+    // Every browser the build targets has Web Locks; see tabCoordinator.ts
+    if (navigator.locks) {
+      await navigator.locks.request(
+        STORAGE_NAMES.syncReportsLockName,
+        { ifAvailable: true },
+        async (lock) => {
+          if (lock) {
+            await sendBatch(clientId)
+          }
+        }
+      )
+    } else {
+      await sendBatch(clientId)
+    }
   } catch {
     // Offline or refused: try again on the next flush
   }
@@ -78,8 +90,8 @@ export async function flushSyncReports(
 async function sendBatch(clientId: string | undefined): Promise<void> {
   const pending = backlog()
   if (pending.length === 0) return
-  // With the ids they just got
-  save(pending)
+  // With the ids they just got: without those, they'd be sent again each time
+  store(pending)
   const batch = pending.slice(0, BATCH)
   await rawApi.post(
     '/sync/reports',

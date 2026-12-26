@@ -1,4 +1,3 @@
-import { oneTabAtATime } from '@/api/oneTabAtATime'
 import { BEING_CLEARED, STORAGE_NAMES } from '@/api/storageNames'
 import { claimStorage, storageOwner } from '@/api/storageOwner'
 import { teardownSession } from '@/api/teardownSession'
@@ -16,7 +15,7 @@ export async function leavePreviousAccount(
   userId: string
 ): Promise<void> {
   if (previousUserId !== null && previousUserId !== userId) {
-    await oneTabAtATime(STORAGE_NAMES.accountLockName, async () => {
+    await oneTabAtATime(async () => {
       if (storageOwner() === userId) {
         // Another tab was first, and may have stored things for the new user
         await teardownSession({ keepStorage: true })
@@ -30,12 +29,21 @@ export async function leavePreviousAccount(
 
 // Signing out can stop halfway, when the storage closes or the page does
 export async function finishClearing(): Promise<void> {
-  await oneTabAtATime(STORAGE_NAMES.accountLockName, async () => {
+  await oneTabAtATime(async () => {
     // Another tab may have finished it, and someone may have signed in there
     if (storageOwner() === BEING_CLEARED) {
       await teardownSession()
     }
   })
+}
+
+async function oneTabAtATime(work: () => Promise<void>): Promise<void> {
+  // Every browser the build targets has Web Locks; see tabCoordinator.ts
+  if (navigator.locks) {
+    await navigator.locks.request(STORAGE_NAMES.accountLockName, work)
+  } else {
+    await work()
+  }
 }
 
 async function clearPreviousAccount(): Promise<void> {
