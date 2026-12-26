@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, ref, shallowRef } from 'vue'
 import { useRoute } from 'vue-router'
 import { useRouter } from 'vue-router'
 import {
@@ -69,13 +69,11 @@ const answeredCount = computed(
   () => eventAttendances.value.filter((a) => a.status !== 'pending').length
 )
 
-const datesActuallyChanged = computed(() => {
-  if (!event.value) return false
-  return (
-    editStartDate.value !== (event.value.startDate ?? null) ||
-    editEndDate.value !== (event.value.endDate ?? null)
-  )
-})
+const datesActuallyChanged = computed(
+  () =>
+    editStartDate.value !== (seen.value?.startDate ?? null) ||
+    editEndDate.value !== (seen.value?.endDate ?? null)
+)
 
 // Delete event
 const showDeleteConfirm = ref(false)
@@ -136,8 +134,8 @@ const hoverDate = ref<string | null>(null)
 const editLocationName = ref('')
 const editLatitude = ref<number | null>(null)
 const editLongitude = ref<number | null>(null)
-// Else an empty editor would remove what someone else added meanwhile
-let hadLocation = false
+// The event as it was when the editor opened, which keeps showing that
+const seen = shallowRef(event.value)
 const editTimezone = ref('')
 
 // The zone the event would derive from its current location, shown as the hint
@@ -215,6 +213,7 @@ async function openEdit(field: EditField): Promise<void> {
     return
   }
   editField.value = field
+  seen.value = event.value
   switch (field) {
     case 'name':
       editName.value = event.value?.name ?? ''
@@ -242,7 +241,6 @@ async function openEdit(field: EditField): Promise<void> {
       editLocationName.value = event.value?.locationName ?? ''
       editLatitude.value = event.value?.latitude ?? null
       editLongitude.value = event.value?.longitude ?? null
-      hadLocation = editLocationName.value !== ''
       break
     case 'timezone':
       editTimezone.value = event.value?.timezone ?? ''
@@ -275,15 +273,7 @@ async function saveEdit(): Promise<void> {
 async function commitEdit(): Promise<void> {
   if (!event.value || loading.value) return
 
-  const data: UpdateEventRequest = {
-    name: event.value.name,
-    description: event.value.description || undefined,
-    startDate: event.value.startDate ?? undefined,
-    endDate: event.value.endDate ?? undefined,
-    locationName: event.value.locationName || undefined,
-    latitude: event.value.latitude ?? undefined,
-    longitude: event.value.longitude ?? undefined,
-  }
+  const data: UpdateEventRequest = {}
 
   switch (editField.value) {
     case 'name':
@@ -302,15 +292,20 @@ async function commitEdit(): Promise<void> {
         data.locationName = editLocationName.value
         data.latitude = editLatitude.value
         data.longitude = editLongitude.value
-      } else if (hadLocation) {
+      } else {
         data.locationName = null
         data.latitude = null
         data.longitude = null
       }
-      // A new location moves the zone with it (no change if we can't derive one).
-      data.timezone =
-        timezoneForCoordinates(editLatitude.value, editLongitude.value) ??
-        undefined
+      // Another place moves the zone with it (no change if we can't derive one)
+      if (
+        editLatitude.value !== seen.value?.latitude ||
+        editLongitude.value !== seen.value?.longitude
+      ) {
+        data.timezone =
+          timezoneForCoordinates(editLatitude.value, editLongitude.value) ??
+          undefined
+      }
       break
     case 'timezone':
       // Explicit pick, or "Automatic" => re-derive from the current location.
@@ -326,7 +321,7 @@ async function commitEdit(): Promise<void> {
   // transactionally and broadcast per row — the modal above is only the
   // user's confirmation.
   const saving = editField.value
-  await eventsStore.updateEvent(eventId.value, data)
+  await eventsStore.updateEvent(eventId.value, data, seen.value)
   showRsvpWarning.value = false
   // On a slow connection the user may have opened another field meanwhile
   if (editField.value === saving) {

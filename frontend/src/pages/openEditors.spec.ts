@@ -1,0 +1,287 @@
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from 'vitest'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { useCommandQueueStore } from '@/stores/commandQueue'
+import { useObjectPoolStore } from '@/stores/objectPool'
+import { useWebSocketStore } from '@/stores/websocket'
+import EditChoreTimePopover from '@/components/chores/EditChoreTimePopover.vue'
+import TaskListCard from '@/components/tasks/TaskListCard.vue'
+import {
+  makeChore,
+  makeEvent,
+  makeTaskList,
+  makeWorkspace,
+  okResponse,
+  seedPool,
+} from '@/test/factories'
+import EventPage from './EventPage.vue'
+import EventRsvpPage from './EventRsvpPage.vue'
+import SettingsWorkspaceGeneralPage from './SettingsWorkspaceGeneralPage.vue'
+
+const params = vi.hoisted(() => ({ id: '' }))
+
+vi.mock('vue-router', () => ({
+  useRoute: () => ({ params }),
+  useRouter: () => ({ push: vi.fn() }),
+}))
+
+// An editor shows the values it was opened with, also when someone else
+// changes them meanwhile. Saving may only send what its user changed, and
+// says which value they saw, so whoever's value it replaces is told.
+describe('[SYNC-G-408] an editor that was open while someone else saved', () => {
+  let page: VueWrapper | undefined
+  let enqueue: Mock<ReturnType<typeof useCommandQueueStore>['enqueue']>
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    enqueue = vi
+      .spyOn(useCommandQueueStore(), 'enqueue')
+      .mockResolvedValue(okResponse({ objects: [] }))
+    vi.spyOn(useWebSocketStore(), 'isEventComplete').mockReturnValue(true)
+  })
+
+  afterEach(() => page?.unmount())
+
+  // The fields sent, and the values the request says its user saw
+  function saved() {
+    expect(enqueue).toHaveBeenCalledOnce()
+    const [, , body, optimistic] = enqueue.mock.calls[0]!
+    const fields = JSON.parse(JSON.stringify(body)) as Record<string, unknown>
+    return { fields, base: (optimistic as { base?: unknown }).base }
+  }
+
+  async function click(selector: string) {
+    await page!.get(selector).trigger('click')
+    await flushPromises()
+  }
+
+  const later = { updatedAt: '2030-01-01T00:00:00.000Z' }
+
+  describe('of an event', () => {
+    const place = { locationName: 'Texel', latitude: 53.06, longitude: 4.8 }
+    const event = makeEvent({
+      id: 'evt-1',
+      name: 'Weekend',
+      startDate: '2027-06-01',
+      endDate: '2027-06-03',
+      timezone: 'Europe/Amsterdam',
+      permissions: { edit: { allowed: true } },
+      ...place,
+    })
+    const theirs = (changes: Partial<typeof event>) =>
+      seedPool(useObjectPoolStore(), { ...event, ...later, ...changes })
+
+    beforeEach(() => {
+      params.id = 'evt-1'
+      seedPool(useObjectPoolStore(), event)
+      page = mount(EventPage, {
+        attachTo: document.body,
+        global: { stubs: { StaticMap: true } },
+      })
+    })
+
+    async function save() {
+      await page!
+        .findAll('button')
+        .filter((button) => !button.element.closest('dialog:not([open])'))
+        .find((button) => button.text() === 'Save')!
+        .trigger('click')
+      await flushPromises()
+    }
+
+    it('says which name its user saw', async () => {
+      await click('[data-testid="edit-name-button"]')
+      theirs({ name: 'Theirs', description: 'Theirs' })
+      await flushPromises()
+      await page!.get('[data-testid="edit-name-input"]').setValue('Mine')
+      await page!.get('form').trigger('submit')
+      await flushPromises()
+
+      expect(saved()).toEqual({
+        fields: { name: 'Mine' },
+        base: { name: 'Weekend' },
+      })
+    })
+
+    it.each([
+      ['name', { name: 'Theirs' }],
+      ['description', { description: 'Theirs' }],
+      ['dates', { startDate: '2027-07-01', endDate: '2027-07-02' }],
+      ['location', { locationName: 'Ameland', latitude: 53.4, longitude: 5.7 }],
+      ['location', { timezone: 'Europe/London' }],
+      ['timezone', { timezone: 'Europe/London' }],
+    ])(
+      'sends nothing for an unchanged %s they changed to %o',
+      async (field, change) => {
+        await click(`[data-testid="edit-${field}-button"]`)
+        theirs(change)
+        await flushPromises()
+        if (field === 'name') {
+          await page!.get('form').trigger('submit')
+        } else {
+          await save()
+        }
+        await flushPromises()
+
+        expect(enqueue).not.toHaveBeenCalled()
+      }
+    )
+
+    it('keeps a time zone chosen by hand when the location stays the same', async () => {
+      theirs({ timezone: 'Europe/London' })
+      await flushPromises()
+
+      await click('[data-testid="edit-location-button"]')
+      await save()
+
+      expect(enqueue).not.toHaveBeenCalled()
+    })
+  })
+
+  it("sends nothing for an event's unchanged dates on the RSVP page", async () => {
+    params.id = 'evt-1'
+    const event = makeEvent({
+      id: 'evt-1',
+      startDate: '2027-06-01',
+      endDate: '2027-06-03',
+      permissions: { edit: { allowed: true } },
+    })
+    seedPool(useObjectPoolStore(), event)
+    page = mount(EventRsvpPage, {
+      global: { stubs: { RsvpSection: true, RouterLink: true } },
+    })
+    const vm = page.vm as unknown as {
+      openDatesEdit(): void
+      saveDates(): Promise<void>
+    }
+
+    vm.openDatesEdit()
+    seedPool(useObjectPoolStore(), {
+      ...event,
+      ...later,
+      name: 'Theirs',
+      startDate: '2027-07-01',
+      endDate: '2027-07-03',
+    })
+    await vm.saveDates()
+
+    expect(enqueue).not.toHaveBeenCalled()
+  })
+
+  describe("of a list's name", () => {
+    const taskList = makeTaskList({ name: 'Shopping' })
+
+    beforeEach(async () => {
+      seedPool(useObjectPoolStore(), taskList)
+      page = mount(TaskListCard, {
+        props: { taskList },
+        attachTo: document.body,
+      })
+      await click('[data-testid="list-menu-button"]')
+      document
+        .querySelector<HTMLElement>('[data-testid="rename-list-button"]')!
+        .click()
+      await flushPromises()
+      const renamed = { ...taskList, ...later, name: 'Theirs' }
+      seedPool(useObjectPoolStore(), renamed)
+      await page.setProps({ taskList: renamed })
+    })
+
+    it('sends nothing when its user clicks away', async () => {
+      await page!.get('[data-testid="rename-list-input"]').trigger('blur')
+      await flushPromises()
+
+      expect(enqueue).not.toHaveBeenCalled()
+    })
+
+    it('says which name its user saw', async () => {
+      const input = page!.get('[data-testid="rename-list-input"]')
+      await input.setValue('Mine')
+      await input.trigger('blur')
+      await flushPromises()
+
+      expect(saved()).toEqual({
+        fields: { name: 'Mine' },
+        base: { name: 'Shopping' },
+      })
+    })
+  })
+
+  describe('of a workspace', () => {
+    const workspace = makeWorkspace({
+      name: 'Friends',
+      permissions: { edit: { allowed: true } },
+    })
+
+    beforeEach(() => {
+      params.id = workspace.id
+      seedPool(useObjectPoolStore(), workspace)
+      page = mount(SettingsWorkspaceGeneralPage, {
+        attachTo: document.body,
+      })
+    })
+
+    async function edit(field: string) {
+      await click(`[data-testid="edit-workspace-${field}-button"]`)
+      seedPool(useObjectPoolStore(), {
+        ...workspace,
+        ...later,
+        name: 'Theirs',
+        timezone: 'Europe/London',
+      })
+      await flushPromises()
+    }
+
+    it.each(['name', 'timezone'])(
+      'sends nothing for an unchanged %s',
+      async (field) => {
+        await edit(field)
+        await click(`[data-testid="save-workspace-${field}"]`)
+
+        expect(enqueue).not.toHaveBeenCalled()
+      }
+    )
+
+    it('says which name its user saw', async () => {
+      await edit('name')
+      await page!.get('input[aria-label="Workspace name"]').setValue('Mine')
+      await click('[data-testid="save-workspace-name"]')
+
+      expect(saved()).toEqual({
+        fields: { name: 'Mine' },
+        base: { name: 'Friends' },
+      })
+    })
+  })
+
+  it("says which reminder time a chore's editor showed", async () => {
+    const chore = makeChore({ time: '09:00' })
+    const moved = { ...chore, ...later, time: '10:00' }
+    seedPool(useObjectPoolStore(), chore)
+    page = mount(EditChoreTimePopover, {
+      props: {
+        chore,
+        anchorEl: document.createElement('div'),
+        rosterId: 'roster-1',
+      },
+    })
+    seedPool(useObjectPoolStore(), moved)
+    await page.setProps({ chore: moved })
+
+    await page
+      .findAll('button')
+      .find((button) => button.text() === 'Clear')!
+      .trigger('click')
+    await flushPromises()
+
+    expect(saved()).toEqual({ fields: { time: '' }, base: { time: '09:00' } })
+  })
+})

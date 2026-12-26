@@ -68,14 +68,15 @@ export const useEventsStore = defineStore('events', () => {
     return { eventId, queued: result.queued }
   }
 
-  async function updateEvent(id: string, data: UpdateEventRequest) {
+  // `seen` is the event as an editor that stayed open shows it
+  async function updateEvent(
+    id: string,
+    data: UpdateEventRequest,
+    seen: PoolEvent | undefined = useObjectPoolStore().get('event', id)
+  ) {
     // Only what the user changed, so concurrent edits to other fields
     // survive (SYNC-G-502)
-    const changed = changedFields(
-      useObjectPoolStore().get('event', id),
-      data,
-      EVENT_FIELD_GROUPS
-    )
+    const changed = changedFields(seen, data, EVENT_FIELD_GROUPS)
     if (Object.keys(changed).length === 0) return
     await update(
       'Failed to update event',
@@ -92,7 +93,8 @@ export const useEventsStore = defineStore('events', () => {
           latitude: changed.latitude,
           longitude: changed.longitude,
           timezone: changed.timezone,
-        })
+        }),
+      { seen }
     )
   }
 

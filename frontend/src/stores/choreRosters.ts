@@ -87,7 +87,9 @@ export const useChoreRostersStore = defineStore('choreRosters', () => {
       peoplePerDay?: number
       position?: number
       time?: string | null
-    }
+    },
+    // The chore as an editor that stayed open shows it
+    seen?: PoolChore
   ) {
     const apiChanges: Record<string, unknown> = {}
     if (changes.name !== undefined) apiChanges.name = changes.name
@@ -107,7 +109,8 @@ export const useChoreRostersStore = defineStore('choreRosters', () => {
           'PUT',
           `/chore-rosters/${rosterId}/chores/${choreId}`,
           apiChanges
-        )
+        ),
+      { seen }
     )
   }
 

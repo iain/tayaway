@@ -8,6 +8,7 @@ import {
 import { createPinia, setActivePinia } from 'pinia'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useEventsStore } from '@/stores'
+import { useCommandQueueStore } from '@/stores/commandQueue'
 import { useWebSocketStore } from '@/stores/websocket'
 import { makeEvent, seedPool } from '@/test/factories'
 import EventPage from './EventPage.vue'
@@ -103,13 +104,14 @@ describe('EventPage', () => {
         locationName: null,
         latitude: null,
         longitude: null,
-      })
+      }),
+      expect.objectContaining({ locationName: 'Texel' })
     )
     page.unmount()
   })
 
   it('leaves a location someone else added while the editor was open', async () => {
-    const update = vi.spyOn(useEventsStore(), 'updateEvent').mockResolvedValue()
+    const enqueue = vi.spyOn(useCommandQueueStore(), 'enqueue')
     const page = mountPage()
 
     await page.get('[data-testid="edit-location-button"]').trigger('click')
@@ -126,11 +128,9 @@ describe('EventPage', () => {
       })
     )
     await saveButton(page).trigger('click')
+    await flushPromises()
 
-    expect(update).toHaveBeenCalledWith(
-      'evt-1',
-      expect.objectContaining({ locationName: 'Texel' })
-    )
+    expect(enqueue).not.toHaveBeenCalled()
     page.unmount()
   })
 

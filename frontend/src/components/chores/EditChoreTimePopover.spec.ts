@@ -28,7 +28,8 @@ describe('EditChoreTimePopover', () => {
   }
 
   it('saves the time the field shows even when v-model lagged the commit', async () => {
-    const wrapper = mountPopover(makeChore({ id: 'chore-1', time: null }))
+    const chore = makeChore({ id: 'chore-1', time: null })
+    const wrapper = mountPopover(chore)
     const input = wrapper.get('input[type="time"]')
 
     // Firefox commits a partially-typed minute (a lone "0", shown as "00") to
@@ -38,9 +39,12 @@ describe('EditChoreTimePopover', () => {
     ;(input.element as HTMLInputElement).value = '09:00'
     await input.trigger('keydown.enter')
 
-    expect(updateChoreSpy).toHaveBeenCalledWith('roster-1', 'chore-1', {
-      time: '09:00',
-    })
+    expect(updateChoreSpy).toHaveBeenCalledWith(
+      'roster-1',
+      'chore-1',
+      { time: '09:00' },
+      chore
+    )
   })
 
   it('closes without saving when nothing was entered', async () => {

@@ -17,7 +17,9 @@ const emit = defineEmits<{
 }>()
 
 const choreRostersStore = useChoreRostersStore()
-const time = ref(props.chore.time ?? '')
+// What the popover shows, also when someone else changes the chore meanwhile
+const seen = props.chore
+const time = ref(seen.time ?? '')
 const inputRef = ref<HTMLInputElement | null>(null)
 
 async function handleSave() {
@@ -28,18 +30,24 @@ async function handleSave() {
   // read the element itself rather than the lagging ref.
   inputRef.value?.blur()
   const next = inputRef.value?.value || time.value || null
-  if (next !== (props.chore.time ?? null)) {
-    await choreRostersStore.updateChore(props.rosterId, props.chore.id, {
-      time: next,
-    })
+  if (next !== (seen.time ?? null)) {
+    await choreRostersStore.updateChore(
+      props.rosterId,
+      seen.id,
+      { time: next },
+      seen
+    )
   }
   emit('close')
 }
 
 async function handleClear() {
-  await choreRostersStore.updateChore(props.rosterId, props.chore.id, {
-    time: null,
-  })
+  await choreRostersStore.updateChore(
+    props.rosterId,
+    seen.id,
+    { time: null },
+    seen
+  )
   emit('close')
 }
 </script>
@@ -67,7 +75,7 @@ async function handleClear() {
     />
 
     <div class="flex items-center justify-between">
-      <TextButton v-if="chore.time" variant="danger" @click="handleClear">
+      <TextButton v-if="seen.time" variant="danger" @click="handleClear">
         Clear
       </TextButton>
       <span v-else />

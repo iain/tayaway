@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import RsvpSection from './RsvpSection.vue'
 import type {
@@ -634,6 +634,65 @@ describe('RsvpSection guests', () => {
     const picker = wrapper.find('[data-testid="guest-picker-existing"]')
     expect(picker.text()).toContain('Nora')
     expect(picker.text()).not.toContain('Guest 1 (Alice)')
+  })
+})
+
+describe('RsvpSection renaming a guest', () => {
+  const guest = mkGuestAttendance().attendee.guest!
+
+  async function openRename(opened: PoolGuest) {
+    const attendance = mkGuestAttendance()
+    const show = (shown: PoolGuest) =>
+      mkEvent([
+        {
+          ...attendance,
+          attendee: { ...attendance.attendee, name: shown.name, guest: shown },
+        },
+      ])
+    const wrapper = mountSection(show(opened).attendances)
+    await wrapper.get('[data-testid="rsvp-other-menu"]').trigger('click')
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'Rename guest')!
+      .trigger('click')
+    // Someone else renames them meanwhile
+    await wrapper.setProps({ event: show({ ...opened, name: 'Theirs' }) })
+    return wrapper
+  }
+
+  it('[SYNC-G-408] says which name its user saw', async () => {
+    const wrapper = await openRename(guest)
+
+    await wrapper.get('[data-testid="guest-rename-input"]').setValue('Emily')
+    await wrapper.get('[data-testid="guest-rename-save"]').trigger('click')
+
+    expect(renameGuestSpy).toHaveBeenCalledExactlyOnceWith(
+      'ws-1',
+      'guest-emma',
+      'Emily',
+      guest
+    )
+  })
+
+  it('sends nothing for an unchanged name', async () => {
+    const wrapper = await openRename(guest)
+
+    await wrapper.get('[data-testid="guest-rename-save"]').trigger('click')
+    await flushPromises()
+
+    expect(renameGuestSpy).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="guest-rename-input"]').exists()).toBe(
+      false
+    )
+  })
+
+  it("keeps a placeholder's name as a real guest's", async () => {
+    const placeholder = { ...guest, placeholder: true }
+    const wrapper = await openRename(placeholder)
+
+    await wrapper.get('[data-testid="guest-rename-save"]').trigger('click')
+
+    expect(renameGuestSpy).toHaveBeenCalledOnce()
   })
 })
 

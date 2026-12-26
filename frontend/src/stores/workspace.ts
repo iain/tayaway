@@ -285,7 +285,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   async function updateWorkspace(
     id: string,
-    changes: { name?: string; timezone?: string; features?: WorkspaceArea[] }
+    changes: { name?: string; timezone?: string; features?: WorkspaceArea[] },
+    // The workspace as an editor that stayed open shows it
+    seen?: PoolWorkspace
   ): Promise<void> {
     await update(
       'Failed to update workspace',
@@ -297,7 +299,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
           'PATCH',
           `/workspaces/${id}`,
           changes
-        )
+        ),
+      { seen }
     )
   }
 

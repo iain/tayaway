@@ -11,6 +11,7 @@ import EmptyState from '@/components/common/EmptyState.vue'
 import TimezoneSelect from '@/components/form/TimezoneSelect.vue'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useObjectPoolStore } from '@/stores/objectPool'
+import type { PoolWorkspace } from '@/types/pool'
 import { formatZoneName } from '@/utils/timezone'
 import { TEXT_LIMITS } from '@/constants/limits'
 import FormCheckbox from '@/components/form/FormCheckbox.vue'
@@ -36,6 +37,8 @@ const editingFields = ref(new Set<WorkspaceField>())
 const savingFields = ref(new Set<WorkspaceField>())
 const saveErrors = ref(new Map<WorkspaceField, string>())
 
+// The workspace as it was when a field was opened
+const seen = new Map<WorkspaceField, PoolWorkspace | undefined>()
 const editName = ref('')
 const editTimezone = ref('')
 
@@ -48,6 +51,7 @@ const canSaveName = computed(() => editName.value.trim().length > 0)
 async function openField(field: WorkspaceField): Promise<void> {
   if (editingFields.value.has(field)) return
   saveErrors.value.delete(field)
+  seen.set(field, workspace.value)
   if (field === 'name') {
     editName.value = workspace.value?.name ?? ''
   } else {
@@ -67,15 +71,19 @@ function cancelEdit(field: WorkspaceField): void {
   saveErrors.value.delete(field)
 }
 
-async function persist(
-  field: WorkspaceField,
-  changes: { name?: string; timezone?: string }
-): Promise<void> {
+async function persist(field: WorkspaceField, value: string): Promise<void> {
   if (savingFields.value.has(field)) return
   savingFields.value.add(field)
   saveErrors.value.delete(field)
   try {
-    await workspaceStore.updateWorkspace(workspaceId.value, changes)
+    const before = seen.get(field)
+    if (value !== before?.[field]) {
+      await workspaceStore.updateWorkspace(
+        workspaceId.value,
+        { [field]: value },
+        before
+      )
+    }
     editingFields.value.delete(field)
   } catch {
     saveErrors.value.set(field, "Couldn't save. Try again.")
@@ -86,11 +94,11 @@ async function persist(
 
 function saveName(): Promise<void> {
   if (!canSaveName.value) return Promise.resolve()
-  return persist('name', { name: editName.value.trim() })
+  return persist('name', editName.value.trim())
 }
 
 function saveTimezone(): Promise<void> {
-  return persist('timezone', { timezone: editTimezone.value })
+  return persist('timezone', editTimezone.value)
 }
 
 const areaOptions: {
