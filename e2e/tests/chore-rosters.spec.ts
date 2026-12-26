@@ -892,6 +892,38 @@ test.describe('Chore Rosters Feature', () => {
       ).toBeVisible()
     })
 
+    test("opening another chore by keyboard shows that one's note", async ({
+      page,
+    }) => {
+      const { eventId } = await createResolvedEvent(apiContext, 'Two notes')
+      const rosterId = await createRoster(apiContext, eventId)
+      for (const name of ['Cooking', 'Dishes']) {
+        const resp = await apiContext.post(
+          `${API_BASE}/api/chore-rosters/${rosterId}/assignments`,
+          {
+            data: {
+              chore_id: await addChore(apiContext, rosterId, name),
+              user_id: userId,
+              date: DEFAULT_START,
+              note: `Note for ${name}`,
+            },
+          }
+        )
+        expect(resp.status()).toBe(201)
+      }
+      await setupAuthenticatedPage(page, sessionToken)
+      await page.goto(`/events/${eventId}/chores`)
+
+      await page
+        .getByRole('button', { name: /note: Note for Cooking/ })
+        .click({ timeout: PAGE_LOAD_TIMEOUT })
+      const note = page.getByLabel('Note (optional)')
+      await expect(note).toHaveValue('Note for Cooking')
+      await page.getByRole('button', { name: /note: Note for Dishes/ }).press('Enter')
+
+      await expect(note).toHaveValue('Note for Dishes')
+    })
+
     test('can remove assignment via popover', async ({ page }) => {
       const { eventId } = await createResolvedEvent(
         apiContext,

@@ -163,6 +163,19 @@ describe('EditAssignmentPopover', () => {
     ])
   })
 
+  it('sends both changes at once, not the second after the answer to the first', async () => {
+    updateAssignmentSpy.mockReturnValueOnce(new Promise(() => {}))
+    const wrapper = mountPopover({ note: 'Bring gloves' })
+
+    await wrapper
+      .get('input[aria-label="Note (optional)"]')
+      .setValue('Bring towels')
+    await wrapper.get('button[title="Pin"]').trigger('click')
+
+    expect(updateAssignmentSpy).toHaveBeenCalledTimes(2)
+    expect(wrapper.emitted('close')).toBeUndefined()
+  })
+
   it('says which note it was opened with', async () => {
     const wrapper = mountPopover({ note: 'Bring gloves' })
     const input = wrapper.get('input[aria-label="Note (optional)"]')

@@ -96,11 +96,13 @@ async function saveNote() {
 }
 
 async function handleReassign(attendance: HydratedAttendance) {
-  await saveNote()
-  await update({
-    attendanceId: attendance.id,
-    userId: attendance.attendee.member?.userId ?? null,
-  })
+  await Promise.all([
+    saveNote(),
+    update({
+      attendanceId: attendance.id,
+      userId: attendance.attendee.member?.userId ?? null,
+    }),
+  ])
   emit('close')
 }
 
@@ -110,8 +112,7 @@ async function handleSaveNote() {
 }
 
 async function handleTogglePin() {
-  await saveNote()
-  await update({ pinned: !props.assignment.pinned })
+  await Promise.all([saveNote(), update({ pinned: !props.assignment.pinned })])
   emit('close')
 }
 
