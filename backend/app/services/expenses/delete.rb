@@ -17,11 +17,17 @@ module Expenses
           workspace_id: workspace_id,
           context: audit_context
         ) do
-          Success()
-            .bind { Expense.find_result(expense_id) }
-            .bind { |expense| Auditable.record_subject_user_id(audit_context, expense) }
-            .bind { |expense| ExpensePolicy.enforce(:delete, expense, membership: membership) }
-            .bind { |expense| delete_expense(expense) }
+          DB.transaction do
+            Success()
+              .bind { Expense.find_result(expense_id) }
+              # Before the expense, as a settlement does: the other way
+              # around they could wait for each other
+              .bind { |expense| Event.lock_result(expense.event_id) }
+              .bind { Expense.lock_result(expense_id) }
+              .bind { |expense| Auditable.record_subject_user_id(audit_context, expense) }
+              .bind { |expense| ExpensePolicy.enforce(:delete, expense, membership: membership) }
+              .bind { |expense| delete_expense(expense) }
+          end
         end
       end
 
