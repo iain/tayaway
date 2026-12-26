@@ -373,6 +373,17 @@ describe('[SYNC-G-408] an editor that was open while someone else saved', () => 
       })
     })
 
+    it('says so when they removed the date a chosen repeat needs', async () => {
+      const showError = vi.spyOn(useNotificationsStore(), 'showError')
+      await type(`#task-due-${task.id}-repeat`, 'daily', { due: null })
+      await pause()
+
+      expect(enqueue).not.toHaveBeenCalled()
+      expect(showError).toHaveBeenCalledExactlyOnceWith(
+        'Your repeat wasn’t saved: the date was removed.'
+      )
+    })
+
     // The queue is mocked, so the task never shows what was saved here
     it('clears a date it has just saved', async () => {
       await before({ due: null })

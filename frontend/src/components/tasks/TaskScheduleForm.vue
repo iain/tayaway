@@ -408,6 +408,11 @@ function save(): void {
       if (alertOffset !== undefined) {
         emit('save', changes, seen.value)
       }
+      if (scheduleEdited && date.value === '') {
+        notifications.showError(
+          'Your repeat wasn’t saved: the date was removed.'
+        )
+      }
       // Put back to what it was, so it shows what became of it elsewhere
       if (scheduleEdited) {
         fromTask()
