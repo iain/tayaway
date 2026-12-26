@@ -1,9 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
+import { openDB } from 'idb'
 import { createPinia, setActivePinia } from 'pinia'
 import { PROTOCOL_VERSION } from './protocolVersion'
 import { Scope } from './scope'
+import { STORAGE_NAMES } from './storageNames'
 import { WORKSPACE_ID_STORAGE_KEY } from '@/stores/workspace'
 import {
   makeDatePoll,
@@ -86,6 +88,12 @@ describe('poolPersistence against IndexedDB', () => {
     )
   }
 
+  async function storeCacheVersion(cacheVersion: number): Promise<void> {
+    const db = await openDB(STORAGE_NAMES.poolDb)
+    await db.put('meta', { key: 'cacheVersion', cacheVersion })
+    db.close()
+  }
+
   beforeEach(async () => {
     vi.stubGlobal('indexedDB', new IDBFactory())
     vi.resetModules()
@@ -108,6 +116,31 @@ describe('poolPersistence against IndexedDB', () => {
   })
 
   describe('loading the cache', () => {
+    // A slow start goes on without the cache, so the server's data can come
+    // before it was read
+    it('replaces a cache of an older version, and keeps what is stored meanwhile', async () => {
+      await poolDb.replaceScope(WORKSPACE, [makeEvent({ id: 'old' })])
+      await poolDb.savePendingUpdates(new Map([['event:old', []]]))
+      await storeCacheVersion(poolDb.CACHE_VERSION - 1)
+      vi.resetModules()
+      poolDb = await import('./poolDb')
+      poolPersistence = (await import('./poolPersistence')).poolPersistence
+      objectPool = await import('@/stores/objectPool')
+      const personal = makeWorkspace({ id: 'ws-1' })
+
+      const loading = poolPersistence.loadFromCache()
+      await poolDb.replaceScope(Scope.personal(), [personal])
+      await loading
+
+      expect(
+        await poolDb.loadObjectsByType(Scope.personal(), 'workspace')
+      ).toEqual([personal])
+      expect(await poolDb.loadObjectsByType(WORKSPACE, 'event')).toEqual([])
+      expect(await poolDb.loadPendingUpdatesFromDb()).toEqual(new Map())
+      const pool = objectPool.useObjectPoolStore()
+      expect(pool.getServer('event', 'old')).toBeUndefined()
+    })
+
     it('keeps what the server sent when it lands during the later types', async () => {
       await poolDb.replaceScope(
         WORKSPACE,
@@ -399,21 +432,6 @@ describe('poolPersistence against IndexedDB', () => {
       expect(pool.hasPending('event', 'e-1')).toBe(true)
       expect(pool.getServer('member', 'm-personal')).toBeUndefined()
       expect(ws.hasCachedData).toBe(false)
-    })
-
-    it('wipes a cache written by another version, overlays included', async () => {
-      await poolDb.writeObjects([], [{ scope: WORKSPACE, syncedAt: OLD }])
-      await store(WORKSPACE, [makeEvent()])
-      await poolDb.savePendingUpdates(pendingFor('e-1'))
-
-      await poolPersistence.loadFromCache()
-
-      const pool = objectPool.useObjectPoolStore()
-      expect(pool.hasPending('event', 'e-1')).toBe(false)
-      expect(pool.getServer('event', 'e-1')).toBeUndefined()
-      expect(await poolDb.loadObjectsByType(WORKSPACE, 'event')).toEqual([])
-      expect(await poolDb.loadPendingUpdatesFromDb()).toEqual(new Map())
-      expect((await poolDb.loadMeta()).syncedAt.size).toBe(0)
     })
 
     it('[SYNC-G-201] shows a workspace cache however long ago it synced', async () => {

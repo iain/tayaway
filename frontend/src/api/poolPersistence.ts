@@ -7,7 +7,6 @@ import { useAuthStore } from '@/stores/auth'
 import { useWebSocketStore } from '@/stores/websocket'
 import { useWorkspaceStore } from '@/stores/workspace'
 import * as poolDb from '@/api/poolDb'
-import { CACHE_VERSION } from '@/api/poolDb'
 import { writeInOrder } from '@/api/cacheWrites'
 import { Scope } from '@/api/scope'
 import { watchForSessionChange } from '@/api/signIns'
@@ -199,13 +198,7 @@ async function loadFromCache(): Promise<void> {
   const sessionChangedSince = watchForSessionChange()
   const cache = startReadingCache()
   try {
-    // Phase 1: Read lightweight metadata only. This is fast on all devices
-    // and lets us validate the cache identity before reading any objects.
-    const { cacheVersion, syncedAt, cursors } = await poolDb.loadMeta()
-    if (cacheVersion !== CACHE_VERSION) {
-      await poolDb.clearAll()
-      return
-    }
+    const { syncedAt, cursors } = await poolDb.loadMeta()
 
     const pool = useObjectPoolStore()
     const wsStore = useWebSocketStore()

@@ -82,7 +82,7 @@ An error page from something in between, such as a captive portal, counts as a n
 
 **Switching workspaces** (`openWorkspace` in `stores/websocket.ts`, `api/cachedScope.ts`). The previous workspace leaves memory together with its cursor. The queue first shows the changes again that wait to be sent from the new one, as its cache doesn't say which those were. Then it is loaded from the cache, objects and cursor both, and its first pull waits for that, so the cursor always describes the objects in memory. A reset from the server ends the load, as its state is newer, and a cache that doesn't answer within 5 seconds is skipped: the pull then asks for everything. A cached copy made under another role of the user is replaced by the server's answer, as the cursor says which role it was for (`SYNC-G-702`).
 
-**Invalidating.** Bump `CACHE_VERSION` in `poolDb.ts` when the shape of a cached object changes; the comment above it logs every bump. A mismatch clears the cache and pulls everything again; the queue is a separate database and survives. A policy change needs no bump, with one exception ([authorization.md](../authorization.md#shipping-a-policy-change)).
+**Invalidating.** Bump `CACHE_VERSION` in `poolDb.ts` when the shape of a cached object changes; the comment above it logs every bump. A cache of another version is emptied while it opens, before anything reads or writes it, and everything is pulled again; the queue is a separate database and survives. A policy change needs no bump, with one exception ([authorization.md](../authorization.md#shipping-a-policy-change)).
 
 ## Connecting and pulling
 
