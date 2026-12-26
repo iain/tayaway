@@ -24,7 +24,7 @@ module SyncOverwrites
   # Fields one type of object calls by another name
   LABELS_BY_TYPE = {
     "taskItem" => { "description" => "note" },
-    "choreAssignment" => { "attendanceId" => "person" }
+    "choreAssignment" => { "attendanceId" => "person", "pinned" => "pin" }
   }.freeze
 
   # What a repeat counts from, in words
@@ -208,6 +208,10 @@ module SyncOverwrites
         COUNTS_FROM.fetch(value, "no repeat")
       elsif field == "attendanceId"
         attendee_name(value)
+      elsif value == true
+        "on"
+      elsif value == false
+        "off"
       elsif !USER_FIELD.match?(field)
         value.to_s
       elsif value.nil?
@@ -244,10 +248,11 @@ module SyncOverwrites
       labels.fetch(field) { field.sub(USER_FIELD, "").gsub(/([A-Z])/, ' \1').downcase }
     end
 
-    # A task is known by its text, and an assignment by its chore
+    # A task is known by its text, and an assignment by its chore and day
     def object_label(seen)
       if seen.entry.client_type == "choreAssignment"
-        Chore.find(seen.before[:choreId]).name
+        day = Date.iso8601(seen.before[:date]).strftime("%B %-d")
+        "#{Chore.find(seen.before[:choreId]).name} on #{day}"
       else
         seen.before[:name] || seen.before[:content] || seen.entry.client_type
       end

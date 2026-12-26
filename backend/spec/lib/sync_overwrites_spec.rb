@@ -385,7 +385,7 @@ RSpec.describe SyncOverwrites do
       let(:mine) { TestFactories.attendance(event: event, user: me) }
       let(:assignment) do
         chore = TestFactories.chore(chore_roster: TestFactories.chore_roster(event: event, user: me), name: "Dishes")
-        TestFactories.chore_assignment(chore: chore, user: me, attendance: mine)
+        TestFactories.chore_assignment(chore: chore, user: me, attendance: mine, date: Date.new(2027, 3, 5))
       end
 
       # By someone who still saw it as mine
@@ -401,7 +401,7 @@ RSpec.describe SyncOverwrites do
 
         expect(Notifications::Dispatch).to have_received(:call).once
         expect(Notifications::Dispatch).to have_received(:call).with(
-          hash_including(data: hash_including(object_label: "Dishes", field_label: "person", your_value: "User scope author"))
+          hash_including(data: hash_including(object_label: "Dishes on March 5", field_label: "person", your_value: "User scope author"))
         )
       end
 
@@ -425,6 +425,27 @@ RSpec.describe SyncOverwrites do
           hash_including(data: hash_including(field_label: "person", your_value: "Someone"))
         )
       end
+    end
+
+    it "says whether they had pinned a chore's person" do
+      assignment = TestFactories.chore_assignment(
+        chore: TestFactories.chore(chore_roster: TestFactories.chore_roster(event: TestFactories.event(workspace: workspace, user: me)))
+      )
+      pin = lambda do |by, seen, pinned|
+        mutate(by, "choreAssignment", assignment[:id], { pinned: seen }) do
+          DB[:chore_assignments].where(id: assignment[:id]).update(pinned: pinned)
+        end
+      end
+      pin.call(workspace_author, false, true)
+      pin.call(me, false, false)
+      pin.call(workspace_author, true, true)
+
+      expect(Notifications::Dispatch).to have_received(:call).with(
+        hash_including(user_id: workspace_author[:id], data: hash_including(field_label: "pin", your_value: "on"))
+      )
+      expect(Notifications::Dispatch).to have_received(:call).with(
+        hash_including(user_id: me[:id], data: hash_including(field_label: "pin", your_value: "off"))
+      )
     end
 
     it "finds the author of this type's field only" do
