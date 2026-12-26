@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import {
   UsersIcon,
@@ -52,7 +52,6 @@ function load(): void {
 }
 
 onMounted(load)
-watch(workspaceId, load)
 
 function canChangeRole(member: PoolMember): boolean {
   return can(member.permissions, 'change_role')

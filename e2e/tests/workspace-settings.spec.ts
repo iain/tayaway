@@ -116,7 +116,9 @@ test.describe('Workspace settings', () => {
     await settingsGroup(page, workspaceBeta!)
       .getByRole('link', { name: 'General' })
       .click()
-    await expect(page).toHaveURL(`/settings/workspaces/${workspaceBeta}/general`)
+    await expect(page).toHaveURL(
+      `/settings/workspaces/${workspaceBeta}/general`
+    )
     const general = page.getByTestId('workspace-general')
     await expect(general).toContainText(CREATOR_ZONE_LABEL)
 
@@ -140,7 +142,9 @@ test.describe('Workspace settings', () => {
 
     // The rename lands everywhere the name is rendered — sidebar group and
     // header both read from the pool.
-    await expect(settingsGroup(page, workspaceBeta!)).toContainText(BETA_RENAMED)
+    await expect(settingsGroup(page, workspaceBeta!)).toContainText(
+      BETA_RENAMED
+    )
     await expect(page.getByTestId('current-workspace-name')).toHaveText(
       BETA_RENAMED
     )
@@ -152,7 +156,9 @@ test.describe('Workspace settings', () => {
       ALPHA_NAME
     )
     await expect(settingsGroup(page, workspaceAlpha)).toBeVisible()
-    await expect(settingsGroup(page, workspaceBeta!)).toContainText(BETA_RENAMED)
+    await expect(settingsGroup(page, workspaceBeta!)).toContainText(
+      BETA_RENAMED
+    )
 
     // Alpha's own section shows Alpha's values, not the ones we just saved
     // against Beta.
@@ -173,6 +179,26 @@ test.describe('Workspace settings', () => {
       .click()
     await expect(general).toContainText(BETA_RENAMED)
     await expect(general).toContainText(NEW_ZONE_LABEL)
+  })
+
+  test("closes an open editor when going to another workspace's settings", async ({
+    page,
+  }) => {
+    await setupAuthenticatedPage(page, sessionToken)
+    await page.goto(`/settings/workspaces/${workspaceAlpha}/general`)
+    await page.getByTestId('edit-workspace-name-button').click()
+    await page.getByLabel('Workspace name').fill('Meant for Alpha')
+
+    await page
+      .getByTestId('settings-nav-group')
+      .filter({ hasText: BETA_RENAMED })
+      .getByRole('link', { name: 'General' })
+      .click()
+
+    await expect(page.getByTestId('workspace-general')).toContainText(
+      BETA_RENAMED
+    )
+    await expect(page.getByRole('textbox')).toHaveCount(0)
   })
 
   test('a workspace you are only a member of gets no settings group', async ({

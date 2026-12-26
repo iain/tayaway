@@ -216,7 +216,9 @@ function onWorkspaceCreated(workspaceId: string): void {
 
       <!-- Content: always visible at lg+; on mobile, only when a section is selected -->
       <div :class="['min-w-0', currentSection ? 'block' : 'hidden lg:block']">
-        <RouterView />
+        <!-- Each workspace gets its own page: a reused one would keep an open
+             editor, and save it to the next workspace -->
+        <RouterView :key="String(route.params.id)" />
       </div>
     </div>
 
