@@ -220,7 +220,8 @@ class App
               guest_id: r.params["guest_id"],
               guest: r.params["guest"],
               days: r.params["days"],
-              host_user_id: r.params["host_user_id"]
+              host_user_id: r.params["host_user_id"],
+              keep_days: r.params["keep_days"] == true
             )
 
             result.either(

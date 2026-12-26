@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { CheckCircleIcon, XCircleIcon } from '@heroicons/vue/24/solid'
 import {
   UserIcon,
@@ -213,6 +213,8 @@ const selectedDays = computed(() => [...selectedDaySet.value].sort())
 // Subject of the day picker. `null` means current user; set to another user
 // id when a member edits someone else's attendance.
 const dayPickerUserId = ref<string | null>(null)
+// Their answer when the picker opened, which it keeps showing
+const dayPickerSeen = shallowRef<HydratedAttendance>()
 
 // Calendar navigation — start on the month of the event start date
 const calYear = ref(new Date().getFullYear())
@@ -246,6 +248,7 @@ function openDayPicker(forUserId?: string): void {
       ? daysFor(attendance)
       : eventDays.value
   selectedDaySet.value = new Set(preset)
+  dayPickerSeen.value = attendance
   navigateToEventStart()
   showDayPicker.value = true
 }
@@ -313,6 +316,7 @@ async function handleSaveDays(): Promise<void> {
     await attendancesStore.submitMemberAttendance(props.event.id, 'going', {
       days: isWholeEvent ? null : days,
       onBehalfOfUserId: dayPickerUserId.value ?? undefined,
+      seen: dayPickerSeen.value,
     })
     showDayPicker.value = false
   } catch {
@@ -323,9 +327,9 @@ async function handleSaveDays(): Promise<void> {
 // --- Guests: add / change days / rename / remove ---
 
 interface GuestModalState {
-  /** Set when changing days of an existing attendance row. */
-  attendanceId: string | null
-  /** Existing workspace guest, either picked or behind attendanceId. */
+  /** The attendance as it was when opened, when changing an existing one. */
+  seen: HydratedAttendance | null
+  /** Existing workspace guest, either picked or behind `seen`. */
   guestId: string | null
   name: string
   /** The member hosting (and billed for) the guest; '' = not picked yet. */
@@ -333,6 +337,14 @@ interface GuestModalState {
   days: Set<string>
 }
 const guestModal = ref<GuestModalState | null>(null)
+
+// The days chosen so far are for the old dates, and every answer is cleared
+watch([() => props.event.startDate, () => props.event.endDate], () => {
+  showDayPicker.value = false
+  if (guestModal.value?.seen) {
+    guestModal.value = null
+  }
+})
 
 // Hosts to offer: every workspace member, with decliners kept visible but
 // unpickable — the server refuses a going guest under an absent host.
@@ -404,7 +416,7 @@ function openAddGuest(): void {
   // choose an attending member instead of hitting the server guard.
   const actorDeclined = currentUserAttendance.value?.status === 'declined'
   guestModal.value = {
-    attendanceId: null,
+    seen: null,
     guestId: null,
     name: '',
     hostUserId: actorDeclined ? '' : (props.currentUserId ?? ''),
@@ -418,7 +430,7 @@ function openGuestDays(attendance: HydratedAttendance): void {
   // starts from the whole event, like a fresh add.
   const current = daysFor(attendance)
   guestModal.value = {
-    attendanceId: attendance.id,
+    seen: attendance,
     guestId: attendance.guestId,
     name: attendance.attendee.name,
     hostUserId: attendance.hostUserId ?? '',
@@ -449,9 +461,7 @@ function selectGuestDayRange(from: string, to: string): void {
 }
 
 const guestModalTitle = computed(() =>
-  guestModal.value?.attendanceId
-    ? `Days for ${guestModal.value.name}`
-    : 'Add a guest'
+  guestModal.value?.seen ? `Days for ${guestModal.value.name}` : 'Add a guest'
 )
 
 const canSaveGuest = computed(() => {
@@ -467,13 +477,16 @@ async function handleSaveGuest(): Promise<void> {
   const sorted = [...modal.days].sort()
   const days = sorted.length === eventDays.value.length ? null : sorted
   try {
-    // The host always rides along explicitly: what the modal shows is what
-    // gets stored, including moving a guest to another host on edit.
     await attendancesStore.upsertGuestAttendance(
       props.event.id,
       props.event.workspaceId,
       modal.guestId
-        ? { guestId: modal.guestId, days, hostUserId: modal.hostUserId }
+        ? {
+            guestId: modal.guestId,
+            days,
+            hostUserId: modal.hostUserId,
+            seen: modal.seen ?? undefined,
+          }
         : { name: modal.name.trim(), days, hostUserId: modal.hostUserId }
     )
     guestModal.value = null
@@ -689,7 +702,7 @@ function guestOfLabel(attendance: HydratedAttendance): string {
         @close="guestModal = null"
       >
         <template v-if="guestModal">
-          <template v-if="guestModal.attendanceId === null">
+          <template v-if="guestModal.seen === null">
             <div v-if="pickableGuests.length > 0" class="mb-4">
               <p class="text-ink-muted mb-2 text-sm">
                 Someone who's been along before?
