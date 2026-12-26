@@ -189,6 +189,47 @@ describe('AddExpenseModal wizard', () => {
     expect(wrapper.find('[data-testid="toggle-date-mode"]').exists()).toBe(true)
   })
 
+  it.each([
+    ['12,50', 12.5],
+    ['1.234,50', 1234.5],
+  ])('saves %s without leaving the field first', async (typed, amount) => {
+    const wrapper = await mountModalOpened()
+    await wrapper
+      .find('[data-testid="expense-description-input"]')
+      .setValue('Dinner')
+    await wrapper.find('[data-testid="expense-amount-input"]').setValue(typed)
+
+    await wrapper.find('form').trigger('submit')
+    await wrapper.find('form').trigger('submit')
+    await wrapper.find('form').trigger('submit')
+
+    expect(createExpenseSpy.mock.lastCall?.[2]).toBe(amount)
+  })
+
+  it('shows how it read the amount after leaving the field', async () => {
+    const wrapper = mountModal()
+    const input = wrapper.find<HTMLInputElement>(
+      '[data-testid="expense-amount-input"]'
+    )
+
+    await input.setValue('1.234,50')
+    await input.trigger('blur')
+
+    expect(input.element.value).toBe('1234.50')
+  })
+
+  it('opens an expense with its amount in cents', async () => {
+    const wrapper = await mountModalOpened(
+      mkEvent(),
+      makeExpense({ amount: 33.333 })
+    )
+
+    expect(
+      wrapper.find<HTMLInputElement>('[data-testid="expense-amount-input"]')
+        .element.value
+    ).toBe('33.33')
+  })
+
   it('navigates back to step 1 from step 2', async () => {
     const wrapper = mountModal()
     await wrapper

@@ -10,6 +10,7 @@ import { useObjectPoolStore } from '@/stores/objectPool'
 import { useAuthStore } from '@/stores/auth'
 import { localIsoDate } from '@/utils/date'
 import { attendanceDates } from '@/utils/event'
+import { parseAmount } from '@/utils/format'
 import type { PoolEvent, PoolExpense } from '@/types/pool'
 
 const props = defineProps<{
@@ -118,10 +119,12 @@ const eventHasDates = computed(
   () => props.event.startDate != null && props.event.endDate != null
 )
 
+// 0 while it can't be read
+const parsedAmount = computed(() => parseAmount(amount.value) ?? 0)
+
 const detailsValid = computed(() => {
   const desc = description.value.trim()
-  const amt = parseFloat(amount.value)
-  return desc.length > 0 && !isNaN(amt) && amt > 0
+  return desc.length > 0 && parsedAmount.value > 0
 })
 
 const dateValid = computed(() => {
@@ -167,7 +170,7 @@ watch(
 
       if (props.expense) {
         description.value = props.expense.description
-        amount.value = props.expense.amount.toString()
+        amount.value = props.expense.amount.toFixed(2)
         startDate.value = props.expense.startDate
         endDate.value = props.expense.endDate
         singleDate.value = props.expense.startDate === props.expense.endDate
@@ -279,8 +282,8 @@ async function handleSubmit(): Promise<void> {
   }
 
   const desc = description.value.trim()
-  const amt = parseFloat(amount.value)
-  if (!desc || isNaN(amt) || amt <= 0) return
+  const amt = parsedAmount.value
+  if (!desc || amt <= 0) return
   if (!startDate.value || !endDate.value) return
 
   submitting.value = true
@@ -382,7 +385,7 @@ function handleClose(): void {
         :start-date="startDate"
         :end-date="endDate"
         :everyone="everyone"
-        :amount="Number.parseFloat(amount) || 0"
+        :amount="parsedAmount"
         @update:everyone="everyone = $event"
       />
 

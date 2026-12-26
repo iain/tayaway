@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import FormInput from '@/components/form/FormInput.vue'
 import FormSelect from '@/components/form/FormSelect.vue'
 import { TEXT_LIMITS } from '@/constants/limits'
+import { parseAmount } from '@/utils/format'
 
 defineProps<{
   disabled: boolean
@@ -16,22 +17,18 @@ const payerUserId = defineModel<string>('payerUserId', { required: true })
 const amountError = ref('')
 
 function formatAmount(): void {
-  const raw = amount.value.trim().replace(',', '.')
   amountError.value = ''
 
-  if (!raw) return
+  if (!amount.value.trim()) return
 
-  const num = parseFloat(raw)
-  if (isNaN(num) || num < 0) {
+  const parsed = parseAmount(amount.value)
+  if (parsed === null) {
     amountError.value = 'Enter a valid amount'
-    return
-  }
-  if (num === 0) {
+  } else if (parsed === 0) {
     amountError.value = 'Amount must be greater than zero'
-    return
+  } else {
+    amount.value = parsed.toFixed(2)
   }
-
-  amount.value = num.toFixed(2)
 }
 </script>
 
