@@ -91,8 +91,8 @@ interface PoolCacheDB {
 // Bumped to 35 when it became the version of the database, which was 4.
 // Bumped to 36 when each stored copy of a scope got an id: in older caches a
 // part can have a cursor.
-// Bumped to 37 when a closed cache came to be replaced at sign-out; its shape
-// is the same.
+// Bumped to 37 when a closed cache came to be opened again; its shape is the
+// same.
 const CACHE_VERSION = 37
 
 const OPEN_LIMIT_MS = 10_000
@@ -100,7 +100,10 @@ const SYNCED_AT_META_PREFIX = 'syncedAt:'
 const CURSOR_META_PREFIX = 'cursor:'
 const COPY_META_PREFIX = 'copy:'
 
+const startedAt = Date.now()
+
 let dbPromise: Promise<IDBPDatabase<PoolCacheDB>> | null = null
+let timesClosed = 0
 
 function getDb(): Promise<IDBPDatabase<PoolCacheDB>> {
   if (!dbPromise) {
@@ -109,11 +112,24 @@ function getDb(): Promise<IDBPDatabase<PoolCacheDB>> {
   return dbPromise
 }
 
+// By the browser, or by another tab that replaces it. The next use opens it
+// again. It can be another cache by then, or an empty one, but what this page
+// goes on to write is only added to the copies it knows (see writeObjects).
+function noteCacheClosed(): void {
+  timesClosed++
+  dbPromise = null
+}
+
+// For reading in several steps, which have to come from the same cache
+export function timesCacheClosed(): number {
+  return timesClosed
+}
+
 // Everything in the cache is also at the server or in the command queue, so
-// the page goes on without one it can't open, or that closed, and nobody has to
-// know. It can fail just once, and is all there is to show offline, so it is
-// kept until a later start fails too: then it is damaged, or from a newer
-// build than this one, and would stay so.
+// the page goes on without one it can't open, and nobody has to know. It can
+// fail just once, and is all there is to show offline, so it is kept until a
+// later start fails too: then it is damaged, or from a newer build than this
+// one, and would stay so.
 async function openOrReplaceCache(): Promise<IDBPDatabase<PoolCacheDB>> {
   let cache: IDBPDatabase<PoolCacheDB>
   try {
@@ -137,11 +153,12 @@ async function openOrReplaceCache(): Promise<IDBPDatabase<PoolCacheDB>> {
 // Not in a tab that started at the same moment, which can have the same cause
 function failedBeforeThisStart(): boolean {
   const failedAt = localStorage.getItem(STORAGE_NAMES.cacheFailedKey)
-  return failedAt !== null && Number(failedAt) < performance.timeOrigin
-}
-
-function noteCacheClosed(): void {
-  console.warn('The cache closed. Going on without it until the next start.')
+  if (failedAt === null) {
+    return false
+  } else {
+    const clockWasSetBack = Number(failedAt) > Date.now()
+    return Number(failedAt) < startedAt || clockWasSetBack
+  }
 }
 
 async function openCurrentCache(): Promise<IDBPDatabase<PoolCacheDB>> {
@@ -453,14 +470,19 @@ export async function loadObjectsByType(
 export { CACHE_VERSION }
 
 // Also for a repair (SYNC-G-804): what waits to be sent is in the queue. A
-// cache that can't be cleared, such as a closed one, is replaced (SYNC-G-106).
+// cache that can't be cleared is replaced (SYNC-G-106), unless another tab
+// holds it: deleting would wait for that tab, without a word.
 export async function clearAll(): Promise<void> {
   try {
     await clearStores()
   } catch (error) {
-    console.warn("Replacing the cache, as it can't be cleared:", error)
-    await deleteDatabase(STORAGE_NAMES.poolDb)
-    dbPromise = null
+    if (error instanceof CacheInUse) {
+      throw error
+    } else {
+      console.warn("Replacing the cache, as it can't be cleared:", error)
+      await deleteDatabase(STORAGE_NAMES.poolDb)
+      dbPromise = null
+    }
   }
 }
 

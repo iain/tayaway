@@ -56,6 +56,7 @@ vi.mock('@/api/poolDb', () => ({
     syncedAt: new Map(),
     cursors: new Map(),
   }),
+  timesCacheClosed: () => 0,
   loadObjectsByType: vi.fn().mockResolvedValue([]),
 }))
 
