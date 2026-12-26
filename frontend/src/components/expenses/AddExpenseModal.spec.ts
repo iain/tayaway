@@ -230,6 +230,38 @@ describe('AddExpenseModal wizard', () => {
     ).toBe('33.33')
   })
 
+  it.each([
+    ['33.33', undefined],
+    ['40', 40],
+  ])(
+    'when 33.333 opened as 33.33 is left at %s, sends %s',
+    async (typed, sent) => {
+      const wrapper = await mountModalOpened(
+        mkEvent(),
+        makeExpense({ amount: 33.333 })
+      )
+      await wrapper.find('[data-testid="expense-amount-input"]').setValue(typed)
+
+      await wrapper.find('form').trigger('submit')
+      await wrapper.find('form').trigger('submit')
+      await wrapper.find('form').trigger('submit')
+
+      expect(updateExpenseSpy.mock.lastCall?.[1].amount).toBe(sent)
+    }
+  )
+
+  it('hides the error once the amount is corrected', async () => {
+    const wrapper = mountModal()
+    const input = wrapper.find('[data-testid="expense-amount-input"]')
+    await input.setValue('abc')
+    await input.trigger('blur')
+    expect(wrapper.text()).toContain('Enter a valid amount')
+
+    await input.setValue('12')
+
+    expect(wrapper.text()).not.toContain('Enter a valid amount')
+  })
+
   it('navigates back to step 1 from step 2', async () => {
     const wrapper = mountModal()
     await wrapper

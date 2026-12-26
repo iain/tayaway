@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import FormInput from '@/components/form/FormInput.vue'
 import FormSelect from '@/components/form/FormSelect.vue'
 import { TEXT_LIMITS } from '@/constants/limits'
@@ -15,6 +15,7 @@ const amount = defineModel<string>('amount', { required: true })
 const payerUserId = defineModel<string>('payerUserId', { required: true })
 
 const amountError = ref('')
+watch(amount, () => (amountError.value = ''))
 
 function formatAmount(): void {
   amountError.value = ''

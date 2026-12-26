@@ -121,6 +121,15 @@ const eventHasDates = computed(
 
 // 0 while it can't be read
 const parsedAmount = computed(() => parseAmount(amount.value) ?? 0)
+// The stored amount can have more decimals than the editor shows
+const openedWithAmount = ref(0)
+const changedAmount = computed(() => {
+  if (parsedAmount.value !== openedWithAmount.value) {
+    return parsedAmount.value
+  } else {
+    return undefined
+  }
+})
 
 const detailsValid = computed(() => {
   const desc = description.value.trim()
@@ -171,6 +180,7 @@ watch(
       if (props.expense) {
         description.value = props.expense.description
         amount.value = props.expense.amount.toFixed(2)
+        openedWithAmount.value = parsedAmount.value
         startDate.value = props.expense.startDate
         endDate.value = props.expense.endDate
         singleDate.value = props.expense.startDate === props.expense.endDate
@@ -293,7 +303,7 @@ async function handleSubmit(): Promise<void> {
         props.expense.id,
         {
           description: desc,
-          amount: amt,
+          amount: changedAmount.value,
           startDate: startDate.value,
           endDate: endDate.value,
           participants: changedParticipants.value,

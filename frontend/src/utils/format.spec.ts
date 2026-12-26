@@ -58,10 +58,17 @@ describe('parseAmount', () => {
     expect(parseAmount(text)).toBe(amount)
   })
 
-  it.each(['', '.', 'abc', '-5', '12 euro', '0.125', '1.2345', '1,234.567'])(
-    "doesn't guess what %s means",
-    (text) => {
-      expect(parseAmount(text)).toBeNull()
-    }
-  )
+  it.each([
+    '',
+    '.',
+    'abc',
+    '-5',
+    '12 euro',
+    '12 50',
+    '0.125',
+    '1.2345',
+    '1,234.567',
+  ])("doesn't guess what %s means", (text) => {
+    expect(parseAmount(text)).toBeNull()
+  })
 })
