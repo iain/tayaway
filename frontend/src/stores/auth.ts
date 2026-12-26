@@ -830,7 +830,12 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  async function updateProfile(fields: ProfileFields): Promise<void> {
+  // `seen` holds the values the user had in front of them, when those can have
+  // changed since
+  async function updateProfile(
+    fields: ProfileFields,
+    seen?: ProfileFields
+  ): Promise<void> {
     if (!account.value) return
     const path = profilePath(account.value.id)
     const member = useObjectPoolStore().findBy(
@@ -848,7 +853,8 @@ export const useAuthStore = defineStore('auth', () => {
         'member',
         member.id,
         memberFields(fields),
-        send
+        send,
+        { seen: seen && memberFields(seen) }
       )
     } else {
       await mutate('Failed to update profile', send)

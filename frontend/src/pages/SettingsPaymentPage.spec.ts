@@ -47,6 +47,9 @@ describe('SettingsPaymentPage', () => {
     await page.get('form input').setValue('T. Newer')
     await page.get('form').trigger('submit')
 
-    expect(save).toHaveBeenCalledExactlyOnceWith({ ibanHolderName: 'T. Newer' })
+    expect(save).toHaveBeenCalledExactlyOnceWith(
+      { ibanHolderName: 'T. Newer' },
+      { ibanHolderName: 'T. Old' }
+    )
   })
 })

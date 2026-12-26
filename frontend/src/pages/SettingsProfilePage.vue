@@ -45,18 +45,18 @@ const timezoneRef =
 const nameEditor = useEditor({
   values: () => ({ name: user.value?.name ?? '' }),
   tidy: ({ name }) => ({ name: name.trim() }),
-  save: (changes) => authStore.updateProfile(changes),
+  save: authStore.updateProfile,
   focus: () => nameInputRef.value?.focus(),
 })
 const phoneEditor = useEditor({
   values: () => ({ phoneNumber: user.value?.phoneNumber ?? '' }),
   tidy: ({ phoneNumber }) => ({ phoneNumber: phoneNumber.trim() }),
-  save: (changes) => authStore.updateProfile(changes),
+  save: authStore.updateProfile,
   focus: () => phoneInputRef.value?.focus(),
 })
 const birthdayEditor = useEditor({
   values: () => ({ birthday: user.value?.birthday ?? '' }),
-  save: (changes) => authStore.updateProfile(changes),
+  save: authStore.updateProfile,
   focus: () => birthdayInputRef.value?.focus(),
 })
 const NO_ADDRESS = { locationName: '', latitude: null, longitude: null }
@@ -79,13 +79,13 @@ const addressEditor = useEditor<{
     }
   },
   groups: [['locationName', 'latitude', 'longitude']],
-  save: (changes) => authStore.updateProfile(changes),
+  save: authStore.updateProfile,
   focus: () => locationRef.value?.focus(),
 })
 const timezoneEditor = useEditor({
   // "" follows this device, and clears to NULL on the server
   values: () => ({ timezone: user.value?.timezone ?? '' }),
-  save: (changes) => authStore.updateProfile(changes),
+  save: authStore.updateProfile,
   focus: () => timezoneRef.value?.focus(),
 })
 

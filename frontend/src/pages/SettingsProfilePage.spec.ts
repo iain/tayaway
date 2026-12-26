@@ -83,7 +83,10 @@ describe('SettingsProfilePage', () => {
     await page.get('input[type="tel"]').setValue('+31 6 1')
     await page.get('form').trigger('submit')
 
-    expect(save).toHaveBeenCalledExactlyOnceWith({ phoneNumber: '+31 6 1' })
+    expect(save).toHaveBeenCalledExactlyOnceWith(
+      { phoneNumber: '+31 6 1' },
+      { phoneNumber: '' }
+    )
   })
 
   it('removes a phone number, also when another one was being typed', async () => {
@@ -100,6 +103,9 @@ describe('SettingsProfilePage', () => {
       .find((button) => button.text() === 'Remove phone')!
       .trigger('click')
 
-    expect(save).toHaveBeenCalledExactlyOnceWith({ phoneNumber: '' })
+    expect(save).toHaveBeenCalledExactlyOnceWith(
+      { phoneNumber: '' },
+      { phoneNumber: '+31 6 1' }
+    )
   })
 })

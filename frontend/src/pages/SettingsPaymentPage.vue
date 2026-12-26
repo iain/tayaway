@@ -23,13 +23,13 @@ const ibanEditor = useEditor({
   // The stored one is only shown in part, so it's always typed anew
   values: () => ({ iban: '' }),
   tidy: ({ iban }) => ({ iban: normalizeIban(iban) }),
-  save: (changes) => authStore.updateProfile(changes),
+  save: authStore.updateProfile,
   focus: () => ibanInputRef.value?.focus(),
 })
 const holderNameEditor = useEditor({
   values: () => ({ ibanHolderName: user.value?.ibanHolderName ?? '' }),
   tidy: ({ ibanHolderName }) => ({ ibanHolderName: ibanHolderName.trim() }),
-  save: (changes) => authStore.updateProfile(changes),
+  save: authStore.updateProfile,
   focus: () => holderNameInputRef.value?.focus(),
 })
 
