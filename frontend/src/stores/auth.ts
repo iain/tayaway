@@ -686,7 +686,9 @@ export const useAuthStore = defineStore('auth', () => {
 
   async function adoptNewSession(): Promise<AuthUser> {
     const withAccepted = watchForAcceptedChanges()
-    const meResponse = await rawApi.get<MeResponse>('/auth/me')
+    const meResponse = await rawApi.get<MeResponse>('/auth/me', {
+      silent: true,
+    })
     const answered = mapMeResponseToAuthUser(meResponse.data)
 
     if (!(await clearedInTime())) {
@@ -733,8 +735,19 @@ export const useAuthStore = defineStore('auth', () => {
     return verifiedUser
   }
 
+  // A login link works once, so when what follows fails, only that is tried
+  // again
+  let acceptedToken: string | null = null
+
   async function verifyToken(token: string): Promise<AuthUser> {
-    await rawApi.post<VerifyResponse>('/auth/verify', { token })
+    if (token !== acceptedToken) {
+      await rawApi.post<VerifyResponse>(
+        '/auth/verify',
+        { token },
+        { silent: true }
+      )
+      acceptedToken = token
+    }
     return completeLogin()
   }
 

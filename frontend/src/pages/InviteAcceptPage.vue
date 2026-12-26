@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { nextTick, ref, useTemplateRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { rawApi } from '@/api/client'
-import { wasRefused } from '@/api/networkError'
+import { mayHaveWorked, wasRefused } from '@/api/networkError'
 import type { InviteInfoResponse } from '@/types'
 import AppButton from '@/components/common/AppButton.vue'
 import appIcon from '@/assets/app-icon.svg'
@@ -20,10 +20,12 @@ const workspaceName = ref('')
 const email = ref('')
 const error = ref(token ? '' : 'Invalid invitation link. Missing token.')
 const accepted = ref(false)
-// Whether the server didn't answer the last time it was asked to load or
-// accept the invitation
-const loadUnanswered = ref(false)
-const acceptUnanswered = ref(false)
+const loadFailed = ref(false)
+const retrying = ref(false)
+const acceptFailed = ref(false)
+// Whether any try may have accepted it
+const mayHaveJoined = ref(false)
+const joinHeading = useTemplateRef('joinHeading')
 
 // Offline the invite can't be looked up: say so rather than call it
 // invalid, and look it up once back online (SYNC-G-706)
@@ -46,7 +48,6 @@ async function loadInvite(): Promise<void> {
     return
   }
 
-  loadUnanswered.value = false
   try {
     const { data } = await rawApi.get<InviteInfoResponse>(
       `/invites/info?token=${encodeURIComponent(token)}`,
@@ -60,9 +61,18 @@ async function loadInvite(): Promise<void> {
       error.value = NOT_VALID
       loading.value = false
     } else {
-      loadUnanswered.value = true
+      loadFailed.value = true
     }
   }
+}
+
+async function retryLoading(): Promise<void> {
+  retrying.value = true
+  await loadInvite()
+  retrying.value = false
+  // The button that had the focus is gone
+  await nextTick()
+  joinHeading.value?.focus()
 }
 
 async function handleAccept() {
@@ -76,7 +86,10 @@ async function handleAccept() {
     if (wasRefused(e)) {
       error.value = NOT_VALID
     } else {
-      acceptUnanswered.value = true
+      acceptFailed.value = true
+    }
+    if (mayHaveWorked(e)) {
+      mayHaveJoined.value = true
     }
     accepting.value = false
   }
@@ -94,15 +107,18 @@ async function handleAccept() {
         <p class="text-ink-muted">{{ offlineReason }}</p>
       </div>
 
-      <div v-else-if="loading && loadUnanswered">
-        <p role="alert" class="mb-6 text-sm text-red-400">
-          Couldn't load your invitation. Check your connection and try again.
+      <div v-else-if="loading && loadFailed">
+        <h1 class="text-ink mb-4 text-2xl font-bold">Your invitation</h1>
+        <p v-if="!retrying" role="alert" class="mb-6 text-sm text-red-400">
+          Couldn't load your invitation. Try again in a moment.
         </p>
         <AppButton
           data-testid="retry-invite"
           variant="amber"
+          :loading="retrying"
+          loading-label="Loading..."
           full-width
-          @click="loadInvite"
+          @click="retryLoading"
         >
           Try again
         </AppButton>
@@ -116,13 +132,13 @@ async function handleAccept() {
       <!-- Error state -->
       <div v-else-if="error">
         <h1 class="text-ink mb-4 text-2xl font-bold">Invitation Invalid</h1>
-        <p role="alert" class="mb-6 text-sm text-red-400">
-          {{ error }}
-        </p>
-        <p v-if="acceptUnanswered" class="text-ink-muted mb-6 text-sm">
-          You may have joined already, by your first try. Check your email for a
-          login link.
-        </p>
+        <div role="alert" class="mb-6 space-y-6 text-sm">
+          <p class="text-red-400">{{ error }}</p>
+          <p v-if="mayHaveJoined" class="text-ink-muted">
+            You may have joined already, by an earlier try. Check your email for
+            a login link.
+          </p>
+        </div>
         <AppButton variant="amber" to="/login">Go to login</AppButton>
       </div>
 
@@ -139,15 +155,19 @@ async function handleAccept() {
 
       <!-- Accept invitation state -->
       <div v-else>
-        <h1 class="text-ink mb-8 text-2xl font-bold">
+        <h1
+          ref="joinHeading"
+          tabindex="-1"
+          class="text-ink mb-8 text-2xl font-bold outline-none"
+        >
           Join {{ workspaceName }}
         </h1>
         <p
-          v-if="acceptUnanswered && !accepting"
+          v-if="acceptFailed && !accepting"
           role="alert"
           class="mb-6 text-sm text-red-400"
         >
-          Couldn't accept the invitation. Check your connection and try again.
+          Couldn't accept the invitation. Try again in a moment.
         </p>
         <AppButton
           data-testid="accept-invite"

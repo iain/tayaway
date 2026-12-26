@@ -69,6 +69,33 @@ describe('AuthVerifyPage', () => {
     await logIn(page)
     await logIn(page)
 
-    expect(page.text()).toContain('may be logged in already')
+    expect(page.get('[role="alert"]').text()).toContain(
+      'may be logged in already'
+    )
+  })
+
+  it("doesn't say so when the first try was too soon to be handled", async () => {
+    verifyToken
+      .mockRejectedValueOnce({ status: 429, message: 'Too many requests' })
+      .mockRejectedValueOnce(USED)
+    const page = openPage()
+
+    await logIn(page)
+    await logIn(page)
+
+    expect(page.text()).not.toContain('may be logged in already')
+  })
+
+  it('[SYNC-G-706] says that logging in needs a connection', async () => {
+    const page = openPage()
+
+    window.dispatchEvent(new Event('offline'))
+    await flushPromises()
+    expect(page.get(LOG_IN).attributes('disabled')).toBeDefined()
+    expect(page.get('[data-testid="online-only-reason"]').text()).toBeTruthy()
+
+    window.dispatchEvent(new Event('online'))
+    await flushPromises()
+    expect(page.get(LOG_IN).attributes('disabled')).toBeUndefined()
   })
 })

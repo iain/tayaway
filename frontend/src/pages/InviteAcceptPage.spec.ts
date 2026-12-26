@@ -21,6 +21,7 @@ const GONE = { status: 410, message: 'This invitation is no longer valid' }
 
 async function openPage() {
   const page = mount(InviteAcceptPage, {
+    attachTo: document.body,
     global: { stubs: { RouterLink: RouterLinkStub } },
   })
   await flushPromises()
@@ -117,6 +118,35 @@ describe('InviteAcceptPage', () => {
     await click(page, ACCEPT)
     await click(page, ACCEPT)
 
-    expect(page.text()).toContain('may have joined already')
+    expect(page.get('[role="alert"]').text()).toContain(
+      'may have joined already'
+    )
+  })
+
+  it("doesn't say so when the first try was too soon to be handled", async () => {
+    api.post
+      .mockRejectedValueOnce({ status: 429, message: 'Too many requests' })
+      .mockRejectedValueOnce(GONE)
+    const page = await openPage()
+
+    await click(page, ACCEPT)
+    await click(page, ACCEPT)
+
+    expect(page.text()).not.toContain('may have joined already')
+  })
+
+  it('keeps the button there while it tries again, and then goes to the invitation', async () => {
+    api.get.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    const page = await openPage()
+    let answer: (value: unknown) => void = () => {}
+    api.get.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+
+    await click(page, RETRY)
+    expect(page.find(RETRY).exists()).toBe(true)
+    expect(page.find('[role="alert"]').exists()).toBe(false)
+    answer({ data: { workspaceName: 'Friends', email: 'a@example.com' } })
+    await flushPromises()
+
+    expect(document.activeElement?.textContent).toContain('Join Friends')
   })
 })

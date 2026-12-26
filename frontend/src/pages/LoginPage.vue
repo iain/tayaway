@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { wasRefused } from '@/api/networkError'
 import { useAuthStore } from '@/stores/auth'
 import { useCommandQueueStore } from '@/stores/commandQueue'
 import { FormInput } from '@/components/form'
@@ -42,9 +43,13 @@ async function handleSubmit() {
     message.value = response.message
     devLoginLink.value = response.loginLink ?? ''
     email.value = ''
-  } catch {
-    error.value =
-      'Could not send the login link. Check your email address and try again.'
+  } catch (e) {
+    if (wasRefused(e)) {
+      error.value =
+        'Could not send the login link. Check your email address and try again.'
+    } else {
+      error.value = 'Could not send the login link. Try again in a moment.'
+    }
   } finally {
     loading.value = false
   }

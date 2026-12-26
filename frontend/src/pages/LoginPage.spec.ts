@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import LoginPage from '@/pages/LoginPage.vue'
+import { AnsweredElsewhereError } from '@/api/networkError'
 import type { LoginLinkResponse } from '@/types'
 
 const requestLoginLink = vi.fn<(email: string) => Promise<LoginLinkResponse>>()
@@ -83,6 +84,27 @@ describe('LoginPage', () => {
 
     expect(wrapper.text()).toMatch(/passkey/i)
   })
+
+  it.each([
+    ['the server refuses it', { status: 400 }, 'Check your email address'],
+    [
+      'a portal answers instead',
+      new AnsweredElsewhereError(),
+      'Try again in a moment',
+    ],
+    ['they asked too often', { status: 429 }, 'Try again in a moment'],
+  ])(
+    "says why the login link couldn't be sent when %s",
+    async (_when, failure, advice) => {
+      requestLoginLink.mockRejectedValue(failure)
+
+      const wrapper = await submitLogin()
+
+      expect(wrapper.text()).toContain(
+        `Could not send the login link. ${advice}`
+      )
+    }
+  )
 
   it('offers the login link directly when the response includes one (dev)', async () => {
     requestLoginLink.mockResolvedValue({
