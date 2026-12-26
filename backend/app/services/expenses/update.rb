@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 module Expenses
-  # Service to update an expense (description and/or amount). Creator-only.
+  # Service to update an expense, by any member of its workspace.
   module Update
     class << self
       def call(expense_id:, membership:, workspace_id:, description:, amount:,

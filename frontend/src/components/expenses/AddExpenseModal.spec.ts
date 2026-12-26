@@ -553,9 +553,10 @@ describe('AddExpenseModal, editing the participants', () => {
 
     await wrapper.find('form').trigger('submit')
 
-    const [, changes] = updateExpenseSpy.mock.calls[0]!
+    const [, changes, seen] = updateExpenseSpy.mock.calls[0]!
     expect(changes.description).toBe('Hotel')
     expect(changes.participants).toBeUndefined()
+    expect(seen).toMatchObject({ id: 'exp-1', description: 'Hotel' })
   })
 
   it('leaves out participants who are ticked again, whatever the order', async () => {
