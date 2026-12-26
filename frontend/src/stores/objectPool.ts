@@ -945,8 +945,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
 
   // Once the sync messages for `scope` include this client's mutations up to
   // `confirmedUpTo`, a create among them that they brought nothing of was
-  // deleted since, or the server kept another object instead (SYNC-G-304).
-  // One with a later change stays, as that may still have to be sent.
+  // deleted since, or the server kept another object instead (SYNC-G-304)
   function forgetProcessedCreates(scope: Scope, confirmedUpTo: number): void {
     for (const [objectId, mutationId] of [...tempObjectIds]) {
       const object = findAnywhere(objectId)
@@ -954,8 +953,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
         object &&
         scopesOf(objectId).includes(scope) &&
         mutationId !== null &&
-        mutationId <= confirmedUpTo &&
-        !hasPending(object.objectType, objectId)
+        mutationId <= confirmedUpTo
       ) {
         remove(object.objectType, objectId)
       }

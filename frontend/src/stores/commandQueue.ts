@@ -796,20 +796,19 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
         endAwaiting(mutationId, awaiting, true)
       }
     }
-    forgetProcessedCreates()
     const scope = Scope.fromServer(event.scope)
     if (scope) useObjectPoolStore().showSynced(scope)
   }
+  onSyncApplied(confirmFromSync)
 
-  // Also when the last change to one ends, or this tab hears its number:
-  // the sync message that includes it can have come before that
+  // For a tab that hears only now under which number a creation was sent: the
+  // sync message that includes it can have come before that
   function forgetProcessedCreates(): void {
     for (const [serverScope, upTo] of confirmedUpTo) {
       const scope = Scope.fromServer(serverScope)
       if (scope) useObjectPoolStore().forgetProcessedCreates(scope, upTo)
     }
   }
-  onSyncApplied(confirmFromSync)
 
   // OQ-7: only the sending tab sends; the others queue, tell it, and hear
   // back how their commands ended (SYNC-G-901)
@@ -837,6 +836,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     if (outcome === 'confirmed') {
       if (mutationId !== undefined) {
         markCreatesSent(optimistic, mutationId)
+        forgetProcessedCreates()
       }
       acceptDeletion(removedBy(optimistic))
       confirmOptimistic(optimistic)
@@ -845,7 +845,6 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     } else {
       undoOptimistic(optimistic)
     }
-    forgetProcessedCreates()
   }
 
   // What this tab hears while it reads the queue waits until it has shown
@@ -1513,7 +1512,6 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     // First, as it names an object that undoing takes away
     await recordRejection(command, error)
     undoOptimistic(command.optimistic)
-    forgetProcessedCreates()
     await removeAnswered(command.id)
     tabs.post({ type: 'changed' })
   }

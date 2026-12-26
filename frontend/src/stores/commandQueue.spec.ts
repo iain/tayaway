@@ -4729,39 +4729,10 @@ describe('commandQueue store — several tabs', () => {
       hearConfirmed(created, 3)
       expect(useObjectPoolStore().get('event', 'temp-1')).toBeDefined()
 
-      includes(3)
+      // As the websocket store does with a sync message
+      useObjectPoolStore().forgetProcessedCreates(scope, 3)
 
       expect(useObjectPoolStore().get('event', 'temp-1')).toBeUndefined()
-    })
-
-    it('shows a later change to it until that is included too', () => {
-      const pool = useObjectPoolStore()
-      const pendingId = pool.addPending('event', 'temp-1', { name: 'Later' })
-      hearConfirmed(created, 3)
-
-      includes(3)
-      expect(pool.get('event', 'temp-1')?.name).toBe('Later')
-
-      includes(4)
-      const later = { objectType: 'event', objectId: 'temp-1' } as const
-      hearConfirmed({ kind: 'update', ...later, pendingId }, 4)
-      expect(pool.get('event', 'temp-1')).toBeUndefined()
-    })
-
-    it('drops it when a later change to it is refused', () => {
-      const pool = useObjectPoolStore()
-      const pendingId = pool.addPending('event', 'temp-1', { name: 'Later' })
-      hearConfirmed(created, 3)
-      includes(3)
-
-      const later = { objectType: 'event', objectId: 'temp-1' } as const
-      deliver({
-        type: 'outcome',
-        outcome: 'rejected',
-        optimistic: { kind: 'update', ...later, pendingId },
-      })
-
-      expect(pool.get('event', 'temp-1')).toBeUndefined()
     })
   })
 
