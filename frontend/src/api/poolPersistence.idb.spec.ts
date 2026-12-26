@@ -385,13 +385,14 @@ describe('poolPersistence against IndexedDB', () => {
         })
       })
 
-      it('[SYNC-G-305] shows cached objects with them, and leaves the creations to the queue', async () => {
+      it('[SYNC-G-305] has them in place when the app shows', async () => {
         await poolPersistence.loadFromCache()
 
         const pool = objectPool.useObjectPoolStore()
+        expect(ws.appShown).toBe(true)
         expect(pool.get('event', 'e-1')!.name).toBe('Renamed')
-        expect(pool.getServer('event', 'e-new')).toBeUndefined()
-        expect(pool.isTemp('e-new')).toBe(false)
+        expect(pool.get('event', 'e-new')!.name).toBe('Trip')
+        expect(pool.isTemp('e-new')).toBe(true)
       })
 
       it.each([

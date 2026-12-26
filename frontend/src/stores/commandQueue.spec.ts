@@ -28,7 +28,7 @@ import type { ApiResponse } from '@/api/client'
 import type { OptimisticRef, StoredCommand } from '@/api/commandDb'
 import type { PoolEvent } from '@/types/pool'
 import * as activeScope from '@/api/activeScope'
-import { createRef } from './optimisticChanges'
+import { createRef, showChange } from './optimisticChanges'
 
 // Mock commandDb
 vi.mock('@/api/commandDb', () => {
@@ -1991,21 +1991,34 @@ describe('commandQueue store', () => {
       }
     )
 
-    it("[SYNC-G-807] doesn't show what a command from an older version made", async () => {
-      const pool = useObjectPoolStore()
-      const optimistic = createRef(makeEvent({ id: 'evt-new' }), [
-        Scope.workspace('ws-1'),
-      ])
-      vi.mocked(getPendingCommands)
-        .mockResolvedValueOnce([
-          { ...storedCommand('old'), protocolVersion: 2, optimistic },
+    it.each([
+      ['takes away what', 'temporary', undefined],
+      ['keeps the server copy of what', 'saved', 'evt-new'],
+    ])(
+      '[SYNC-G-807] %s a command from an older version made',
+      async (_does, copy, shown) => {
+        const pool = useObjectPoolStore()
+        const optimistic = createRef(makeEvent({ id: 'evt-new' }), [
+          Scope.workspace('ws-1'),
         ])
-        .mockResolvedValue([])
+        if (copy === 'temporary') {
+          showChange(optimistic)
+        } else {
+          pool.importObjects([makeEvent({ id: 'evt-new' })], {
+            scope: Scope.workspace('ws-1'),
+          })
+        }
+        vi.mocked(getPendingCommands)
+          .mockResolvedValueOnce([
+            { ...storedCommand('old'), protocolVersion: 2, optimistic },
+          ])
+          .mockResolvedValue([])
 
-      await useCommandQueueStore().initialize()
+        await useCommandQueueStore().initialize()
 
-      expect(pool.get('event', 'evt-new')).toBeUndefined()
-    })
+        expect(pool.get('event', 'evt-new')?.id).toBe(shown)
+      }
+    )
 
     // A start that crashed after storing the report but before removing
     // the command reports it again on the next start

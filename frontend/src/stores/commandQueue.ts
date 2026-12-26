@@ -1176,8 +1176,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     }
 
     // Loading the cache showed what the queue had then. An overlay whose
-    // command another tab has settled since, or that is too old to send,
-    // would never end.
+    // command another tab has settled since would never end.
     useObjectPoolStore().retainPending(pendingIdsOf(commands))
     useObjectPoolStore().retainHidden(
       new Set(
@@ -1245,6 +1244,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
         if (!sessionChangedSince()) {
           await recordRejection(command, new Error(OLDER_VERSION_REASON))
           await removeQueued(command.id)
+          undoOptimistic(command.optimistic)
         }
       }
       // The user can have made a change meanwhile

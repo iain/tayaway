@@ -18,7 +18,11 @@ import {
 } from '@/api/syncEvents'
 import { startReadingCache } from '@/api/cachedScope'
 import { getPendingCommands, type StoredCommand } from '@/api/commandDb'
-import { optimisticRefs, showOnCachedObjects } from '@/stores/optimisticChanges'
+import {
+  optimisticRefs,
+  showCreationsOf,
+  showOnCachedObjects,
+} from '@/stores/optimisticChanges'
 import type { PoolChange } from '@/stores/objectPool'
 import type { PoolObject, ObjectType } from '@/types/pool'
 import { OBJECT_TYPES, PRIORITY_TYPES } from '@/types/pool'
@@ -225,6 +229,8 @@ async function loadFromCache(): Promise<void> {
 
     if (dropIfOvertaken(workspaceId) || !anyLoaded) return
 
+    // Now their workspace is known, and before the page could miss them
+    commands.forEach(showCreationsOf)
     wsStore.appShown = true
 
     // Restore the cursors, so the next pull brings only what came after them.

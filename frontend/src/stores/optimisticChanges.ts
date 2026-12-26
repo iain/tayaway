@@ -1,4 +1,8 @@
-import type { OptimisticRef, PendingOverlay } from '@/api/commandDb'
+import type {
+  OptimisticRef,
+  PendingOverlay,
+  StoredCommand,
+} from '@/api/commandDb'
 import { activeScopeId } from '@/api/activeScope'
 import { Scope } from '@/api/scope'
 import { emitCursorDropped } from '@/api/syncEvents'
@@ -116,13 +120,24 @@ export function showChange(
 }
 
 // Only what it did to objects the cache has, for a start that is still reading
-// it. Creations wait for the queue, which knows whether they can be sent, and
-// for the workspace to be known.
+// it
 export function showOnCachedObjects(ref: OptimisticRef): void {
   if (ref.kind === 'update') {
     showChange(ref)
   } else if (ref.kind === 'destroy') {
     useObjectPoolStore().hide(ref.removed.map(({ object }) => object))
+  }
+}
+
+// A creation from before its scopes were stored waits for the queue to start
+export function showCreationsOf({
+  optimistic,
+  mutationId,
+}: Pick<StoredCommand, 'optimistic' | 'mutationId'>): void {
+  for (const ref of optimisticRefs(optimistic)) {
+    if (ref.kind === 'create' && ref.scopes) {
+      showChange(ref, mutationId)
+    }
   }
 }
 
@@ -157,7 +172,10 @@ function reloadClosedWorkspaces(removed: RemovedEntry[]): void {
 export function undoChange(ref: OptimisticRef): void {
   const pool = useObjectPoolStore()
   if (ref.kind === 'create') {
-    pool.cascadeRemove(ref.objectType, ref.objectId)
+    // Else it is the server's copy
+    if (pool.isTemp(ref.objectId)) {
+      pool.cascadeRemove(ref.objectType, ref.objectId)
+    }
   } else if (ref.kind === 'update') {
     pool.removePending(ref.pendingId)
   } else {
