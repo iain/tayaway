@@ -63,19 +63,27 @@ function splitExpenses<T extends ExpenseLike>(
       : []
   )
 
-  return expenses.map((expense) => {
+  function weightsOf(expense: T): { userId: string; weight: number }[] {
     const participants = (expense.participantIds ?? [])
       .map((id) => resolveParticipant(id))
       .filter((participant) => participant !== undefined)
-    const weights =
-      participants.length > 0
-        ? participants.map(({ userId, factor }) => ({ userId, weight: factor }))
-        : daySets.map(({ userId, days }) => ({
-            userId,
-            weight: days.filter(
-              (day) => day >= expense.startDate && day <= expense.endDate
-            ).length,
-          }))
+    if (participants.length > 0) {
+      return participants.map(({ userId, factor }) => ({
+        userId,
+        weight: factor,
+      }))
+    } else {
+      return daySets.map(({ userId, days }) => ({
+        userId,
+        weight: days.filter(
+          (day) => day >= expense.startDate && day <= expense.endDate
+        ).length,
+      }))
+    }
+  }
+
+  return expenses.map((expense) => {
+    const weights = weightsOf(expense)
     const total = weights.reduce((sum, { weight }) => sum + weight, 0)
     const shares = weights
       .filter(({ weight }) => weight > 0)
@@ -100,8 +108,7 @@ export function unsharedExpenses<
   eventEndDate: string,
   resolveParticipant?: ParticipantResolver
 ): T[] {
-  const revertedIds = new Set(expenses.map((e) => e.revertsExpenseId))
-  return splitExpenses(
+  const unshared = splitExpenses(
     expenses,
     attendances,
     eventStartDate,
@@ -110,7 +117,16 @@ export function unsharedExpenses<
   )
     .filter(({ shares }) => shares.length === 0)
     .map(({ expense }) => expense)
-    .filter((e) => !e.revertsExpenseId && !revertedIds.has(e.id))
+
+  const leftOver = new Map<string, number>()
+  for (const expense of unshared) {
+    const id = expense.revertsExpenseId ?? expense.id
+    leftOver.set(id, (leftOver.get(id) ?? 0) + expense.amount)
+  }
+  return unshared.filter((expense) => {
+    const amount = leftOver.get(expense.revertsExpenseId ?? expense.id) ?? 0
+    return Math.abs(amount) >= 0.005
+  })
 }
 
 /**

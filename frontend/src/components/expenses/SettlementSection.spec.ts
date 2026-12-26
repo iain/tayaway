@@ -263,9 +263,12 @@ describe('SettlementSection transfer ordering', () => {
 })
 
 describe('SettlementSection preview', () => {
-  async function openPreview(expenses: PoolExpense[]) {
+  async function openPreview(
+    expenses: PoolExpense[],
+    attendances = [mkAttendance({ userId: 'user-test' })]
+  ) {
     mockMembers = [mkMember()]
-    mockAttendances = [mkAttendance({ userId: 'user-test' })]
+    mockAttendances = attendances
     mockSettlements = []
     mockTransfers = []
     mockParticipants = []
@@ -296,6 +299,20 @@ describe('SettlementSection preview', () => {
     expect(notice).not.toContain('Hotel')
     expect(wrapper.text()).not.toContain('All balances are settled')
     expect(wrapper.text()).not.toContain('will be locked')
+    expect(
+      wrapper.get('[data-testid="confirm-settlement-button"]').attributes()
+    ).toHaveProperty('disabled')
+  })
+
+  it('asks for answers first when nobody is going', async () => {
+    const wrapper = await openPreview([mkExpense({ settlementId: null })], [])
+
+    expect(wrapper.get('[data-testid="nobody-going"]').text()).toContain(
+      'Nobody is going'
+    )
+    expect(wrapper.find('[data-testid="unshared-expenses"]').exists()).toBe(
+      false
+    )
     expect(
       wrapper.get('[data-testid="confirm-settlement-button"]').attributes()
     ).toHaveProperty('disabled')

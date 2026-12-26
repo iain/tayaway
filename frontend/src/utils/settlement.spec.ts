@@ -393,6 +393,17 @@ describe('unsharedExpenses', () => {
     }
     expect(unshared([expense('lost', '2026-08-01'), revert])).toEqual([])
   })
+
+  it("finds a reverted expense that its revert doesn't cancel out", () => {
+    const revert = {
+      ...expense('revert', '2026-08-01', -20),
+      revertsExpenseId: 'lost',
+    }
+    expect(unshared([expense('lost', '2026-08-01', 50), revert])).toEqual([
+      'lost',
+      'revert',
+    ])
+  })
 })
 
 describe('minimizeTransfers', () => {

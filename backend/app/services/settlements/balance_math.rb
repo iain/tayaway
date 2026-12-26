@@ -50,7 +50,7 @@ module Settlements
       share_by_user = Hash.new(0.0)
       paid_by_user = Hash.new(0.0)
 
-      # Parse each entry's day set once up front — accumulate_shares runs per
+      # Parse each entry's day set once up front — the split runs per
       # expense and would otherwise re-parse the same strings on every pass.
       # Current snapshots carry one entry per attendance billing its
       # billing_user_id one head per day; legacy shapes fall back to user_id
@@ -93,8 +93,10 @@ module Settlements
       balances
     end
 
-    # What each user owes for one expense. Empty when nobody attends on its
-    # days.
+    # Who owes what for one expense, as `[user_id, amount]` pairs: one per
+    # participant or attendance. Empty when nobody attends on its days. Not
+    # summed per user, since adding in another order than the preview in the
+    # app can come out a cent apart.
     def shares_of(expense, participants, rsvp_snapshot)
       if participants.any?
         weights = participants.map { |p| [p.user_id.to_s, p.factor] }
@@ -107,9 +109,7 @@ module Settlements
       end
 
       total = weights.sum(&:last).to_f
-      weights.each_with_object(Hash.new(0.0)) do |(user_id, weight), shares|
-        shares[user_id] += (weight / total) * expense[:amount].to_f
-      end
+      weights.map { |user_id, weight| [user_id, (weight / total) * expense[:amount].to_f] }
     end
 
     # Each entry's share is proportional to its head-days that fall within

@@ -25,9 +25,11 @@ import {
 } from '@/utils/settlement'
 import TimeAnchor from '@/components/common/TimeAnchor.vue'
 import LedgerAmount from '@/components/common/LedgerAmount.vue'
+import { useLocale } from '@/composables/useLocale'
 import { formatDateRange } from '@/utils/date'
 import { getMemberName } from '@/utils/member'
 import AppButton from '@/components/common/AppButton.vue'
+import AlertBox from '@/components/common/AlertBox.vue'
 import AppBadge from '@/components/common/AppBadge.vue'
 import BaseCard from '@/components/common/BaseCard.vue'
 import IconButton from '@/components/common/IconButton.vue'
@@ -50,6 +52,7 @@ const props = defineProps<{
 
 const pool = useObjectPoolStore()
 const settlementsStore = useSettlementsStore()
+const { locale } = useLocale()
 
 const settlements = computed(() =>
   pool
@@ -179,6 +182,8 @@ const previewUnsharedExpenses = computed(() => {
     resolveParticipant
   )
 })
+
+const nobodyGoing = computed(() => billableAttendances.value.length === 0)
 
 const previewTransfers = computed((): PreviewTransfer[] => {
   return minimizeTransfers(previewBalances.value)
@@ -575,23 +580,34 @@ async function handlePaidClick(
         Nothing has been settled yet.
       </p>
 
-      <div
-        v-if="previewUnsharedExpenses.length > 0"
-        class="bg-state-warning-fill text-state-warning-ink rounded-md border border-amber-300 p-3 text-sm dark:border-amber-700"
+      <AlertBox
+        v-if="nobodyGoing"
+        variant="warning"
+        class="text-sm"
+        data-testid="nobody-going"
+      >
+        Nobody is going to this event yet, so there&rsquo;s no one to split the
+        expenses. People need to RSVP first.
+      </AlertBox>
+
+      <AlertBox
+        v-else-if="previewUnsharedExpenses.length > 0"
+        variant="warning"
+        class="text-sm"
         data-testid="unshared-expenses"
       >
         <p class="font-medium">Nobody attends on the days of:</p>
         <ul class="my-2 list-disc space-y-1 pl-5">
           <li v-for="expense in previewUnsharedExpenses" :key="expense.id">
             {{ expense.description }},
-            {{ formatDateRange(expense.startDate, expense.endDate) }}
+            {{ formatDateRange(expense.startDate, expense.endDate, locale) }}
           </li>
         </ul>
         <p>
           Change the dates or people before you settle, or revert what&rsquo;s
           already settled.
         </p>
-      </div>
+      </AlertBox>
 
       <template v-else>
         <p v-if="unsettledExpenseCount > 0" class="text-ink-muted mb-3 text-sm">
@@ -675,7 +691,7 @@ async function handlePaidClick(
           size="sm"
           :loading="settling"
           loading-label="Settling..."
-          :disabled="previewUnsharedExpenses.length > 0"
+          :disabled="nobodyGoing || previewUnsharedExpenses.length > 0"
           data-testid="confirm-settlement-button"
           @click="confirmSettle"
         >
