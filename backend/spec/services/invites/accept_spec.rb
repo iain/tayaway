@@ -82,6 +82,73 @@ RSpec.describe Invites::Accept do
 
     expect(result.success?).to be true
     expect(result.value![:message]).to include("already a member")
+    expect(DB[:workspace_invites].where(id: invite[:id]).get(:accepted_at)).not_to be_nil
+    expect(DB[:workspace_memberships].where(workspace_id: workspace[:id], user_id: existing[:id]).count).to eq(1)
+  end
+
+  # The page tells everyone who accepts to check their email
+  it "sends a member a login link too, and tells nobody they joined" do
+    existing = TestFactories.user(email: "member@example.com")
+    TestFactories.workspace_membership(workspace: workspace, user: existing)
+    invite = create_invite_with_token(email: "member@example.com")
+
+    result = described_class.call(token_jwt: invite[:jwt])
+
+    expect(result.value![:message]).to include("Check your email for a login link")
+    expect(Mail::TestMailer.deliveries.map { |mail| [mail.to, mail.subject] })
+      .to match([[["member@example.com"], a_string_including("Log in")]])
+    expect(DB[:notifications].where(user_id: inviter[:id]).count).to eq(0)
+  end
+
+  it "keeps the invitation when the login link can't be sent" do
+    invite = create_invite_with_token(email: "newuser@example.com")
+    allow(Mailers::LoginLink).to receive(:send_email).and_raise(IOError)
+
+    expect { described_class.call(token_jwt: invite[:jwt]) }.to raise_error(IOError)
+
+    expect(DB[:workspace_invites].where(id: invite[:id]).get(:accepted_at)).to be_nil
+    expect(User.find_by_email("newuser@example.com")).to be_nil
+  end
+
+  describe "at the same time as", :committed do
+    let!(:invite) { create_invite_with_token(email: "newuser@example.com") }
+    let(:results) { {} }
+
+    # The first is still open when the second starts
+    def interleave(first:, second:)
+      race = SyncInterleaving.new(
+        first: lambda { |writer|
+          DB.transaction do
+            results[:first] = first.call
+            writer.pause
+          end
+        },
+        second: ->(_writer) { results[:second] = second.call }
+      )
+      race.advance(:first)
+      race.advance(:second)
+      race.finish
+    end
+
+    it "another accept: accepts once and sends one login link" do
+      accept = -> { described_class.call(token_jwt: invite[:jwt]) }
+
+      interleave(first: accept, second: accept)
+
+      expect(results[:first].success?).to be true
+      expect(results[:second].failure.code).to eq(:gone)
+      expect(DB[:workspace_memberships].where(workspace_id: workspace[:id]).count).to eq(2)
+      expect(Mail::TestMailer.deliveries.count { |mail| mail.subject.include?("Log in") }).to eq(1)
+    end
+
+    it "the invitation is cancelled: nobody joins" do
+      cancel = -> { DB[:workspace_invites].where(id: invite[:id]).delete }
+
+      interleave(first: cancel, second: -> { described_class.call(token_jwt: invite[:jwt]) })
+
+      expect(results[:second].failure.code).to eq(:gone)
+      expect(User.find_by_email("newuser@example.com")).to be_nil
+    end
   end
 
   it "returns failure for missing token" do

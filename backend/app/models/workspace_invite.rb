@@ -13,11 +13,13 @@ class WorkspaceInvite < Data.define(:id, :workspace_id, :invited_by, :email, :na
 
     # Find a valid (not expired, not accepted) invite by token hash and email.
     def find_valid(token_hash, email)
-      dataset
-        .where(token: token_hash, email: email)
-        .where(accepted_at: nil)
-        .where(Sequel[:expires_at] > Time.now)
-        .first
+      valid(token_hash, email).first
+    end
+
+    # The same, locked for the transaction it's called in, so it can't be
+    # accepted twice or cancelled meanwhile
+    def lock_valid(token_hash, email)
+      valid(token_hash, email).for_update.first
     end
 
     # Find a pending (not accepted) invite for a given workspace and email.
@@ -54,6 +56,13 @@ class WorkspaceInvite < Data.define(:id, :workspace_id, :invited_by, :email, :na
     end
 
     private
+
+    def valid(token_hash, email)
+      dataset
+        .where(token: token_hash, email: email)
+        .where(accepted_at: nil)
+        .where(Sequel[:expires_at] > Time.now)
+    end
 
     def from_row(row)
       new(
