@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Scope } from '@/api/scope'
 import { SimClient } from './client'
+import { POOL_CACHE } from './helpers'
 import { scopeState, signUp } from './server'
 
 function ids(objects: { objectType: string; id: string }[]): string[] {
@@ -133,7 +134,7 @@ describe('the sync simulation harness', () => {
   it('knows when the app has loaded everything', async () => {
     const { user, workspaceId } = await signUp()
     const client = await SimClient.start(user)
-    await client.crash({ forget: ['tayaway-pool-cache'], settle: false })
+    await client.crash({ forget: [POOL_CACHE], settle: false })
     expect(client.app.websocket.caughtUpScopes).toEqual([])
 
     await client.untilCaughtUp(workspaceId)

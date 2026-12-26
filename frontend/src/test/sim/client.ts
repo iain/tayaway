@@ -24,7 +24,8 @@ import { Browser } from './browser'
 
 const COMMAND_QUEUE = 'tayaway-command-queue'
 const SYNC_REPORTS = 'tayaway_sync_reports'
-const CATCH_UP_LIMIT_MS = 20_000
+// Well within the time a history gets, or that runs out first and hides why
+const CATCH_UP_LIMIT_MS = 8_000
 
 // What a crash that struck mid-step left behind: what the user saw at that
 // moment, and the commands the disk held
@@ -213,14 +214,13 @@ export class SimClient {
       [Scope.personal(), Scope.workspace(workspaceId)].filter(
         (scope) => !this.app.websocket.caughtUpScopes.includes(scope)
       )
-    await this.transport.deliverAll()
-    while (behind().length > 0) {
-      if (Date.now() >= giveUpAt) {
-        throw new Error(
-          `The app did not catch up in ${limitMs} ms: ${behind().join(', ')}`
-        )
-      }
+    do {
       await this.transport.deliverAll()
+    } while (behind().length > 0 && Date.now() < giveUpAt)
+    if (behind().length > 0) {
+      throw new Error(
+        `The app did not catch up in ${limitMs} ms: ${behind().join(', ')}`
+      )
     }
   }
 

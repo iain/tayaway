@@ -21,9 +21,10 @@ export type Delivery = {
 // Real time with nothing new from the server before the transport counts as
 // quiet: the push a write causes follows its response by a few milliseconds
 const QUIET_MS = 40
-// Longest the transport waits for the answer to a pull, or the push a write
-// that bypassed it causes, before calling it quiet anyway
-const PULL_ANSWER_MS = 3_000
+// Longest the transport waits for the server to greet a new connection, the
+// answer to a pull, or the push a write that bypassed it causes, before
+// calling it quiet anyway
+const ANSWER_MS = 3_000
 
 const NEVER = new Promise<never>(() => {})
 
@@ -172,6 +173,7 @@ export class Transport {
       await new Promise((resolve) => setTimeout(resolve, 5))
     } while (
       this.inFlight > 0 ||
+      this.awaitingGreeting() ||
       this.awaitingPull() ||
       this.awaitingPush() ||
       Date.now() - this.lastActivity() < QUIET_MS
@@ -211,7 +213,11 @@ export class Transport {
   }
 
   private awaitingPush(): boolean {
-    return Date.now() - this.pushExpectedAt < PULL_ANSWER_MS
+    return Date.now() - this.pushExpectedAt < ANSWER_MS
+  }
+
+  private awaitingGreeting(): boolean {
+    return this.sockets.some((socket) => socket.awaitingGreeting)
   }
 
   private awaitingPull(): boolean {
@@ -395,6 +401,8 @@ export class SimSocket {
   private events: Delivery[] = []
   private delivered: Delivery[] = []
   private closed = false
+  private openedAt = 0
+  private greeted = false
   private pullsUnanswered = 0
   private lastPull = 0
 
@@ -415,6 +423,7 @@ export class SimSocket {
     this.real.addEventListener('open', connected)
     this.real.addEventListener('close', connected)
     this.real.onopen = () => {
+      this.openedAt = Date.now()
       this.hold('open', () => {
         this.readyState = SimSocket.OPEN
         this.onopen?.(new Event('open'))
@@ -423,6 +432,7 @@ export class SimSocket {
     // Errors are followed by a close, which is what the client sees
     this.real.onerror = () => {}
     this.real.onmessage = (event: MessageEvent) => {
+      this.greeted = true
       const data = String(event.data)
       const sync = data.startsWith('{"type":"sync"')
       // A first load answers its pull in two parts; only the last answers it
@@ -459,13 +469,19 @@ export class SimSocket {
     return !this.closed && this.real.readyState === RealWebSocket.OPEN
   }
 
+  // The app pulls only once the server has greeted it, so until then
+  // nothing else tells that more is coming
+  get awaitingGreeting(): boolean {
+    return this.open && !this.greeted && Date.now() - this.openedAt < ANSWER_MS
+  }
+
   // A lost connection never answers its pulls, though the app may not know
   // yet that it is lost
   get awaitingPull(): boolean {
     return (
       this.open &&
       this.pullsUnanswered > 0 &&
-      Date.now() - this.lastPull < PULL_ANSWER_MS
+      Date.now() - this.lastPull < ANSWER_MS
     )
   }
 

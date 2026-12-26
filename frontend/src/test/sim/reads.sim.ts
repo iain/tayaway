@@ -12,14 +12,14 @@ import * as fc from 'fast-check'
 import { Scope } from '@/api/scope'
 import type { PoolTaskList } from '@/types/pool'
 import { SimClient } from './client'
-import { byKey, picked, taskListsOf, simRun } from './helpers'
+import { byKey, picked, POOL_CACHE, taskListsOf, simRun } from './helpers'
 import { debug } from './transport'
 import { api, scopeState, signUp } from './server'
 import type { SimUser } from './server'
 import { hideAndShow } from './setup'
 
-const POOL_CACHE = 'tayaway-pool-cache'
 const SIM = simRun(20_000)
+
 type Event =
   | { kind: 'deliver'; pick: number }
   | { kind: 'replay'; pick: number }

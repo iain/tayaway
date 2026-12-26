@@ -10,6 +10,7 @@ import type { PoolTaskList } from '@/types/pool'
 import type { StoredCommand } from '@/api/commandDb'
 import { SimClient } from './client'
 import {
+  POOL_CACHE,
   bodyOf,
   byKey,
   idDrawnBy,
@@ -34,7 +35,6 @@ import { hideAndShow } from './setup'
 
 // A run taking longer has hung; fast-check counts that as a failure
 const SIM = simRun(20_000)
-const POOL_CACHE = 'tayaway-pool-cache'
 
 // What the network and the app's own triggers do, which may happen at once
 type Event =

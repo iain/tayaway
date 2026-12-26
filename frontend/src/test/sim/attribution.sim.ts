@@ -52,7 +52,7 @@ describe('attribution', () => {
       fromDevice(2)
     )
     await client.crash()
-    await client.transport.deliverAll()
+    await client.untilCaughtUp(owner.workspaceId)
     expect(client.app.websocket.changedBy[missed]?.userId).toBe(other.user.id)
   })
 

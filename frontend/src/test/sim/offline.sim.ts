@@ -110,7 +110,7 @@ async function checkAbsence({
   } else {
     await client.crash()
   }
-  await client.transport.deliverAll()
+  await client.untilCaughtUp(workspaceId)
 
   expect(client.app.commandQueue.pendingCount).toBe(0)
   expect(client.app.commandQueue.rejections).toEqual([])

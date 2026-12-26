@@ -142,10 +142,11 @@ async function checkHistory(steps: Step[]): Promise<void> {
   // A new start connects, whatever the history left of the connection, and
   // then shows each workspace from what the device stored of it
   await client.crash()
+  await client.untilCaughtUp(showing(client))
   await expectInStep()
   for (let visit = 0; visit < 2; visit += 1) {
     await switchTo(client, other())
-    await client.transport.deliverAll()
+    await client.untilCaughtUp(showing(client))
     await expectInStep()
   }
 }

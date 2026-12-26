@@ -5,6 +5,8 @@ import type { StoredCommand } from '@/api/commandDb'
 import type { PoolObject, PoolTaskList } from '@/types/pool'
 import type { SimClient } from './client'
 
+export const POOL_CACHE = 'tayaway-pool-cache'
+
 // How long the app may take to take something in once the network is quiet:
 // it shows a tap once it has stored its command, which under load takes a
 // while
