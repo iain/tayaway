@@ -82,6 +82,22 @@ RSpec.describe Invites::Accept do
 
     expect(result.success?).to be true
     expect(result.value![:message]).to include("already a member")
+    expect(DB[:workspace_invites].where(id: invite[:id]).get(:accepted_at)).not_to be_nil
+    expect(DB[:workspace_memberships].where(workspace_id: workspace[:id], user_id: existing[:id]).count).to eq(1)
+  end
+
+  # The page tells everyone who accepts to check their email
+  it "sends a member a login link too, and tells nobody they joined" do
+    existing = TestFactories.user(email: "member@example.com")
+    TestFactories.workspace_membership(workspace: workspace, user: existing)
+    invite = create_invite_with_token(email: "member@example.com")
+
+    result = described_class.call(token_jwt: invite[:jwt])
+
+    expect(result.value![:message]).to include("Check your email for a login link")
+    expect(Mail::TestMailer.deliveries.map { |mail| [mail.to, mail.subject] })
+      .to match([[["member@example.com"], a_string_including("Log in")]])
+    expect(DB[:notifications].where(user_id: inviter[:id]).count).to eq(0)
   end
 
   it "returns failure for missing token" do

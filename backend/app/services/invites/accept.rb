@@ -2,7 +2,7 @@
 
 module Invites
   # Service to accept a workspace invitation.
-  # Creates user if needed, creates membership, marks invite accepted, sends login link.
+  # Creates user and membership if needed, marks invite accepted, sends login link.
   module Accept
     class << self
       def call(token_jwt:)
@@ -44,52 +44,57 @@ module Invites
       def accept_invite(invite)
         now = Time.now
         user = nil
-        membership_id = SecureRandom.uuid
+        joined = false
 
         DB.transaction do
-          # Find or create user
-          user = User.find_by_email(invite.email.to_s)
-          unless user
-            user_id = SecureRandom.uuid
-            DB[:users].insert(
-              id: user_id,
-              email: invite.email.to_s,
-              name: invite.name,
-              created_at: now,
-              updated_at: now
-            )
-            user = User.find(user_id)
+          user = find_or_create_user(invite, now)
+          # They can have joined in another way since they were invited
+          unless WorkspaceMembership.find_by_workspace_and_user(invite.workspace_id, user.id)
+            create_membership(invite, user, now)
+            joined = true
           end
-
-          # Check not already a member (race condition guard)
-          existing = WorkspaceMembership.find_by_workspace_and_user(invite.workspace_id, user.id)
-          if existing
-            # Mark invite accepted but skip membership creation
-            DB[:workspace_invites].where(id: invite.id).update(accepted_at: now, updated_at: now)
-            return Success({ message: "You are already a member of this workspace" })
-          end
-
-          # Create membership
-          DB[:workspace_memberships].insert(
-            id: membership_id,
-            workspace_id: invite.workspace_id.to_s,
-            user_id: user.id.to_s,
-            role: "member",
-            created_at: now
-          )
-
-          # Mark invite accepted and remove from pool
           DB[:workspace_invites].where(id: invite.id).update(accepted_at: now, updated_at: now)
         end
 
-        APP_LOGGER.info { "[Invites::Accept] User #{user.id} (#{user.email}) accepted invite to workspace #{invite.workspace_id}" }
+        if joined
+          APP_LOGGER.info { "[Invites::Accept] User #{user.id} (#{user.email}) accepted invite to workspace #{invite.workspace_id}" }
+          Invites::OnAccepted.call(invite: invite, invitee: user)
+          message = "Invitation accepted. Check your email for a login link."
+        else
+          message = "You are already a member of this workspace. Check your email for a login link."
+        end
 
-        Invites::OnAccepted.call(invite: invite, invitee: user)
-
-        # Send login link so the user can log in
+        # Accepting doesn't sign anyone in, so members need one too
         Auth::CreateLoginLink.send_login_link(user)
 
-        Success({ message: "Invitation accepted. Check your email for a login link." })
+        Success({ message: message })
+      end
+
+      def find_or_create_user(invite, now)
+        existing = User.find_by_email(invite.email.to_s)
+        if existing
+          existing
+        else
+          user_id = SecureRandom.uuid
+          DB[:users].insert(
+            id: user_id,
+            email: invite.email.to_s,
+            name: invite.name,
+            created_at: now,
+            updated_at: now
+          )
+          User.find(user_id)
+        end
+      end
+
+      def create_membership(invite, user, now)
+        DB[:workspace_memberships].insert(
+          id: SecureRandom.uuid,
+          workspace_id: invite.workspace_id.to_s,
+          user_id: user.id.to_s,
+          role: "member",
+          created_at: now
+        )
       end
     end
   end
