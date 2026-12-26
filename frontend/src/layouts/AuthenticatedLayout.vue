@@ -70,22 +70,23 @@ const showConnectionBadge = computed(() => wsState.value !== 'authenticated')
 // server-side), fall through to the app shell — skeletons and the
 // connection badge communicate the state better than an eternal spinner.
 const LOADER_TIMEOUT_MS = 15_000
-const loaderTimedOut = ref(false)
 let loaderTimer: ReturnType<typeof setTimeout> | undefined
-// Again when the session ends, as the login page may take a while to come
 watch(
   appShown,
   (shown) => {
     clearTimeout(loaderTimer)
-    loaderTimedOut.value = false
     if (!shown) {
-      loaderTimer = setTimeout(() => {
-        loaderTimedOut.value = true
-      }, LOADER_TIMEOUT_MS)
+      loaderTimer = setTimeout(showAppAnyway, LOADER_TIMEOUT_MS)
     }
   },
   { immediate: true }
 )
+// While signing out the loader stays, as there's no app to go back to
+function showAppAnyway(): void {
+  if (authStore.isAuthenticated) {
+    appShown.value = true
+  }
+}
 onBeforeUnmount(() => {
   clearTimeout(loaderTimer)
 })
@@ -335,7 +336,7 @@ const { signOut: handleSignOut } = useSignOut()
 <template>
   <!-- Loading screen while waiting for initial sync -->
   <div
-    v-if="!appShown && !loaderTimedOut"
+    v-if="!appShown"
     class="bg-surface-page flex min-h-screen flex-col items-center justify-center"
   >
     <div class="text-center">
