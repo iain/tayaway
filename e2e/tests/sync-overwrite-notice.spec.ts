@@ -60,7 +60,7 @@ test(
 )
 
 test(
-  "someone is told when their chore note is replaced from an editor that didn't show it",
+  'someone is told when their chore note is replaced by one that was being typed already',
   { tag: ['@SYNC-G-408', '@SYNC-G-504'] },
   async ({ twoClients }) => {
     test.slow()
@@ -91,11 +91,19 @@ test(
     const bobPage = await bob.open(`/events/${eventId}/chores`)
     const bobsChip = bobPage.getByRole('button', { name: /^Alice/ })
     await bobsChip.click({ timeout: PAGE_LOAD_TIMEOUT })
-    await expect(bobPage.getByLabel('Note (optional)')).toHaveValue('')
+    const bobsNote = bobPage.getByLabel('Note (optional)')
+    await expect(bobsNote).toHaveValue('')
 
     await alicePage
       .getByRole('button', { name: /^Alice/ })
       .click({ timeout: PAGE_LOAD_TIMEOUT })
+    await alicePage.getByLabel('Note (optional)').fill('Vegan')
+    await alicePage.getByLabel('Note (optional)').press('Enter')
+    // Bob hasn't typed anything, so he gets to see it
+    await expect(bobsNote).toHaveValue('Vegan', { timeout: 30_000 })
+
+    await bobsNote.fill('For eight')
+    await alicePage.getByRole('button', { name: /^Alice/ }).click()
     await alicePage.getByLabel('Note (optional)').fill('Vegetarian')
     await alicePage.getByLabel('Note (optional)').press('Enter')
     await expect(
@@ -105,8 +113,8 @@ test(
       })
     ).toBeAttached({ timeout: 30_000 })
 
-    await bobPage.getByLabel('Note (optional)').fill('For eight')
-    await bobPage.getByLabel('Note (optional)').press('Enter')
+    await expect(bobsNote).toHaveValue('For eight')
+    await bobsNote.press('Enter')
 
     await expect(
       alicePage.getByRole('button', { name: /note: For eight/ })

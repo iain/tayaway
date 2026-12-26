@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import EditAssignmentPopover from './EditAssignmentPopover.vue'
 import {
@@ -119,6 +119,7 @@ describe('EditAssignmentPopover', () => {
 
     await input.setValue(' ')
     await input.trigger('keydown.enter')
+    await flushPromises()
 
     expect(updateAssignmentSpy).toHaveBeenCalledWith(
       'roster-1',
@@ -189,6 +190,58 @@ describe('EditAssignmentPopover', () => {
       { note: 'Bring towels' },
       expect.objectContaining({ note: 'Bring gloves' })
     )
+  })
+
+  it('stays open with the note when it is refused', async () => {
+    updateAssignmentSpy.mockRejectedValueOnce(new Error('Refused'))
+    const wrapper = mountPopover()
+    const input = wrapper.get<HTMLInputElement>(
+      'input[aria-label="Note (optional)"]'
+    )
+
+    await input.setValue('Bring towels')
+    await input.trigger('keydown.enter')
+    await flushPromises()
+
+    expect(wrapper.emitted('close')).toBeUndefined()
+    expect(input.element.value).toBe('Bring towels')
+    expect(wrapper.get('[role="alert"]').text()).toContain("Couldn't save")
+  })
+
+  it('takes no other change while one is being sent', async () => {
+    updateAssignmentSpy.mockReturnValueOnce(new Promise(() => {}))
+    const wrapper = mountPopover()
+    const pin = wrapper.get('button[title="Pin"]')
+
+    await pin.trigger('click')
+    await pin.trigger('click')
+
+    expect(updateAssignmentSpy).toHaveBeenCalledOnce()
+    expect(
+      wrapper.get('input[aria-label="Note (optional)"]').attributes('disabled')
+    ).toBeDefined()
+  })
+
+  it('still saves a note after something else was refused', async () => {
+    updateAssignmentSpy.mockRejectedValueOnce(new Error('Refused'))
+    const wrapper = mountPopover()
+    await wrapper.get('button[title="Pin"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.emitted('close')).toBeUndefined()
+    expect(wrapper.get('[role="alert"]').text()).toContain("Couldn't save")
+
+    const input = wrapper.get('input[aria-label="Note (optional)"]')
+    await input.setValue('Bring towels')
+    await input.trigger('keydown.enter')
+    await flushPromises()
+
+    expect(updateAssignmentSpy).toHaveBeenLastCalledWith(
+      'roster-1',
+      'a1',
+      { note: 'Bring towels' },
+      { note: '' }
+    )
+    expect(wrapper.emitted('close')).toBeTruthy()
   })
 
   it('does not offer someone who is away that day', async () => {

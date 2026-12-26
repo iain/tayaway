@@ -292,4 +292,56 @@ describe('useEditor', () => {
     await edit.save()
     expect(save).toHaveBeenCalledExactlyOnceWith({ name: 'Oslo' }, place)
   })
+
+  it('says whether its user changed anything', async () => {
+    const edit = editor()
+    edit.open()
+    live.value = { ...place, name: 'Rome' }
+    await nextTick()
+    expect(edit.isChanged()).toBe(false)
+
+    edit.draft.name = 'Oslo'
+    expect(edit.isChanged()).toBe(true)
+  })
+
+  it('sends nothing once it is closed', async () => {
+    const edit = editor()
+    edit.open()
+    edit.draft.name = 'Rome'
+    edit.cancel()
+
+    await edit.save()
+
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it('can save again in a new edit while the last one is still being saved', async () => {
+    let finishFirst = () => {}
+    save.mockReturnValueOnce(
+      new Promise<void>((resolve) => (finishFirst = resolve))
+    )
+    const edit = editor()
+    edit.open()
+    edit.draft.name = 'Rome'
+    const first = edit.save()
+    edit.cancel()
+
+    edit.open()
+    expect(edit.saving).toBe(false)
+    edit.draft.name = 'Oslo'
+    let finishSecond = () => {}
+    save.mockReturnValueOnce(
+      new Promise<void>((resolve) => (finishSecond = resolve))
+    )
+    const second = edit.save()
+    finishFirst()
+    await first
+
+    expect(save).toHaveBeenCalledTimes(2)
+    expect(edit.saving).toBe(true)
+    expect(edit.isOpen).toBe(true)
+    finishSecond()
+    await second
+    expect(edit.isOpen).toBe(false)
+  })
 })

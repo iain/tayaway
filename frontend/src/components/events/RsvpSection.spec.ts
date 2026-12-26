@@ -925,45 +925,57 @@ describe('RsvpSection guests', () => {
 describe('RsvpSection renaming a guest', () => {
   const guest = mkGuestAttendance().attendee.guest!
 
-  async function openRename(opened: PoolGuest) {
+  function showing(shown: PoolGuest): HydratedEvent {
     const attendance = mkGuestAttendance()
-    const show = (shown: PoolGuest) =>
-      mkEvent([
-        {
-          ...attendance,
-          attendee: { ...attendance.attendee, name: shown.name, guest: shown },
-        },
-      ])
-    const wrapper = mountSection(show(opened).attendances)
+    return mkEvent([
+      {
+        ...attendance,
+        attendee: { ...attendance.attendee, name: shown.name, guest: shown },
+      },
+    ])
+  }
+
+  async function openRename(opened: PoolGuest) {
+    const wrapper = mountSection(showing(opened).attendances)
     await wrapper.get('[data-testid="rsvp-other-menu"]').trigger('click')
     await wrapper
       .findAll('button')
       .find((button) => button.text() === 'Rename guest')!
       .trigger('click')
-    // Someone else renames them meanwhile
-    await wrapper.setProps({ event: show({ ...opened, name: 'Theirs' }) })
     return wrapper
+  }
+
+  function input(wrapper: VueWrapper) {
+    return wrapper.get<HTMLInputElement>('[data-testid="guest-rename-input"]')
+  }
+
+  async function save(wrapper: VueWrapper) {
+    await wrapper.get('[data-testid="guest-rename-save"]').trigger('click')
+    await flushPromises()
   }
 
   it('[SYNC-G-408] says which name its user saw', async () => {
     const wrapper = await openRename(guest)
+    await input(wrapper).setValue('Emily')
 
-    await wrapper.get('[data-testid="guest-rename-input"]').setValue('Emily')
-    await wrapper.get('[data-testid="guest-rename-save"]').trigger('click')
+    await wrapper.setProps({ event: showing({ ...guest, name: 'Theirs' }) })
+    expect(input(wrapper).element.value).toBe('Emily')
+    await save(wrapper)
 
     expect(renameGuestSpy).toHaveBeenCalledExactlyOnceWith(
       'ws-1',
       'guest-emma',
       'Emily',
-      guest
+      { name: 'Emma', placeholder: false }
     )
   })
 
-  it('sends nothing for an unchanged name', async () => {
+  it('shows and leaves a name someone else gave them', async () => {
     const wrapper = await openRename(guest)
 
-    await wrapper.get('[data-testid="guest-rename-save"]').trigger('click')
-    await flushPromises()
+    await wrapper.setProps({ event: showing({ ...guest, name: 'Theirs' }) })
+    expect(input(wrapper).element.value).toBe('Theirs')
+    await save(wrapper)
 
     expect(renameGuestSpy).not.toHaveBeenCalled()
     expect(wrapper.find('[data-testid="guest-rename-input"]').exists()).toBe(
@@ -972,22 +984,58 @@ describe('RsvpSection renaming a guest', () => {
   })
 
   it("keeps a placeholder's name as a real guest's", async () => {
-    const placeholder = { ...guest, placeholder: true }
-    mockGuests = [placeholder]
-    const wrapper = await openRename(placeholder)
+    const wrapper = await openRename({ ...guest, placeholder: true })
 
-    await wrapper.get('[data-testid="guest-rename-save"]').trigger('click')
+    await save(wrapper)
 
     expect(renameGuestSpy).toHaveBeenCalledOnce()
   })
 
   it('leaves a placeholder someone else named meanwhile', async () => {
-    mockGuests = [{ ...guest, name: 'Theirs' }]
     const wrapper = await openRename({ ...guest, placeholder: true })
 
-    await wrapper.get('[data-testid="guest-rename-save"]').trigger('click')
+    await wrapper.setProps({ event: showing({ ...guest, name: 'Theirs' }) })
+    await save(wrapper)
 
     expect(renameGuestSpy).not.toHaveBeenCalled()
+  })
+
+  it('stays open with the name when it is refused', async () => {
+    renameGuestSpy.mockRejectedValueOnce(new Error('Refused'))
+    const wrapper = await openRename(guest)
+    await input(wrapper).setValue('Emily')
+
+    await save(wrapper)
+
+    expect(input(wrapper).element.value).toBe('Emily')
+    expect(wrapper.text()).toContain("Couldn't save")
+  })
+
+  it('saves the name when the guest was added to the event again', async () => {
+    const wrapper = await openRename(guest)
+    await input(wrapper).setValue('Emily')
+    const again = showing(guest)
+    again.attendances[0]!.id = 'att-again'
+
+    await wrapper.setProps({ event: again })
+    await save(wrapper)
+
+    expect(renameGuestSpy).toHaveBeenCalledOnce()
+  })
+
+  it('closes and says so when the guest is taken off the event', async () => {
+    const wrapper = await openRename({ ...guest, name: 'Em' })
+    await wrapper.setProps({ event: showing(guest) })
+    await input(wrapper).setValue('Emily')
+
+    await wrapper.setProps({ event: mkEvent([]) })
+
+    expect(wrapper.find('[data-testid="guest-rename-input"]').exists()).toBe(
+      false
+    )
+    expect(showInfoSpy).toHaveBeenCalledExactlyOnceWith(
+      'Emma is no longer attending.'
+    )
   })
 })
 

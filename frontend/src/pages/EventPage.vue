@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { computed, ref, useTemplateRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useRouter } from 'vue-router'
 import {
@@ -16,18 +16,20 @@ import AppButton from '@/components/common/AppButton.vue'
 import TextButton from '@/components/common/TextButton.vue'
 import IconButton from '@/components/common/IconButton.vue'
 import CalendarMonth from '@/components/calendar/CalendarMonth.vue'
-import { storeToRefs } from 'pinia'
+import { useEditor } from '@/composables/useEditor'
 import { useHydratedEvent } from '@/composables/useHydratedEvent'
 import { eventHasDates } from '@/utils/event'
 import DateRangeDisplay from '@/components/common/DateRangeDisplay.vue'
 import BaseModal from '@/components/common/BaseModal.vue'
 import StaticMap from '@/components/common/StaticMap.vue'
+import EditorError from '@/components/form/EditorError.vue'
 import LocationInput from '@/components/form/LocationInput.vue'
 import TimezoneSelect from '@/components/form/TimezoneSelect.vue'
 import { useEventsStore } from '@/stores'
 import { timezoneForCoordinates, effectiveEventZone } from '@/utils/geoTimezone'
 import type { UpdateEventRequest } from '@/types'
 import { useObjectPoolStore } from '@/stores/objectPool'
+import { localIsoDate } from '@/utils/date'
 import { useCalendar } from '@/composables/useCalendar'
 import { generateIcs, downloadIcs } from '@/utils/ics'
 import { can } from '@/composables/usePermission'
@@ -42,7 +44,6 @@ const canEdit = computed(() => can(event.value?.permissions, 'edit'))
 const canDelete = computed(() => can(event.value?.permissions, 'delete'))
 
 const eventsStore = useEventsStore()
-const { loading } = storeToRefs(eventsStore)
 
 const pool = useObjectPoolStore()
 const hasExpenses = computed(() => {
@@ -55,8 +56,6 @@ const mapsUrl = computed(() => {
   return `https://maps.google.com/?q=${event.value.latitude},${event.value.longitude}`
 })
 
-type EditField = 'name' | 'description' | 'dates' | 'location' | 'timezone'
-const editField = ref<EditField | null>(null)
 const datesBlockedOpen = ref(false)
 const showRsvpWarning = ref(false)
 
@@ -68,13 +67,6 @@ const eventAttendances = computed(() =>
 const answeredCount = computed(
   () => eventAttendances.value.filter((a) => a.status !== 'pending').length
 )
-
-function datesActuallyChanged(): boolean {
-  return (
-    editStartDate.value !== (seen?.startDate ?? null) ||
-    editEndDate.value !== (seen?.endDate ?? null)
-  )
-}
 
 // Delete event
 const showDeleteConfirm = ref(false)
@@ -130,18 +122,84 @@ async function handleDeleteEvent(): Promise<void> {
 
 const { formatDateDisplay } = useCalendar()
 
-// Edit state
-const editName = ref('')
-const editDescription = ref('')
-const editStartDate = ref<string | null>(null)
-const editEndDate = ref<string | null>(null)
-const hoverDate = ref<string | null>(null)
-const editLocationName = ref('')
-const editLatitude = ref<number | null>(null)
-const editLongitude = ref<number | null>(null)
-// The event as it was when the editor opened, which keeps showing that
-let seen = event.value
-const editTimezone = ref('')
+const nameInput = useTemplateRef<HTMLInputElement>('nameInput')
+const descriptionInput = useTemplateRef<HTMLTextAreaElement>('descriptionInput')
+const locationInput =
+  useTemplateRef<InstanceType<typeof LocationInput>>('locationInput')
+const timezoneInput =
+  useTemplateRef<InstanceType<typeof TimezoneSelect>>('timezoneInput')
+
+function update(changes: UpdateEventRequest, seen: UpdateEventRequest) {
+  return eventsStore.updateEvent(eventId.value, changes, seen)
+}
+
+// Each field is edited and saved on its own, and several can be open at once
+const nameEditor = useEditor({
+  values: () => ({ name: event.value?.name ?? '' }),
+  tidy: ({ name }) => ({ name: name.trim() }),
+  save: update,
+  focus: () => nameInput.value?.focus(),
+})
+const descriptionEditor = useEditor({
+  values: () => ({ description: event.value?.description ?? '' }),
+  tidy: ({ description }) => ({ description: description.trim() }),
+  save: ({ description }, seen) =>
+    update({ description: description || null }, seen),
+  focus: () => descriptionInput.value?.focus(),
+})
+const datesEditor = useEditor({
+  values: () => ({
+    startDate: event.value?.startDate ?? null,
+    endDate: event.value?.endDate ?? null,
+  }),
+  groups: [['startDate', 'endDate']],
+  save: update,
+})
+const locationEditor = useEditor({
+  values: () => ({
+    locationName: event.value?.locationName ?? '',
+    latitude: event.value?.latitude ?? null,
+    longitude: event.value?.longitude ?? null,
+    timezone: event.value?.timezone ?? '',
+  }),
+  groups: [['locationName', 'latitude', 'longitude']],
+  isSearch: true,
+  save: async ({ locationName, latitude, longitude }, seen) => {
+    const place = { locationName: locationName || null, latitude, longitude }
+    if (latitude === seen.latitude && longitude === seen.longitude) {
+      await update(place, seen)
+    } else {
+      // Another place moves the zone with it, when it has one
+      await update({ ...place, timezone: zoneOf(latitude, longitude) }, seen)
+      if (!timezoneEditor.isChanged()) {
+        // It shows the zone from before
+        timezoneEditor.cancel()
+      }
+    }
+  },
+  focus: () => locationInput.value?.focus(),
+})
+const timezoneEditor = useEditor({
+  values: () => ({ timezone: event.value?.timezone ?? '' }),
+  isSearch: true,
+  // "" is "Automatic": the zone of the current location
+  save: ({ timezone }, seen) =>
+    update(
+      {
+        timezone:
+          timezone || zoneOf(event.value?.latitude, event.value?.longitude),
+      },
+      seen
+    ),
+  focus: () => timezoneInput.value?.focus(),
+})
+
+function zoneOf(
+  latitude: number | null | undefined,
+  longitude: number | null | undefined
+): string | undefined {
+  return timezoneForCoordinates(latitude, longitude) ?? undefined
+}
 
 // The zone the event would derive from its current location, shown as the hint
 // behind the "Automatic" option.
@@ -153,9 +211,8 @@ const editEffectiveTimezone = computed(() =>
   )
 )
 
-const editInputRef = ref<HTMLInputElement | HTMLTextAreaElement | null>(null)
-
 // Calendar navigation for date editing
+const hoverDate = ref<string | null>(null)
 const calYear = ref(new Date().getFullYear())
 const calMonth = ref(new Date().getMonth())
 
@@ -183,149 +240,77 @@ function calNext(): void {
 }
 
 function handleDateSelect(dateString: string): void {
-  if (!editStartDate.value || editEndDate.value) {
-    editStartDate.value = dateString
-    editEndDate.value = null
+  const { draft } = datesEditor
+  if (!draft.startDate || draft.endDate) {
+    draft.startDate = dateString
+    draft.endDate = null
+  } else if (dateString < draft.startDate) {
+    draft.endDate = draft.startDate
+    draft.startDate = dateString
   } else {
-    let start = editStartDate.value
-    let end = dateString
-    if (dateString < editStartDate.value) {
-      start = dateString
-      end = editStartDate.value
-    }
-    editStartDate.value = start
-    editEndDate.value = end
+    draft.endDate = dateString
   }
 }
 
 const dateSelectionText = computed(() => {
-  if (editStartDate.value && editEndDate.value) {
-    return `${formatDateDisplay(editStartDate.value)} — ${formatDateDisplay(editEndDate.value)}`
+  const { startDate, endDate } = datesEditor.draft
+  if (startDate && endDate) {
+    return `${formatDateDisplay(startDate)} — ${formatDateDisplay(endDate)}`
   }
-  if (editStartDate.value) {
-    return `${formatDateDisplay(editStartDate.value)} — pick end date`
+  if (startDate) {
+    return `${formatDateDisplay(startDate)} — pick end date`
   }
   return 'Pick start date'
 })
 
 const canSaveDates = computed(
-  () => !!editStartDate.value && !!editEndDate.value
+  () => !!datesEditor.draft.startDate && !!datesEditor.draft.endDate
 )
 
-async function openEdit(field: EditField): Promise<void> {
-  if (field === 'dates' && hasExpenses.value) {
+function openDates(): void {
+  if (hasExpenses.value) {
     datesBlockedOpen.value = true
-    return
+  } else {
+    hoverDate.value = null
+    showMonthOf(event.value?.startDate ?? localIsoDate())
+    datesEditor.open()
   }
-  editField.value = field
-  seen = event.value
-  switch (field) {
-    case 'name':
-      editName.value = event.value?.name ?? ''
-      break
-    case 'description':
-      editDescription.value = event.value?.description ?? ''
-      break
-    case 'dates':
-      editStartDate.value = event.value?.startDate ?? null
-      editEndDate.value = event.value?.endDate ?? null
-      hoverDate.value = null
-      if (event.value?.startDate) {
-        const [y, m] = event.value.startDate.split('-').map(Number) as [
-          number,
-          number,
-        ]
-        calYear.value = y
-        calMonth.value = m - 1
-      } else {
-        calYear.value = new Date().getFullYear()
-        calMonth.value = new Date().getMonth()
-      }
-      break
-    case 'location':
-      editLocationName.value = event.value?.locationName ?? ''
-      editLatitude.value = event.value?.latitude ?? null
-      editLongitude.value = event.value?.longitude ?? null
-      break
-    case 'timezone':
-      editTimezone.value = event.value?.timezone ?? ''
-      break
-  }
-  await nextTick()
-  editInputRef.value?.focus()
 }
 
-function cancelEdit(): void {
-  editField.value = null
+function showMonthOf(date: string): void {
+  const [year, month] = date.split('-').map(Number) as [number, number]
+  calYear.value = year
+  calMonth.value = month - 1
 }
 
-async function saveEdit(): Promise<void> {
-  if (!event.value || loading.value) return
+watch(
+  () => event.value?.startDate,
+  (startDate) => {
+    if (startDate && !datesEditor.isChanged()) {
+      showMonthOf(startDate)
+    }
+  }
+)
 
-  // When changing dates, warn if RSVPs exist and dates actually changed
-  if (
-    editField.value === 'dates' &&
-    datesActuallyChanged() &&
-    answeredCount.value > 0
-  ) {
+async function saveName(): Promise<void> {
+  if (nameEditor.draft.name.trim()) {
+    await nameEditor.save()
+  }
+}
+
+async function saveDates(): Promise<void> {
+  if (datesEditor.isChanged() && answeredCount.value > 0) {
     showRsvpWarning.value = true
-    return
+  } else {
+    await datesEditor.save()
   }
-
-  await commitEdit()
 }
 
-async function commitEdit(): Promise<void> {
-  if (!event.value || loading.value) return
-
-  const data: UpdateEventRequest = {}
-
-  switch (editField.value) {
-    case 'name':
-      if (!editName.value.trim()) return
-      data.name = editName.value.trim()
-      break
-    case 'description':
-      data.description = editDescription.value.trim() || null
-      break
-    case 'dates':
-      data.startDate = editStartDate.value || undefined
-      data.endDate = editEndDate.value || undefined
-      break
-    case 'location':
-      data.locationName = editLocationName.value || null
-      data.latitude = editLatitude.value
-      data.longitude = editLongitude.value
-      // Another place moves the zone with it (no change if we can't derive one)
-      if (
-        editLatitude.value !== seen?.latitude ||
-        editLongitude.value !== seen?.longitude
-      ) {
-        data.timezone =
-          timezoneForCoordinates(editLatitude.value, editLongitude.value) ??
-          undefined
-      }
-      break
-    case 'timezone':
-      // Explicit pick, or "Automatic" => re-derive from the current location.
-      data.timezone =
-        editTimezone.value ||
-        timezoneForCoordinates(event.value.latitude, event.value.longitude) ||
-        undefined
-      break
-  }
-
-  // A date change resets the answers server-side (Events::Update,
-  // doc/attendances.md phase 6): attendances revert to pending
-  // transactionally and broadcast per row — the modal above is only the
-  // user's confirmation.
-  const saving = editField.value
-  await eventsStore.updateEvent(eventId.value, data, seen)
+// The server resets the answers along with the dates (doc/attendances.md
+// phase 6): the warning only asks whether that's all right
+async function saveDatesAndResetAnswers(): Promise<void> {
+  await datesEditor.save()
   showRsvpWarning.value = false
-  // On a slow connection the user may have opened another field meanwhile
-  if (editField.value === saving) {
-    editField.value = null
-  }
 }
 
 function handleDownloadIcs(): void {
@@ -357,36 +342,37 @@ function handleDownloadIcs(): void {
     <!-- Left column: event details -->
     <div class="min-w-0 flex-1">
       <!-- Name -->
-      <div v-if="editField === 'name'">
-        <form class="flex items-center gap-2" @submit.prevent="saveEdit">
+      <div v-if="nameEditor.isOpen">
+        <form class="flex items-center gap-2" @submit.prevent="saveName">
           <input
-            ref="editInputRef"
-            v-model="editName"
+            ref="nameInput"
+            v-model="nameEditor.draft.name"
             type="text"
             aria-label="Event name"
             placeholder="Event name"
             :maxlength="TEXT_LIMITS.name"
-            :disabled="loading"
+            :disabled="nameEditor.saving"
             data-testid="edit-name-input"
             class="bg-surface-sunken text-ink outline-line placeholder:text-ink-placeholder focus:outline-focus min-w-0 flex-1 rounded-md px-3 py-2 text-2xl font-bold tracking-tight outline-1 -outline-offset-1 placeholder:font-normal focus:outline-2 focus:outline-offset-2 sm:text-3xl"
-            @keyup.escape="cancelEdit"
+            @keyup.escape="nameEditor.cancel()"
           />
           <AppButton
             type="submit"
             size="sm"
-            :disabled="!editName.trim()"
-            :loading="loading"
+            :disabled="!nameEditor.draft.name.trim()"
+            :loading="nameEditor.saving"
           >
             Save
           </AppButton>
           <TextButton
             variant="secondary"
-            :disabled="loading"
-            @click="cancelEdit"
+            :disabled="nameEditor.saving"
+            @click="nameEditor.cancel()"
           >
             Cancel
           </TextButton>
         </form>
+        <EditorError :message="nameEditor.error" />
       </div>
       <div v-else class="group flex items-start gap-0.5">
         <h1
@@ -400,40 +386,45 @@ function handleDownloadIcs(): void {
           label="Edit name"
           data-testid="edit-name-button"
           class="-mt-1.5 shrink-0 sm:mt-2"
-          @click="openEdit('name')"
+          @click="nameEditor.open()"
         >
           <PencilIcon class="size-5" />
         </IconButton>
       </div>
 
       <!-- Description -->
-      <div v-if="editField === 'description'" class="mt-3">
-        <form @submit.prevent="saveEdit">
+      <div v-if="descriptionEditor.isOpen" class="mt-3">
+        <form @submit.prevent="descriptionEditor.save()">
           <textarea
-            ref="editInputRef"
-            v-model="editDescription"
+            ref="descriptionInput"
+            v-model="descriptionEditor.draft.description"
             aria-label="Description"
             placeholder="Add a description..."
             rows="3"
             :maxlength="TEXT_LIMITS.longText"
-            :disabled="loading"
+            :disabled="descriptionEditor.saving"
             data-testid="edit-description-input"
             class="bg-surface-sunken outline-line placeholder:text-ink-placeholder focus:outline-focus text-ink-muted w-full rounded-md px-3 py-2 text-xl outline-1 -outline-offset-1 focus:outline-2 focus:outline-offset-2"
-            @keyup.escape="cancelEdit"
+            @keyup.escape="descriptionEditor.cancel()"
           />
           <div class="mt-2 flex items-center gap-2">
-            <AppButton type="submit" size="sm" :loading="loading">
+            <AppButton
+              type="submit"
+              size="sm"
+              :loading="descriptionEditor.saving"
+            >
               Save
             </AppButton>
             <TextButton
               variant="secondary"
-              :disabled="loading"
-              @click="cancelEdit"
+              :disabled="descriptionEditor.saving"
+              @click="descriptionEditor.cancel()"
             >
               Cancel
             </TextButton>
           </div>
         </form>
+        <EditorError :message="descriptionEditor.error" />
       </div>
       <div v-else class="group mt-3 flex items-start gap-0.5">
         <p v-if="event.description" class="text-ink-muted text-xl">
@@ -448,7 +439,7 @@ function handleDownloadIcs(): void {
           label="Edit description"
           data-testid="edit-description-button"
           class="-mt-2 shrink-0 sm:mt-1"
-          @click="openEdit('description')"
+          @click="descriptionEditor.open()"
         >
           <PencilIcon class="size-4" />
         </IconButton>
@@ -456,10 +447,11 @@ function handleDownloadIcs(): void {
 
       <!-- Dates -->
       <BaseModal
-        :open="editField === 'dates'"
+        :open="datesEditor.isOpen"
         title="Event dates"
         size="2xl"
-        @close="cancelEdit"
+        :prevent-close="datesEditor.saving"
+        @close="datesEditor.cancel()"
       >
         <div class="text-ink-muted mb-4 text-sm">
           {{ dateSelectionText }}
@@ -478,8 +470,8 @@ function handleDownloadIcs(): void {
           <CalendarMonth
             :year="calYear"
             :month="calMonth"
-            :selected-start="editStartDate"
-            :selected-end="editEndDate"
+            :selected-start="datesEditor.draft.startDate"
+            :selected-end="datesEditor.draft.endDate"
             :hover-date="hoverDate"
             @select="handleDateSelect"
             @hover="hoverDate = $event"
@@ -487,22 +479,27 @@ function handleDownloadIcs(): void {
           <CalendarMonth
             :year="rightYear"
             :month="rightMonth"
-            :selected-start="editStartDate"
-            :selected-end="editEndDate"
+            :selected-start="datesEditor.draft.startDate"
+            :selected-end="datesEditor.draft.endDate"
             :hover-date="hoverDate"
             @select="handleDateSelect"
             @hover="hoverDate = $event"
           />
         </div>
 
+        <EditorError :message="datesEditor.error" />
         <div class="mt-6 flex items-center justify-end gap-3">
-          <TextButton variant="secondary" @click="cancelEdit">
+          <TextButton
+            variant="secondary"
+            :disabled="datesEditor.saving"
+            @click="datesEditor.cancel()"
+          >
             Cancel
           </TextButton>
           <AppButton
             :disabled="!canSaveDates"
-            :loading="loading"
-            @click="saveEdit"
+            :loading="datesEditor.saving"
+            @click="saveDates"
           >
             Save
           </AppButton>
@@ -529,36 +526,42 @@ function handleDownloadIcs(): void {
           label="Edit dates"
           data-testid="edit-dates-button"
           class="-my-2 shrink-0 sm:my-0"
-          @click="openEdit('dates')"
+          @click="openDates()"
         >
           <PencilIcon class="size-4" />
         </IconButton>
       </div>
 
       <!-- Location -->
-      <div v-if="editField === 'location'" class="mt-4">
+      <div v-if="locationEditor.isOpen" class="mt-4">
         <LocationInput
-          v-model="editLocationName"
+          ref="locationInput"
+          v-model="locationEditor.draft.locationName"
           aria-label="Location"
-          :latitude="editLatitude"
-          :longitude="editLongitude"
+          :latitude="locationEditor.draft.latitude"
+          :longitude="locationEditor.draft.longitude"
           :maxlength="TEXT_LIMITS.name"
-          :disabled="loading"
-          @update:latitude="editLatitude = $event"
-          @update:longitude="editLongitude = $event"
+          :disabled="locationEditor.saving"
+          @update:latitude="locationEditor.draft.latitude = $event"
+          @update:longitude="locationEditor.draft.longitude = $event"
         />
         <div class="mt-2 flex items-center gap-2">
-          <AppButton size="sm" :loading="loading" @click="saveEdit">
+          <AppButton
+            size="sm"
+            :loading="locationEditor.saving"
+            @click="locationEditor.save()"
+          >
             Save
           </AppButton>
           <TextButton
             variant="secondary"
-            :disabled="loading"
-            @click="cancelEdit"
+            :disabled="locationEditor.saving"
+            @click="locationEditor.cancel()"
           >
             Cancel
           </TextButton>
         </div>
+        <EditorError :message="locationEditor.error" />
       </div>
       <div v-else class="group mt-4 flex items-center gap-0.5">
         <component
@@ -588,34 +591,40 @@ function handleDownloadIcs(): void {
           label="Edit location"
           data-testid="edit-location-button"
           class="-my-2 shrink-0 sm:my-0"
-          @click="openEdit('location')"
+          @click="locationEditor.open()"
         >
           <PencilIcon class="size-4" />
         </IconButton>
       </div>
 
       <!-- Time zone -->
-      <div v-if="editField === 'timezone'" class="mt-4">
+      <div v-if="timezoneEditor.isOpen" class="mt-4">
         <TimezoneSelect
           id="event-edit-timezone"
-          v-model="editTimezone"
+          ref="timezoneInput"
+          v-model="timezoneEditor.draft.timezone"
           label="Time zone"
           auto-label="Automatic (from location)"
           :effective-zone="editEffectiveTimezone"
-          :disabled="loading"
+          :disabled="timezoneEditor.saving"
         />
         <div class="mt-2 flex items-center gap-2">
-          <AppButton size="sm" :loading="loading" @click="saveEdit">
+          <AppButton
+            size="sm"
+            :loading="timezoneEditor.saving"
+            @click="timezoneEditor.save()"
+          >
             Save
           </AppButton>
           <TextButton
             variant="secondary"
-            :disabled="loading"
-            @click="cancelEdit"
+            :disabled="timezoneEditor.saving"
+            @click="timezoneEditor.cancel()"
           >
             Cancel
           </TextButton>
         </div>
+        <EditorError :message="timezoneEditor.error" />
       </div>
       <div v-else class="group mt-4 flex items-center gap-0.5">
         <div class="text-ink-muted flex items-center gap-2">
@@ -630,7 +639,7 @@ function handleDownloadIcs(): void {
           label="Edit time zone"
           data-testid="edit-timezone-button"
           class="-my-2 shrink-0 sm:my-0"
-          @click="openEdit('timezone')"
+          @click="timezoneEditor.open()"
         >
           <PencilIcon class="size-4" />
         </IconButton>
@@ -698,6 +707,7 @@ function handleDownloadIcs(): void {
       :open="showRsvpWarning"
       title="Reset RSVPs?"
       size="sm"
+      :prevent-close="datesEditor.saving"
       @close="showRsvpWarning = false"
     >
       <p class="text-ink-muted text-sm">
@@ -707,10 +717,17 @@ function handleDownloadIcs(): void {
         their day picks, so they can re-confirm for the new dates.
       </p>
       <div class="mt-6 flex justify-end gap-3">
-        <TextButton variant="secondary" @click="showRsvpWarning = false">
+        <TextButton
+          variant="secondary"
+          :disabled="datesEditor.saving"
+          @click="showRsvpWarning = false"
+        >
           Cancel
         </TextButton>
-        <AppButton :loading="loading" @click="commitEdit">
+        <AppButton
+          :loading="datesEditor.saving"
+          @click="saveDatesAndResetAnswers"
+        >
           Change dates &amp; reset responses
         </AppButton>
       </div>

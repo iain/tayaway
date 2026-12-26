@@ -88,8 +88,8 @@ export const useChoreRostersStore = defineStore('choreRosters', () => {
       position?: number
       time?: string | null
     },
-    // The chore as an editor that stayed open shows it
-    seen?: PoolChore
+    // What the user had in front of them
+    seen?: Partial<PoolChore>
   ) {
     const apiChanges: Record<string, unknown> = {}
     if (changes.name !== undefined) apiChanges.name = changes.name
@@ -186,7 +186,7 @@ export const useChoreRostersStore = defineStore('choreRosters', () => {
       // Mirror of the attendance's member, for showing it at once
       userId?: string | null
     },
-    seen?: PoolChoreAssignment
+    seen?: Partial<PoolChoreAssignment>
   ) {
     const apiChanges: Record<string, unknown> = {}
     // null clears the note; the server reads a blank string as "clear".

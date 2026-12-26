@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { afterEach, describe, it, expect, beforeEach, vi } from 'vitest'
 import {
   flushPromises,
   mount,
@@ -11,6 +11,9 @@ import { useEventsStore } from '@/stores'
 import { useCommandQueueStore } from '@/stores/commandQueue'
 import { useWebSocketStore } from '@/stores/websocket'
 import { makeEvent, seedPool } from '@/test/factories'
+import CalendarMonth from '@/components/calendar/CalendarMonth.vue'
+import LocationInput from '@/components/form/LocationInput.vue'
+import TimezoneSelect from '@/components/form/TimezoneSelect.vue'
 import EventPage from './EventPage.vue'
 
 vi.mock('vue-router', () => ({
@@ -131,6 +134,83 @@ describe('EventPage', () => {
     await flushPromises()
 
     expect(enqueue).not.toHaveBeenCalled()
+    page.unmount()
+  })
+
+  it('keeps what was typed in one field when another is opened', async () => {
+    const page = mountPage()
+    const name = '[data-testid="edit-name-input"]'
+    await page.find('[data-testid="edit-name-button"]').trigger('click')
+    await page.find(name).setValue('Beach weekend')
+
+    await page.find('[data-testid="edit-description-button"]').trigger('click')
+
+    expect(page.find<HTMLInputElement>(name).element.value).toBe(
+      'Beach weekend'
+    )
+    page.unmount()
+  })
+
+  describe('with the location and the time zone open together', () => {
+    let page: VueWrapper
+
+    beforeEach(async () => {
+      vi.spyOn(useEventsStore(), 'updateEvent').mockResolvedValue()
+      page = mountPage()
+      await page.find('[data-testid="edit-timezone-button"]').trigger('click')
+      await page.find('[data-testid="edit-location-button"]').trigger('click')
+    })
+
+    afterEach(() => page.unmount())
+
+    async function saveAnotherPlace() {
+      const input = page.getComponent(LocationInput)
+      input.vm.$emit('update:modelValue', 'Auckland')
+      input.vm.$emit('update:latitude', -36.8)
+      input.vm.$emit('update:longitude', 174.8)
+      await saveButton(page).trigger('click')
+      await flushPromises()
+    }
+
+    it('closes the time zone once another place moved it', async () => {
+      await saveAnotherPlace()
+
+      expect(page.find('#event-edit-timezone').exists()).toBe(false)
+    })
+
+    it('keeps a time zone that was picked', async () => {
+      page
+        .getComponent(TimezoneSelect)
+        .vm.$emit('update:modelValue', 'Europe/Lisbon')
+
+      await saveAnotherPlace()
+
+      expect(page.getComponent(TimezoneSelect).props('modelValue')).toBe(
+        'Europe/Lisbon'
+      )
+    })
+  })
+
+  it('shows the month someone else moves the event to', async () => {
+    const page = mountPage()
+    await page.find('[data-testid="edit-dates-button"]').trigger('click')
+
+    seedPool(
+      useObjectPoolStore(),
+      makeEvent({
+        id: 'evt-1',
+        startDate: '2031-10-03',
+        endDate: '2031-10-05',
+        updatedAt: '2030-01-01T00:00:00.000Z',
+        permissions: { edit: { allowed: true } },
+      })
+    )
+    await flushPromises()
+
+    expect(page.findComponent(CalendarMonth).props()).toMatchObject({
+      year: 2031,
+      month: 9,
+    })
     page.unmount()
   })
 

@@ -463,6 +463,23 @@ describe('useMutation', () => {
       })
     })
 
+    it('[SYNC-G-408] records a field its user saw empty as having no value', async () => {
+      enqueueMock.mockRejectedValueOnce(new CommandQueuedError())
+
+      await useMutation().update(
+        'fail',
+        'event',
+        'evt-1',
+        { description: 'Bring a towel' },
+        (q) => q.enqueue('PUT', '/api/events/evt-1', {}),
+        { seen: { description: '' } }
+      )
+
+      expect(enqueueMock.mock.calls[0]![3]).toMatchObject({
+        base: { description: null },
+      })
+    })
+
     it('[SYNC-G-101] stores the overlay with the command, so the queue can show it again', async () => {
       enqueueMock.mockRejectedValueOnce(new CommandQueuedError())
       const pool = useObjectPoolStore()

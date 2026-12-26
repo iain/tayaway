@@ -4,6 +4,7 @@ import { storeToRefs } from 'pinia'
 import { useAuthStore } from '@/stores/auth'
 import { UserIcon, XCircleIcon } from '@heroicons/vue/24/outline'
 import { formatBirthday, formatDateDisplay, localIsoDate } from '@/utils/date'
+import EditorError from '@/components/form/EditorError.vue'
 import { useEditor } from '@/composables/useEditor'
 import { useLocale } from '@/composables/useLocale'
 import BaseCard from '@/components/common/BaseCard.vue'
@@ -146,13 +147,7 @@ async function saveName(): Promise<void> {
                   Cancel
                 </TextButton>
               </form>
-              <p
-                v-if="nameEditor.error"
-                role="alert"
-                class="text-state-danger-ink mt-1 text-sm"
-              >
-                {{ nameEditor.error }}
-              </p>
+              <EditorError :message="nameEditor.error" />
             </div>
           </template>
         </DefinitionRow>
@@ -209,13 +204,7 @@ async function saveName(): Promise<void> {
                   <XCircleIcon class="size-5" />
                 </IconButton>
               </form>
-              <p
-                v-if="phoneEditor.error"
-                role="alert"
-                class="text-state-danger-ink mt-1 text-sm"
-              >
-                {{ phoneEditor.error }}
-              </p>
+              <EditorError :message="phoneEditor.error" />
             </div>
           </template>
         </DefinitionRow>
@@ -279,13 +268,7 @@ async function saveName(): Promise<void> {
               >
                 {{ formatDateDisplay(birthdayEditor.draft.birthday, locale) }}
               </p>
-              <p
-                v-if="birthdayEditor.error"
-                role="alert"
-                class="text-state-danger-ink mt-1 text-sm"
-              >
-                {{ birthdayEditor.error }}
-              </p>
+              <EditorError :message="birthdayEditor.error" />
             </div>
           </template>
         </DefinitionRow>
@@ -338,13 +321,7 @@ async function saveName(): Promise<void> {
                   <XCircleIcon class="size-5" />
                 </IconButton>
               </div>
-              <p
-                v-if="addressEditor.error"
-                role="alert"
-                class="text-state-danger-ink mt-1 text-sm"
-              >
-                {{ addressEditor.error }}
-              </p>
+              <EditorError :message="addressEditor.error" />
             </div>
           </template>
         </DefinitionRow>
@@ -386,13 +363,7 @@ async function saveName(): Promise<void> {
                   Cancel
                 </TextButton>
               </div>
-              <p
-                v-if="timezoneEditor.error"
-                role="alert"
-                class="text-state-danger-ink mt-1 text-sm"
-              >
-                {{ timezoneEditor.error }}
-              </p>
+              <EditorError :message="timezoneEditor.error" />
             </div>
           </template>
         </DefinitionRow>

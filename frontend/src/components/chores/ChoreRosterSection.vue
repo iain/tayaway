@@ -1,8 +1,17 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, useId, useTemplateRef } from 'vue'
+import {
+  computed,
+  nextTick,
+  onMounted,
+  ref,
+  useId,
+  useTemplateRef,
+  watch,
+} from 'vue'
 import { storeToRefs } from 'pinia'
 import { useAuthStore } from '@/stores/auth'
 import { useObjectPoolStore } from '@/stores/objectPool'
+import { useNotificationsStore } from '@/stores/notifications'
 import { useChoreRostersStore } from '@/stores/choreRosters'
 import { api } from '@/api/client'
 import ChoreRosterGrid from '@/components/chores/ChoreRosterGrid.vue'
@@ -60,6 +69,7 @@ const props = withDefaults(
 const authStore = useAuthStore()
 const pool = useObjectPoolStore()
 const choreRostersStore = useChoreRostersStore()
+const notifications = useNotificationsStore()
 const { currentUserId } = storeToRefs(authStore)
 
 // On the standalone event page this section owns the <h1>, so its subheadings
@@ -353,6 +363,29 @@ function openEditAssignment(
 function closeEditAssignment() {
   editPopover.value = null
 }
+
+// As they are now, for the popovers opened on them
+const editedAssignment = computed(() =>
+  assignments.value.find((a) => a.id === editPopover.value?.assignment.id)
+)
+const editedChore = computed(() =>
+  chores.value.find((c) => c.id === choreTimePopover.value?.chore.id)
+)
+
+watch(editedAssignment, (assignment) => {
+  if (editPopover.value && !assignment) {
+    notifications.showInfo('This assignment was removed.')
+    closeEditAssignment()
+  }
+})
+watch(editedChore, (chore) => {
+  if (choreTimePopover.value && !chore) {
+    notifications.showInfo(
+      `${choreTimePopover.value.chore.name} was removed from the chores.`
+    )
+    closeEditChoreTime()
+  }
+})
 
 function openEditChoreTime(chore: PoolChore, anchorEl: HTMLElement) {
   if (!userIsAttending.value) {
@@ -731,9 +764,9 @@ onMounted(async () => {
       />
 
       <EditAssignmentPopover
-        v-if="editPopover"
-        :key="editPopover.assignment.id"
-        :assignment="editPopover.assignment"
+        v-if="editPopover && editedAssignment"
+        :key="editedAssignment.id"
+        :assignment="editedAssignment"
         :anchor-el="editPopover.anchorEl"
         :roster-id="roster.id"
         :attendance-map="attendanceMap"
@@ -745,9 +778,9 @@ onMounted(async () => {
       />
 
       <EditChoreTimePopover
-        v-if="choreTimePopover"
-        :key="choreTimePopover.chore.id"
-        :chore="choreTimePopover.chore"
+        v-if="choreTimePopover && editedChore"
+        :key="editedChore.id"
+        :chore="editedChore"
         :anchor-el="choreTimePopover.anchorEl"
         :roster-id="roster.id"
         @close="closeEditChoreTime"

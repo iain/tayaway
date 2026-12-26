@@ -59,7 +59,12 @@ function baseValues(
   const base: Record<string, unknown> = {}
   const seen = (current ?? {}) as Record<string, unknown>
   for (const key of Object.keys(changes)) {
-    base[key] = seen[key] ?? null
+    // An editor shows a missing value as an empty text
+    if (seen[key] === undefined || seen[key] === '') {
+      base[key] = null
+    } else {
+      base[key] = seen[key]
+    }
   }
   return plainCopy(base)
 }

@@ -12,12 +12,12 @@ import { useAttendancesStore } from '@/stores/attendances'
 import { useGuestsStore } from '@/stores/guests'
 import { useNotificationsStore } from '@/stores/notifications'
 import RsvpActionsMenu from '@/components/events/RsvpActionsMenu.vue'
-import type { PoolGuest } from '@/types/pool'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import type {
   HydratedAttendance,
   HydratedEvent,
 } from '@/composables/useHydratedEvent'
+import { useEditor } from '@/composables/useEditor'
 import { useCalendar } from '@/composables/useCalendar'
 import AlertBox from '@/components/common/AlertBox.vue'
 import BaseCard from '@/components/common/BaseCard.vue'
@@ -25,6 +25,7 @@ import BaseModal from '@/components/common/BaseModal.vue'
 import AppButton from '@/components/common/AppButton.vue'
 import TextButton from '@/components/common/TextButton.vue'
 import IconButton from '@/components/common/IconButton.vue'
+import EditorError from '@/components/form/EditorError.vue'
 import FormInput from '@/components/form/FormInput.vue'
 import FormSelect from '@/components/form/FormSelect.vue'
 import CalendarMonth from '@/components/calendar/CalendarMonth.vue'
@@ -405,8 +406,20 @@ watch(
       notifications.showInfo(`${guestModal.value.name} is no longer attending.`)
       guestModal.value = null
     }
+    if (guestNameEditor.isOpen && renaming.value) {
+      followRenamedGuest(renaming.value)
+    }
   }
 )
+
+function followRenamedGuest(seen: HydratedAttendance): void {
+  if (isOffEvent(seen)) {
+    notifications.showInfo(`${seen.attendee.name} is no longer attending.`)
+    guestNameEditor.cancel()
+  } else {
+    renaming.value = currentAttendance(seen) ?? seen
+  }
+}
 
 // Saving changed days would put someone who declined back on the event
 function closeDayPickerIfOffEvent(): void {
@@ -428,10 +441,16 @@ function noLongerAttending(userId: string | null, name: string): string {
 }
 
 function isOffEvent(seen: HydratedAttendance): boolean {
-  const current = props.event.attendances.find(
+  const current = currentAttendance(seen)
+  return current === undefined || current.status === 'declined'
+}
+
+function currentAttendance(
+  seen: HydratedAttendance
+): HydratedAttendance | undefined {
+  return props.event.attendances.find(
     (a) => a.userId === seen.userId && a.guestId === seen.guestId
   )
-  return current === undefined || current.status === 'declined'
 }
 
 // Hosts to offer: every workspace member, with decliners kept visible but
@@ -658,29 +677,37 @@ async function handleRemoveGuest(
   }
 }
 
-// With the guest as they were when the modal opened
-const renameModal = shallowRef<{ guest: PoolGuest; name: string } | null>(null)
+// The guest being renamed, as they are now
+const renaming = shallowRef<HydratedAttendance | null>(null)
+const renamedGuest = computed(() => renaming.value?.attendee.guest)
+const guestNameEditor = useEditor({
+  values: () => ({
+    name: renamedGuest.value?.name ?? '',
+    placeholder: renamedGuest.value?.placeholder ?? false,
+  }),
+  tidy: ({ name, placeholder }) => ({ name: name.trim(), placeholder }),
+  save: async ({ name }, seen) => {
+    const guest = renamedGuest.value
+    if (guest) {
+      await guestsStore.renameGuest(guest.workspaceId, guest.id, name!, seen)
+    }
+  },
+})
 
-function openRenameGuest({ attendee }: HydratedAttendance): void {
-  if (attendee.guest) {
-    renameModal.value = { guest: attendee.guest, name: attendee.guest.name }
+function openRenameGuest(attendance: HydratedAttendance): void {
+  if (attendance.attendee.guest) {
+    guestNameEditor.cancel()
+    renaming.value = attendance
+    guestNameEditor.open()
   }
 }
 
 async function handleRenameGuest(): Promise<void> {
-  const modal = renameModal.value
-  if (!modal || modal.name.trim().length === 0) return
-  const { guest } = modal
-  const name = modal.name.trim()
-  try {
+  if (guestNameEditor.draft.placeholder) {
     // Saving a placeholder's name as it is makes them a real guest
-    const placeholder = pool.get('guest', guest.id)?.placeholder
-    if (name !== guest.name || placeholder) {
-      await guestsStore.renameGuest(guest.workspaceId, guest.id, name, guest)
-    }
-    renameModal.value = null
-  } catch {
-    // Error handled by store
+    await guestNameEditor.send({ name: guestNameEditor.draft.name.trim() })
+  } else {
+    await guestNameEditor.save()
   }
 }
 
@@ -964,27 +991,34 @@ function guestOfLabel(attendance: HydratedAttendance): string {
 
       <!-- Rename guest modal -->
       <BaseModal
-        :open="renameModal !== null"
+        :open="guestNameEditor.isOpen"
         title="Rename guest"
         size="sm"
-        @close="renameModal = null"
+        :prevent-close="guestNameEditor.saving"
+        @close="guestNameEditor.cancel()"
       >
-        <template v-if="renameModal">
+        <template v-if="guestNameEditor.isOpen">
           <FormInput
             id="guest-rename"
+            v-model="guestNameEditor.draft.name"
             data-testid="guest-rename-input"
             label="Name"
-            :model-value="renameModal.name"
             :maxlength="255"
-            @update:model-value="renameModal = { ...renameModal, name: $event }"
+            :disabled="guestNameEditor.saving"
           />
+          <EditorError :message="guestNameEditor.error" />
           <div class="mt-6 flex items-center justify-end gap-3">
-            <TextButton variant="secondary" @click="renameModal = null">
+            <TextButton
+              variant="secondary"
+              :disabled="guestNameEditor.saving"
+              @click="guestNameEditor.cancel()"
+            >
               Cancel
             </TextButton>
             <AppButton
               data-testid="guest-rename-save"
-              :disabled="renameModal.name.trim().length === 0"
+              :disabled="guestNameEditor.draft.name.trim().length === 0"
+              :loading="guestNameEditor.saving"
               @click="handleRenameGuest"
             >
               Save
