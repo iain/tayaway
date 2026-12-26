@@ -483,8 +483,8 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   }
 
   // The server applied the command. Until the cache has caught up, only the
-  // queued command knows, after a restart, what was deleted and what was made.
-  // So that goes last, but a stuck cache doesn't hold up the queue.
+  // queued command knows after a restart what the user changed. So that goes
+  // last, but a stuck cache doesn't hold up the queue.
   async function accepted(
     command: QueuedCommand,
     response: ApiResponse<unknown>,
@@ -493,7 +493,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     const { id, optimistic } = command
     const acceptedIn = session
     acceptDeletion(removedBy(optimistic))
-    if (optimisticRefs(optimistic).some((ref) => ref.kind !== 'update')) {
+    if (optimistic) {
       await withinLimit(writesDone(), CACHE_WRITE_LIMIT_MS, undefined)
     }
     // Else the queue is another session's by now

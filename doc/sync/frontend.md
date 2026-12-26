@@ -75,7 +75,7 @@ An error page from something in between, such as a captive portal, counts as a n
 | `objects` | Pool objects, per scope (the personal scope, or a workspace)                |
 | `meta`    | `cacheVersion`, and per scope the pull cursor and the time of the last sync |
 
-The cache holds only what the server sent. A change that waits to be sent is stored in the queue alone, with what is needed to show it, so the two can't disagree. A creation stays in the queue until the server's copy is in the cache, so a crash in between can't lose sight of it. (The database also has an empty `pendingUpdates` store, from before.)
+The cache holds only what the server sent. A change that waits to be sent is stored in the queue alone, with what is needed to show it, so the two can't disagree. A sent change stays in the queue until the server's answer is in the cache, so a crash in between can't lose sight of it. (The database also has an empty `pendingUpdates` store, from before.)
 
 **Starting up** (`api/startSync.ts`): load the cache, start persisting, initialise the queue, then connect. Loading the cache first reads the queue, and shows the changes that wait in it. The order matters: the answers to what the queue sends change objects that have to be in the pool and end up in the cache, and the cursors must describe objects that are in the pool. The cache is shown however old it is; the server resets a cursor it can no longer serve. Loading gives up after 5 seconds, so a stuck IndexedDB can't keep the app from connecting.
 

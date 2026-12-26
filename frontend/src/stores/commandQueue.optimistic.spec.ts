@@ -334,22 +334,28 @@ describe('what the queue shows of its changes', () => {
       expect(await commandDb.count()).toBe(0)
     })
 
-    it("[SYNC-G-305] keeps a creation queued until the cache has the server's copy", async () => {
-      const creating = useCommandQueueStore().enqueue(
-        'POST',
-        '/x',
-        {},
-        changes()[0]
-      )
-      await vi.waitFor(() => expect(network.answer).toHaveBeenCalled())
-      await new Promise((resolve) => setTimeout(resolve, 20))
-      expect(await commandDb.count()).toBe(1)
+    it.each([
+      ['a creation', 0],
+      ['an edit', 1],
+    ])(
+      "[SYNC-G-305] keeps %s queued until the cache has the server's copy",
+      async (_, change) => {
+        const sending = useCommandQueueStore().enqueue(
+          'POST',
+          '/x',
+          {},
+          changes()[change]
+        )
+        await vi.waitFor(() => expect(network.answer).toHaveBeenCalled())
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        expect(await commandDb.count()).toBe(1)
 
-      finishWrite()
-      await creating
+        finishWrite()
+        await sending
 
-      expect(await commandDb.count()).toBe(0)
-    })
+        expect(await commandDb.count()).toBe(0)
+      }
+    )
 
     it("[SYNC-G-303] doesn't wait for ever", async () => {
       await deleteList()
