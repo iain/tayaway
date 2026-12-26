@@ -474,14 +474,14 @@ defineExpose({
           </svg>
         </span>
 
-        <div v-if="isRenaming" class="flex flex-1 items-center gap-2">
+        <div v-if="isRenaming" class="min-w-0 flex-1">
           <input
             ref="renameInput"
             v-model="nameEditor.draft.name"
             type="text"
             data-testid="rename-list-input"
             :maxlength="TEXT_LIMITS.name"
-            class="bg-surface-sunken text-ink outline-line focus:outline-focus min-w-0 flex-1 rounded-md px-2 py-1.5 text-base font-semibold outline-1 -outline-offset-1 focus:outline-2 focus:outline-offset-2"
+            class="bg-surface-sunken text-ink outline-line focus:outline-focus block w-full rounded-md px-2 py-1.5 text-base font-semibold outline-1 -outline-offset-1 focus:outline-2 focus:outline-offset-2"
             @keyup.enter="saveName"
             @keyup.escape="nameEditor.cancel()"
             @blur="saveName"
