@@ -4965,11 +4965,11 @@ describe('commandQueue store — several tabs', () => {
       expect(store.rejections.map(({ id }) => id)).toEqual(['old'])
     })
 
-    it('[SYNC-G-106] shows nothing when the session ended while it reported one of an old version', async () => {
+    it('[SYNC-G-106] stops when the session ends while it reports those of an old version', async () => {
       const store = useCommandQueueStore()
       const older = { ...queuedPut, id: 'old', protocolVersion: 2 }
       vi.mocked(getPendingCommands)
-        .mockResolvedValueOnce([older, queuedPut])
+        .mockResolvedValueOnce([older, { ...older, id: 'old-2' }, queuedPut])
         .mockResolvedValueOnce([queuedPut])
       vi.mocked(addRejection).mockImplementationOnce(async () => {
         countSessionEnd()
@@ -4977,6 +4977,7 @@ describe('commandQueue store — several tabs', () => {
 
       await store.initialize()
 
+      expect(addRejection).toHaveBeenCalledOnce()
       expect(store.pendingCount).toBe(0)
       expect(store.pendingList).toEqual([])
     })

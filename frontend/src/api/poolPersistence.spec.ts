@@ -59,7 +59,6 @@ vi.mock('@/api/poolDb', () => ({
   }),
   loadObjectsByType: vi.fn().mockResolvedValue([]),
   loadPendingUpdatesFromDb: vi.fn().mockResolvedValue(new Map()),
-  clearAll: vi.fn(),
 }))
 
 vi.mock('@/stores/objectPool', () => ({
@@ -654,7 +653,6 @@ describe('poolPersistence — multi-workspace scope routing', () => {
       undefined,
       undefined
     )
-    expect(poolDb.clearAll).not.toHaveBeenCalled()
   })
 
   it('[SYNC-G-701] deletes a scope the user lost from storage, buffered writes included', async () => {

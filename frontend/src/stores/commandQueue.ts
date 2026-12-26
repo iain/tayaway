@@ -1130,7 +1130,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       if (!sessionChangedSince()) {
         rejections.value = storedRejections
         if (knownClientId) useWebSocketStore().setClientId(knownClientId)
-        const commands = await sendableCommands(stored)
+        const commands = await sendableCommands(stored, sessionChangedSince)
         if (!sessionChangedSince()) showSendable(commands)
       }
     }
@@ -1213,13 +1213,17 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   // carry no mutation numbers, so the server couldn't tell whether one
   // already reached it (SYNC-G-807)
   async function sendableCommands(
-    stored: StoredCommand[]
+    stored: StoredCommand[],
+    sessionChangedSince: () => boolean
   ): Promise<StoredCommand[]> {
     const tooOld = stored.filter(isTooOld)
     if (tooOld.length > 0) {
       for (const command of tooOld) {
-        await recordRejection(command, new Error(OLDER_VERSION_REASON))
-        await removeQueued(command.id)
+        // Else the next user would find it (SYNC-G-106)
+        if (!sessionChangedSince()) {
+          await recordRejection(command, new Error(OLDER_VERSION_REASON))
+          await removeQueued(command.id)
+        }
       }
       // The user can have made a change meanwhile
       const storedNow = await getPendingCommands()

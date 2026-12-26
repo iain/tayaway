@@ -128,7 +128,9 @@ describe('poolDb', () => {
       const db = await openAt(4)
       expect(await shape(db)).toEqual(CURRENT_SHAPE)
       expect(await rowsIn(db, 'objects')).toEqual([])
-      expect(await rowsIn(db, 'meta')).toEqual([])
+      expect(await rowsIn(db, 'meta')).toEqual([
+        { key: 'cacheVersion', cacheVersion: poolDb.CACHE_VERSION },
+      ])
       expect(await rowsIn(db, 'pendingUpdates')).toEqual([])
       db.close()
     })
@@ -214,7 +216,9 @@ describe('poolDb', () => {
       await poolDb.loadMeta()
 
       expect(await rowsIn(db, 'objects')).toEqual([])
-      expect(await rowsIn(db, 'meta')).toEqual([])
+      expect(await rowsIn(db, 'meta')).toEqual([
+        { key: 'cacheVersion', cacheVersion: poolDb.CACHE_VERSION },
+      ])
       expect(await rowsIn(db, 'pendingUpdates')).toEqual([])
       db.close()
     })

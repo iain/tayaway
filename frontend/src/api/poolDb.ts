@@ -146,7 +146,13 @@ function deleteCache(): Promise<void> {
 
 async function openCurrentCache(): Promise<IDBPDatabase<PoolCacheDB>> {
   const cache = await openCache()
-  await emptyOlderVersion(cache)
+  try {
+    await emptyOlderVersion(cache)
+  } catch (error) {
+    // Else deleting it looks like another tab taking it from this page
+    cache.close()
+    throw error
+  }
   return cache
 }
 
@@ -159,11 +165,14 @@ async function emptyOlderVersion(
     ['objects', 'meta', 'pendingUpdates'],
     'readwrite'
   )
-  const version = await tx.objectStore('meta').get(CACHE_VERSION_META_KEY)
-  if (version?.cacheVersion !== CACHE_VERSION) {
-    emptyStores(tx)
-  }
-  await tx.done
+  const reading = tx.objectStore('meta').get(CACHE_VERSION_META_KEY)
+  const emptying = reading.then((version) => {
+    if (version?.cacheVersion !== CACHE_VERSION) {
+      emptyStores(tx)
+    }
+  })
+  // Together, as a failure rejects both
+  await Promise.all([emptying, tx.done])
 }
 
 function emptyStores(
@@ -172,6 +181,10 @@ function emptyStores(
   void tx.objectStore('objects').clear()
   void tx.objectStore('meta').clear()
   void tx.objectStore('pendingUpdates').clear()
+  void tx.objectStore('meta').put({
+    key: CACHE_VERSION_META_KEY,
+    cacheVersion: CACHE_VERSION,
+  })
 }
 
 function openCache(): Promise<IDBPDatabase<PoolCacheDB>> {
@@ -314,10 +327,6 @@ export async function replaceScope(
     void objectStore.put(stored(scope, obj))
   }
 
-  void tx.objectStore('meta').put({
-    key: CACHE_VERSION_META_KEY,
-    cacheVersion: CACHE_VERSION,
-  })
   if (syncedAt) {
     void tx.objectStore('meta').put({
       key: `${SYNCED_AT_META_PREFIX}${scope}`,
