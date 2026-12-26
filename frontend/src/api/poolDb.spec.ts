@@ -128,9 +128,7 @@ describe('poolDb', () => {
       const db = await openAt(4)
       expect(await shape(db)).toEqual(CURRENT_SHAPE)
       expect(await rowsIn(db, 'objects')).toEqual([])
-      expect(await rowsIn(db, 'meta')).toEqual([
-        { key: 'cacheVersion', cacheVersion: poolDb.CACHE_VERSION },
-      ])
+      expect(await rowsIn(db, 'meta')).toEqual([])
       expect(await rowsIn(db, 'pendingUpdates')).toEqual([])
       db.close()
     })
@@ -204,6 +202,18 @@ describe('poolDb', () => {
       expect(await poolDb.loadPendingUpdatesFromDb()).toEqual(waiting)
     })
 
+    // Another tab can store its latest changes in a cache that was just emptied
+    it('empties a cache in which no scope was stored whole yet', async () => {
+      await poolDb.clearAll()
+      await poolDb.writeObjects([
+        { kind: 'put', scope: ws, object: makeEvent() },
+      ])
+
+      await openAgain()
+
+      expect(await poolDb.loadObjectsByType(ws, 'event')).toEqual([])
+    })
+
     it('empties what another version stored', async () => {
       await poolDb.savePendingUpdates(waiting)
       await poolDb.replaceScope(ws, [makeEvent()], 't1')
@@ -216,9 +226,7 @@ describe('poolDb', () => {
       await poolDb.loadMeta()
 
       expect(await rowsIn(db, 'objects')).toEqual([])
-      expect(await rowsIn(db, 'meta')).toEqual([
-        { key: 'cacheVersion', cacheVersion: poolDb.CACHE_VERSION },
-      ])
+      expect(await rowsIn(db, 'meta')).toEqual([])
       expect(await rowsIn(db, 'pendingUpdates')).toEqual([])
       db.close()
     })

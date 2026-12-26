@@ -146,13 +146,7 @@ function deleteCache(): Promise<void> {
 
 async function openCurrentCache(): Promise<IDBPDatabase<PoolCacheDB>> {
   const cache = await openCache()
-  try {
-    await emptyOlderVersion(cache)
-  } catch (error) {
-    // Else deleting it looks like another tab taking it from this page
-    cache.close()
-    throw error
-  }
+  await emptyOlderVersion(cache)
   return cache
 }
 
@@ -171,8 +165,14 @@ async function emptyOlderVersion(
       emptyStores(tx)
     }
   })
-  // Together, as a failure rejects both
-  await Promise.all([emptying, tx.done])
+  const results = await Promise.allSettled([emptying, tx.done])
+  const failed = results.find((result) => result.status === 'rejected')
+  if (failed) {
+    // Else a new cache can't replace it. Only once the transaction ended, as
+    // the connection stays open until then.
+    cache.close()
+    throw failed.reason
+  }
 }
 
 function emptyStores(
@@ -181,10 +181,6 @@ function emptyStores(
   void tx.objectStore('objects').clear()
   void tx.objectStore('meta').clear()
   void tx.objectStore('pendingUpdates').clear()
-  void tx.objectStore('meta').put({
-    key: CACHE_VERSION_META_KEY,
-    cacheVersion: CACHE_VERSION,
-  })
 }
 
 function openCache(): Promise<IDBPDatabase<PoolCacheDB>> {
@@ -327,6 +323,10 @@ export async function replaceScope(
     void objectStore.put(stored(scope, obj))
   }
 
+  void tx.objectStore('meta').put({
+    key: CACHE_VERSION_META_KEY,
+    cacheVersion: CACHE_VERSION,
+  })
   if (syncedAt) {
     void tx.objectStore('meta').put({
       key: `${SYNCED_AT_META_PREFIX}${scope}`,

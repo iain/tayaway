@@ -123,8 +123,10 @@ describe('storageClosed', () => {
 
     it('[SYNC-G-105] starts a new one when the next start opens it but cannot read it', async () => {
       const get = vi.spyOn(IDBObjectStore.prototype, 'get')
-      get.mockImplementationOnce(() => {
-        throw new DOMException('Damaged', 'UnknownError')
+      get.mockImplementationOnce(function (this: IDBObjectStore) {
+        const reading = this.getAll()
+        this.transaction.abort()
+        return reading
       })
 
       expect(await cachedEvents()).toEqual([])
