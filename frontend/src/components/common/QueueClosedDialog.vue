@@ -11,8 +11,11 @@ import BaseModal from '@/components/common/BaseModal.vue'
 // whatever is open, as nothing the user does can be kept. It can be closed, as
 // what they were typing is still on the page; StorageClosedNotice then stays.
 
+const QUESTION =
+  "This device can't read your saved changes. Any that weren't sent yet will be lost if you sign out."
+
 const authStore = useAuthStore()
-const leaving = ref(false)
+const signingOut = ref(false)
 const failure = ref('')
 
 const title = computed(() => {
@@ -22,28 +25,13 @@ const title = computed(() => {
     return "Your changes can't be saved"
   }
 })
-const leaveLabel = computed(() => {
-  if (authStore.isAuthenticated) {
-    return 'Sign out'
-  } else {
-    return 'Delete them'
-  }
-})
 
-function question(): string {
-  if (authStore.isAuthenticated) {
-    return "This device can't read your saved changes. Any that weren't sent yet will be lost if you sign out."
-  } else {
-    return "This device can't read the changes saved on it. Any that weren't sent yet will be lost if you delete them."
-  }
-}
-
-async function leave(): Promise<void> {
-  if (window.confirm(question())) {
-    leaving.value = true
+async function signOut(): Promise<void> {
+  if (window.confirm(QUESTION)) {
+    signingOut.value = true
     failure.value = ''
     try {
-      await authStore.leaveWithoutQueue()
+      await authStore.signOutWithoutQueue()
     } catch (error) {
       if (error instanceof SignOutFailedError) {
         failure.value =
@@ -52,7 +40,7 @@ async function leave(): Promise<void> {
         throw error
       }
     } finally {
-      leaving.value = false
+      signingOut.value = false
     }
   }
 }
@@ -66,10 +54,13 @@ async function leave(): Promise<void> {
     @close="askingToReload = false"
   >
     <div class="text-ink-muted space-y-3 text-sm">
-      <p v-if="queueFailedAgain">
-        Reloading didn't help. You can try once more, or
-        {{ leaveLabel.toLowerCase() }} to start afresh. Changes that weren't
-        sent yet will then be lost.
+      <p v-if="queueFailedAgain && authStore.isAuthenticated">
+        Reloading didn't help. You can try once more, or sign out to start
+        afresh. Changes that weren't sent yet will then be lost.
+      </p>
+      <p v-else-if="queueFailedAgain">
+        Reloading didn't help. Close the app in any other tabs, then reload it
+        here.
       </p>
       <p v-else>
         The app lost access to the storage of this device. Reload it to try
@@ -82,15 +73,17 @@ async function leave(): Promise<void> {
     </div>
     <div class="mt-6 flex justify-end gap-3">
       <AppButton
-        v-if="queueFailedAgain"
+        v-if="queueFailedAgain && authStore.isAuthenticated"
         variant="secondary"
-        :loading="leaving"
-        loading-label="Deleting…"
-        @click="leave"
+        :loading="signingOut"
+        loading-label="Signing out…"
+        @click="signOut"
       >
-        {{ leaveLabel }}
+        Sign out
       </AppButton>
-      <AppButton :disabled="leaving" @click="restartPage()"> Reload </AppButton>
+      <AppButton :disabled="signingOut" @click="restartPage()">
+        Reload
+      </AppButton>
     </div>
   </BaseModal>
 </template>

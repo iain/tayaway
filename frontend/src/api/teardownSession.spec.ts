@@ -10,6 +10,7 @@ import { poolPersistence } from '@/api/poolPersistence'
 import { watchForSessionChange } from '@/api/signIns'
 import { clearAll } from '@/api/poolDb'
 import { clearUserCaches } from '@/api/clearUserCaches'
+import { queueClosed } from '@/api/storageClosed'
 import { teardownSession } from './teardownSession'
 
 vi.mock('@/api/poolPersistence', () => ({
@@ -23,6 +24,13 @@ vi.mock('@/api/poolDb', () => ({
 vi.mock('@/api/clearUserCaches', () => ({
   clearUserCaches: vi.fn(),
 }))
+
+const { deleteQueue, restartAtHome } = vi.hoisted(() => ({
+  deleteQueue: vi.fn(async () => {}),
+  restartAtHome: vi.fn(),
+}))
+vi.mock('@/api/commandDb', () => ({ deleteQueue }))
+vi.mock('@/api/restartPage', () => ({ restartAtHome }))
 
 const queue = vi.hoisted(() => ({ reset: vi.fn(), $reset: vi.fn() }))
 vi.mock('@/stores/commandQueue', () => ({
@@ -72,14 +80,30 @@ describe('teardownSession', () => {
 
   it('[SYNC-G-106] clears the cached data also when the queue cannot be, and leaves that to the next start', async () => {
     localStorage.setItem(LAST_USER_ID_KEY, 'user-1')
+    vi.spyOn(console, 'warn').mockImplementationOnce(() => {})
     queue.reset.mockRejectedValueOnce(new Error('Closed'))
+    deleteQueue.mockRejectedValueOnce(new Error('Another tab uses it'))
     vi.mocked(clearAll).mockClear()
 
-    await expect(teardownSession()).rejects.toThrow('Closed')
+    await expect(teardownSession()).rejects.toThrow('Another tab')
 
     expect(clearAll).toHaveBeenCalledOnce()
     expect(clearUserCaches).toHaveBeenCalled()
     expect(localStorage.getItem(LAST_USER_ID_KEY)).toBe(BEING_CLEARED)
+  })
+
+  it('[SYNC-G-106] deletes a queue that cannot be cleared, and starts again with a new one', async () => {
+    vi.spyOn(console, 'warn').mockImplementationOnce(() => {})
+    localStorage.setItem(LAST_USER_ID_KEY, 'user-1')
+    queue.reset.mockRejectedValueOnce(new Error('Closed'))
+    queueClosed.value = true
+
+    await teardownSession()
+
+    expect(deleteQueue).toHaveBeenCalled()
+    expect(localStorage.getItem(LAST_USER_ID_KEY)).toBeNull()
+    expect(restartAtHome).toHaveBeenCalledOnce()
+    queueClosed.value = false
   })
 
   it('keeps no owner when there was none', async () => {

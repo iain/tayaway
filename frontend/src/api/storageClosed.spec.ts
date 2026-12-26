@@ -151,6 +151,20 @@ describe('storageClosed', () => {
       count.mockRestore()
     })
 
+    it('[SYNC-G-105] offers a reload first when it closes while it is first read', async () => {
+      const open = vi.spyOn(indexedDB, 'open')
+      const count = vi.spyOn(IDBObjectStore.prototype, 'count')
+      count.mockImplementationOnce(() => {
+        const queue: IDBDatabase = open.mock.results[0]!.value.result
+        queue.dispatchEvent(new Event('versionchange'))
+        throw new DOMException('Closed', 'InvalidStateError')
+      })
+
+      expect(await failedAgain()).toBe(false)
+      expect(await isClosed()).toBe(true)
+      count.mockRestore()
+    })
+
     it('[SYNC-G-106] can be deleted, so the next start has a new one', async () => {
       await makeUnopenable(STORAGE_NAMES.commandDb)
       await failedAgain()

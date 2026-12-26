@@ -1,4 +1,7 @@
+import { deleteQueue } from '@/api/commandDb'
+import { restartAtHome } from '@/api/restartPage'
 import { countSessionEnd } from '@/api/signIns'
+import { queueClosed } from '@/api/storageClosed'
 import { STORAGE_NAMES } from '@/api/storageNames'
 import { markStorageBeingCleared } from '@/api/storageOwner'
 
@@ -65,6 +68,10 @@ async function clearSession(options: TeardownOptions): Promise<void> {
 
   if (!options.keepStorage) {
     clearLocalStorage(options)
+    if (queueClosed.value && !options.keepQueue) {
+      // Only a new start opens a queue again
+      await restartAtHome()
+    }
   }
 }
 
@@ -91,7 +98,12 @@ async function clearStorage(options: TeardownOptions): Promise<void> {
 async function clearQueue(options: TeardownOptions): Promise<void> {
   if (!options.keepQueue) {
     const { useCommandQueueStore } = await import('@/stores/commandQueue')
-    await useCommandQueueStore().reset()
+    try {
+      await useCommandQueueStore().reset()
+    } catch (error) {
+      console.warn("Deleting the queue, as it can't be cleared:", error)
+      await deleteQueue()
+    }
   }
 }
 

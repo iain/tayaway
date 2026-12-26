@@ -6,7 +6,7 @@ import QueueClosedDialog from './QueueClosedDialog.vue'
 
 const { reload, auth } = vi.hoisted(() => ({
   reload: vi.fn(),
-  auth: { isAuthenticated: true, leaveWithoutQueue: vi.fn() },
+  auth: { isAuthenticated: true, signOutWithoutQueue: vi.fn() },
 }))
 vi.mock('@/api/restartPage', () => ({ restartPage: reload }))
 vi.mock('@/stores/auth', () => ({
@@ -22,7 +22,7 @@ describe('QueueClosedDialog', () => {
   beforeEach(() => {
     askingToReload.value = true
     auth.isAuthenticated = true
-    auth.leaveWithoutQueue.mockReset()
+    auth.signOutWithoutQueue.mockReset()
     reload.mockReset()
   })
 
@@ -64,7 +64,7 @@ describe('QueueClosedDialog', () => {
       expect(confirm).toHaveBeenCalledWith(
         "This device can't read your saved changes. Any that weren't sent yet will be lost if you sign out."
       )
-      expect(auth.leaveWithoutQueue).toHaveBeenCalledOnce()
+      expect(auth.signOutWithoutQueue).toHaveBeenCalledOnce()
     })
 
     it('[SYNC-G-106] deletes nothing when the user did not agree', async () => {
@@ -73,12 +73,12 @@ describe('QueueClosedDialog', () => {
 
       await button(wrapper, 'Sign out')!.trigger('click')
 
-      expect(auth.leaveWithoutQueue).not.toHaveBeenCalled()
+      expect(auth.signOutWithoutQueue).not.toHaveBeenCalled()
     })
 
     it('says the user is still signed in when the server never heard it', async () => {
       vi.spyOn(window, 'confirm').mockReturnValue(true)
-      auth.leaveWithoutQueue.mockRejectedValue(new SignOutFailedError())
+      auth.signOutWithoutQueue.mockRejectedValue(new SignOutFailedError())
       const wrapper = mount(QueueClosedDialog)
 
       await button(wrapper, 'Sign out')!.trigger('click')
@@ -89,17 +89,12 @@ describe('QueueClosedDialog', () => {
       )
     })
 
-    it('offers to delete them when nobody is signed in', async () => {
+    it('offers no sign-out when nobody is signed in', () => {
       auth.isAuthenticated = false
-      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
       const wrapper = mount(QueueClosedDialog)
 
-      await button(wrapper, 'Delete them')!.trigger('click')
-
-      expect(confirm).toHaveBeenCalledWith(
-        "This device can't read the changes saved on it. Any that weren't sent yet will be lost if you delete them."
-      )
-      expect(auth.leaveWithoutQueue).toHaveBeenCalledOnce()
+      expect(button(wrapper, 'Sign out')).toBeUndefined()
+      expect(wrapper.text()).toContain('any other tabs')
     })
   })
 })

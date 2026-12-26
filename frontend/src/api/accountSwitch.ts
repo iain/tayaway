@@ -1,10 +1,5 @@
 import { BEING_CLEARED, STORAGE_NAMES } from '@/api/storageNames'
-import { deleteQueue } from '@/api/commandDb'
-import {
-  claimStorage,
-  markStorageBeingCleared,
-  storageOwner,
-} from '@/api/storageOwner'
+import { claimStorage, storageOwner } from '@/api/storageOwner'
 import { teardownSession } from '@/api/teardownSession'
 import { useCommandQueueStore } from '@/stores/commandQueue'
 
@@ -42,16 +37,6 @@ export async function finishClearing(): Promise<void> {
   })
 }
 
-// For a queue that can't be opened. The next start clears the rest.
-export async function deleteQueueOf(owner: string | null): Promise<void> {
-  await oneTabAtATime(async () => {
-    if (storageOwner() === owner) {
-      markStorageBeingCleared()
-      await deleteQueue()
-    }
-  })
-}
-
 async function oneTabAtATime(work: () => Promise<void>): Promise<void> {
   // Every browser the build targets has Web Locks; see tabCoordinator.ts
   if (navigator.locks) {
@@ -63,8 +48,14 @@ async function oneTabAtATime(work: () => Promise<void>): Promise<void> {
 
 async function clearPreviousAccount(): Promise<void> {
   const queue = useCommandQueueStore()
-  const unsent = await queue.storedCount()
-  const unseen = await queue.storedRejectionCount()
+  let unsent = 0
+  let unseen = 0
+  try {
+    unsent = await queue.storedCount()
+    unseen = await queue.storedRejectionCount()
+  } catch (error) {
+    console.warn('Could not count what is discarded:', error)
+  }
   await teardownSession()
   await reportDiscardedChanges(unsent, unseen)
 }

@@ -30,6 +30,8 @@ export function noteQueueOpened(): void {
 }
 
 export function noteQueueClosed(): void {
+  // Closing while it is first read is noticed twice
+  if (queueClosed.value) return
   queueClosed.value = true
   storageClosed.value = true
   askingToReload.value = true
