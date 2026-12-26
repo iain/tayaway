@@ -153,6 +153,41 @@ describe('attendances store', () => {
       )
     })
 
+    it('keeps the days of someone who is going when no days were chosen', async () => {
+      const pool = useObjectPoolStore()
+      seed(
+        makeAttendance({
+          id: 'att-1',
+          eventId: 'evt-1',
+          userId: 'user-1',
+          status: 'going',
+          days: ['2026-07-02'],
+        })
+      )
+      let shown: string[] | null | undefined
+      enqueueImpl = async () => {
+        shown = pool.get('attendance', 'att-1')?.days
+        return okResponse({ objects: [] })
+      }
+
+      await useAttendancesStore().submitMemberAttendance('evt-1', 'going')
+
+      expect(shown).toEqual(['2026-07-02'])
+      expect(enqueueSpy.mock.calls[0]![2]).toMatchObject({ keep_days: true })
+    })
+
+    it('leaves the days to the server for someone whose answer it may not know yet', async () => {
+      await useAttendancesStore().submitMemberAttendance('evt-1', 'going')
+      await useAttendancesStore().submitMemberAttendance('evt-1', 'going', {
+        days: null,
+        onBehalfOfUserId: 'user-2',
+      })
+
+      const [plain, chosen] = enqueueSpy.mock.calls.map((call) => call[2])
+      expect(plain).toMatchObject({ keep_days: true })
+      expect(chosen).not.toHaveProperty('keep_days')
+    })
+
     it('drops days unless going', async () => {
       const pool = useObjectPoolStore()
       const store = useAttendancesStore()
