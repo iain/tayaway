@@ -732,6 +732,7 @@ onMounted(async () => {
 
       <EditAssignmentPopover
         v-if="editPopover"
+        :key="editPopover.assignment.id"
         :assignment="editPopover.assignment"
         :anchor-el="editPopover.anchorEl"
         :roster-id="roster.id"
@@ -745,6 +746,7 @@ onMounted(async () => {
 
       <EditChoreTimePopover
         v-if="choreTimePopover"
+        :key="choreTimePopover.chore.id"
         :chore="choreTimePopover.chore"
         :anchor-el="choreTimePopover.anchorEl"
         :roster-id="roster.id"

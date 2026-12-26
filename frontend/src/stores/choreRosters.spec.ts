@@ -101,6 +101,27 @@ describe('choreRosters store — updateAssignment', () => {
     expect(noteDuringCall).toBeNull()
   })
 
+  it('[SYNC-G-408] passes on what the user saw', async () => {
+    const pool = useObjectPoolStore()
+    pool.importObjects([makeAssignment({ note: 'newer note' })], {
+      scope: Scope.workspace('test'),
+    })
+    let optimistic: unknown
+    enqueueImpl = async (...args: unknown[]) => {
+      optimistic = args[3]
+      return okResponse({})
+    }
+
+    await useChoreRostersStore().updateAssignment(
+      'roster-1',
+      'assign-1',
+      { note: 'bring towel' },
+      makeAssignment({ note: 'bring gloves' })
+    )
+
+    expect(optimistic).toMatchObject({ base: { note: 'bring gloves' } })
+  })
+
   it('rolls back the optimistic update when the API call fails', async () => {
     const pool = useObjectPoolStore()
     pool.importObjects([makeAssignment({ note: 'original note' })], {

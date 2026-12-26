@@ -101,10 +101,15 @@ describe('EditAssignmentPopover', () => {
     expect(candidates).toEqual(['Reassign to Bob'])
 
     await wrapper.get('button[aria-label="Reassign to Bob"]').trigger('click')
-    expect(updateAssignmentSpy).toHaveBeenCalledWith('roster-1', 'a1', {
-      attendanceId: 'att-user-2',
-      userId: 'user-2',
-    })
+    expect(updateAssignmentSpy).toHaveBeenCalledWith(
+      'roster-1',
+      'a1',
+      {
+        attendanceId: 'att-user-2',
+        userId: 'user-2',
+      },
+      expect.anything()
+    )
     expect(wrapper.emitted('close')).toBeTruthy()
   })
 
@@ -115,10 +120,75 @@ describe('EditAssignmentPopover', () => {
     await input.setValue(' ')
     await input.trigger('keydown.enter')
 
-    expect(updateAssignmentSpy).toHaveBeenCalledWith('roster-1', 'a1', {
-      note: null,
-    })
+    expect(updateAssignmentSpy).toHaveBeenCalledWith(
+      'roster-1',
+      'a1',
+      {
+        note: null,
+      },
+      expect.anything()
+    )
     expect(wrapper.emitted('close')).toBeTruthy()
+  })
+
+  it.each([
+    [
+      'pinning',
+      { pinned: true },
+      async (wrapper: ReturnType<typeof mountPopover>) =>
+        wrapper.get('button[title="Pin"]').trigger('click'),
+    ],
+    [
+      'reassigning',
+      { attendanceId: 'att-user-2', userId: 'user-2' },
+      async (wrapper: ReturnType<typeof mountPopover>) => {
+        await wrapper.get('button[aria-label="Reassign"]').trigger('click')
+        await wrapper
+          .get('button[aria-label="Reassign to Bob"]')
+          .trigger('click')
+      },
+    ],
+  ])('saves a changed note when %s', async (_how, change, act) => {
+    const wrapper = mountPopover({ note: 'Bring gloves' })
+
+    await wrapper
+      .get('input[aria-label="Note (optional)"]')
+      .setValue('Bring towels')
+    await act(wrapper)
+
+    // Apart, so the note is saved even when the other is refused
+    expect(updateAssignmentSpy.mock.calls.map((call) => call[2])).toEqual([
+      { note: 'Bring towels' },
+      change,
+    ])
+  })
+
+  it('sends both changes at once, not the second after the answer to the first', async () => {
+    updateAssignmentSpy.mockReturnValueOnce(new Promise(() => {}))
+    const wrapper = mountPopover({ note: 'Bring gloves' })
+
+    await wrapper
+      .get('input[aria-label="Note (optional)"]')
+      .setValue('Bring towels')
+    await wrapper.get('button[title="Pin"]').trigger('click')
+
+    expect(updateAssignmentSpy).toHaveBeenCalledTimes(2)
+    expect(wrapper.emitted('close')).toBeUndefined()
+  })
+
+  it('says which note it was opened with', async () => {
+    const wrapper = mountPopover({ note: 'Bring gloves' })
+    const input = wrapper.get('input[aria-label="Note (optional)"]')
+
+    await input.setValue('Bring towels')
+    await input.trigger('keydown.enter')
+
+    expect(updateAssignmentSpy).toHaveBeenCalledWith(
+      'roster-1',
+      'a1',
+      { note: 'Bring towels' },
+      expect.objectContaining({ note: 'Bring gloves' })
+    )
   })
 
   it('does not offer someone who is away that day', async () => {
@@ -157,10 +227,15 @@ describe('EditAssignmentPopover', () => {
     await wrapper
       .get('button[aria-label="Reassign to Emma (guest)"]')
       .trigger('click')
-    expect(updateAssignmentSpy).toHaveBeenCalledWith('roster-1', 'a1', {
-      attendanceId: 'att-g',
-      userId: null,
-    })
+    expect(updateAssignmentSpy).toHaveBeenCalledWith(
+      'roster-1',
+      'a1',
+      {
+        attendanceId: 'att-g',
+        userId: null,
+      },
+      expect.anything()
+    )
   })
 
   it('excludes a legacy slot-mate row without an attendance link', async () => {

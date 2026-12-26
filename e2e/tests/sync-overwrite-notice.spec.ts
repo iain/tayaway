@@ -1,5 +1,12 @@
 import { test, expect } from '../fixtures'
-import { PAGE_LOAD_TIMEOUT, createBareEvent } from '../helpers'
+import {
+  API_BASE,
+  PAGE_LOAD_TIMEOUT,
+  createBareEvent,
+  createDatedEvent,
+  getObjectByType,
+  offsetDate,
+} from '../helpers'
 import { renameEvent, setRole } from '../scenarios'
 
 test(
@@ -49,5 +56,64 @@ test(
     await expect(bobPage.getByTestId('event-name')).toHaveText('Beach picnic', {
       timeout: 30_000,
     })
+  }
+)
+
+test(
+  "someone is told when their chore note is replaced from an editor that didn't show it",
+  { tag: ['@SYNC-G-408', '@SYNC-G-504'] },
+  async ({ twoClients }) => {
+    test.slow()
+    const { alice, bob } = twoClients
+    const day = offsetDate(10)
+    const eventId = await createDatedEvent(alice.api, 'Camping', day, day)
+    const going = await bob.api.post(
+      `${API_BASE}/api/events/${eventId}/attendances`,
+      { data: { status: 'going' } }
+    )
+    expect(going.ok()).toBe(true)
+    const roster = await alice.api.post(`${API_BASE}/api/chore-rosters`, {
+      data: { event_id: eventId },
+    })
+    const rosterPath = `${API_BASE}/api/chore-rosters/${
+      getObjectByType((await roster.json()).objects, 'choreRoster')!.id
+    }`
+    const chore = await alice.api.post(`${rosterPath}/chores`, {
+      data: { name: 'Cooking', people_per_day: 1 },
+    })
+    const choreId = getObjectByType((await chore.json()).objects, 'chore')!.id
+    const assigned = await alice.api.post(`${rosterPath}/assignments`, {
+      data: { chore_id: choreId, user_id: alice.userId, date: day },
+    })
+    expect(assigned.ok()).toBe(true)
+
+    const alicePage = await alice.open(`/events/${eventId}/chores`)
+    const bobPage = await bob.open(`/events/${eventId}/chores`)
+    const bobsChip = bobPage.getByRole('button', { name: /^Alice/ })
+    await bobsChip.click({ timeout: PAGE_LOAD_TIMEOUT })
+    await expect(bobPage.getByLabel('Note (optional)')).toHaveValue('')
+
+    await alicePage
+      .getByRole('button', { name: /^Alice/ })
+      .click({ timeout: PAGE_LOAD_TIMEOUT })
+    await alicePage.getByLabel('Note (optional)').fill('Vegetarian')
+    await alicePage.getByLabel('Note (optional)').press('Enter')
+    await expect(
+      bobPage.getByRole('button', {
+        name: /note: Vegetarian/,
+        includeHidden: true,
+      })
+    ).toBeAttached({ timeout: 30_000 })
+
+    await bobPage.getByLabel('Note (optional)').fill('For eight')
+    await bobPage.getByLabel('Note (optional)').press('Enter')
+
+    await expect(
+      alicePage.getByRole('button', { name: /note: For eight/ })
+    ).toBeVisible({ timeout: 30_000 })
+    await alicePage.getByRole('button', { name: 'Notifications' }).click()
+    await expect(
+      alicePage.getByText('Your note was “Vegetarian”.')
+    ).toBeVisible({ timeout: 30_000 })
   }
 )

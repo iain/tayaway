@@ -77,38 +77,42 @@ function candidateLabel(attendance: HydratedAttendance): string {
     : attendance.attendee.name
 }
 
-async function handleReassign(attendance: HydratedAttendance) {
+async function update(
+  changes: Parameters<typeof choreRostersStore.updateAssignment>[2]
+) {
   await choreRostersStore.updateAssignment(
     props.rosterId,
     props.assignment.id,
-    {
+    changes,
+    props.assignment
+  )
+}
+
+async function saveNote() {
+  const trimmed = note.value.trim()
+  if (trimmed !== (props.assignment.note ?? '')) {
+    await update({ note: trimmed || null })
+  }
+}
+
+async function handleReassign(attendance: HydratedAttendance) {
+  await Promise.all([
+    saveNote(),
+    update({
       attendanceId: attendance.id,
       userId: attendance.attendee.member?.userId ?? null,
-    }
-  )
+    }),
+  ])
   emit('close')
 }
 
 async function handleSaveNote() {
-  const trimmed = note.value.trim()
-  if (trimmed === (props.assignment.note ?? '')) {
-    emit('close')
-    return
-  }
-  await choreRostersStore.updateAssignment(
-    props.rosterId,
-    props.assignment.id,
-    { note: trimmed || null }
-  )
+  await saveNote()
   emit('close')
 }
 
 async function handleTogglePin() {
-  await choreRostersStore.updateAssignment(
-    props.rosterId,
-    props.assignment.id,
-    { pinned: !props.assignment.pinned }
-  )
+  await Promise.all([saveNote(), update({ pinned: !props.assignment.pinned })])
   emit('close')
 }
 
