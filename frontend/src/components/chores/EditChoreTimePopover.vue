@@ -17,8 +17,20 @@ const emit = defineEmits<{
 }>()
 
 const choreRostersStore = useChoreRostersStore()
-const time = ref(props.chore.time ?? '')
+// Opening the popover again for the same chore gives it a newer one, while
+// the input keeps its text
+const seen = props.chore
+const time = ref(seen.time ?? '')
 const inputRef = ref<HTMLInputElement | null>(null)
+
+async function saveTime(next: string | null) {
+  await choreRostersStore.updateChore(
+    props.rosterId,
+    seen.id,
+    { time: next },
+    seen
+  )
+}
 
 async function handleSave() {
   // Firefox commits a partially-typed minute (a lone "0", which it still
@@ -28,18 +40,14 @@ async function handleSave() {
   // read the element itself rather than the lagging ref.
   inputRef.value?.blur()
   const next = inputRef.value?.value || time.value || null
-  if (next !== (props.chore.time ?? null)) {
-    await choreRostersStore.updateChore(props.rosterId, props.chore.id, {
-      time: next,
-    })
+  if (next !== (seen.time ?? null)) {
+    await saveTime(next)
   }
   emit('close')
 }
 
 async function handleClear() {
-  await choreRostersStore.updateChore(props.rosterId, props.chore.id, {
-    time: null,
-  })
+  await saveTime(null)
   emit('close')
 }
 </script>
@@ -67,7 +75,7 @@ async function handleClear() {
     />
 
     <div class="flex items-center justify-between">
-      <TextButton v-if="chore.time" variant="danger" @click="handleClear">
+      <TextButton v-if="seen.time" variant="danger" @click="handleClear">
         Clear
       </TextButton>
       <span v-else />

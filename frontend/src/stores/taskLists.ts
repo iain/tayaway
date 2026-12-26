@@ -37,7 +37,8 @@ export const useTaskListsStore = defineStore('taskLists', () => {
     return { listId, queued: result.queued }
   }
 
-  async function updateTaskList(id: string, name: string) {
+  // `seen` is the list as an editor that stayed open shows it
+  async function updateTaskList(id: string, name: string, seen?: PoolTaskList) {
     await update(
       'Failed to update task list',
       'taskList',
@@ -46,7 +47,8 @@ export const useTaskListsStore = defineStore('taskLists', () => {
       (commandQueue) =>
         commandQueue.enqueue<PoolApiResponse>('PUT', `/task-lists/${id}`, {
           name,
-        })
+        }),
+      { seen }
     )
   }
 

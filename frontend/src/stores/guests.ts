@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { useMutation } from '@/composables/useMutation'
-import type { PoolApiResponse } from '@/types/pool'
+import type { PoolApiResponse, PoolGuest } from '@/types/pool'
 
 /**
  * Standalone guest commands (doc/attendances.md): rename and delete stay
@@ -16,7 +16,9 @@ export const useGuestsStore = defineStore('guests', () => {
   async function renameGuest(
     workspaceId: string,
     guestId: string,
-    name: string
+    name: string,
+    // The guest as an editor that stayed open shows them
+    seen?: PoolGuest
   ) {
     await update(
       'Failed to rename guest',
@@ -28,7 +30,8 @@ export const useGuestsStore = defineStore('guests', () => {
           'PUT',
           `/workspaces/${workspaceId}/guests/${guestId}`,
           { name }
-        )
+        ),
+      { seen }
     )
   }
 

@@ -69,13 +69,12 @@ const answeredCount = computed(
   () => eventAttendances.value.filter((a) => a.status !== 'pending').length
 )
 
-const datesActuallyChanged = computed(() => {
-  if (!event.value) return false
+function datesActuallyChanged(): boolean {
   return (
-    editStartDate.value !== (event.value.startDate ?? null) ||
-    editEndDate.value !== (event.value.endDate ?? null)
+    editStartDate.value !== (seen?.startDate ?? null) ||
+    editEndDate.value !== (seen?.endDate ?? null)
   )
-})
+}
 
 // Delete event
 const showDeleteConfirm = ref(false)
@@ -136,8 +135,8 @@ const hoverDate = ref<string | null>(null)
 const editLocationName = ref('')
 const editLatitude = ref<number | null>(null)
 const editLongitude = ref<number | null>(null)
-// Else an empty editor would remove what someone else added meanwhile
-let hadLocation = false
+// The event as it was when the editor opened, which keeps showing that
+let seen = event.value
 const editTimezone = ref('')
 
 // The zone the event would derive from its current location, shown as the hint
@@ -215,6 +214,7 @@ async function openEdit(field: EditField): Promise<void> {
     return
   }
   editField.value = field
+  seen = event.value
   switch (field) {
     case 'name':
       editName.value = event.value?.name ?? ''
@@ -242,7 +242,6 @@ async function openEdit(field: EditField): Promise<void> {
       editLocationName.value = event.value?.locationName ?? ''
       editLatitude.value = event.value?.latitude ?? null
       editLongitude.value = event.value?.longitude ?? null
-      hadLocation = editLocationName.value !== ''
       break
     case 'timezone':
       editTimezone.value = event.value?.timezone ?? ''
@@ -262,7 +261,7 @@ async function saveEdit(): Promise<void> {
   // When changing dates, warn if RSVPs exist and dates actually changed
   if (
     editField.value === 'dates' &&
-    datesActuallyChanged.value &&
+    datesActuallyChanged() &&
     answeredCount.value > 0
   ) {
     showRsvpWarning.value = true
@@ -275,15 +274,7 @@ async function saveEdit(): Promise<void> {
 async function commitEdit(): Promise<void> {
   if (!event.value || loading.value) return
 
-  const data: UpdateEventRequest = {
-    name: event.value.name,
-    description: event.value.description || undefined,
-    startDate: event.value.startDate ?? undefined,
-    endDate: event.value.endDate ?? undefined,
-    locationName: event.value.locationName || undefined,
-    latitude: event.value.latitude ?? undefined,
-    longitude: event.value.longitude ?? undefined,
-  }
+  const data: UpdateEventRequest = {}
 
   switch (editField.value) {
     case 'name':
@@ -298,19 +289,18 @@ async function commitEdit(): Promise<void> {
       data.endDate = editEndDate.value || undefined
       break
     case 'location':
-      if (editLocationName.value) {
-        data.locationName = editLocationName.value
-        data.latitude = editLatitude.value
-        data.longitude = editLongitude.value
-      } else if (hadLocation) {
-        data.locationName = null
-        data.latitude = null
-        data.longitude = null
+      data.locationName = editLocationName.value || null
+      data.latitude = editLatitude.value
+      data.longitude = editLongitude.value
+      // Another place moves the zone with it (no change if we can't derive one)
+      if (
+        editLatitude.value !== seen?.latitude ||
+        editLongitude.value !== seen?.longitude
+      ) {
+        data.timezone =
+          timezoneForCoordinates(editLatitude.value, editLongitude.value) ??
+          undefined
       }
-      // A new location moves the zone with it (no change if we can't derive one).
-      data.timezone =
-        timezoneForCoordinates(editLatitude.value, editLongitude.value) ??
-        undefined
       break
     case 'timezone':
       // Explicit pick, or "Automatic" => re-derive from the current location.
@@ -326,7 +316,7 @@ async function commitEdit(): Promise<void> {
   // transactionally and broadcast per row — the modal above is only the
   // user's confirmation.
   const saving = editField.value
-  await eventsStore.updateEvent(eventId.value, data)
+  await eventsStore.updateEvent(eventId.value, data, seen)
   showRsvpWarning.value = false
   // On a slow connection the user may have opened another field meanwhile
   if (editField.value === saving) {

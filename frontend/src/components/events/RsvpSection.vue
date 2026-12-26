@@ -11,6 +11,7 @@ import {
 import { useAttendancesStore } from '@/stores/attendances'
 import { useGuestsStore } from '@/stores/guests'
 import RsvpActionsMenu from '@/components/events/RsvpActionsMenu.vue'
+import type { PoolGuest } from '@/types/pool'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import type {
   HydratedAttendance,
@@ -505,25 +506,26 @@ async function handleRemoveGuest(
   }
 }
 
-const renameModal = ref<{ guestId: string; name: string } | null>(null)
+// With the guest as they were when the modal opened
+const renameModal = shallowRef<{ guest: PoolGuest; name: string } | null>(null)
 
-function openRenameGuest(attendance: HydratedAttendance): void {
-  if (!attendance.guestId) return
-  renameModal.value = {
-    guestId: attendance.guestId,
-    name: attendance.attendee.name,
+function openRenameGuest({ attendee }: HydratedAttendance): void {
+  if (attendee.guest) {
+    renameModal.value = { guest: attendee.guest, name: attendee.guest.name }
   }
 }
 
 async function handleRenameGuest(): Promise<void> {
   const modal = renameModal.value
   if (!modal || modal.name.trim().length === 0) return
+  const { guest } = modal
+  const name = modal.name.trim()
   try {
-    await guestsStore.renameGuest(
-      props.event.workspaceId,
-      modal.guestId,
-      modal.name.trim()
-    )
+    // Saving a placeholder's name as it is makes them a real guest
+    const placeholder = pool.get('guest', guest.id)?.placeholder
+    if (name !== guest.name || placeholder) {
+      await guestsStore.renameGuest(guest.workspaceId, guest.id, name, guest)
+    }
     renameModal.value = null
   } catch {
     // Error handled by store

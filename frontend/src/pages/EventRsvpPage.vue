@@ -60,7 +60,6 @@ function openDatesEdit(): void {
 async function saveDates(): Promise<void> {
   if (!event.value || loading.value) return
   await eventsStore.updateEvent(eventId.value, {
-    name: event.value.name,
     startDate: editStartDate.value || undefined,
     endDate: editEndDate.value || undefined,
   })
