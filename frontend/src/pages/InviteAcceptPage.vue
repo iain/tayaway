@@ -21,7 +21,7 @@ const email = ref('')
 const error = ref(token ? '' : 'Invalid invitation link. Missing token.')
 const accepted = ref(false)
 const loadFailed = ref(false)
-const retrying = ref(false)
+const asking = ref(false)
 const acceptFailed = ref(false)
 // Whether any try may have accepted it
 const mayHaveJoined = ref(false)
@@ -48,6 +48,7 @@ async function loadInvite(): Promise<void> {
     return
   }
 
+  asking.value = true
   try {
     const { data } = await rawApi.get<InviteInfoResponse>(
       `/invites/info?token=${encodeURIComponent(token)}`,
@@ -63,13 +64,13 @@ async function loadInvite(): Promise<void> {
     } else {
       loadFailed.value = true
     }
+  } finally {
+    asking.value = false
   }
 }
 
 async function retryLoading(): Promise<void> {
-  retrying.value = true
   await loadInvite()
-  retrying.value = false
   // The button that had the focus is gone
   await nextTick()
   joinHeading.value?.focus()
@@ -109,13 +110,13 @@ async function handleAccept() {
 
       <div v-else-if="loading && loadFailed">
         <h1 class="text-ink mb-4 text-2xl font-bold">Your invitation</h1>
-        <p v-if="!retrying" role="alert" class="mb-6 text-sm text-red-400">
+        <p v-if="!asking" role="alert" class="mb-6 text-sm text-red-400">
           Couldn't load your invitation. Try again in a moment.
         </p>
         <AppButton
           data-testid="retry-invite"
           variant="amber"
-          :loading="retrying"
+          :loading="asking"
           loading-label="Loading..."
           full-width
           @click="retryLoading"

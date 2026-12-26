@@ -675,8 +675,10 @@ export const useAuthStore = defineStore('auth', () => {
   // The cookie is the new session's before the page knows its user
   let signingIn: Promise<AuthUser> | null = null
 
-  async function completeLogin(): Promise<AuthUser> {
-    signingIn = adoptNewSession()
+  async function completeLogin(options?: {
+    silent?: boolean
+  }): Promise<AuthUser> {
+    signingIn = adoptNewSession(options)
     try {
       return await signingIn
     } finally {
@@ -684,11 +686,11 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  async function adoptNewSession(): Promise<AuthUser> {
+  async function adoptNewSession(options?: {
+    silent?: boolean
+  }): Promise<AuthUser> {
     const withAccepted = watchForAcceptedChanges()
-    const meResponse = await rawApi.get<MeResponse>('/auth/me', {
-      silent: true,
-    })
+    const meResponse = await rawApi.get<MeResponse>('/auth/me', options)
     const answered = mapMeResponseToAuthUser(meResponse.data)
 
     if (!(await clearedInTime())) {
@@ -748,7 +750,7 @@ export const useAuthStore = defineStore('auth', () => {
       )
       acceptedToken = token
     }
-    return completeLogin()
+    return completeLogin({ silent: true })
   }
 
   // Both at once: a cached user without a current one is taken for someone

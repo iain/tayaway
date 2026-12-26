@@ -76,9 +76,16 @@ describe('InviteAcceptPage', () => {
     api.get.mockRejectedValueOnce(new TypeError('Failed to fetch'))
     const page = await openPage()
 
+    let answer: (value: unknown) => void = () => {}
+    api.get.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+
     window.dispatchEvent(new Event('offline'))
     await flushPromises()
     window.dispatchEvent(new Event('online'))
+    await flushPromises()
+    expect(page.find('[role="alert"]').exists()).toBe(false)
+    expect(page.get(RETRY).attributes('disabled')).toBeDefined()
+    answer({ data: { workspaceName: 'Friends', email: 'a@example.com' } })
     await flushPromises()
 
     expect(page.text()).toContain('Join Friends')
