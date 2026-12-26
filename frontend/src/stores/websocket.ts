@@ -112,7 +112,11 @@ export const useWebSocketStore = defineStore('websocket', () => {
   // Who last changed each object, and when this client learned of it
   // (SYNC-G-1004); per device, not persisted
   const changedBy = ref<Record<string, { userId: string; at: number }>>({})
-  const hasCachedData = ref(false)
+  // Whether there has been something to show: a sync, cached data, or a failed
+  // connection to tell about. The layout shows its loader until then. It never
+  // goes back during the session, as the loader takes away the page with what
+  // was typed in it (SYNC-G-1013).
+  const appShown = ref(false)
   // Recent connection events with their causes, for diagnostics
   // (SYNC-G-806); the most recent CONNECTION_HISTORY_LIMIT, not persisted
   const connectionHistory = ref<ConnectionEvent[]>([])
@@ -128,9 +132,6 @@ export const useWebSocketStore = defineStore('websocket', () => {
       { at: Date.now(), event, cause },
     ].slice(-CONNECTION_HISTORY_LIMIT)
   }
-  // Set to true when ticket fetch fails so the loading screen exits and the
-  // connection badge becomes visible even before a first successful sync.
-  const connectionFailed = ref(false)
 
   // When each workspace last synced, to say how old its data is
   const syncTimestamps = new Map<string, string>()
@@ -599,7 +600,6 @@ export const useWebSocketStore = defineStore('websocket', () => {
     connectingAs = authStore.currentUserId
     state.value = 'connecting'
     recordConnection('connecting', 'connect')
-    connectionFailed.value = false
 
     // Register online + visibility listeners for this connection attempt.
     // removeEventListener before adding ensures idempotency across reconnect cycles.
@@ -677,9 +677,9 @@ export const useWebSocketStore = defineStore('websocket', () => {
     // the reset that follows cancels the reconnect; if not, it is needed.
     if (statusOf(e) !== 401) {
       // Surface the failure: exit the loading screen so the connection badge
-      // is visible even when hasSynced and hasCachedData are both false.
+      // is visible even when nothing has synced or was cached.
       console.warn('[WebSocket] Ticket fetch failed', e)
-      connectionFailed.value = true
+      appShown.value = true
     }
     scheduleReconnect()
   }
@@ -826,7 +826,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     // No workspaces → no workspace sync will ever arrive; the personal
     // sync is all there is, so don't hold the loading screen for more.
     if (message.workspaceIds.length === 0) {
-      hasSynced.value = true
+      markSynced()
     }
 
     // Initialize workspace selection, then bring every followed scope up
@@ -978,14 +978,14 @@ export const useWebSocketStore = defineStore('websocket', () => {
       pool.forgetProcessedCreates(scope, Math.max(upTo, ...confirmed))
     }
     if (wsId) {
-      hasSynced.value = true
+      markSynced()
     }
     for (const [lostId, name] of lostNames) {
       loseAccess(lostId, name, message.changedBy?.[lostId] === userId.value)
     }
     // Left in no workspace, so no workspace sync is coming to wait for
     if (!wsId && useWorkspaceStore().currentWorkspaceId === null) {
-      hasSynced.value = true
+      markSynced()
     }
     if (message.checksum) {
       void verifyChecksum(message.scope, scope, message.checksum)
@@ -1090,6 +1090,11 @@ export const useWebSocketStore = defineStore('websocket', () => {
       ...syncProblems.value,
       { scope, objectType: object.objectType, id: object.id, error },
     ]
+  }
+
+  function markSynced(): void {
+    hasSynced.value = true
+    appShown.value = true
   }
 
   function clearProblems(scope: string): void {
@@ -1300,12 +1305,11 @@ export const useWebSocketStore = defineStore('websocket', () => {
     cleanup()
 
     hasSynced.value = false
-    hasCachedData.value = false
-    connectionFailed.value = false
   }
 
   function $reset(): void {
     disconnect()
+    appShown.value = false
     syncTimestamps.clear()
     for (const serverScope of cacheLoads.keys()) {
       leaveScope(serverScope)
@@ -1327,8 +1331,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
   return {
     state,
     hasSynced,
-    hasCachedData,
-    connectionFailed,
+    appShown,
     gitSha,
     connect,
     reconnect,

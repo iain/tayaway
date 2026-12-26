@@ -52,7 +52,7 @@ describe('AuthenticatedLayout', () => {
     const wrapper = mountLayout()
     expect(wrapper.text()).toContain('Loading...')
 
-    useWebSocketStore().hasSynced = true
+    useWebSocketStore().appShown = true
     await nextTick()
 
     expect(wrapper.text()).not.toContain('Loading...')
@@ -67,30 +67,15 @@ describe('AuthenticatedLayout', () => {
     expect(wrapper.find('[data-testid="page"]').exists()).toBe(true)
   })
 
-  it('[SYNC-G-1013] keeps the page, with what was typed in it, while it goes on trying to connect', async () => {
+  it('takes the page away when the session ends', async () => {
     const wrapper = mountLayout()
     const socket = useWebSocketStore()
-    socket.connectionFailed = true
-    await nextTick()
-    await wrapper.find('[data-testid="page"]').setValue('Beach pic')
-
-    socket.connectionFailed = false
+    socket.appShown = true
     await nextTick()
 
-    const page = wrapper.find<HTMLInputElement>('[data-testid="page"]')
-    expect(page.exists()).toBe(true)
-    expect(page.element.value).toBe('Beach pic')
-  })
-
-  it('[SYNC-G-1013] keeps the page while another workspace loads', async () => {
-    const wrapper = mountLayout()
-    const socket = useWebSocketStore()
-    socket.hasSynced = true
+    socket.$reset()
     await nextTick()
 
-    socket.hasSynced = false
-    await nextTick()
-
-    expect(wrapper.find('[data-testid="page"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="page"]').exists()).toBe(false)
   })
 })

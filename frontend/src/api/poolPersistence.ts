@@ -254,7 +254,7 @@ async function loadFromCache(): Promise<void> {
 
     if (dropIfOvertaken(workspaceId) || !anyLoaded) return
 
-    wsStore.hasCachedData = true
+    wsStore.appShown = true
 
     // Restore the cursors, so the next pull brings only what came after them.
     // Only after a successful hydration: they describe the cached objects

@@ -44,7 +44,7 @@ describe('WorkspacePageHandOff', () => {
   })
 
   it('names the page and says it is waiting while start-up has not chosen', () => {
-    useWebSocketStore().hasCachedData = true
+    useWebSocketStore().appShown = true
 
     const page = mount(WorkspacePageHandOff, { props: { page: 'settle-up' } })
 

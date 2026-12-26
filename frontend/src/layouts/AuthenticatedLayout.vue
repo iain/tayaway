@@ -67,25 +67,10 @@ const workspaceStore = useWorkspaceStore()
 const commandQueueStore = useCommandQueueStore()
 const objectPoolStore = useObjectPoolStore()
 const { user } = storeToRefs(authStore)
-const {
-  state: wsState,
-  hasSynced,
-  hasCachedData,
-  connectionFailed,
-} = storeToRefs(wsStore)
+const { state: wsState, hasSynced, appShown } = storeToRefs(wsStore)
 const { pendingCount, isProcessing } = storeToRefs(commandQueueStore)
 
 const showConnectionBadge = computed(() => wsState.value !== 'authenticated')
-
-// The full-page loader is only for a start with nothing to show yet. Going
-// back to it later, for the next attempt to connect or for a workspace still
-// loading, would take away the page with what was typed in it (SYNC-G-1013).
-const appShown = ref(false)
-watchEffect(() => {
-  if (hasSynced.value || hasCachedData.value || connectionFailed.value) {
-    appShown.value = true
-  }
-})
 
 // Escape hatch: never trap the user on the full-page loader. If neither a
 // sync nor cached data arrives in time (cold cache + workspace sync failing

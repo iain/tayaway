@@ -76,7 +76,7 @@ vi.mock('@/stores/objectPool', () => ({
 vi.mock('@/stores/websocket', () => ({
   useWebSocketStore: vi.fn(() => ({
     hasSynced: false,
-    hasCachedData: false,
+    appShown: false,
     restoreSyncTimestamp: vi.fn(),
     getSyncedAt: vi.fn(() => undefined),
     serverScopeOf: vi.fn(() => null),
@@ -385,7 +385,7 @@ describe('poolPersistence — multi-workspace scope routing', () => {
     // describe can't leak into each other
     vi.mocked(useWebSocketStore).mockReturnValue({
       hasSynced: false,
-      hasCachedData: false,
+      appShown: false,
       restoreSyncTimestamp: vi.fn(),
       getSyncedAt: vi.fn(() => undefined),
       serverScopeOf: vi.fn(() => null),
@@ -452,7 +452,7 @@ describe('poolPersistence — multi-workspace scope routing', () => {
   it('[SYNC-G-316] persists the sync cursor with the object flush, not before it', async () => {
     vi.mocked(useWebSocketStore).mockReturnValue({
       hasSynced: false,
-      hasCachedData: false,
+      appShown: false,
       restoreSyncTimestamp: vi.fn(),
       getSyncedAt: vi.fn(() => '2026-07-12T10:00:00.000Z'),
       serverScopeOf: vi.fn(() => null),
@@ -494,7 +494,7 @@ describe('poolPersistence — multi-workspace scope routing', () => {
   it('[SYNC-G-316] persists the pull cursor with the object flush, not before it', async () => {
     vi.mocked(useWebSocketStore).mockReturnValue({
       hasSynced: false,
-      hasCachedData: false,
+      appShown: false,
       getSyncedAt: vi.fn(() => undefined),
       serverScopeOf: vi.fn(() => 'user:u1'),
       getCursor: vi.fn(() => 'cursor-7'),
@@ -537,7 +537,7 @@ describe('poolPersistence — multi-workspace scope routing', () => {
     let cursor = 'cursor-7'
     vi.mocked(useWebSocketStore).mockReturnValue({
       hasSynced: false,
-      hasCachedData: false,
+      appShown: false,
       getSyncedAt: vi.fn(() => undefined),
       serverScopeOf: vi.fn(() => 'user:u1'),
       getCursor: vi.fn(() => cursor),
@@ -730,7 +730,7 @@ describe('poolPersistence — progressive cache loading', () => {
 
     vi.mocked(useWebSocketStore).mockReturnValue({
       hasSynced: false,
-      hasCachedData: false,
+      appShown: false,
       restoreSyncTimestamp: vi.fn(),
       getSyncedAt: vi.fn(() => undefined),
       serverScopeOf: vi.fn(() => null),

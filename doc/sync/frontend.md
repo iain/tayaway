@@ -122,7 +122,7 @@ Workbox precaches the built app, and every navigation is answered with the cache
 
 | When                              | Shown                                                                |
 | --------------------------------- | -------------------------------------------------------------------- |
-| Nothing synced and nothing cached | Loading screen, with a time limit                                    |
+| A start with nothing to show yet  | Loading screen, with a time limit; once the app shows, it stays      |
 | Cached data, not synced yet       | The app, from the cache                                              |
 | Cached data over a day old        | A banner: "You've been offline for N days"                           |
 | No working connection             | "Offline" badge; click to reconnect                                  |
