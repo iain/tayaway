@@ -134,6 +134,20 @@ describe('EventPage', () => {
     page.unmount()
   })
 
+  it('keeps what was typed in one field when another is opened', async () => {
+    const page = mountPage()
+    const name = '[data-testid="edit-name-input"]'
+    await page.find('[data-testid="edit-name-button"]').trigger('click')
+    await page.find(name).setValue('Beach weekend')
+
+    await page.find('[data-testid="edit-description-button"]').trigger('click')
+
+    expect(page.find<HTMLInputElement>(name).element.value).toBe(
+      'Beach weekend'
+    )
+    page.unmount()
+  })
+
   // On a slow connection a save can still be on its way when the user
   // moves on to another field
   it('keeps an editor opened while an earlier save was still on its way', async () => {

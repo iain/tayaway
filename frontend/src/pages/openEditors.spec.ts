@@ -103,15 +103,45 @@ describe('[SYNC-G-408] an editor that was open while someone else saved', () => 
 
     it('says which name its user saw', async () => {
       await click('[data-testid="edit-name-button"]')
+      const input = page!.get<HTMLInputElement>(
+        '[data-testid="edit-name-input"]'
+      )
+      await input.setValue('Mine')
       theirs({ name: 'Theirs', description: 'Theirs' })
       await flushPromises()
-      await page!.get('[data-testid="edit-name-input"]').setValue('Mine')
+      expect(input.element.value).toBe('Mine')
       await page!.get('form').trigger('submit')
       await flushPromises()
 
       expect(saved()).toEqual({
         fields: { name: 'Mine' },
         base: { name: 'Weekend' },
+      })
+    })
+
+    it('shows their name as long as its user typed nothing', async () => {
+      await click('[data-testid="edit-name-button"]')
+      theirs({ name: 'Theirs' })
+      await flushPromises()
+
+      const input = page!.get<HTMLInputElement>(
+        '[data-testid="edit-name-input"]'
+      )
+      expect(input.element.value).toBe('Theirs')
+    })
+
+    it('says which description its user saw, also when there was none', async () => {
+      theirs({ description: null })
+      await click('[data-testid="edit-description-button"]')
+      await page!
+        .get('[data-testid="edit-description-input"]')
+        .setValue('Bring a towel')
+      await page!.get('form').trigger('submit')
+      await flushPromises()
+
+      expect(saved()).toEqual({
+        fields: { description: 'Bring a towel' },
+        base: { description: null },
       })
     })
 
@@ -190,12 +220,16 @@ describe('[SYNC-G-408] an editor that was open while someone else saved', () => 
         .querySelector<HTMLElement>('[data-testid="rename-list-button"]')!
         .click()
       await flushPromises()
-      const renamed = { ...taskList, ...later, name: 'Theirs' }
-      seedPool(useObjectPoolStore(), renamed)
-      await page.setProps({ taskList: renamed })
     })
 
+    async function renameByOther() {
+      const renamed = { ...taskList, ...later, name: 'Theirs' }
+      seedPool(useObjectPoolStore(), renamed)
+      await page!.setProps({ taskList: renamed })
+    }
+
     it('sends nothing when its user clicks away', async () => {
+      await renameByOther()
       await page!.get('[data-testid="rename-list-input"]').trigger('blur')
       await flushPromises()
 
@@ -215,6 +249,7 @@ describe('[SYNC-G-408] an editor that was open while someone else saved', () => 
     it('says which name its user saw', async () => {
       const input = page!.get('[data-testid="rename-list-input"]')
       await input.setValue('Mine')
+      await renameByOther()
       await input.trigger('blur')
       await flushPromises()
 
@@ -222,6 +257,30 @@ describe('[SYNC-G-408] an editor that was open while someone else saved', () => 
         fields: { name: 'Mine' },
         base: { name: 'Shopping' },
       })
+    })
+
+    it('shows the list again while it saves', async () => {
+      enqueue.mockReturnValue(new Promise(() => {}))
+      const input = page!.get('[data-testid="rename-list-input"]')
+      await input.setValue('Mine')
+      await input.trigger('keyup.enter')
+
+      expect(page!.find('[data-testid="rename-list-input"]').exists()).toBe(
+        false
+      )
+    })
+
+    it('gives the typed name back when it is refused', async () => {
+      enqueue.mockRejectedValue(new Error('Refused'))
+      await page!.get('[data-testid="rename-list-input"]').setValue('Mine')
+      await page!.get('[data-testid="rename-list-input"]').trigger('blur')
+      await flushPromises()
+
+      const input = page!.get<HTMLInputElement>(
+        '[data-testid="rename-list-input"]'
+      )
+      expect(input.element.value).toBe('Mine')
+      expect(page!.get('[role="alert"]').text()).toContain("Couldn't save")
     })
   })
 
@@ -544,17 +603,18 @@ describe('[SYNC-G-408] an editor that was open while someone else saved', () => 
         rosterId: 'roster-1',
       },
     })
+    const input = page.get('input[type="time"]')
+    await input.setValue('08:00')
     const moved = { ...chore, ...later, time: '10:00' }
     seedPool(useObjectPoolStore(), moved)
-    // Opening it again for the same chore keeps the popover, and its input
     await page.setProps({ chore: moved })
 
-    await page
-      .findAll('button')
-      .find((button) => button.text() === 'Clear')!
-      .trigger('click')
+    await input.trigger('keydown.enter')
     await flushPromises()
 
-    expect(saved()).toEqual({ fields: { time: '' }, base: { time: '09:00' } })
+    expect(saved()).toEqual({
+      fields: { time: '08:00' },
+      base: { time: '09:00' },
+    })
   })
 })

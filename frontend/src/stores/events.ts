@@ -68,11 +68,11 @@ export const useEventsStore = defineStore('events', () => {
     return { eventId, queued: result.queued }
   }
 
-  // `seen` is the event as an editor that stayed open shows it
+  // `seen` holds the values the user had in front of them
   async function updateEvent(
     id: string,
     data: UpdateEventRequest,
-    seen: PoolEvent | undefined = useObjectPoolStore().get('event', id)
+    seen: UpdateEventRequest | undefined = useObjectPoolStore().get('event', id)
   ) {
     // Only what the user changed, so concurrent edits to other fields
     // survive (SYNC-G-502)
