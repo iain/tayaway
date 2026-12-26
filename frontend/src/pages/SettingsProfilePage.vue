@@ -13,6 +13,7 @@ import IconButton from '@/components/common/IconButton.vue'
 import TextButton from '@/components/common/TextButton.vue'
 import LocationInput from '@/components/form/LocationInput.vue'
 import TimezoneSelect from '@/components/form/TimezoneSelect.vue'
+import { sameJson } from '@/utils/sameJson'
 import { deviceTimezone, formatZoneName } from '@/utils/timezone'
 import { TEXT_LIMITS } from '@/constants/limits'
 
@@ -39,6 +40,8 @@ const editingFields = ref(new Set<ProfileField>())
 const savingFields = ref(new Set<ProfileField>())
 const saveErrors = ref(new Map<ProfileField, string>())
 
+// What each editor was opened with
+const opened = new Map<ProfileField, ProfileFieldValues>()
 const editName = ref('')
 const editPhone = ref('')
 const editBirthday = ref('')
@@ -90,6 +93,7 @@ async function openField(field: ProfileField): Promise<void> {
       editTimezone.value = user.value?.timezone ?? ''
       break
   }
+  opened.set(field, enteredValues(field))
   editingFields.value.add(field)
   await nextTick()
   switch (field) {
@@ -136,24 +140,33 @@ async function persist(
   }
 }
 
-async function saveField(field: ProfileField): Promise<void> {
+function enteredValues(field: ProfileField): ProfileFieldValues {
   switch (field) {
     case 'name':
-      if (!editName.value.trim()) return
-      return persist(field, { name: editName.value.trim() })
+      return { name: editName.value.trim() }
     case 'phone':
-      return persist(field, { phoneNumber: editPhone.value.trim() })
+      return { phoneNumber: editPhone.value.trim() }
     case 'birthday':
-      return persist(field, { birthday: editBirthday.value })
+      return { birthday: editBirthday.value }
     case 'address':
-      return persist(field, {
+      return {
         locationName: editLocationName.value.trim(),
         latitude: editLocationName.value.trim() ? editLatitude.value : null,
         longitude: editLocationName.value.trim() ? editLongitude.value : null,
-      })
+      }
     case 'timezone':
       // "" clears to NULL on the server, i.e. follow the device.
-      return persist(field, { timezone: editTimezone.value })
+      return { timezone: editTimezone.value }
+  }
+}
+
+async function saveField(field: ProfileField): Promise<void> {
+  if (field === 'name' && !editName.value.trim()) return
+  const values = enteredValues(field)
+  if (!sameJson(values, opened.get(field))) {
+    await persist(field, values)
+  } else {
+    cancelEdit(field)
   }
 }
 

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import VotingCard from './VotingCard.vue'
 import type { HydratedDateRange } from '@/composables/useHydratedEvent'
@@ -95,5 +95,99 @@ describe('VotingCard', () => {
     await noButton!.trigger('click')
 
     expect(submitVote).toHaveBeenCalledWith('evt-1', 'dr-1', 'no', undefined)
+  })
+
+  describe('when votes change elsewhere', () => {
+    function open(comment: string) {
+      const wrapper = mount(VotingCard, {
+        props: {
+          dateRange: makeDateRange({ votes: [makeVote(comment)] }),
+          eventId: 'evt-1',
+          currentUserId: 'user-1',
+        },
+      })
+      const change = (own: string) =>
+        wrapper.setProps({
+          dateRange: makeDateRange({
+            votes: [
+              makeVote(own),
+              { ...makeVote(''), id: 'vote-2', userId: 'user-2' },
+            ],
+          }),
+        })
+      return { wrapper, change }
+    }
+
+    it('keeps a comment being typed when someone else votes', async () => {
+      const { wrapper, change } = open('Old')
+      await wrapper.get('textarea').setValue('Halfway')
+
+      await change('Old')
+
+      expect(wrapper.get('textarea').element.value).toBe('Halfway')
+    })
+
+    it('drops a comment its user cleared on another device', async () => {
+      const { wrapper, change } = open('Old')
+
+      await change('')
+
+      expect(wrapper.get('textarea').element.value).toBe('')
+    })
+
+    function press(wrapper: VueWrapper, text: string) {
+      return wrapper
+        .findAll('button')
+        .find((button) => button.text() === text)!
+        .trigger('click')
+    }
+
+    it('keeps the comment section closed when someone else votes', async () => {
+      const { wrapper, change } = open('Old')
+      await press(wrapper, 'Hide comment')
+
+      await change('Old')
+
+      expect(wrapper.find('textarea').exists()).toBe(false)
+    })
+
+    // The vote shows the change while it is sent, and goes back when refused
+    it.each([
+      ['typed before', 'Only on Saturday'],
+      ['typed further while it was sent', 'Only on Saturday or Sunday'],
+    ])(
+      'keeps a comment %s when the vote is refused',
+      async (_when, atRefusal) => {
+        const { wrapper, change } = open('')
+        await press(wrapper, 'Add a comment')
+        await wrapper.get('textarea').setValue('Only on Saturday')
+        submitVote.mockImplementationOnce(async () => {
+          await change('Only on Saturday')
+          await wrapper.get('textarea').setValue(atRefusal)
+          void change('')
+          throw new Error('No')
+        })
+
+        await press(wrapper, 'No')
+        await flushPromises()
+
+        expect(wrapper.get('textarea').element.value).toBe(atRefusal)
+      }
+    )
+
+    it('follows the saved comment after a refused one', async () => {
+      const { wrapper, change } = open('Old')
+      await wrapper.get('textarea').setValue('New')
+      submitVote.mockImplementationOnce(async () => {
+        await change('New')
+        void change('Elsewhere')
+        throw new Error('No')
+      })
+
+      await press(wrapper, 'Save comment')
+      await flushPromises()
+
+      expect(wrapper.get('textarea').element.value).toBe('Elsewhere')
+    })
   })
 })

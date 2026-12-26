@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, useId } from 'vue'
+import { ref, computed, nextTick, watch, useId } from 'vue'
 import { ChevronDownIcon } from '@heroicons/vue/24/outline'
 import type { VoteResponse } from '@/types/pool'
 import type {
@@ -46,13 +46,20 @@ const currentUserVote = computed(() => {
   )
 })
 
-// Initialize comment from existing vote and keep section open if comment exists
+// The comment follows the vote, unless its user is changing it
+let savedComment = ''
 watch(
   currentUserVote,
   (vote) => {
-    if (vote?.comment) {
-      comment.value = vote.comment
-      showCommentInput.value = true
+    if (vote) {
+      const current = vote.comment ?? ''
+      if (comment.value === savedComment) {
+        comment.value = current
+      }
+      if (current && current !== savedComment) {
+        showCommentInput.value = true
+      }
+      savedComment = current
     }
   },
   { immediate: true }
@@ -70,14 +77,23 @@ const hasCommentChanges = computed(() => {
 async function handleVote(response: VoteResponse) {
   if (!props.currentUserId) return
 
+  const typed = comment.value
+  const typedHere = typed !== savedComment
   loading.value = true
   try {
     await votesStore.submitVote(
       props.eventId,
       props.dateRange.id,
       response,
-      comment.value || undefined
+      typed || undefined
     )
+  } catch {
+    // The error is shown by the store. Undoing the vote took its comment
+    // along, which may not have been saved before.
+    await nextTick()
+    if (typedHere && comment.value === savedComment) {
+      comment.value = typed
+    }
   } finally {
     loading.value = false
   }
@@ -86,21 +102,16 @@ async function handleVote(response: VoteResponse) {
 async function handleCommentSubmit() {
   if (!currentUserVote.value || !props.currentUserId) return
 
-  const voteResponse = currentUserVote.value.response
-  const originalComment = currentUserVote.value.comment || ''
-  const newComment = comment.value || undefined
-
   loading.value = true
   try {
     await votesStore.submitVote(
       props.eventId,
       props.dateRange.id,
-      voteResponse,
-      newComment
+      currentUserVote.value.response,
+      comment.value || undefined
     )
   } catch {
-    // Restore original comment in input on real failure
-    comment.value = originalComment
+    // The error is shown by the store
   } finally {
     loading.value = false
   }
