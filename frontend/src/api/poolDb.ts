@@ -22,7 +22,6 @@ interface StoredObject {
 interface MetaEntry {
   key: string
   syncedAt?: string
-  cacheVersion?: number
   // Pull cursor (protocol 3) and the server scope it belongs to
   cursor?: string | null
   serverScope?: string
@@ -39,21 +38,17 @@ interface PoolCacheDB {
   objects: {
     key: string
     value: StoredObject
-    indexes: { scope: string; scopeAndType: [string, ObjectType] }
+    indexes: { scopeAndType: [string, ObjectType] }
   }
   meta: {
     key: string
     value: MetaEntry
   }
-  // Nothing uses it any more, now that what waits to be sent is only in the
-  // queue. Dropping it takes a new database version.
-  pendingUpdates: {
-    key: string
-    value: { key: string }
-  }
 }
 
-// Bump this when the sync protocol changes to invalidate stale caches.
+// Bump this when the shape of what is cached changes: the cache then starts
+// afresh. It is the version of the database, so a tab with an older build
+// loses its connection first, and can't write to the new cache.
 // Bumped to 11 when the cache became multi-workspace; old caches lack the
 // scope field and must be wiped on upgrade.
 // Bumped to 12 when chores gained a `time` field; old cached chores lack it.
@@ -97,9 +92,12 @@ interface PoolCacheDB {
 // shape is the same.
 // Bumped to 34 when creations that wait to be sent were no longer cached:
 // older caches have them among what the server sent.
-const CACHE_VERSION = 34
+// Bumped to 35 when it became the version of the database, which was 4.
+const CACHE_VERSION = 35
 
-const CACHE_VERSION_META_KEY = 'cacheVersion'
+// Marks a cache in which a scope was stored whole
+const STORED_WHOLE_META_KEY = 'storedWhole'
+const OPEN_LIMIT_MS = 10_000
 const SYNCED_AT_META_PREFIX = 'syncedAt:'
 const CURSOR_META_PREFIX = 'cursor:'
 
@@ -122,7 +120,9 @@ async function openOrReplaceCache(): Promise<IDBPDatabase<PoolCacheDB>> {
   try {
     cache = await openCurrentCache()
   } catch (error) {
-    if (sessionStorage.getItem(STORAGE_NAMES.cacheFailedKey) === null) {
+    if (error instanceof CacheInUse) {
+      throw error
+    } else if (sessionStorage.getItem(STORAGE_NAMES.cacheFailedKey) === null) {
       sessionStorage.setItem(STORAGE_NAMES.cacheFailedKey, 'true')
       throw error
     } else {
@@ -145,22 +145,20 @@ function deleteCache(): Promise<void> {
 
 async function openCurrentCache(): Promise<IDBPDatabase<PoolCacheDB>> {
   const cache = await openCache()
-  await emptyOlderVersion(cache)
+  await emptyUnlessStoredWhole(cache)
   return cache
 }
 
-// Before anything can use it, and in one transaction, as another tab can be
-// storing the server's data already
-async function emptyOlderVersion(
+// Another tab can store its latest changes in a cache that was just emptied,
+// and without the rest they are no use. Before anything can use it, and in one
+// transaction, as another tab can be storing the server's data already.
+async function emptyUnlessStoredWhole(
   cache: IDBPDatabase<PoolCacheDB>
 ): Promise<void> {
-  const tx = cache.transaction(
-    ['objects', 'meta', 'pendingUpdates'],
-    'readwrite'
-  )
-  const reading = tx.objectStore('meta').get(CACHE_VERSION_META_KEY)
-  const emptying = reading.then((version) => {
-    if (version?.cacheVersion !== CACHE_VERSION) {
+  const tx = cache.transaction(['objects', 'meta'], 'readwrite')
+  const reading = tx.objectStore('meta').get(STORED_WHOLE_META_KEY)
+  const emptying = reading.then((storedWhole) => {
+    if (!storedWhole) {
       emptyStores(tx)
     }
   })
@@ -179,38 +177,47 @@ function emptyStores(
 ): void {
   void tx.objectStore('objects').clear()
   void tx.objectStore('meta').clear()
-  void tx.objectStore('pendingUpdates').clear()
 }
 
-function openCache(): Promise<IDBPDatabase<PoolCacheDB>> {
-  return openDB<PoolCacheDB>(STORAGE_NAMES.poolDb, 4, {
-    upgrade(db, oldVersion, _newVersion, tx) {
-      if (oldVersion < 1) {
-        db.createObjectStore('objects', { keyPath: 'key' })
-        db.createObjectStore('meta', { keyPath: 'key' })
+class CacheInUse extends Error {
+  constructor() {
+    super('Another tab uses the cache')
+  }
+}
+
+// Tabs with an older build close theirs when asked, once they have stored what
+// they were storing. Those from before they did would hold this up for ever,
+// and the browser doesn't always say so: not when a third tab waits already.
+async function openCache(): Promise<IDBPDatabase<PoolCacheDB>> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const opening = openVersion(() => clearTimeout(timer))
+  const gaveUp = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      reject(new CacheInUse())
+      // It can still open later, when nothing uses it any more
+      opening.then((cache) => cache.close()).catch(() => {})
+    }, OPEN_LIMIT_MS)
+  })
+  try {
+    return await Promise.race([opening, gaveUp])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+function openVersion(
+  onUpgrade: () => void
+): Promise<IDBPDatabase<PoolCacheDB>> {
+  return openDB<PoolCacheDB>(STORAGE_NAMES.poolDb, CACHE_VERSION, {
+    // Starts afresh, as everything in it is also at the server or in the queue
+    upgrade(db) {
+      onUpgrade()
+      for (const name of Array.from(db.objectStoreNames)) {
+        db.deleteObjectStore(name)
       }
-      if (oldVersion < 2) {
-        db.createObjectStore('pendingUpdates', { keyPath: 'key' })
-      }
-      const objectsStore = tx.objectStore('objects')
-      if (oldVersion < 3) {
-        // Multi-workspace cache: old entries lack `scope` and use a
-        // non-scoped key format. Wipe them and create the new index.
-        void objectsStore.clear()
-        // Nothing reads it any more, now that a scope goes by key range;
-        // dropping it takes a new database version
-        objectsStore.createIndex('scope', 'scope')
-        void tx.objectStore('meta').clear()
-        void tx.objectStore('pendingUpdates').clear()
-      }
-      // Versions 1-3 had a standalone `objectType` index. Hydration loads
-      // one (scope, objectType) bucket at a time; that index would force
-      // a full-scope scan plus filter. The compound index makes each
-      // load a single tight seek.
-      if (oldVersion >= 1) {
-        objectsStore.deleteIndex('objectType')
-      }
-      objectsStore.createIndex('scopeAndType', ['scope', 'objectType'])
+      const objects = db.createObjectStore('objects', { keyPath: 'key' })
+      objects.createIndex('scopeAndType', ['scope', 'objectType'])
+      db.createObjectStore('meta', { keyPath: 'key' })
     },
     ...whenClosed(noteCacheClosed),
   })
@@ -310,10 +317,7 @@ export async function replaceScope(
     void objectStore.put(stored(scope, obj))
   }
 
-  void tx.objectStore('meta').put({
-    key: CACHE_VERSION_META_KEY,
-    cacheVersion: CACHE_VERSION,
-  })
+  void tx.objectStore('meta').put({ key: STORED_WHOLE_META_KEY })
   if (syncedAt) {
     void tx.objectStore('meta').put({
       key: `${SYNCED_AT_META_PREFIX}${scope}`,
@@ -358,8 +362,7 @@ export async function clearScope(scope: Scope): Promise<void> {
  * Read only the lightweight metadata record from the cache.
  * Returns, per scope, when it last synced and its pull cursor. The active
  * workspace lives in localStorage; IDB doesn't track it.
- * The maps' keys are best-effort parsed into Scope — meta records persist
- * across schema changes and the parser skips anything it doesn't recognise.
+ * Skips anything it doesn't recognise.
  */
 export async function loadMeta(): Promise<{
   syncedAt: Map<Scope, string>
@@ -411,10 +414,10 @@ export async function loadObjectsByType(
 export { CACHE_VERSION }
 
 // Also for a repair (SYNC-G-804): what waits to be sent is in the queue. Not
-// trusted again until a scope is stored whole, as that stores the version.
+// trusted again until a scope is stored whole.
 export async function clearAll(): Promise<void> {
   const db = await getDb()
-  const tx = db.transaction(['objects', 'meta', 'pendingUpdates'], 'readwrite')
+  const tx = db.transaction(['objects', 'meta'], 'readwrite')
   emptyStores(tx)
   await tx.done
 }

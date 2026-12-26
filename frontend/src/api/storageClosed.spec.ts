@@ -92,6 +92,55 @@ describe('storageClosed', () => {
     }
   )
 
+  describe('while a tab with an older version keeps the pool cache open', () => {
+    let held: IDBDatabase
+
+    beforeEach(async () => {
+      held = await openAt(STORAGE_NAMES.poolDb, 4)
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    })
+
+    afterEach(() => {
+      vi.useRealTimers()
+      held.close()
+    })
+
+    async function givesUp(): Promise<void> {
+      const opening = expect(cachedEvents()).rejects.toThrow('Another tab')
+      await vi.dynamicImportSettled()
+      await vi.advanceTimersByTimeAsync(10_000)
+      await opening
+      expect(await isClosed()).toBe(true)
+    }
+
+    it("[SYNC-G-105] doesn't wait for ever, also after a reload or in another tab", async () => {
+      await givesUp()
+      vi.resetModules()
+      await givesUp()
+      sessionStorage.clear()
+      vi.resetModules()
+      await givesUp()
+    })
+
+    it('opens it once that tab let go', async () => {
+      await givesUp()
+      held.close()
+      vi.resetModules()
+      vi.useRealTimers()
+
+      expect(await cachedEvents()).toEqual([])
+      expect(await isClosed()).toBe(false)
+    })
+
+    it('waits for it to finish what it was storing', async () => {
+      vi.useRealTimers()
+      setTimeout(() => held.close(), 100)
+
+      expect(await cachedEvents()).toEqual([])
+      expect(await isClosed()).toBe(false)
+    })
+  })
+
   describe('after a start that could not open the pool cache', () => {
     beforeEach(async () => {
       vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -173,13 +222,17 @@ async function cachedEvents(): Promise<PoolObject[]> {
   return loadObjectsByType(Scope.personal(), 'event')
 }
 
+function openAt(name: string, version: number): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const opening = indexedDB.open(name, version)
+    opening.onsuccess = () => resolve(opening.result)
+    opening.onerror = reject
+  })
+}
+
 // A database newer than this build can't be opened
 function openNewer(name: string): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const newer = indexedDB.open(name, 99)
-    newer.onsuccess = () => resolve(newer.result)
-    newer.onerror = reject
-  })
+  return openAt(name, 99)
 }
 
 async function makeUnopenable(name: string): Promise<void> {

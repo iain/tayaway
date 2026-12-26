@@ -10,16 +10,20 @@ async function itemsOnServer(api: APIRequestContext, workspaceId: string): Promi
 }
 
 // What a cache written by an older build looks like to the new one
-async function markCacheAsOlderVersion(page: Page): Promise<void> {
+async function replaceWithOlderCache(page: Page): Promise<void> {
   await page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const open = indexedDB.open('tayaway-pool-cache')
+      indexedDB.deleteDatabase('tayaway-pool-cache')
+      const open = indexedDB.open('tayaway-pool-cache', 4)
+      open.onupgradeneeded = () => {
+        for (const name of ['objects', 'meta', 'pendingUpdates']) {
+          open.result.createObjectStore(name, { keyPath: 'key' })
+        }
+        open.transaction!.objectStore('meta').put({ key: 'cacheVersion', cacheVersion: 34 })
+      }
       open.onsuccess = () => resolve(open.result)
       open.onerror = () => reject(open.error)
     })
-    const store = db.transaction('meta', 'readwrite').objectStore('meta')
-    store.put({ key: 'cacheVersion', cacheVersion: 1 })
-    await new Promise((resolve) => (store.transaction.oncomplete = resolve))
     db.close()
   })
 }
@@ -46,7 +50,7 @@ test(
     expect(await itemsOnServer(alice.api, workspaceId)).toEqual(['Tent'])
 
     // The update arrives, with a new cache format
-    await markCacheAsOlderVersion(phone)
+    await replaceWithOlderCache(phone)
     await phone.unroute(tooOld)
     await phone.getByRole('button', { name: 'Taking too long? Reload now' }).click()
 

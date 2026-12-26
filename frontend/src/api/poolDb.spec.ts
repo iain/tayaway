@@ -60,27 +60,16 @@ async function shape(db: IDBDatabase): Promise<Record<string, unknown>> {
 const CURRENT_SHAPE = {
   objects: {
     keyPath: 'key',
-    indexes: { scope: 'scope', scopeAndType: ['scope', 'objectType'] },
+    indexes: { scopeAndType: ['scope', 'objectType'] },
   },
   meta: { keyPath: 'key', indexes: {} },
-  pendingUpdates: { keyPath: 'key', indexes: {} },
 }
 
-function version1(raw: IDBDatabase) {
+// As builds from before the database's version was the cache's left it
+function olderShape(raw: IDBDatabase) {
   const objects = raw.createObjectStore('objects', { keyPath: 'key' })
-  objects.createIndex('objectType', 'objectType')
-  raw.createObjectStore('meta', { keyPath: 'key' })
-}
-
-function version2(raw: IDBDatabase) {
-  version1(raw)
-  raw.createObjectStore('pendingUpdates', { keyPath: 'key' })
-}
-
-function version3(raw: IDBDatabase) {
-  const objects = raw.createObjectStore('objects', { keyPath: 'key' })
-  objects.createIndex('objectType', 'objectType')
   objects.createIndex('scope', 'scope')
+  objects.createIndex('scopeAndType', ['scope', 'objectType'])
   raw.createObjectStore('meta', { keyPath: 'key' })
   raw.createObjectStore('pendingUpdates', { keyPath: 'key' })
 }
@@ -111,62 +100,37 @@ describe('poolDb', () => {
     it('creates every store and index on a new device', async () => {
       await poolDb.loadMeta()
 
-      const db = await openAt(4)
+      const db = await openAt(poolDb.CACHE_VERSION)
       expect(await shape(db)).toEqual(CURRENT_SHAPE)
       db.close()
     })
 
-    it('wipes a cache from before scopes, which cannot say whose its rows are', async () => {
-      const old = await openAt(2, version2)
+    it('starts afresh from an older version', async () => {
+      const old = await openAt(4, olderShape)
       await putRows(old, 'objects', [{ key: 'event:e-1', objectType: 'event' }])
-      await putRows(old, 'meta', [{ key: 'cacheVersion', cacheVersion: 10 }])
-      await putRows(old, 'pendingUpdates', [{ key: 'event:e-1', updates: [] }])
+      await putRows(old, 'meta', [{ key: 'cacheVersion', cacheVersion: 34 }])
       old.close()
 
       await poolDb.loadMeta()
 
-      const db = await openAt(4)
+      const db = await openAt(poolDb.CACHE_VERSION)
       expect(await shape(db)).toEqual(CURRENT_SHAPE)
       expect(await rowsIn(db, 'objects')).toEqual([])
       expect(await rowsIn(db, 'meta')).toEqual([])
-      expect(await rowsIn(db, 'pendingUpdates')).toEqual([])
       db.close()
     })
 
-    it('upgrades a first-version cache that had no pending updates yet', async () => {
-      const old = await openAt(1, version1)
-      old.close()
+    // It would store its latest changes with a cursor, as if the rest was
+    // still there
+    it('[SYNC-G-316] ends the writes of a tab with an older build', async () => {
+      const old = await openAt(4, olderShape)
+      old.onversionchange = () => old.close()
 
       await poolDb.loadMeta()
 
-      const db = await openAt(4)
-      expect(await shape(db)).toEqual(CURRENT_SHAPE)
-      db.close()
-    })
-
-    it('keeps a scoped cache, swapping in the compound index', async () => {
-      const old = await openAt(3, version3)
-      const scope = Scope.workspace('ws-1')
-      const event = makeEvent({ id: 'e-1' })
-      await putRows(old, 'objects', [
-        {
-          key: `${scope}::event:e-1`,
-          scope,
-          objectType: 'event',
-          id: 'e-1',
-          data: event,
-        },
-      ])
-      await putRows(old, 'meta', [
-        { key: 'cacheVersion', cacheVersion: poolDb.CACHE_VERSION },
-      ])
-      await putRows(old, 'pendingUpdates', [{ key: 'event:e-1', updates: [] }])
-      old.close()
-
-      expect(await poolDb.loadObjectsByType(scope, 'event')).toEqual([event])
-      const db = await openAt(4)
-      expect(await shape(db)).toEqual(CURRENT_SHAPE)
-      db.close()
+      await expect(
+        putRows(old, 'meta', [{ key: 'cursor:workspace:ws-1', cursor: 'c' }])
+      ).rejects.toThrow()
     })
   })
 
@@ -197,23 +161,6 @@ describe('poolDb', () => {
       await openAgain()
 
       expect(await poolDb.loadObjectsByType(ws, 'event')).toEqual([])
-    })
-
-    it('empties what another version stored', async () => {
-      await poolDb.replaceScope(ws, [makeEvent()], 't1')
-      const db = await openAt(4)
-      await putRows(db, 'pendingUpdates', [{ key: 'event:e-1', updates: [] }])
-      await putRows(db, 'meta', [
-        { key: 'cacheVersion', cacheVersion: poolDb.CACHE_VERSION - 1 },
-      ])
-
-      await openAgain()
-      await poolDb.loadMeta()
-
-      expect(await rowsIn(db, 'objects')).toEqual([])
-      expect(await rowsIn(db, 'meta')).toEqual([])
-      expect(await rowsIn(db, 'pendingUpdates')).toEqual([])
-      db.close()
     })
   })
 
@@ -289,10 +236,10 @@ describe('poolDb', () => {
 
       await poolDb.clearScope(lost)
 
-      const db = await openAt(4)
+      const db = await openAt(poolDb.CACHE_VERSION)
       expect(await rowsIn(db, 'objects')).toEqual([])
       expect(await rowsIn(db, 'meta')).toEqual([
-        { key: 'cacheVersion', cacheVersion: poolDb.CACHE_VERSION },
+        { key: 'storedWhole' },
         { key: 'syncedAt:workspace:ws-2', syncedAt: 't1' },
       ])
       db.close()
@@ -303,9 +250,9 @@ describe('poolDb', () => {
     // The keys are a stored format: a new build reads what an older one wrote
     it('reads meta rows as earlier builds wrote them', async () => {
       await poolDb.loadMeta()
-      const db = await openAt(4)
+      const db = await openAt(poolDb.CACHE_VERSION)
       await putRows(db, 'meta', [
-        { key: 'cacheVersion', cacheVersion: poolDb.CACHE_VERSION },
+        { key: 'storedWhole' },
         { key: 'syncedAt:workspace:ws-1', syncedAt: 't1' },
         {
           key: 'cursor:workspace:ws-1',
@@ -329,9 +276,8 @@ describe('poolDb', () => {
         [],
         [{ scope: Scope.personal(), syncedAt: 't-personal' }]
       )
-      const db = await openAt(4)
+      const db = await openAt(poolDb.CACHE_VERSION)
       await putRows(db, 'meta', [
-        { key: 'cacheVersion' },
         { key: 'syncedAt:bogus', syncedAt: 't' },
         { key: 'syncedAt:workspace:ws-1' },
         { key: 'cursor:bogus', serverScope: 's', cursor: 'c' },

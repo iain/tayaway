@@ -1,14 +1,14 @@
 #!/bin/sh
 # Guard against forgetting to bump CACHE_VERSION when the pool-cache schema
-# changes. The IndexedDB pool cache is invalidated by comparing the stored
-# cacheVersion against the current CACHE_VERSION constant on app startup; if
-# the shape of the serialized objects changes but CACHE_VERSION doesn't,
-# existing users carry forward a stale cache that the new code will read
-# incorrectly.
+# changes. CACHE_VERSION is the version of the IndexedDB database with the pool
+# cache, and opening a newer one starts the cache afresh; if the shape of the
+# serialized objects changes but CACHE_VERSION doesn't, existing users carry
+# forward a stale cache that the new code will read incorrectly.
 #
 # Rule: if the current branch touches either poolDb.ts or types/pool.ts,
 # CACHE_VERSION in poolDb.ts must differ from its value on the base branch.
-# No escape hatch — bumping the constant is free and the rule stays simple.
+# No escape hatch — a bump costs one full load per client, and closes the cache
+# in other open tabs until they reload. In return the rule stays simple.
 #
 # Runs as part of `mise run check` so it fires both locally and in CI.
 
@@ -59,8 +59,8 @@ $(echo "${CHANGED}" | sed 's/^/    - /')
 
   Bump CACHE_VERSION so users' stale IndexedDB caches get invalidated on
   their next app load. Do this even for changes that look compatible
-  (rename, new optional field, re-ordering) — the cost is zero and the
-  rule stays simple.
+  (rename, new optional field, re-ordering) — the cost is one
+  full load, and the rule stays simple.
 
   If you're absolutely sure this change cannot touch the serialized shape
   (e.g. changed only a comment or a log line), bump the version anyway.

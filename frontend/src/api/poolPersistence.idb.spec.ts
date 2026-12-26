@@ -88,9 +88,25 @@ describe('poolPersistence against IndexedDB', () => {
     )
   }
 
-  async function storeCacheVersion(cacheVersion: number): Promise<void> {
-    const db = await openDB(STORAGE_NAMES.poolDb)
-    await db.put('meta', { key: 'cacheVersion', cacheVersion })
+  // With an object, as the last build whose database had a version of its own
+  // stored it
+  async function storeOlderCache(object: PoolObject): Promise<void> {
+    const db = await openDB(STORAGE_NAMES.poolDb, 4, {
+      upgrade(raw) {
+        raw.createObjectStore('objects', { keyPath: 'key' })
+        raw.createObjectStore('meta', { keyPath: 'key' })
+        raw.createObjectStore('pendingUpdates', { keyPath: 'key' })
+      },
+    })
+    const { id, objectType } = object
+    await db.put('objects', {
+      key: `${WORKSPACE}::${objectType}:${id}`,
+      scope: WORKSPACE,
+      objectType,
+      id,
+      data: object,
+    })
+    await db.put('meta', { key: 'cacheVersion', cacheVersion: 34 })
     db.close()
   }
 
@@ -119,12 +135,7 @@ describe('poolPersistence against IndexedDB', () => {
     // A slow start goes on without the cache, so the server's data can come
     // before it was read
     it('replaces a cache of an older version, and keeps what is stored meanwhile', async () => {
-      await poolDb.replaceScope(WORKSPACE, [makeEvent({ id: 'old' })])
-      await storeCacheVersion(poolDb.CACHE_VERSION - 1)
-      vi.resetModules()
-      poolDb = await import('./poolDb')
-      poolPersistence = (await import('./poolPersistence')).poolPersistence
-      objectPool = await import('@/stores/objectPool')
+      await storeOlderCache(makeEvent({ id: 'old' }))
       const personal = makeWorkspace({ id: 'ws-1' })
 
       const loading = poolPersistence.loadFromCache()
