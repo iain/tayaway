@@ -105,11 +105,6 @@ export const useEventsStore = defineStore('events', () => {
       data
     )
     if (Object.keys(changed).length === 0) return
-    let locationName = changed.locationName
-    if (locationName === null) {
-      // The server leaves the location as it is for null, and clears it for this
-      locationName = ''
-    }
     await update(
       'Failed to update event',
       'event',
@@ -121,7 +116,7 @@ export const useEventsStore = defineStore('events', () => {
           description: changed.description,
           start_date: changed.startDate,
           end_date: changed.endDate,
-          location_name: locationName,
+          location_name: changed.locationName,
           latitude: changed.latitude,
           longitude: changed.longitude,
           timezone: changed.timezone,

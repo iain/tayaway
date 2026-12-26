@@ -136,6 +136,8 @@ const hoverDate = ref<string | null>(null)
 const editLocationName = ref('')
 const editLatitude = ref<number | null>(null)
 const editLongitude = ref<number | null>(null)
+// Else an empty editor would remove what someone else added meanwhile
+let hadLocation = false
 const editTimezone = ref('')
 
 // The zone the event would derive from its current location, shown as the hint
@@ -240,6 +242,7 @@ async function openEdit(field: EditField): Promise<void> {
       editLocationName.value = event.value?.locationName ?? ''
       editLatitude.value = event.value?.latitude ?? null
       editLongitude.value = event.value?.longitude ?? null
+      hadLocation = editLocationName.value !== ''
       break
     case 'timezone':
       editTimezone.value = event.value?.timezone ?? ''
@@ -295,9 +298,15 @@ async function commitEdit(): Promise<void> {
       data.endDate = editEndDate.value || undefined
       break
     case 'location':
-      data.locationName = editLocationName.value || null
-      data.latitude = editLatitude.value
-      data.longitude = editLongitude.value
+      if (editLocationName.value) {
+        data.locationName = editLocationName.value
+        data.latitude = editLatitude.value
+        data.longitude = editLongitude.value
+      } else if (hadLocation) {
+        data.locationName = null
+        data.latitude = null
+        data.longitude = null
+      }
       // A new location moves the zone with it (no change if we can't derive one).
       data.timezone =
         timezoneForCoordinates(editLatitude.value, editLongitude.value) ??

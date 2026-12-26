@@ -68,7 +68,7 @@ function handleInput(e: Event): void {
   if (debounceTimer) clearTimeout(debounceTimer)
 
   if (!value.trim()) {
-    clear()
+    dropSuggestions()
     return
   }
 
@@ -76,6 +76,18 @@ function handleInput(e: Event): void {
   debounceTimer = setTimeout(() => {
     void fetchSuggestions(value.trim())
   }, 300)
+}
+
+function dropSuggestions(): void {
+  if (debounceTimer) clearTimeout(debounceTimer)
+  if (abortController) abortController.abort()
+  suggestions.value = []
+  showDropdown.value = false
+}
+
+// Once done typing, as an erased text may be the start of another place
+function handleChange(): void {
+  if (!query.value.trim()) clear()
 }
 
 async function fetchSuggestions(q: string): Promise<void> {
@@ -134,8 +146,7 @@ function selectSuggestion(feature: PhotonFeature): void {
 
 function clear(): void {
   query.value = ''
-  suggestions.value = []
-  showDropdown.value = false
+  dropSuggestions()
   emit('update:modelValue', '')
   emit('update:latitude', null)
   emit('update:longitude', null)
@@ -149,8 +160,7 @@ function handleBlur(): void {
 }
 
 onBeforeUnmount(() => {
-  if (debounceTimer) clearTimeout(debounceTimer)
-  if (abortController) abortController.abort()
+  dropSuggestions()
 })
 
 const inputEl = useTemplateRef<HTMLInputElement>('inputEl')
@@ -182,6 +192,7 @@ defineExpose({
         autocomplete="off"
         class="bg-surface-sunken text-ink placeholder:text-ink-placeholder outline-line focus:outline-focus block w-full rounded-md py-1.5 pr-9 pl-9 text-base outline-1 -outline-offset-1 focus:outline-2 focus:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm/6"
         @input="handleInput"
+        @change="handleChange"
         @keydown="handleKeydown"
         @focus="showDropdown = suggestions.length > 0"
         @blur="handleBlur"
@@ -189,7 +200,7 @@ defineExpose({
       <button
         v-if="query"
         type="button"
-        aria-label="Clear location"
+        aria-label="Clear"
         class="text-ink-muted hover:text-ink absolute inset-y-0 right-0 flex items-center pr-3"
         @click="clear"
       >

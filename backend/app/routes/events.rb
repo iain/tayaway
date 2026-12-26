@@ -91,13 +91,16 @@ class App
 
         # PUT /api/events/:id - Update event (owner only)
         r.put do
-          # A field the request leaves out stays as it is; one sent as null
-          # or blank is cleared (SYNC-G-502)
+          # A field the request leaves out stays as it is; a name, description
+          # or location sent as null or blank is cleared (SYNC-G-502)
           name = nil
           name = r.params["name"].to_s.strip if r.params.key?("name")
 
           description = nil
           description = r.params["description"].to_s.strip if r.params.key?("description")
+
+          location_name = nil
+          location_name = r.params["location_name"].to_s.strip if r.params.key?("location_name")
 
           result = Events::Update.call(
             event_id: event.id,
@@ -106,7 +109,7 @@ class App
             description: description,
             start_date: r.params["start_date"]&.strip,
             end_date: r.params["end_date"]&.strip,
-            location_name: r.params["location_name"]&.strip,
+            location_name: location_name,
             latitude: ValidationLimits.parse_coordinate(r.params["latitude"]),
             longitude: ValidationLimits.parse_coordinate(r.params["longitude"]),
             timezone: r.params["timezone"]&.strip

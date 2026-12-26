@@ -19,6 +19,14 @@ function mountPage() {
   })
 }
 
+// The dates dialog has one too
+function saveButton(page: VueWrapper) {
+  return page
+    .findAll('button')
+    .filter((button) => !button.element.closest('dialog'))
+    .find((button) => button.text() === 'Save')!
+}
+
 describe('EventPage', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
@@ -51,7 +59,7 @@ describe('EventPage', () => {
     [
       'with the clear button',
       (page: VueWrapper) =>
-        page.get('button[aria-label="Clear location"]').trigger('click'),
+        page.get('button[aria-label="Clear"]').trigger('click'),
     ],
     [
       'by erasing its text',
@@ -76,11 +84,7 @@ describe('EventPage', () => {
 
     await page.get('[data-testid="edit-location-button"]').trigger('click')
     await clear(page)
-    const save = page
-      .findAll('button')
-      .filter((button) => !button.element.closest('dialog'))
-      .find((button) => button.text() === 'Save')
-    await save!.trigger('click')
+    await saveButton(page).trigger('click')
 
     expect(update).toHaveBeenCalledWith(
       'evt-1',
@@ -89,6 +93,32 @@ describe('EventPage', () => {
         latitude: null,
         longitude: null,
       })
+    )
+    page.unmount()
+  })
+
+  it('leaves a location someone else added while the editor was open', async () => {
+    const update = vi.spyOn(useEventsStore(), 'updateEvent').mockResolvedValue()
+    const page = mountPage()
+
+    await page.get('[data-testid="edit-location-button"]').trigger('click')
+    seedPool(
+      useObjectPoolStore(),
+      makeEvent({
+        id: 'evt-1',
+        name: 'Weekend away',
+        locationName: 'Texel',
+        latitude: 53.1,
+        longitude: 4.8,
+        updatedAt: '2030-01-01T00:00:00.000Z',
+        permissions: { edit: { allowed: true } },
+      })
+    )
+    await saveButton(page).trigger('click')
+
+    expect(update).toHaveBeenCalledWith(
+      'evt-1',
+      expect.objectContaining({ locationName: 'Texel' })
     )
     page.unmount()
   })

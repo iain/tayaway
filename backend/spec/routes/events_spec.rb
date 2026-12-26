@@ -174,6 +174,21 @@ RSpec.describe "Events endpoints" do
       expect(DB[:events].where(id: event[:id]).get(:description)).to be_nil
     end
 
+    it "clears the location when it is sent empty, and leaves one that isn't sent" do
+      event = TestFactories.event(workspace: workspace, user: user)
+      location = -> { DB[:events].where(id: event[:id]).get(%i[location_name location_coordinates]) }
+      change = lambda do |body|
+        put "/api/events/#{event[:id]}", body.to_json, auth_headers.merge("CONTENT_TYPE" => "application/json")
+      end
+      DB[:events].where(id: event[:id]).update(location_name: "Texel", location_coordinates: Sequel.lit("point(4.8, 53.1)"))
+
+      change.call({ name: "Renamed" })
+      expect(location.call.first).to eq("Texel")
+
+      change.call({ location_name: nil, latitude: nil, longitude: nil })
+      expect(location.call).to eq([nil, nil])
+    end
+
     it "returns 403 when user is not the event owner" do
       other_user = TestFactories.user
       TestFactories.workspace_membership(workspace: workspace, user: other_user)

@@ -274,7 +274,7 @@ describe('events store', () => {
       })
     })
 
-    it('shows no location and sends an empty one to remove it', async () => {
+    it('shows no location at once when it is removed', async () => {
       useObjectPoolStore().importObjects(
         [makeEvent({ locationName: 'Cafe', latitude: 52.1, longitude: 4.3 })],
         { scope: Scope.workspace('test') }
@@ -292,7 +292,7 @@ describe('events store', () => {
       })
 
       expect(enqueueCalls[0]![2]).toEqual({
-        location_name: '',
+        location_name: null,
         latitude: null,
         longitude: null,
       })
