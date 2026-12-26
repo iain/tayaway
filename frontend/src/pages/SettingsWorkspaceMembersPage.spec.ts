@@ -54,7 +54,7 @@ describe('SettingsWorkspaceMembersPage', () => {
     expect(fetchMembers).toHaveBeenCalledWith('ws-2')
   })
 
-  it('asks again once there is a connection, as the first time may have failed', async () => {
+  it('asks again after the first sync, which drops what came before it', async () => {
     const store = useMembersStore()
     const fetchMembers = vi
       .spyOn(store, 'fetchMembers')
@@ -65,7 +65,12 @@ describe('SettingsWorkspaceMembersPage', () => {
     mount(SettingsWorkspaceMembersPage)
     expect(fetchMembers).toHaveBeenCalledTimes(1)
 
-    useWebSocketStore().state = 'authenticated'
+    const socket = useWebSocketStore()
+    socket.state = 'authenticated'
+    await flushPromises()
+    expect(fetchMembers).toHaveBeenCalledTimes(1)
+
+    socket.hasSynced = true
     await flushPromises()
 
     expect(fetchMembers).toHaveBeenCalledTimes(2)

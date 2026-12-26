@@ -1,14 +1,7 @@
 <script setup lang="ts">
 import SyncStatusPanel from '@/components/sync/SyncStatusPanel.vue'
 import { useSignOut } from '@/composables/useSignOut'
-import {
-  computed,
-  onBeforeUnmount,
-  onMounted,
-  ref,
-  watch,
-  watchEffect,
-} from 'vue'
+import { computed, onBeforeUnmount, ref, watch, watchEffect } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useRouter, useRoute } from 'vue-router'
 import {
@@ -77,14 +70,24 @@ const showConnectionBadge = computed(() => wsState.value !== 'authenticated')
 // server-side), fall through to the app shell — skeletons and the
 // connection badge communicate the state better than an eternal spinner.
 const LOADER_TIMEOUT_MS = 15_000
-let loaderTimer: ReturnType<typeof setTimeout> | null = null
-onMounted(() => {
-  loaderTimer = setTimeout(() => {
-    appShown.value = true
-  }, LOADER_TIMEOUT_MS)
-})
+const loaderTimedOut = ref(false)
+let loaderTimer: ReturnType<typeof setTimeout> | undefined
+// Again when the session ends, as the login page may take a while to come
+watch(
+  appShown,
+  (shown) => {
+    clearTimeout(loaderTimer)
+    loaderTimedOut.value = false
+    if (!shown) {
+      loaderTimer = setTimeout(() => {
+        loaderTimedOut.value = true
+      }, LOADER_TIMEOUT_MS)
+    }
+  },
+  { immediate: true }
+)
 onBeforeUnmount(() => {
-  if (loaderTimer !== null) clearTimeout(loaderTimer)
+  clearTimeout(loaderTimer)
 })
 
 const failedCount = computed(() => commandQueueStore.rejections.length)
@@ -332,7 +335,7 @@ const { signOut: handleSignOut } = useSignOut()
 <template>
   <!-- Loading screen while waiting for initial sync -->
   <div
-    v-if="!appShown"
+    v-if="!appShown && !loaderTimedOut"
     class="bg-surface-page flex min-h-screen flex-col items-center justify-center"
   >
     <div class="text-center">

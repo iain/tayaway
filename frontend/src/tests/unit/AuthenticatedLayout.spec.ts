@@ -78,4 +78,30 @@ describe('AuthenticatedLayout', () => {
 
     expect(wrapper.find('[data-testid="page"]').exists()).toBe(false)
   })
+
+  it('limits the loader after the session ends too', async () => {
+    const wrapper = mountLayout()
+    const socket = useWebSocketStore()
+    socket.appShown = true
+    await vi.advanceTimersByTimeAsync(20_000)
+
+    socket.$reset()
+    await vi.advanceTimersByTimeAsync(14_000)
+    expect(wrapper.text()).toContain('Loading...')
+
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(wrapper.text()).not.toContain('Loading...')
+  })
+
+  it('leaves the loader to the next session when its time runs out while signing out', async () => {
+    mountLayout()
+    const socket = useWebSocketStore()
+    socket.appShown = true
+    await nextTick()
+
+    socket.$reset()
+    await vi.advanceTimersByTimeAsync(15_000)
+
+    expect(socket.appShown).toBe(false)
+  })
 })
