@@ -203,6 +203,8 @@ export const useAuthStore = defineStore('auth', () => {
   let lostSignOut: Set<string> | null = null
   // Every profile change the server accepted since the page loaded
   const acceptedChanges: AcceptedProfile[] = []
+  // Those that couldn't be compared with the user's member, as it wasn't here
+  let notCompared: AcceptedProfile[] = []
   const stopListening = onProfileChangeAccepted((change) => {
     acceptedChanges.push(change)
     if (account.value) {
@@ -210,8 +212,10 @@ export const useAuthStore = defineStore('auth', () => {
     }
     // The answer to a repeat is the first one, and another device can have
     // changed the same since. Before caching, which can fail.
-    if (change.userId === currentUserId.value) {
-      refreshIfNewer(memberChangedAt.value, change.memberChangedAt)
+    if (memberChangedAt.value) {
+      refreshIfOutdated([change], memberChangedAt.value)
+    } else {
+      notCompared.push(change)
     }
     // Another tab can have cached more recent values of the other fields
     const cached = getCachedUser() ?? account.value
@@ -250,23 +254,32 @@ export const useAuthStore = defineStore('auth', () => {
       return undefined
     }
   })
-  function refreshIfNewer(changedAt?: string, known?: string): void {
-    if (changedAt && known && isNewer(changedAt, known)) {
+
+  function refreshIfOutdated(
+    changes: AcceptedProfile[],
+    changedAt: string
+  ): void {
+    const outdated = changes.some(
+      (change) =>
+        change.userId === currentUserId.value &&
+        change.memberChangedAt &&
+        isNewer(changedAt, change.memberChangedAt)
+    )
+    if (outdated) {
       void refreshDetails()
     }
   }
 
-  // A change accepted before the member was here couldn't be compared with it
-  function lastAcceptedAt(): string | undefined {
-    const own = acceptedChanges.filter(
-      (change) => change.userId === currentUserId.value
-    )
-    return own.at(-1)?.memberChangedAt
-  }
-
-  watch(memberChangedAt, (changedAt, known) =>
-    refreshIfNewer(changedAt, known ?? lastAcceptedAt())
-  )
+  watch(memberChangedAt, (changedAt, previous) => {
+    if (changedAt && previous) {
+      if (isNewer(changedAt, previous)) {
+        void refreshDetails()
+      }
+    } else if (changedAt) {
+      refreshIfOutdated(notCompared, changedAt)
+      notCompared = []
+    }
+  })
 
   const isAuthenticated = computed(() => account.value !== null)
 

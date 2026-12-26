@@ -218,12 +218,16 @@ describe("the user's own details", () => {
     expect(auth.user?.iban).toBe(ME.iban)
   })
 
+  const FIRST = '2099-01-01T00:00:00Z'
+  const LATER = '2099-01-02T00:00:00Z'
+
   it.each([
-    ['asks again', 'newer', '2099-01-02T00:00:00Z', 'Latest'],
-    ['asks nothing', 'no newer', '2099-01-01T00:00:00Z', 'Accepted'],
+    ['asks again', 'newer than the change', [FIRST], LATER, 'Latest'],
+    ['asks again', 'newer than one of them', [FIRST, LATER], LATER, 'Latest'],
+    ['asks nothing', 'no newer than the change', [FIRST], FIRST, 'Accepted'],
   ])(
-    '%s when the member that loads after a start is %s than a change accepted during it',
-    async (_asks, _newer, updatedAt, shown) => {
+    '%s when the member that loads after a start is %s accepted during it',
+    async (_asks, _newer, acceptedAt, updatedAt, shown) => {
       close()
       localStorage.removeItem('tayaway_auth_user')
       let answer = () => {}
@@ -233,14 +237,11 @@ describe("the user's own details", () => {
       })
       const opening = open()
       // The server's first answer, to a repeat
-      deliver({
-        type: 'accepted',
-        change: {
-          userId: 'user-1',
-          fields: { name: 'Accepted' },
-          memberChangedAt: '2099-01-01T00:00:00Z',
-        },
-      })
+      for (const memberChangedAt of acceptedAt) {
+        const fields = { name: 'Accepted' }
+        const change = { userId: 'user-1', fields, memberChangedAt }
+        deliver({ type: 'accepted', change })
+      }
       answer()
       await opening
       expect(auth.user?.name).toBe('Accepted')
