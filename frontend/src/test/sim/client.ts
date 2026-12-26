@@ -24,9 +24,9 @@ import { Browser } from './browser'
 
 const COMMAND_QUEUE = 'tayaway-command-queue'
 const SYNC_REPORTS = 'tayaway_sync_reports'
-// Longer than the transport waits for one answer. A history waits a few times,
-// and when its own time runs out first, that hides what it waited for
-const CATCH_UP_LIMIT_MS = 5_000
+// A start needs two answers in a row, the greeting and the pull's, and the
+// transport waits up to 3 s for each
+const CATCH_UP_LIMIT_MS = 8_000
 
 // What a crash that struck mid-step left behind: what the user saw at that
 // moment, and the commands the disk held
@@ -214,10 +214,13 @@ export class SimClient {
       [Scope.personal(), Scope.workspace(workspaceId)].filter(
         (scope) => !this.app.websocket.caughtUpScopes.includes(scope)
       )
-    await this.deliverUntil(() => behind().length === 0, limitMs)
-    if (behind().length > 0) {
+    // The app keeps what it caught up on until its next connection is greeted
+    const connected = () => this.app.websocket.state === 'authenticated'
+    const caughtUp = () => connected() && behind().length === 0
+    await this.deliverUntil(caughtUp, limitMs)
+    if (!caughtUp()) {
       throw new Error(
-        `The app did not catch up in ${limitMs} ms: ${behind().join(', ')}`
+        `The app did not catch up in ${limitMs} ms: ${this.app.websocket.state}, behind on [${behind().join(', ')}]`
       )
     }
   }
