@@ -11,8 +11,8 @@ module Invites
         # own audit pass.
         Success()
           .bind { decode_token(token_jwt) }
-          .bind { |decoded| find_invite(decoded) }
-          .bind { |invite| accept_invite(invite) }
+          .bind { |decoded| accept(decoded) }
+          .bind { |accepted| announce(accepted) }
       end
 
       private
@@ -30,9 +30,20 @@ module Invites
         Failure(ServiceError.validation("Invalid invitation link"))
       end
 
-      def find_invite(decoded)
+      # The login link is part of it, so that when it can't be sent the invite
+      # can still be used
+      def accept(decoded)
+        DB.transaction do
+          Success()
+            .bind { lock_invite(decoded) }
+            .bind { |invite| join(invite) }
+            .bind { |accepted| send_login_link(accepted) }
+        end
+      end
+
+      def lock_invite(decoded)
         token_hash = Auth::Token.digest(decoded[:token])
-        invite = WorkspaceInvite.find_valid(token_hash, decoded[:email])
+        invite = WorkspaceInvite.lock_valid(token_hash, decoded[:email])
 
         if invite
           Success(invite)
@@ -41,33 +52,33 @@ module Invites
         end
       end
 
-      def accept_invite(invite)
+      def join(invite)
         now = Time.now
-        user = nil
-        joined = false
+        user = find_or_create_user(invite, now)
+        # They can have joined in another way since they were invited
+        joined = WorkspaceMembership.find_by_workspace_and_user(invite.workspace_id, user.id).nil?
+        create_membership(invite, user, now) if joined
+        DB[:workspace_invites].where(id: invite.id).update(accepted_at: now, updated_at: now)
 
-        DB.transaction do
-          user = find_or_create_user(invite, now)
-          # They can have joined in another way since they were invited
-          unless WorkspaceMembership.find_by_workspace_and_user(invite.workspace_id, user.id)
-            create_membership(invite, user, now)
-            joined = true
-          end
-          DB[:workspace_invites].where(id: invite.id).update(accepted_at: now, updated_at: now)
-        end
+        Success({ invite: invite, user: user, joined: joined })
+      end
+
+      # Accepting doesn't sign anyone in, so members need one too
+      def send_login_link(accepted)
+        Auth::CreateLoginLink.send_login_link(accepted.fetch(:user))
+        Success(accepted)
+      end
+
+      def announce(accepted)
+        invite, user, joined = accepted.values_at(:invite, :user, :joined)
 
         if joined
           APP_LOGGER.info { "[Invites::Accept] User #{user.id} (#{user.email}) accepted invite to workspace #{invite.workspace_id}" }
           Invites::OnAccepted.call(invite: invite, invitee: user)
-          message = "Invitation accepted. Check your email for a login link."
+          Success({ message: "Invitation accepted. Check your email for a login link." })
         else
-          message = "You are already a member of this workspace. Check your email for a login link."
+          Success({ message: "You are already a member of this workspace. Check your email for a login link." })
         end
-
-        # Accepting doesn't sign anyone in, so members need one too
-        Auth::CreateLoginLink.send_login_link(user)
-
-        Success({ message: message })
       end
 
       def find_or_create_user(invite, now)
