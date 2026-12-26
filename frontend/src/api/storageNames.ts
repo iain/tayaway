@@ -18,10 +18,10 @@ export const STORAGE_NAMES = {
   syncReportsKey: `${APP}_sync_reports`,
   syncReportsLockName: `${APP}-sync-reports`,
   storageMarkerKey: `${APP}_storage_marker`,
-  // In sessionStorage: a start of this tab couldn't open the pool cache, and
-  // none could since
+  // When a start couldn't open the pool cache, if none could since
   cacheFailedKey: `${APP}_cache_failed`,
-  // Likewise for the command queue, or a page lost it since it was opened
+  // In sessionStorage: a start of this tab couldn't open the command queue, or
+  // lost it, and none could open it since
   queueFailedKey: `${APP}_queue_failed`,
   lastViewedKey: `${APP}_last_viewed`,
 } as const

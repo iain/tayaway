@@ -7,7 +7,8 @@ export async function resetLocalCache(
   try {
     await poolDb.clearAll()
   } catch (error) {
-    // Closed or damaged, for which the page has to load again as well
+    // Another tab holds on to it. Loading the page again is still what's left
+    // to try.
     console.error('Could not empty the cache:', error)
   }
   await restartPage(location)

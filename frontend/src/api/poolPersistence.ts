@@ -64,6 +64,8 @@ function storageIsOurs(): boolean {
 function inOrder(work: () => Promise<void>): void {
   const askedIn = timesStopped
   writeInOrder(async () => {
+    // Opening it can take long enough for the storage to change hands
+    await poolDb.cacheTried()
     if (askedIn === timesStopped && storageIsOurs()) {
       await work()
     }

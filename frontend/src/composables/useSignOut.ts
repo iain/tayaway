@@ -1,5 +1,5 @@
 import { useRouter } from 'vue-router'
-import { askingToReload, queueClosed } from '@/api/storageClosed'
+import { askingToReload } from '@/api/storageClosed'
 import {
   SignOutFailedError,
   StorageClosedError,
@@ -10,9 +10,6 @@ import { useNotificationsStore } from '@/stores/notifications'
 
 const STILL_SIGNED_IN =
   "Couldn't reach the server, so you're still signed in and nothing was deleted. Connect to the internet and try again."
-
-const RELOAD_FIRST =
-  "You're still signed in, as your data couldn't be deleted from this device. Reload the app and sign out again."
 
 function unsentChangesQuestion(count: number): string {
   let changes = `${count} changes haven't`
@@ -35,12 +32,8 @@ export function useSignOut() {
       if (e instanceof SignOutFailedError) {
         useNotificationsStore().showError(STILL_SIGNED_IN)
       } else if (e instanceof StorageClosedError) {
-        if (queueClosed.value) {
-          // Says what can be done about it
-          askingToReload.value = true
-        } else {
-          useNotificationsStore().showError(RELOAD_FIRST)
-        }
+        // QueueClosedDialog says what can be done about it
+        askingToReload.value = true
       } else {
         throw e
       }

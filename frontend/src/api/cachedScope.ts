@@ -2,6 +2,7 @@ import {
   goOnFromStored,
   loadMeta,
   loadObjectsByType,
+  timesCacheClosed,
   type SyncState,
 } from '@/api/poolDb'
 import { writesDone } from '@/api/cacheWrites'
@@ -15,8 +16,11 @@ import { OBJECT_TYPES, type ObjectType, type PoolObject } from '@/types/pool'
 import { isNewer } from '@/utils/timestamps'
 
 // Reads the cache, leaving out what was removed since it started, such as a
-// refused creation. Listens for that until stopped.
+// refused creation. Listens for that until stopped. Fails once the cache
+// closed: opened again, it can be without the objects that go with a cursor
+// already read.
 export function startReadingCache() {
+  const closedBefore = timesCacheClosed()
   // Per object up to which version, or 'all'
   const removed = new Map<Scope, Map<string, string>>()
 
@@ -50,6 +54,9 @@ export function startReadingCache() {
   return {
     async read(scope: Scope, type: ObjectType): Promise<PoolObject[]> {
       const stored = await loadObjectsByType(scope, type)
+      if (timesCacheClosed() !== closedBefore) {
+        throw new Error('The cache closed while it was read')
+      }
       return stored.filter((object) => !isLeftOut(scope, object))
     },
     stop: () => offPoolChange(listen),

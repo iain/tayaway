@@ -1,6 +1,6 @@
 import { restartAtHome } from '@/api/restartPage'
 import { watchForSignIn } from '@/api/signIns'
-import { storageClosed } from '@/api/storageClosed'
+import { queueClosed } from '@/api/storageClosed'
 import type { RouteLocationRaw } from 'vue-router'
 
 let handling: Promise<boolean> | null = null
@@ -46,14 +46,14 @@ async function endSession(confirmed: boolean): Promise<boolean> {
         await teardownSession({ keepQueue: true })
         login = { name: 'login', query: { reason: 'session_revoked' } }
       }
-      cleared = !storageClosed.value
+      cleared = !queueClosed.value
     } catch (error) {
       console.error('Could not clear the ended session:', error)
     }
     if (cleared) {
       void router.push(login)
     } else {
-      // Only a new start opens the storage again. It also clears what an
+      // Only a new start opens the queue again. It also clears what an
       // ended session left behind, once there is no user to start with.
       authStore.$reset()
       await restartAtHome()

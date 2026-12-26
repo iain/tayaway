@@ -56,6 +56,8 @@ vi.mock('@/api/poolDb', () => ({
     syncedAt: new Map(),
     cursors: new Map(),
   }),
+  timesCacheClosed: () => 0,
+  cacheTried: vi.fn(async () => {}),
   loadObjectsByType: vi.fn().mockResolvedValue([]),
 }))
 
@@ -639,7 +641,7 @@ describe('poolPersistence — multi-workspace scope routing', () => {
       ],
     })
 
-    await Promise.resolve()
+    await vi.advanceTimersByTimeAsync(0)
 
     expect(poolDb.replaceScope).toHaveBeenCalledWith(
       Scope.workspace('ws-1'),
@@ -672,7 +674,7 @@ describe('poolPersistence — multi-workspace scope routing', () => {
     capturedHandler!({ type: 'forgetScope', scope: Scope.workspace('ws-1') })
     await vi.advanceTimersByTimeAsync(500)
     flushIdleCallbacks()
-    await Promise.resolve()
+    await vi.advanceTimersByTimeAsync(0)
 
     expect(poolDb.clearScope).toHaveBeenCalledWith(Scope.workspace('ws-1'))
     const written = vi.mocked(poolDb.writeObjects).mock.calls.flat(2)
@@ -1079,6 +1081,20 @@ describe("poolPersistence — once the storage is another user's", () => {
 
     expect(objectWrites()).toEqual([])
     expect(poolDb.clearScope).not.toHaveBeenCalled()
+    expect(poolDb.replaceScope).not.toHaveBeenCalled()
+  })
+
+  it('[SYNC-G-106] writes nothing when another tab signs out while the cache opens', async () => {
+    vi.mocked(poolDb.cacheTried).mockImplementationOnce(async () => {
+      localStorage.removeItem(OWNER)
+    })
+    change({
+      type: 'replaceScope',
+      scope: Scope.workspace('ws-1'),
+      objects: [],
+    })
+    await flush()
+
     expect(poolDb.replaceScope).not.toHaveBeenCalled()
   })
 
