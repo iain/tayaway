@@ -413,6 +413,22 @@ describe('ExpenseSplit', () => {
     expect(rows.find((row) => row.includes('Carol'))).toContain('owes €15.00')
   })
 
+  it("has no row for someone who isn't going once their expense was reverted", () => {
+    mockMembers = [mkMember({ userId: 'user-2', name: 'Bob' })]
+    mockAttendances = [mkAttendance({ userId: 'user-2' })]
+    mockExpenses = [
+      mkExpense({ id: 'hotel', userId: 'user-1', amount: 60 }),
+      mkExpense({
+        id: 'revert',
+        userId: 'user-1',
+        amount: -60,
+        revertsExpenseId: 'hotel',
+      }),
+    ]
+
+    expect(mountSplit(mkEvent(), 0).findAll('tbody tr')).toHaveLength(1)
+  })
+
   it('leaves out an expense nobody shares, and says so', () => {
     const event = mkEvent()
     mockMembers = [mkMember({ userId: 'user-1', name: 'Alice' })]
