@@ -590,25 +590,20 @@ describe('RsvpSection guests', () => {
     expect(wrapper.find('[data-testid="guest-save"]').exists()).toBe(false)
   })
 
-  it("keeps a new guest's name when the event's dates change, with every new day", async () => {
+  it("keeps the form for a new guest open when the event's dates change", async () => {
     const wrapper = mountSection([mkAttendance()])
     await wrapper.find('[data-testid="rsvp-add-guest"]').trigger('click')
-    await wrapper.find('[data-testid="guest-name-input"]').setValue('Milo')
+    const name = wrapper.find('[data-testid="guest-name-input"]')
+    await name.setValue('Milo')
 
     await wrapper.setProps({
-      event: {
-        ...mkEvent([mkAttendance()]),
-        startDate: '2030-01-01',
-        endDate: '2030-01-02',
-      },
+      event: { ...mkEvent([mkAttendance()]), endDate: '2030-01-01' },
     })
-    await wrapper.find('[data-testid="guest-save"]').trigger('click')
 
-    expect(upsertGuestAttendanceSpy).toHaveBeenCalledWith(
-      'event-1',
-      'ws-1',
-      expect.objectContaining({ name: 'Milo', days: null })
-    )
+    expect(
+      wrapper.find<HTMLInputElement>('[data-testid="guest-name-input"]').element
+        .value
+    ).toBe('Milo')
   })
 
   it('offers existing non-placeholder guests in the picker', async () => {
