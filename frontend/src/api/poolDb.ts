@@ -211,7 +211,7 @@ function keysIn(scope: Scope): IDBKeyRange {
 }
 
 // Per scope the id of the stored copy that this page stored itself, or went on
-// from. Its changes are of no use to any other.
+// from.
 const ourCopies = new Map<Scope, string>()
 
 function copiesIn(meta: MetaEntry[]): Map<Scope, string> {
@@ -269,9 +269,10 @@ export interface SyncState {
 // stored. With the sync state the objects are at in the same transaction, so
 // what is stored never claims more, or less, than it holds (SYNC-G-316).
 //
-// Only of scopes whose stored copy is the one this page's changes belong to.
-// Another tab can have replaced or removed it since, and added to that, they
-// would pass for all of it.
+// The changes belong to the copy that this page stored or went on from.
+// Another tab can have replaced it since. A whole copy takes them too, but
+// keeps its own cursor, as changes between the two can be missing. A first
+// part, or nothing at all, doesn't: they would pass for all of it.
 export async function writeObjects(
   writes: ObjectWrite[],
   syncStates: SyncState[] = []
@@ -282,10 +283,14 @@ export async function writeObjects(
   tx.done.catch(() => {})
   const objects = tx.objectStore('objects')
   const meta = tx.objectStore('meta')
-  const storedCopies = copiesIn(await meta.getAll())
+  const rows = await meta.getAll()
+  const storedCopies = copiesIn(rows)
   const isOurs = ({ scope }: { scope: Scope }) =>
     storedCopies.has(scope) && storedCopies.get(scope) === ourCopies.get(scope)
-  for (const write of writes.filter(isOurs)) {
+  const isWhole = ({ scope }: { scope: Scope }) =>
+    rows.some(({ key }) => key === `${CURSOR_META_PREFIX}${scope}`)
+  const takesChanges = (write: ObjectWrite) => isOurs(write) || isWhole(write)
+  for (const write of writes.filter(takesChanges)) {
     if (write.kind === 'put') {
       void objects.put(stored(write.scope, write.object))
     } else {

@@ -685,6 +685,36 @@ describe('switching workspaces', () => {
     expect(socket.getCursor(A)).toBe('6')
   })
 
+  it("[SYNC-G-316] adds nothing to another tab's first part after a load that took too long", async () => {
+    await store()
+    await workspaces.switchWorkspace('ws-b')
+    await settle()
+    const commandDb = await import('@/api/commandDb')
+    let answer!: (commands: []) => void
+    vi.spyOn(commandDb, 'getPendingCommandsIn').mockReturnValueOnce(
+      new Promise((resolve) => {
+        answer = resolve
+      })
+    )
+    vi.useFakeTimers()
+    await workspaces.switchWorkspace('ws-a')
+    await vi.advanceTimersByTimeAsync(5_000)
+    vi.useRealTimers()
+    await settle()
+    vi.resetModules()
+    const otherTab = await import('@/api/poolDb')
+    await otherTab.replaceScope(Scope.workspace('ws-a'), [])
+
+    answer([])
+    await settle()
+    server.put(A, makeTaskList({ id: 'list-1', workspaceId: 'ws-a' }))
+    await store()
+
+    expect(await cached('list-1')).toBeUndefined()
+    const { cursors } = await poolDb.loadMeta()
+    expect(cursors.has(Scope.workspace('ws-a'))).toBe(false)
+  })
+
   it('[SYNC-G-303] does not load the cache over the workspace that is open', async () => {
     await store()
     server.remove(A, list)

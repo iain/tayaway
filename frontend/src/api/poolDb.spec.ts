@@ -191,7 +191,7 @@ describe('poolDb', () => {
       })
     })
 
-    it('[SYNC-G-316] adds no changes to a copy that tab stored since', async () => {
+    it('[SYNC-G-316] adds no changes to a first part that tab stored since', async () => {
       await poolDb.replaceScope(ws, [], 'c1', cursorAt('c1'))
       await otherTab.replaceScope(ws, [makeEvent({ id: 'e-first' })])
 
@@ -204,8 +204,21 @@ describe('poolDb', () => {
       expect((await poolDb.loadMeta()).cursors.get(ws)).toEqual(cursorAt('c3'))
     })
 
+    it('[SYNC-G-316] leaves the cursor of a whole copy that tab stored since, but adds its changes', async () => {
+      await poolDb.replaceScope(ws, [], 'c1', cursorAt('c1'))
+      await otherTab.replaceScope(ws, [], 'c2', cursorAt('c2'))
+
+      await change(poolDb, 'e-3', 'c3')
+
+      expect(await storedIds()).toEqual(['e-3'])
+      expect(await poolDb.loadMeta()).toEqual({
+        syncedAt: new Map([[ws, 'c2']]),
+        cursors: new Map([[ws, cursorAt('c2')]]),
+      })
+    })
+
     it('adds changes to a copy of that tab it went on from', async () => {
-      await otherTab.replaceScope(ws, [], 'c1', cursorAt('c1'))
+      await otherTab.replaceScope(ws, [])
       await poolDb.goOnFromStored(Scope.personal())
       await change(poolDb, 'e-0', 'c2')
       expect(await storedIds()).toEqual([])
