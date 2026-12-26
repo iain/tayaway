@@ -11,7 +11,7 @@ import {
   offsetDate,
   setupAuthenticatedPage,
 } from '../helpers'
-import { listItem, storedText } from '../scenarios'
+import { listItem, untilStored } from '../scenarios'
 
 async function device(browser: Browser, token: string, impairment: Impairment | null, seed: number): Promise<Page> {
   const context = await browser.newContext()
@@ -34,7 +34,7 @@ async function seesTheHistory(page: Page, workspaceId: string, eventId: string):
   }).toPass({ timeout: 30_000 })
   await option.click()
   // Synced to the device, not only fetched by the pages that show it
-  await expect.poll(() => storedText(page), { timeout: 30_000 }).toContain('Firewood')
+  await untilStored(page, 'Firewood', { timeout: 30_000 })
   await page.goto('/tasks')
   await expect(listItem(page, 'Camping', 'Tent')).toBeVisible({ timeout: pageLoadTimeout() })
   await page.goto(`/events/${eventId}/expenses`)

@@ -95,8 +95,8 @@ export async function storedText(page: Page): Promise<string> {
 
 // Objects show before they are stored, so a test that closes the app or cuts
 // it off, and needs them again after that, waits for this first
-export async function untilStored(page: Page, text: string): Promise<void> {
-  await expect.poll(() => storedText(page)).toContain(text)
+export async function untilStored(page: Page, text: string, options?: { timeout: number }): Promise<void> {
+  await expect.poll(() => storedText(page), options).toContain(text)
 }
 
 export async function renameEvent(page: Page, to: string): Promise<void> {

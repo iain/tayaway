@@ -69,6 +69,11 @@ function delayedChannel(profile: Impairment, random: () => number): (send: () =>
   }
 }
 
+// By path: the dev server's source modules live under /src/api/ too
+export function isApiRequest(url: URL): boolean {
+  return url.pathname.startsWith('/api/')
+}
+
 export async function impair(context: BrowserContext, profile: Impairment, seed: number): Promise<void> {
   const random = generator(seed)
   // route.fetch() sends from outside the browser, past the context's
@@ -81,23 +86,23 @@ export async function impair(context: BrowserContext, profile: Impairment, seed:
   }
   const maxLosses = profile.maxLossesInARow ?? Infinity
   const lossesInARow = new Map<string, number>()
-  // By path: the dev server's source modules live under /src/api/ too
-  await context.route((url) => url.pathname.startsWith('/api/'), async (route: Route) => {
+  await context.route(isApiRequest, async (route: Route) => {
     await sleep(profile.latencyMs + random() * profile.jitterMs)
     const roll = random()
     const request = `${route.request().method()} ${new URL(route.request().url()).pathname}`
     const losses = lossesInARow.get(request) ?? 0
+    const lost = roll < profile.lossRate && losses < maxLosses
     if (offline) {
       await route.abort('internetdisconnected')
-    } else if (roll >= profile.lossRate || losses >= maxLosses) {
-      lossesInARow.delete(request)
-      await route.fallback()
-    } else {
+    } else if (lost) {
       lossesInARow.set(request, losses + 1)
       if (roll >= profile.lossRate / 2) {
         await route.fetch().catch(() => undefined)
       }
       await route.abort('failed')
+    } else {
+      lossesInARow.delete(request)
+      await route.fallback()
     }
   })
   await context.routeWebSocket((url) => url.pathname === '/ws', (client: WebSocketRoute) => {

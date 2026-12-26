@@ -13,6 +13,7 @@ import {
   newApiContext,
   setupAuthenticatedPage,
 } from '../helpers'
+import { isApiRequest } from '../fixtures'
 import { listCard } from '../scenarios'
 
 // Well under the 30 seconds after which the server closes an ended
@@ -111,14 +112,10 @@ test.describe('an account change in one tab', () => {
       // own requests wait, or it could find out before the first does
       let letSecondAsk: () => void = () => {}
       const firstKnows = new Promise<void>((resolve) => (letSecondAsk = resolve))
-      // By path: the dev server's source modules live under /src/api/ too
-      await second.route(
-        (url) => url.pathname.startsWith('/api/'),
-        async (route) => {
-          await firstKnows
-          await route.continue().catch(() => {})
-        }
-      )
+      await second.route(isApiRequest, async (route) => {
+        await firstKnows
+        await route.continue().catch(() => {})
+      })
       const secondStartsAgain = second.waitForEvent('framenavigated', {
         timeout: PAGE_LOAD_TIMEOUT,
       })
