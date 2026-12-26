@@ -4,11 +4,12 @@ import { useWebSocketStore } from '@/stores/websocket'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { Scope } from '@/api/scope'
-import { STORAGE_NAMES } from '@/api/storageNames'
+import { BEING_CLEARED, STORAGE_NAMES } from '@/api/storageNames'
 import type { PoolObject } from '@/types/pool'
 import { poolPersistence } from '@/api/poolPersistence'
 import { watchForSessionChange } from '@/api/signIns'
 import { clearAll } from '@/api/poolDb'
+import { clearUserCaches } from '@/api/clearUserCaches'
 import { teardownSession } from './teardownSession'
 
 vi.mock('@/api/poolPersistence', () => ({
@@ -67,6 +68,18 @@ describe('teardownSession', () => {
     expect(queue.reset).not.toHaveBeenCalled()
     expect(localStorage.getItem(LAST_USER_ID_KEY)).toBe('user-1')
     expect(localStorage.getItem('other')).toBeNull()
+  })
+
+  it('[SYNC-G-106] clears the cached data also when the queue cannot be, and leaves that to the next start', async () => {
+    localStorage.setItem(LAST_USER_ID_KEY, 'user-1')
+    queue.reset.mockRejectedValueOnce(new Error('Closed'))
+    vi.mocked(clearAll).mockClear()
+
+    await expect(teardownSession()).rejects.toThrow('Closed')
+
+    expect(clearAll).toHaveBeenCalledOnce()
+    expect(clearUserCaches).toHaveBeenCalled()
+    expect(localStorage.getItem(LAST_USER_ID_KEY)).toBe(BEING_CLEARED)
   })
 
   it('keeps no owner when there was none', async () => {

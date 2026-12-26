@@ -1,5 +1,10 @@
 import { BEING_CLEARED, STORAGE_NAMES } from '@/api/storageNames'
-import { claimStorage, storageOwner } from '@/api/storageOwner'
+import { deleteQueue } from '@/api/commandDb'
+import {
+  claimStorage,
+  markStorageBeingCleared,
+  storageOwner,
+} from '@/api/storageOwner'
 import { teardownSession } from '@/api/teardownSession'
 import { useCommandQueueStore } from '@/stores/commandQueue'
 
@@ -33,6 +38,16 @@ export async function finishClearing(): Promise<void> {
     // Another tab may have finished it, and someone may have signed in there
     if (storageOwner() === BEING_CLEARED) {
       await teardownSession()
+    }
+  })
+}
+
+// For a queue that can't be opened. The next start clears the rest.
+export async function deleteQueueOf(owner: string | null): Promise<void> {
+  await oneTabAtATime(async () => {
+    if (storageOwner() === owner) {
+      markStorageBeingCleared()
+      await deleteQueue()
     }
   })
 }

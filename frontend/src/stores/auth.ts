@@ -17,7 +17,11 @@ import {
 import { useMutation, type CommandEnqueuer } from '@/composables/useMutation'
 
 import { teardownSession, untilTornDown } from '@/api/teardownSession'
-import { finishClearing, leavePreviousAccount } from '@/api/accountSwitch'
+import {
+  deleteQueueOf,
+  finishClearing,
+  leavePreviousAccount,
+} from '@/api/accountSwitch'
 import {
   AnsweredElsewhereError,
   isFromElsewhere,
@@ -55,13 +59,7 @@ import type {
 } from '@/types'
 import type { PoolApiResponse } from '@/types/pool'
 import { BEING_CLEARED } from '@/api/storageNames'
-import { deleteQueue } from '@/api/commandDb'
-import {
-  claimStorage,
-  markStorageBeingCleared,
-  storageIsKept,
-  storageOwner,
-} from '@/api/storageOwner'
+import { claimStorage, storageIsKept, storageOwner } from '@/api/storageOwner'
 import { isNewer } from '@/utils/timestamps'
 
 const AUTH_USER_KEY = 'tayaway_auth_user'
@@ -207,6 +205,8 @@ export const useAuthStore = defineStore('auth', () => {
   // The commands queued when a sign-out's answer was lost, which the user
   // had agreed to lose with it
   let lostSignOut: Set<string> | null = null
+  // Likewise when they agreed to lose a queue that can't be read
+  let lostLeaving = false
   // Every profile change the server accepted since the page loaded
   const acceptedChanges: AcceptedProfile[] = []
   // Those that couldn't be compared with the user's member, as it wasn't here
@@ -826,19 +826,30 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   // For a queue that can't be opened, once the user agreed to lose what is in
-  // it (SYNC-G-106). The next start clears the rest.
+  // it (SYNC-G-106). When the storage is someone else's by now, who signed in
+  // from another tab, starting again is all there is to do.
   async function leaveWithoutQueue(): Promise<void> {
+    const owner = storageOwner()
     if (account.value) {
-      await endSessionAtServer()
-      forgetUser()
+      if (owner === account.value.id) {
+        lostLeaving = true
+        await endSessionAtServer()
+        await deleteUnreadableQueue(owner)
+      }
+    } else if (!getCachedUser()) {
+      await deleteUnreadableQueue(owner)
     }
-    markStorageBeingCleared()
+    await restartAtHome()
+  }
+
+  async function deleteUnreadableQueue(owner: string | null): Promise<void> {
+    lostLeaving = false
+    forgetUser()
     try {
-      await deleteQueue()
+      await deleteQueueOf(owner)
     } catch (e) {
       console.error('[auth] Failed to delete the queue:', e)
     }
-    await restartAtHome()
   }
 
   // The server may have ended the session even though its answer to a
@@ -846,6 +857,10 @@ export const useAuthStore = defineStore('auth', () => {
   // finishes, unless the queue holds a change the user made since: those
   // are kept for the session expiry to report (SYNC-G-103).
   async function finishLostSignOut(): Promise<boolean> {
+    if (lostLeaving) {
+      await deleteUnreadableQueue(account.value?.id ?? null)
+      return true
+    }
     const agreed = lostSignOut
     lostSignOut = null
     if (!agreed) return false

@@ -125,6 +125,32 @@ describe('storageClosed', () => {
       expect(await failedAgain()).toBe(true)
     })
 
+    it('[SYNC-G-105] says so where sessionStorage cannot be used either', async () => {
+      const blocked = () => {
+        throw new DOMException('Blocked', 'SecurityError')
+      }
+      vi.spyOn(Storage.prototype, 'getItem').mockImplementation(blocked)
+      vi.spyOn(Storage.prototype, 'setItem').mockImplementation(blocked)
+      await makeUnopenable(STORAGE_NAMES.commandDb)
+
+      await failedAgain()
+
+      expect(await isClosed()).toBe(true)
+      vi.restoreAllMocks()
+    })
+
+    it('[SYNC-G-105] counts one that opens but cannot be read', async () => {
+      const count = vi.spyOn(IDBObjectStore.prototype, 'count')
+      count.mockImplementationOnce(() => {
+        throw new DOMException('Damaged', 'UnknownError')
+      })
+
+      await failedAgain()
+
+      expect(await isClosed()).toBe(true)
+      count.mockRestore()
+    })
+
     it('[SYNC-G-106] can be deleted, so the next start has a new one', async () => {
       await makeUnopenable(STORAGE_NAMES.commandDb)
       await failedAgain()

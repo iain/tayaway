@@ -175,7 +175,7 @@ function getDb(): Promise<IDBPDatabase<CommandQueueDB>> {
 
 // Async, as opening throws at once where the browser blocks storage
 async function openQueue(): Promise<IDBPDatabase<CommandQueueDB>> {
-  return openDB<CommandQueueDB>(STORAGE_NAMES.commandDb, 6, {
+  const queue = await openDB<CommandQueueDB>(STORAGE_NAMES.commandDb, 6, {
     // Brings whatever an older build left to the current shape
     upgrade(db, _oldVersion, _newVersion, transaction) {
       if (!db.objectStoreNames.contains('commands')) {
@@ -202,6 +202,15 @@ async function openQueue(): Promise<IDBPDatabase<CommandQueueDB>> {
     },
     ...whenClosed(noteQueueClosed),
   })
+  try {
+    // A damaged one can open and still not be readable
+    await queue.count('commands')
+  } catch (error) {
+    // Else it can't be deleted
+    queue.close()
+    throw error
+  }
+  return queue
 }
 
 let seqCounter = 0

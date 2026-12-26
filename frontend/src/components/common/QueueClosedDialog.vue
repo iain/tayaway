@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { queueFailedAgain } from '@/api/storageClosed'
+import { askingToReload, queueFailedAgain } from '@/api/storageClosed'
 import { restartPage } from '@/api/restartPage'
 import { SignOutFailedError, useAuthStore } from '@/stores/auth'
 import AlertBox from '@/components/common/AlertBox.vue'
@@ -12,18 +12,23 @@ import BaseModal from '@/components/common/BaseModal.vue'
 // what they were typing is still on the page; StorageClosedNotice then stays.
 
 const authStore = useAuthStore()
-const open = ref(true)
 const leaving = ref(false)
 const failure = ref('')
 
-const title = computed(() =>
-  queueFailedAgain.value
-    ? "Can't read your saved changes"
-    : "Your changes can't be saved"
-)
-const leaveLabel = computed(() =>
-  authStore.isAuthenticated ? 'Sign out' : 'Delete them'
-)
+const title = computed(() => {
+  if (queueFailedAgain.value) {
+    return "Can't read your saved changes"
+  } else {
+    return "Your changes can't be saved"
+  }
+})
+const leaveLabel = computed(() => {
+  if (authStore.isAuthenticated) {
+    return 'Sign out'
+  } else {
+    return 'Delete them'
+  }
+})
 
 function question(): string {
   if (authStore.isAuthenticated) {
@@ -54,7 +59,12 @@ async function leave(): Promise<void> {
 </script>
 
 <template>
-  <BaseModal :open="open" :title="title" size="sm" @close="open = false">
+  <BaseModal
+    :open="askingToReload"
+    :title="title"
+    size="sm"
+    @close="askingToReload = false"
+  >
     <div class="text-ink-muted space-y-3 text-sm">
       <p v-if="queueFailedAgain">
         Reloading didn't help. You can try once more, or
@@ -80,9 +90,7 @@ async function leave(): Promise<void> {
       >
         {{ leaveLabel }}
       </AppButton>
-      <AppButton autofocus :disabled="leaving" @click="restartPage()">
-        Reload
-      </AppButton>
+      <AppButton :disabled="leaving" @click="restartPage()"> Reload </AppButton>
     </div>
   </BaseModal>
 </template>

@@ -54,7 +54,7 @@ async function clearSession(options: TeardownOptions): Promise<void> {
     const { useCommandQueueStore } = await import('@/stores/commandQueue')
     useCommandQueueStore().$reset()
   } else {
-    await clearDatabases(options)
+    await clearStorage(options)
   }
 
   const { useObjectPoolStore } = await import('@/stores/objectPool')
@@ -65,22 +65,44 @@ async function clearSession(options: TeardownOptions): Promise<void> {
 
   if (!options.keepStorage) {
     clearLocalStorage(options)
-    const { clearUserCaches } = await import('@/api/clearUserCaches')
-    await clearUserCaches()
   }
 }
 
-async function clearDatabases(options: TeardownOptions): Promise<void> {
+async function clearStorage(options: TeardownOptions): Promise<void> {
   if (options.keepQueue) {
     localStorage.setItem(STORAGE_NAMES.sessionEndedKey, String(Date.now()))
   } else {
     markStorageBeingCleared()
+  }
+
+  // One that can't be cleared doesn't keep the others from it. The next start
+  // tries again.
+  const results = await Promise.allSettled([
+    clearQueue(options),
+    clearPoolCache(),
+    clearHttpCaches(),
+  ])
+  const failed = results.find((result) => result.status === 'rejected')
+  if (failed) {
+    throw failed.reason
+  }
+}
+
+async function clearQueue(options: TeardownOptions): Promise<void> {
+  if (!options.keepQueue) {
     const { useCommandQueueStore } = await import('@/stores/commandQueue')
     await useCommandQueueStore().reset()
   }
+}
 
+async function clearPoolCache(): Promise<void> {
   const { clearAll } = await import('@/api/poolDb')
   await clearAll()
+}
+
+async function clearHttpCaches(): Promise<void> {
+  const { clearUserCaches } = await import('@/api/clearUserCaches')
+  await clearUserCaches()
 }
 
 function storedKeys(): string[] {

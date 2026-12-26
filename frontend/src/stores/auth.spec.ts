@@ -633,6 +633,42 @@ describe('auth store – logout()', () => {
       expect(mockRestartAtHome).toHaveBeenCalledOnce()
     })
 
+    it("[SYNC-G-106] leaves alone what is another user's by now", async () => {
+      const store = await signedIn()
+      localStorage.setItem(STORAGE_NAMES.queueOwnerKey, 'u2')
+
+      await store.leaveWithoutQueue()
+
+      expect(fetch).not.toHaveBeenCalled()
+      expect(deleteQueue).not.toHaveBeenCalled()
+      expect(localStorage.getItem(STORAGE_NAMES.queueOwnerKey)).toBe('u2')
+      expect(mockRestartAtHome).toHaveBeenCalledOnce()
+    })
+
+    it('[SYNC-G-106] leaves alone what is of someone who signed in from another tab', async () => {
+      const { useAuthStore } = await import('./auth')
+      localStorage.setItem(
+        AUTH_USER_KEY,
+        JSON.stringify({ user: { id: 'u1' }, cachedAt: Date.now() })
+      )
+
+      await useAuthStore().leaveWithoutQueue()
+
+      expect(deleteQueue).not.toHaveBeenCalled()
+      expect(mockRestartAtHome).toHaveBeenCalledOnce()
+    })
+
+    it('[SYNC-G-106] finishes when the server carried it out though its answer was lost', async () => {
+      vi.mocked(fetch).mockRejectedValue(new TypeError('Failed to fetch'))
+      const store = await signedIn()
+      await store.leaveWithoutQueue().catch(() => {})
+
+      expect(await store.finishLostSignOut()).toBe(true)
+
+      expect(deleteQueue).toHaveBeenCalledOnce()
+      expect(store.user).toBeNull()
+    })
+
     it('asks nothing of the server when nobody is signed in', async () => {
       const { useAuthStore } = await import('./auth')
 

@@ -16,20 +16,37 @@ export const queueClosed = ref(false)
 // Whether loading the page again didn't bring it back. Remembered per tab.
 export const queueFailedAgain = ref(false)
 
+// Whether QueueClosedDialog shows, which the user can close
+export const askingToReload = ref(false)
+
 export function noteCacheClosed(): void {
   storageClosed.value = true
 }
 
 export function noteQueueOpened(): void {
-  sessionStorage.removeItem(STORAGE_NAMES.queueFailedKey)
+  withSessionStorage((storage) =>
+    storage.removeItem(STORAGE_NAMES.queueFailedKey)
+  )
 }
 
 export function noteQueueClosed(): void {
-  queueFailedAgain.value =
-    sessionStorage.getItem(STORAGE_NAMES.queueFailedKey) !== null
-  sessionStorage.setItem(STORAGE_NAMES.queueFailedKey, 'true')
   queueClosed.value = true
   storageClosed.value = true
+  askingToReload.value = true
+  withSessionStorage((storage) => {
+    queueFailedAgain.value =
+      storage.getItem(STORAGE_NAMES.queueFailedKey) !== null
+    storage.setItem(STORAGE_NAMES.queueFailedKey, 'true')
+  })
+}
+
+// Whatever closed the queue can also be wrong with this
+function withSessionStorage(use: (storage: Storage) => void): void {
+  try {
+    use(sessionStorage)
+  } catch (error) {
+    console.warn('Could not use sessionStorage:', error)
+  }
 }
 
 // For openDB: notes when its database closes under this page

@@ -1,4 +1,5 @@
 import { useRouter } from 'vue-router'
+import { askingToReload, queueClosed } from '@/api/storageClosed'
 import {
   SignOutFailedError,
   StorageClosedError,
@@ -34,7 +35,12 @@ export function useSignOut() {
       if (e instanceof SignOutFailedError) {
         useNotificationsStore().showError(STILL_SIGNED_IN)
       } else if (e instanceof StorageClosedError) {
-        useNotificationsStore().showError(RELOAD_FIRST)
+        if (queueClosed.value) {
+          // Says what can be done about it
+          askingToReload.value = true
+        } else {
+          useNotificationsStore().showError(RELOAD_FIRST)
+        }
       } else {
         throw e
       }

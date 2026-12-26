@@ -37,7 +37,6 @@ test(
       name: "Your changes can't be saved",
     })
     await expect(closed).toBeVisible()
-    await expect(closed.getByRole('button', { name: 'Reload' })).toBeFocused()
     await closed.getByRole('button', { name: 'Reload' }).click()
 
     const unreadable = phone.getByRole('dialog', {

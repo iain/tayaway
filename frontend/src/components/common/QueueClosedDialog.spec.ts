@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
-import { queueFailedAgain } from '@/api/storageClosed'
+import { askingToReload, queueFailedAgain } from '@/api/storageClosed'
 import { SignOutFailedError } from '@/stores/auth'
 import QueueClosedDialog from './QueueClosedDialog.vue'
 
@@ -20,6 +20,7 @@ function button(wrapper: VueWrapper, name: string) {
 
 describe('QueueClosedDialog', () => {
   beforeEach(() => {
+    askingToReload.value = true
     auth.isAuthenticated = true
     auth.leaveWithoutQueue.mockReset()
     reload.mockReset()

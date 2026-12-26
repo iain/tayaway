@@ -38,6 +38,6 @@ onMounted(async () => {
     <p class="text-ink-placeholder mt-3 text-sm">Loading...</p>
   </div>
   <ToastContainer />
-  <QueueClosedDialog v-if="queueClosed" />
+  <QueueClosedDialog v-if="queueClosed && !updateRequired" />
   <UpdateRequiredOverlay v-if="updateRequired" />
 </template>
