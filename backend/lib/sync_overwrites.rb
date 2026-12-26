@@ -16,7 +16,12 @@ module SyncOverwrites
   Seen = Data.define(:entry, :id, :workspace_id, :values, :before)
 
   # A field that changes with another, whose notice already tells it
-  FOLLOWS = { "completedByUserId" => "completedAt", "repeatFrom" => "recurrenceRules", "userId" => "attendanceId" }.freeze
+  FOLLOWS = {
+    "completedByUserId" => "completedAt",
+    "repeatFrom" => "recurrenceRules",
+    "userId" => "attendanceId",
+    "days" => "status"
+  }.freeze
 
   # Fields people know by another name
   LABELS = { "recurrenceRules" => "repeat", "repeatFrom" => "repeat" }.freeze
@@ -208,6 +213,8 @@ module SyncOverwrites
         COUNTS_FROM.fetch(value, "no repeat")
       elsif field == "attendanceId"
         attendee_name(value)
+      elsif field == "days"
+        days_in_words(value)
       elsif value == true
         "on"
       elsif value == false
@@ -219,6 +226,19 @@ module SyncOverwrites
       else
         user_name(value)
       end
+    end
+
+    # No days chosen means all of them
+    def days_in_words(days)
+      if days.nil?
+        "the whole event"
+      else
+        days.map { |day| day_in_words(day) }.join(", ")
+      end
+    end
+
+    def day_in_words(day)
+      Date.iso8601(day).strftime("%B %-d")
     end
 
     def attendee_name(attendance_id)
@@ -251,8 +271,7 @@ module SyncOverwrites
     # A task is known by its text, and an assignment by its chore and day
     def object_label(seen)
       if seen.entry.client_type == "choreAssignment"
-        day = Date.iso8601(seen.before[:date]).strftime("%B %-d")
-        "#{Chore.find(seen.before[:choreId]).name} on #{day}"
+        "#{Chore.find(seen.before[:choreId]).name} on #{day_in_words(seen.before[:date])}"
       else
         seen.before[:name] || seen.before[:content] || seen.entry.client_type
       end

@@ -427,6 +427,40 @@ RSpec.describe SyncOverwrites do
       end
     end
 
+    describe "on someone's attendance" do
+      let(:attendance) do
+        TestFactories.attendance(event: TestFactories.event(workspace: workspace, user: me), user: me, days: ["2027-03-05"])
+      end
+
+      def answer(by, seen, changes)
+        mutate(by, "attendance", attendance[:id], seen) { DB[:attendances].where(id: attendance[:id]).update(changes) }
+      end
+
+      it "says the whole event when they chose no days, and else which days" do
+        answer(workspace_author, { days: ["2027-03-05"] }, days: nil)
+        answer(me, { days: ["2027-03-05"] }, days: Sequel.pg_jsonb(%w[2027-03-06 2027-03-07]))
+        answer(workspace_author, { days: nil }, days: nil)
+
+        expect(Notifications::Dispatch).to have_received(:call).with(
+          hash_including(user_id: workspace_author[:id], data: hash_including(field_label: "days", your_value: "the whole event"))
+        )
+        expect(Notifications::Dispatch).to have_received(:call).with(
+          hash_including(user_id: me[:id], data: hash_including(field_label: "days", your_value: "March 6, March 7"))
+        )
+      end
+
+      it "tells about a replaced answer once, not again for its days" do
+        seen = { status: "going", days: ["2027-03-05"] }
+        answer(workspace_author, seen, status: "declined", days: nil)
+        answer(me, seen, status: "going", days: Sequel.pg_jsonb(["2027-03-06"]))
+
+        expect(Notifications::Dispatch).to have_received(:call).once
+        expect(Notifications::Dispatch).to have_received(:call).with(
+          hash_including(data: hash_including(field_label: "status", your_value: "declined"))
+        )
+      end
+    end
+
     it "says whether they had pinned a chore's person" do
       assignment = TestFactories.chore_assignment(
         chore: TestFactories.chore(chore_roster: TestFactories.chore_roster(event: TestFactories.event(workspace: workspace, user: me)))
