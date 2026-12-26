@@ -204,21 +204,89 @@ RSpec.describe Expenses::Revert do
     expect(result.failure.message).to include("missing dates")
   end
 
-  it "refuses when the original is deleted meanwhile, and lets the surrounding transaction go on" do
+  it "refuses when the original is deleted meanwhile" do
     expense_id = create_and_settle_expense(amount: 30)
-    allow(Event).to receive(:find).and_wrap_original do |find, id|
+    allow(Event).to receive(:lock_result).and_wrap_original do |lock, id|
       DB[:expenses].where(id: expense_id).delete
-      find.call(id)
+      lock.call(id)
     end
 
-    # As for a queued change, which runs in a transaction of its own
-    result = DB.transaction do
-      described_class.call(expense_id: expense_id, membership: membership, workspace_id: workspace[:id])
+    result = described_class.call(expense_id: expense_id, membership: membership, workspace_id: workspace[:id])
+
+    expect(result.failure.http_status).to eq(404)
+    expect(DB[:audit_log_entries].where(service: "Expenses::Revert").count).to eq(1)
+  end
+
+  it "[SYNC-G-506] refuses when the settlement is deleted at the same moment", :committed do
+    # Its threads outlive a mutant that timed out and stall the run
+    skip "not under mutation testing" if ENV.key?("MUTATION_RUN")
+    expense_id = create_and_settle_expense(amount: 30)
+    settlement_id = DB[:settlements].get(:id)
+    result = nil
+    race = SyncInterleaving.new(
+      delete: lambda { |writer|
+        DB.transaction do
+          Settlements::Delete.call(settlement_id: settlement_id, membership: membership, workspace_id: workspace[:id])
+          writer.pause
+        end
+      },
+      revert: lambda { |_writer|
+        result = described_class.call(expense_id: expense_id, membership: membership, workspace_id: workspace[:id])
+      }
+    )
+
+    race.advance(:delete)
+    race.advance(:revert)
+    race.finish
+
+    expect(result.failure.reason).to eq("not_settled")
+    expect(DB[:expenses].exclude(reverts_expense_id: nil).count).to eq(0)
+  end
+
+  describe "once the settlement is deleted" do
+    let(:expense_id) { create_and_settle_expense(amount: 30) }
+    let(:revert_id) { DB[:expenses].where(reverts_expense_id: expense_id).get(:id) }
+    let(:given) { { expense_id: expense_id, membership: membership, workspace_id: workspace[:id] } }
+
+    before do
+      described_class.call(**given)
+      revert_id
+      Settlements::Delete.call(settlement_id: DB[:settlements].get(:id), membership: membership, workspace_id: workspace[:id])
     end
 
-    expect(result.failure.message).to eq("This expense was just deleted")
-    expect(DB[:audit_log_entries].where(service: "Expenses::Revert").select_map(:error_message))
-      .to eq(["This expense was just deleted"])
+    it "is deleted along with the expense, so its amount doesn't stay behind" do
+      result = Expenses::Delete.call(**given)
+
+      expect(result.value![:deleted]).to contain_exactly(
+        { objectType: "expense", id: expense_id.to_s },
+        { objectType: "expense", id: revert_id.to_s }
+      )
+      expect(DB[:expenses].count).to eq(0)
+      expect(DB[:audit_log_entries].where(service: "Expenses::Delete").get(:action_params)["revert_expense_id"])
+        .to eq(revert_id.to_s)
+    end
+
+    it "keeps the expense from being edited, as it would no longer offset it" do
+      result = Expenses::Update.call(**given, description: nil, amount: 50)
+
+      expect(result.failure.reason).to eq("reverted")
+      expect(DB[:expenses].where(id: expense_id).get(:amount)).to eq(30)
+    end
+
+    it "is known to the app" do
+      pool = PoolSerializer.new(membership: membership)
+      pool.add(:expense, [Expense.find(expense_id)])
+
+      expect(pool.to_a.find { |object| object[:id] == expense_id }[:permissions])
+        .to include(edit: { allowed: false, reason: "reverted" }, delete: { allowed: true })
+    end
+  end
+
+  it "refuses to delete the expense while the settlement counts it, as reverted already" do
+    given = { expense_id: create_and_settle_expense(amount: 30), membership: membership, workspace_id: workspace[:id] }
+    described_class.call(**given)
+
+    expect(Expenses::Delete.call(**given).failure.reason).to eq("settled_and_reverted")
   end
 
   it "re-broadcasts the original so clients refresh its permissions" do

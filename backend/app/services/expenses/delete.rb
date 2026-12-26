@@ -1,7 +1,8 @@
 # frozen_string_literal: true
 
 module Expenses
-  # Service to delete an expense, by any member of its workspace.
+  # Service to delete an expense, by any member of its workspace. Its revert
+  # goes along, as that has nothing left to offset.
   module Delete
     class << self
       def call(expense_id:, membership:, workspace_id:)
@@ -25,20 +26,23 @@ module Expenses
               .bind { |expense| Event.lock_result(expense.event_id) }
               .bind { Expense.lock_result(expense_id) }
               .bind { |expense| Auditable.record_subject_user_id(audit_context, expense) }
-              .bind { |expense| ExpensePolicy.enforce(:delete, expense, membership: membership) }
-              .bind { |expense| delete_expense(expense) }
+              .bind { |expense| ExpensePolicy.enforce(:delete, expense, membership: membership, reverted: Expense.reverted_ids([expense_id]).any?) }
+              .bind { |expense| delete_expense(expense, audit_context) }
           end
         end
       end
 
       private
 
-      def delete_expense(expense)
-        expense_id = expense.id
+      def delete_expense(expense, audit_context)
+        revert_id = DB[:expenses].where(reverts_expense_id: expense.id).get(:id)
+        if revert_id
+          audit_context[:revert_expense_id] = revert_id.to_s
+        end
+        ids = [expense.id, revert_id].compact
+        DB[:expenses].where(id: ids).delete
 
-        DB[:expenses].where(id: expense_id).delete
-
-        Success({ deleted: [{ objectType: "expense", id: expense_id.to_s }] })
+        Success({ deleted: ids.map { |id| { objectType: "expense", id: id.to_s } } })
       end
     end
   end

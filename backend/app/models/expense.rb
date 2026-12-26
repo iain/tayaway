@@ -21,6 +21,11 @@ class Expense < Data.define(:id, :event_id, :user_id, :created_by_user_id, :sett
       end
     end
 
+    # Those of the given expenses that another one reverts
+    def reverted_ids(ids)
+      DB[:expenses].where(reverts_expense_id: ids).select_map(:reverts_expense_id).to_set(&:to_s)
+    end
+
     def for_event(event_id)
       dataset.where(event_id: event_id).order(:created_at).limit(ValidationLimits::QUERY_LIMIT).all
     end

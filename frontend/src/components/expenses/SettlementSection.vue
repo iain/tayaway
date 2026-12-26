@@ -678,7 +678,8 @@ async function handlePaidClick(
     >
       <p class="text-ink-muted text-sm">
         Its transfers will disappear and the expenses it covered will become
-        editable again. Anything paid against it will need to be re-recorded.
+        editable again, except reverted ones, which you can only delete.
+        Anything paid against it will need to be re-recorded.
       </p>
       <div class="mt-6 flex justify-end gap-3">
         <AppButton

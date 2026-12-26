@@ -6,10 +6,11 @@ import type { PoolExpense, PoolMember } from '@/types/pool'
 import type { HydratedEvent } from '@/composables/useHydratedEvent'
 
 let mockMembers: PoolMember[] = []
+let mockExpenses: PoolExpense[] = []
 
 vi.mock('@/stores/objectPool', () => ({
   useObjectPoolStore: () => ({
-    getAll: () => [],
+    getAll: () => mockExpenses,
     get: () => undefined,
     findBy: (_type: string, field: string, value: unknown) =>
       mockMembers.find(
@@ -127,6 +128,7 @@ describe('ExpenseRow', () => {
     undoableDeleteSpy.mockClear()
     revertExpenseSpy.mockClear()
     mockMembers = [mkMember()]
+    mockExpenses = []
   })
 
   describe('Edit click routing', () => {
@@ -174,6 +176,19 @@ describe('ExpenseRow', () => {
         message: 'Expense deleted',
         apiPath: '/expenses/exp-1',
       })
+    })
+
+    it('says that the revert goes along', async () => {
+      mockExpenses = [mkExpense({ id: 'revert', revertsExpenseId: 'exp-1' })]
+      const wrapper = mountRow(
+        mkExpense({ permissions: { delete: { allowed: true } } })
+      )
+
+      await wrapper.get('[data-testid="delete-expense"]').trigger('click')
+
+      expect(undoableDeleteSpy.mock.lastCall?.[0].message).toBe(
+        'Expense and its revert deleted'
+      )
     })
 
     it('opens the explanation modal instead of deleting when behavior is modal', async () => {

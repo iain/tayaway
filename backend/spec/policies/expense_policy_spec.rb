@@ -52,6 +52,21 @@ RSpec.describe ExpensePolicy do
     end
   end
 
+  it "keeps a reverted expense as it was reverted, but lets it be deleted" do
+    expense = create_expense(user: owner)
+    policy = described_class.new(expense, reverted: true)
+
+    expect(policy.edit.failure).to eq(:reverted)
+    expect(policy.delete).to be_success
+  end
+
+  it "says that a settled expense is reverted already, instead of to use Revert" do
+    policy = described_class.new(create_expense(user: owner, settled: true), reverted: true)
+
+    expect(policy.edit.failure).to eq(:settled_and_reverted)
+    expect(policy.delete.failure).to eq(:settled_and_reverted)
+  end
+
   describe "#delete" do
     it "allows the expense owner" do
       expense = create_expense(user: owner)

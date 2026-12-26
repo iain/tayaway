@@ -23,7 +23,7 @@ module Expenses
             Success()
               .bind { Expense.lock_result(expense_id) }
               .bind { |expense| Auditable.record_subject_user_id(audit_context, expense) }
-              .bind { |expense| ExpensePolicy.enforce(:edit, expense, membership: membership) }
+              .bind { |expense| ExpensePolicy.enforce(:edit, expense, membership: membership, reverted: Expense.reverted_ids([expense_id]).any?) }
               .bind { |expense| validate_update(expense, description, amount, start_date, end_date, participants, participant_ids) }
               .bind { |valid| validate_participants(valid, participants, participant_ids, seen_participants, workspace_id) }
               .bind { |valid| update_expense(valid, membership) }
