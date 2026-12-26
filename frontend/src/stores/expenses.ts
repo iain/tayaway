@@ -165,42 +165,41 @@ export const useExpensesStore = defineStore('expenses', () => {
     const poolChanges: Partial<PoolExpense> = changedFields(seen, fields, [
       ['startDate', 'endDate'],
     ])
-    if (participants === undefined && Object.keys(poolChanges).length === 0) {
-      return
-    }
-    const apiChanges: Record<string, unknown> = {
-      description: poolChanges.description,
-      amount: poolChanges.amount,
-      start_date: poolChanges.startDate,
-      end_date: poolChanges.endDate,
-    }
-
-    let also: OptimisticRef[] = []
-    if (participants !== undefined) {
-      const { wanted, refs, otherPeople } = changedParticipants(
-        id,
-        participants
-      )
-      apiChanges.participants = participantsForApi(wanted)
-      if (otherPeople) {
-        poolChanges.participantIds = idsOf(wanted)
+    if (participants !== undefined || Object.keys(poolChanges).length > 0) {
+      const apiChanges: Record<string, unknown> = {
+        description: poolChanges.description,
+        amount: poolChanges.amount,
+        start_date: poolChanges.startDate,
+        end_date: poolChanges.endDate,
       }
-      also = refs
-    }
 
-    await update(
-      'Failed to update expense',
-      'expense',
-      id,
-      poolChanges,
-      (commandQueue) =>
-        commandQueue.enqueue<PoolApiResponse>(
-          'PUT',
-          `/expenses/${id}`,
-          apiChanges
-        ),
-      { also, unseen: ['participantIds'], seen }
-    )
+      let also: OptimisticRef[] = []
+      if (participants !== undefined) {
+        const { wanted, refs, otherPeople } = changedParticipants(
+          id,
+          participants
+        )
+        apiChanges.participants = participantsForApi(wanted)
+        if (otherPeople) {
+          poolChanges.participantIds = idsOf(wanted)
+        }
+        also = refs
+      }
+
+      await update(
+        'Failed to update expense',
+        'expense',
+        id,
+        poolChanges,
+        (commandQueue) =>
+          commandQueue.enqueue<PoolApiResponse>(
+            'PUT',
+            `/expenses/${id}`,
+            apiChanges
+          ),
+        { also, unseen: ['participantIds'], seen }
+      )
+    }
   }
 
   async function revertExpense(id: string) {

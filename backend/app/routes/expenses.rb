@@ -89,7 +89,7 @@ class App
         next { error: "Access denied" }
       end
 
-      # PUT /api/expenses/:id - Update an expense (creator-only enforced in service)
+      # PUT /api/expenses/:id - Update an expense, by any member of its workspace
       r.put do
         amount_param = r.params["amount"]
         amount = amount_param ? amount_param.to_f : nil
@@ -114,7 +114,7 @@ class App
         handle_result(result)
       end
 
-      # DELETE /api/expenses/:id - Delete an expense (creator-only enforced in service)
+      # DELETE /api/expenses/:id - Delete an expense, by any member of its workspace
       r.delete do
         result = Expenses::Delete.call(
           expense_id: expense.id,

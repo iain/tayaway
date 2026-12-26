@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 module Expenses
-  # Service to delete an expense. Creator-only.
+  # Service to delete an expense, by any member of its workspace.
   module Delete
     class << self
       def call(expense_id:, membership:, workspace_id:)
