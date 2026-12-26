@@ -116,6 +116,23 @@ describe("the user's own details", () => {
     expect(auth.user?.iban).toBe(ME.iban)
   })
 
+  it('[SYNC-G-408] sends what the user saw when that has changed since', async () => {
+    useObjectPoolStore().importObjects(
+      [makeMember({ id: 'm-1', userId: 'user-1', phoneNumber: '+31 6 3' })],
+      { scope: Scope.personal() }
+    )
+
+    await auth.updateProfile(
+      { phoneNumber: '+31 6 2', locationName: 'Texel' },
+      { phoneNumber: '+31 6 1', locationName: '' }
+    )
+
+    expect(put.mock.calls[0]![2].syncBase.values).toEqual({
+      phoneNumber: '+31 6 1',
+      locationName: null,
+    })
+  })
+
   it('[SYNC-G-401] keeps a change the server accepted, and those still waiting after it', async () => {
     await auth.updateProfile({ ibanHolderName: 'Alice A.' })
     await auth.updateProfile({ ibanHolderName: '', timezone: 'Europe/Paris' })

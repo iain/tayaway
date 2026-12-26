@@ -61,6 +61,16 @@ describe('LocationInput', () => {
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
   })
 
+  it("can't be cleared while it is disabled", async () => {
+    const wrapper = mountInput()
+    await wrapper.setProps({ disabled: true })
+
+    await wrapper.get('button[aria-label="Clear"]').trigger('click')
+
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+    expect(wrapper.get('input').element.value).toBe('Texel')
+  })
+
   it('shows no suggestions for a text that was cleared', async () => {
     let respond: (response: Response) => void = () => {}
     vi.stubGlobal(

@@ -30,7 +30,6 @@ describe('SettingsPaymentPage', () => {
     return { auth, save, page }
   }
 
-  // The editor keeps the name it was opened with
   it('leaves a name changed on another device when saving without a change', async () => {
     const { auth, save, page } = await openHolderName()
 
@@ -48,6 +47,9 @@ describe('SettingsPaymentPage', () => {
     await page.get('form input').setValue('T. Newer')
     await page.get('form').trigger('submit')
 
-    expect(save).toHaveBeenCalledExactlyOnceWith({ ibanHolderName: 'T. Newer' })
+    expect(save).toHaveBeenCalledExactlyOnceWith(
+      { ibanHolderName: 'T. Newer' },
+      { ibanHolderName: 'T. Old' }
+    )
   })
 })

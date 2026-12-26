@@ -47,7 +47,6 @@ describe('SettingsProfilePage', () => {
     )
   })
 
-  // An editor keeps the values it was opened with
   it.each([
     ['contact', { phoneNumber: '+31 6 1' }, { phoneNumber: '+31 6 2' }],
     [
@@ -75,6 +74,28 @@ describe('SettingsProfilePage', () => {
     }
   )
 
+  it.each([
+    ['address', 'locationName', 'Texel', 'Ameland'],
+    ['timezone', 'timezone', 'Europe/Paris', 'Europe/Rome'],
+  ])(
+    'keeps what is typed to search for another %s when it changes on another device',
+    async (editor, field, before, after) => {
+      signIn()
+      const auth = useAuthStore()
+      auth.account = { ...auth.account!, [field]: before }
+      const page = mount(SettingsProfilePage, { attachTo: document.body })
+      await page.get(`[data-testid="edit-${editor}-button"]`).trigger('click')
+      const input = page.get('input')
+      await input.setValue('Auck')
+
+      auth.account = { ...auth.account!, [field]: after }
+      await flushPromises()
+
+      expect(input.element.value).toBe('Auck')
+      page.unmount()
+    }
+  )
+
   it('saves a changed field', async () => {
     signIn()
     const save = vi.spyOn(useAuthStore(), 'updateProfile').mockResolvedValue()
@@ -84,6 +105,29 @@ describe('SettingsProfilePage', () => {
     await page.get('input[type="tel"]').setValue('+31 6 1')
     await page.get('form').trigger('submit')
 
-    expect(save).toHaveBeenCalledExactlyOnceWith({ phoneNumber: '+31 6 1' })
+    expect(save).toHaveBeenCalledExactlyOnceWith(
+      { phoneNumber: '+31 6 1' },
+      { phoneNumber: '' }
+    )
+  })
+
+  it('removes a phone number, also when another one was being typed', async () => {
+    signIn()
+    const auth = useAuthStore()
+    auth.account = { ...auth.account!, phoneNumber: '+31 6 1' }
+    const save = vi.spyOn(auth, 'updateProfile').mockResolvedValue()
+    const page = mount(SettingsProfilePage)
+
+    await page.get('[data-testid="edit-contact-button"]').trigger('click')
+    await page.get('input[type="tel"]').setValue('+31 6 2')
+    await page
+      .findAll('button')
+      .find((button) => button.text() === 'Remove phone')!
+      .trigger('click')
+
+    expect(save).toHaveBeenCalledExactlyOnceWith(
+      { phoneNumber: '' },
+      { phoneNumber: '+31 6 1' }
+    )
   })
 })

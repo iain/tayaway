@@ -287,7 +287,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     id: string,
     changes: { name?: string; timezone?: string; features?: WorkspaceArea[] },
     // The workspace as an editor that stayed open shows it
-    seen?: PoolWorkspace
+    seen?: Partial<PoolWorkspace>
   ): Promise<void> {
     await update(
       'Failed to update workspace',
