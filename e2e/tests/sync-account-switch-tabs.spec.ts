@@ -107,7 +107,21 @@ test.describe('an account change in one tab', () => {
     'tells both tabs that their session has ended',
     { tag: ['@SYNC-G-108'] },
     async ({ context }) => {
-      // The first tab finds out by itself, and the second from the first
+      // The first tab finds out by itself, and the second from the first: its
+      // own requests wait, or it could find out before the first does
+      let letSecondAsk: () => void = () => {}
+      const firstKnows = new Promise<void>((resolve) => (letSecondAsk = resolve))
+      // By path: the dev server's source modules live under /src/api/ too
+      await second.route(
+        (url) => url.pathname.startsWith('/api/'),
+        async (route) => {
+          await firstKnows
+          await route.continue().catch(() => {})
+        }
+      )
+      const secondStartsAgain = second.waitForEvent('framenavigated', {
+        timeout: PAGE_LOAD_TIMEOUT,
+      })
       await context.addCookies([
         {
           name: 'session_token',
@@ -119,6 +133,9 @@ test.describe('an account change in one tab', () => {
       await first.getByRole('link', { name: 'Events' }).first().click()
       await first.evaluate(() => window.dispatchEvent(new Event('offline')))
       await first.evaluate(() => window.dispatchEvent(new Event('online')))
+
+      await secondStartsAgain
+      letSecondAsk()
 
       for (const page of [first, second]) {
         await expect(page).toHaveURL(/reason=session_revoked/, {
