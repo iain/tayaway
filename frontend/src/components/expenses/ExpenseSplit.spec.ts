@@ -400,9 +400,9 @@ describe('ExpenseSplit', () => {
 
     expect(wrapper.get('tbody').text()).toContain('even')
     expect(wrapper.get('tfoot').text()).toContain('60.00')
-    expect(wrapper.get('[data-testid="not-in-split"]').text()).toContain(
-      'Lunch'
-    )
+    const note = wrapper.get('[data-testid="not-in-split"]').text()
+    expect(note).toContain('Lunch')
+    expect(note).toContain('2030')
   })
 
   describe('specific-people', () => {

@@ -2,6 +2,8 @@
 import { computed } from 'vue'
 import { CalculatorIcon } from '@heroicons/vue/24/outline'
 import { useObjectPoolStore } from '@/stores/objectPool'
+import { useLocale } from '@/composables/useLocale'
+import { formatDateRange } from '@/utils/date'
 import { attendanceDates } from '@/utils/event'
 import { unsharedExpenses } from '@/utils/settlement'
 import LedgerAmount from '@/components/common/LedgerAmount.vue'
@@ -15,6 +17,7 @@ const props = defineProps<{
 }>()
 
 const pool = useObjectPoolStore()
+const { locale } = useLocale()
 
 /** A named guest itemized under their host's row, carrying their own
  *  fair-share slice. It is billed to the host — Paid and Balance stay on
@@ -39,7 +42,13 @@ interface SplitRow {
 }
 
 const eventExpenses = computed(() =>
-  pool.getAll('expense').filter((e) => e.eventId === props.event.id)
+  pool
+    .getAll('expense')
+    .filter((e) => e.eventId === props.event.id)
+    .sort(
+      (a, b) =>
+        a.startDate.localeCompare(b.startDate) || a.id.localeCompare(b.id)
+    )
 )
 
 // Counting these would show whoever paid as owed money that nobody owes
@@ -330,13 +339,18 @@ function formatDays(days: number): string {
       </table>
     </BaseCard>
 
-    <p
+    <div
       v-if="rows.length > 0 && notInSplit.length > 0"
       class="text-ink-muted mt-2 text-sm"
       data-testid="not-in-split"
     >
-      Not included, because nobody attends on those days:
-      {{ notInSplit.map((e) => e.description).join(', ') }}
-    </p>
+      <p>Not included, because nobody attends on the days of:</p>
+      <ul class="mt-1 list-disc space-y-1 pl-5 break-words">
+        <li v-for="expense in notInSplit" :key="expense.id">
+          {{ expense.description }},
+          {{ formatDateRange(expense.startDate, expense.endDate, locale) }}
+        </li>
+      </ul>
+    </div>
   </div>
 </template>
