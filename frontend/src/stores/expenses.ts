@@ -5,7 +5,7 @@ import { useMutation } from '@/composables/useMutation'
 import { useAuthStore } from './auth'
 import { useObjectPoolStore } from './objectPool'
 import { createRef, destroyRef, overlayRef } from './optimisticChanges'
-import type { OptimisticRef } from '@/api/commandDb'
+import type { OptimisticRef, PendingOverlay } from '@/api/commandDb'
 import type {
   PoolApiResponse,
   PoolExpense,
@@ -180,8 +180,26 @@ export const useExpensesStore = defineStore('expenses', () => {
       }
     }
 
-    const otherPeople = idsOf(wanted).join() !== currentIds.join()
-    return { shown, wanted, refs, otherPeople }
+    const wantedIds = idsOf(wanted)
+    if (wantedIds.join() !== currentIds.join()) {
+      const overlay: PendingOverlay = {
+        changes: { participantIds: wantedIds },
+      }
+      // Recomputed against the latest expense, so who a partner adds meanwhile
+      // shows too (SYNC-G-404). Not to or from everyone, which replaces the
+      // list, as at the server.
+      if (wantedIds.length > 0 && currentIds.length > 0) {
+        overlay.intent = {
+          name: 'expense.changeParticipants',
+          args: {
+            added: wantedIds.filter((id) => !currentIds.includes(id)),
+            removed: currentIds.filter((id) => !wantedIds.includes(id)),
+          },
+        }
+      }
+      refs.push(overlayRef('expense', expenseId, overlay))
+    }
+    return { shown, wanted, refs }
   }
 
   async function updateExpense(
@@ -214,7 +232,7 @@ export const useExpensesStore = defineStore('expenses', () => {
 
       let also: OptimisticRef[] = []
       if (participants !== undefined) {
-        const { shown, wanted, refs, otherPeople } = changedParticipants(
+        const { shown, wanted, refs } = changedParticipants(
           id,
           participants,
           seenParticipants
@@ -222,9 +240,6 @@ export const useExpensesStore = defineStore('expenses', () => {
         apiChanges.participants = participantsForApi(wanted)
         // What a partner changes before this arrives stays too (SYNC-G-503)
         apiChanges.seen_participants = participantsForApi(shown)
-        if (otherPeople) {
-          poolChanges.participantIds = idsOf(wanted)
-        }
         also = refs
       }
 
@@ -239,7 +254,7 @@ export const useExpensesStore = defineStore('expenses', () => {
             `/expenses/${id}`,
             apiChanges
           ),
-        { also, unseen: ['participantIds'], seen }
+        { also, seen }
       )
     }
   }

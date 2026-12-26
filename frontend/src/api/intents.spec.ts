@@ -10,8 +10,15 @@ const currentArb = fc.record({
   dateRangeIds: fc.option(fc.array(idArb, { maxLength: 4 }), {
     nil: undefined,
   }),
+  participantIds: fc.option(fc.array(idArb, { maxLength: 4 }), {
+    nil: undefined,
+  }),
 })
-const argsArb = fc.oneof(fc.record({ dateRangeId: idArb }), fc.anything())
+const argsArb = fc.oneof(
+  fc.record({ dateRangeId: idArb }),
+  fc.record({ added: fc.array(idArb), removed: fc.array(idArb) }),
+  fc.anything()
+)
 
 describe('intents', () => {
   it.each(knownIntents())(
