@@ -253,6 +253,7 @@ test.describe('Passkeys', () => {
 
       // Delete it
       await page.getByRole('button', { name: 'Delete passkey' }).click()
+      await dialog.getByRole('button', { name: 'Delete passkey' }).click()
 
       // Should return to empty state
       await expect(page.getByText('No passkeys registered')).toBeVisible()

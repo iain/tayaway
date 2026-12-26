@@ -163,7 +163,8 @@ const sessionsRef = ref<InstanceType<typeof SessionsList> | null>(null)
             !sessionsRef?.error
           "
           variant="danger"
-          :disabled="sessionsRef?.revokingAll"
+          :disabled="sessionsRef?.revokingAll || !sessionsRef?.online"
+          :title="sessionsRef?.offlineReason ?? undefined"
           @click="sessionsRef?.endAllOtherSessions()"
         >
           {{

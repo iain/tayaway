@@ -449,19 +449,6 @@ describe('auth store – logout()', () => {
     expect(queueMocks.sendEverythingNow).toHaveBeenCalledOnce()
   })
 
-  it('first sends what was only waiting for its Undo, while there is a session to send it in', async () => {
-    vi.mocked(fetch).mockImplementation(async () => Response.json({}))
-    const { useAuthStore } = await import('./auth')
-    const { sendAfterUndo } = await import('@/api/afterUndo')
-    const store = useAuthStore()
-    sendAfterUndo(() => store.deletePasskey('pk-1'), 4000)
-
-    await store.logout()
-
-    const paths = vi.mocked(fetch).mock.calls.map(([url]) => String(url))
-    expect(paths).toEqual(['/api/auth/passkeys/pk-1', '/api/auth/logout'])
-  })
-
   it('tells the server which client signs out, so it can forget its mutation numbers', async () => {
     queueMocks.clientId.mockResolvedValueOnce('client-9')
     vi.mocked(fetch).mockResolvedValue({

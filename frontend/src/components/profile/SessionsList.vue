@@ -1,7 +1,6 @@
 <script setup lang="ts">
-import { ref, computed, onUnmounted, watch } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { rawApi } from '@/api/client'
-import { sendAfterUndo, sendWithoutUndo } from '@/api/afterUndo'
 import TimeAnchor from '@/components/common/TimeAnchor.vue'
 import type { Session, SessionsResponse } from '@/types'
 import { useNotificationsStore } from '@/stores'
@@ -10,13 +9,12 @@ import { formatDateShort } from '@/utils/date'
 import BaseCard from '@/components/common/BaseCard.vue'
 import AppBadge from '@/components/common/AppBadge.vue'
 import TextButton from '@/components/common/TextButton.vue'
+import ConfirmRemoval from '@/components/profile/ConfirmRemoval.vue'
 import { useOnlineOnly } from '@/composables/useOnlineOnly'
 
 defineProps<{
   bare?: boolean
 }>()
-
-const UNDO_DELAY_MS = 4000
 
 const notifications = useNotificationsStore()
 // Revoking goes straight to the server (SYNC-G-706)
@@ -34,6 +32,9 @@ const hasGeolocation = computed(() =>
   sessions.value.some((s) => s.city || s.country)
 )
 
+// The one the user is asked about
+const revoking = ref<Session | null>(null)
+
 async function fetchSessions() {
   loading.value = true
   error.value = null
@@ -47,47 +48,23 @@ async function fetchSessions() {
   }
 }
 
-function endSession(id: string) {
-  const session = sessions.value.find((s) => s.id === id)
-  if (!session) return
-
-  sessions.value = sessions.value.filter((s) => s.id !== id)
-
-  const takeBack = sendAfterUndo(() => revoke(id), UNDO_DELAY_MS)
-
-  notifications.showInfo('Session revoked', {
-    actionLabel: 'Undo',
-    duration: UNDO_DELAY_MS,
-    action: () => {
-      if (takeBack()) {
-        putBack(session)
-      }
-    },
-  })
+async function revoke(): Promise<void> {
+  await rawApi.delete(`/auth/sessions/${revoking.value!.id}`)
 }
 
-function putBack(session: Session) {
-  sessions.value.push(session)
-  sessions.value.sort(
-    (a, b) =>
-      new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
-  )
-}
-
-async function revoke(id: string): Promise<void> {
-  await rawApi.delete(`/auth/sessions/${id}`, { keepalive: true })
+function takeOffList(): void {
+  sessions.value = sessions.value.filter((s) => s.id !== revoking.value?.id)
+  revoking.value = null
 }
 
 async function endAllOtherSessions() {
   revokingAll.value = true
-  // The ones revoked before go either way, also when this fails
-  await sendWithoutUndo()
   try {
-    await rawApi.delete('/auth/sessions')
+    await rawApi.delete('/auth/sessions', { silent: true })
     sessions.value = sessions.value.filter((s) => s.current)
     notifications.showInfo('All other sessions revoked')
   } catch {
-    // Error notification handled by api client
+    notifications.showError("Couldn't log out your other sessions. Try again.")
   } finally {
     revokingAll.value = false
   }
@@ -113,6 +90,8 @@ function sessionContext(session: Session): string {
 }
 
 defineExpose({
+  online,
+  offlineReason,
   hasOtherSessions,
   revokingAll,
   loading,
@@ -130,8 +109,6 @@ watch(
   },
   { immediate: true }
 )
-
-onUnmounted(() => void sendWithoutUndo())
 </script>
 
 <template>
@@ -216,7 +193,7 @@ onUnmounted(() => void sendWithoutUndo())
                 class="ml-4 shrink-0"
                 :disabled="!online"
                 :title="offlineReason ?? undefined"
-                @click="endSession(session.id)"
+                @click="revoking = session"
               >
                 Revoke
               </TextButton>
@@ -241,5 +218,21 @@ onUnmounted(() => void sendWithoutUndo())
         </p>
       </div>
     </div>
+
+    <ConfirmRemoval
+      :open="revoking !== null"
+      title="Revoke session"
+      confirm-label="Revoke session"
+      :remove="revoke"
+      @close="revoking = null"
+      @removed="takeOffList"
+    >
+      <template v-if="revoking">
+        Log out
+        <strong class="text-ink">{{
+          sessionContext(revoking) || 'this unknown device'
+        }}</strong>? It has to sign in again to use your account.
+      </template>
+    </ConfirmRemoval>
   </component>
 </template>

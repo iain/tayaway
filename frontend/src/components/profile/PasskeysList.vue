@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { ref, nextTick, onUnmounted, watch } from 'vue'
+import { ref, nextTick, watch } from 'vue'
 import { PencilIcon, TrashIcon, ArrowPathIcon } from '@heroicons/vue/24/outline'
 import { useAuthStore } from '@/stores/auth'
-import { sendAfterUndo, sendWithoutUndo } from '@/api/afterUndo'
 import { useNotificationsStore } from '@/stores'
 import { useLocale } from '@/composables/useLocale'
 import { formatDateShort } from '@/utils/date'
@@ -12,9 +11,8 @@ import IconButton from '@/components/common/IconButton.vue'
 import BaseModal from '@/components/common/BaseModal.vue'
 import FormInput from '@/components/form/FormInput.vue'
 import FormActions from '@/components/form/FormActions.vue'
+import ConfirmRemoval from '@/components/profile/ConfirmRemoval.vue'
 import { useOnlineOnly } from '@/composables/useOnlineOnly'
-
-const UNDO_DELAY_MS = 4000
 
 const authStore = useAuthStore()
 const { available: online, reason: offlineReason } =
@@ -156,35 +154,22 @@ function cancelEdit() {
   editingId.value = null
 }
 
-// --- Delete with undo ---
-function deletePasskey(id: string) {
-  const passkey = passkeys.value.find((p) => p.id === id)
-  if (!passkey) return
+// --- Delete ---
+// The one the user is asked about
+const deleting = ref<Passkey | null>(null)
 
-  passkeys.value = passkeys.value.filter((p) => p.id !== id)
+function askToDelete(passkey: Passkey) {
   editingId.value = null
-
-  const takeBack = sendAfterUndo(
-    () => authStore.deletePasskey(id),
-    UNDO_DELAY_MS
-  )
-
-  notifications.showInfo('Passkey removed', {
-    actionLabel: 'Undo',
-    duration: UNDO_DELAY_MS,
-    action: () => {
-      if (takeBack()) {
-        putBack(passkey)
-      }
-    },
-  })
+  deleting.value = passkey
 }
 
-function putBack(passkey: Passkey) {
-  passkeys.value.push(passkey)
-  passkeys.value.sort(
-    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-  )
+function deletePasskey(): Promise<void> {
+  return authStore.deletePasskey(deleting.value!.id)
+}
+
+function takeOffList() {
+  passkeys.value = passkeys.value.filter((p) => p.id !== deleting.value?.id)
+  deleting.value = null
 }
 
 function formatDate(iso: string): string {
@@ -201,8 +186,6 @@ watch(
   },
   { immediate: true }
 )
-
-onUnmounted(() => void sendWithoutUndo())
 </script>
 
 <template>
@@ -287,7 +270,7 @@ onUnmounted(() => void sendWithoutUndo())
               variant="danger"
               label="Delete passkey"
               :disabled="!online"
-              @click="deletePasskey(passkey.id)"
+              @click="askToDelete(passkey)"
             >
               <TrashIcon class="size-4" />
             </IconButton>
@@ -316,6 +299,23 @@ onUnmounted(() => void sendWithoutUndo())
         </p>
       </div>
     </template>
+
+    <ConfirmRemoval
+      :open="deleting !== null"
+      title="Delete passkey"
+      confirm-label="Delete passkey"
+      :remove="deletePasskey"
+      @close="deleting = null"
+      @removed="takeOffList"
+    >
+      <template v-if="deleting">
+        Delete
+        <strong class="text-ink">{{
+          deleting.name || 'this unnamed passkey'
+        }}</strong>? You can't sign in with it any more, and this can't be
+        undone.
+      </template>
+    </ConfirmRemoval>
 
     <!-- Registration modal -->
     <BaseModal

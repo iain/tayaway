@@ -384,7 +384,11 @@ test.describe('Profile Feature', () => {
         sessionEmail,
         TEST_NAME
       )
-      await getTestSession(request, sessionEmail, TEST_NAME)
+      const { token: otherToken } = await getTestSession(
+        request,
+        sessionEmail,
+        TEST_NAME
+      )
 
       // Authenticate as the current session and visit security page
       await setupAuthenticatedPage(page, currentToken)
@@ -399,72 +403,25 @@ test.describe('Profile Feature', () => {
       await expect(page.getByTestId('current-session-badge')).toBeVisible()
 
       // Should see exactly one "Revoke" button (for the other session we created)
-      const endButtons = page.getByRole('button', { name: 'Revoke' })
+      const endButtons = page.getByRole('button', {
+        name: 'Revoke',
+        exact: true,
+      })
       await expect(endButtons).toHaveCount(1)
 
       // Click the "Revoke" button
       await endButtons.first().click()
+      await page.getByRole('button', { name: 'Revoke session' }).click()
 
-      // The session should be removed from the list
+      // Once it's off the list, the server has ended it
       await expect(endButtons).toHaveCount(0)
+      const answer = await request.get(`${API_BASE}/api/auth/sessions`, {
+        headers: { Cookie: `session_token=${otherToken}` },
+      })
+      expect(answer.status()).toBe(401)
 
       // Current session badge should still be visible (we didn't delete our own)
       await expect(page.getByTestId('current-session-badge')).toBeVisible()
-    })
-
-    // The app says it's revoked at once, but offers Undo for a moment
-    test.describe('a session revoked just before', () => {
-      // Chromium now and then drops a page's last request when a service
-      // worker is in between, which the app can't prevent
-      test.use({ serviceWorkers: 'block' })
-
-      let api: APIRequestContext
-      let lostPhone: string
-
-      test.beforeEach(async ({ page, playwright }) => {
-        const email = `e2e-profile-revoke-${crypto.randomUUID()}@example.com`
-        api = await newApiContext(playwright)
-        const here = await getTestSession(api, email, TEST_NAME)
-        lostPhone = (await getTestSession(api, email, TEST_NAME)).token
-        expect(await statusOfLostPhone()).toBe(200)
-
-        await setupAuthenticatedPage(page, here.token)
-        await page.goto('/settings/login')
-        await revokeTheOther(page)
-      })
-
-      test.afterEach(async () => {
-        await api.dispose()
-      })
-
-      async function statusOfLostPhone(): Promise<number> {
-        const answer = await api.get(`${API_BASE}/api/auth/sessions`, {
-          headers: { Cookie: `session_token=${lostPhone}` },
-        })
-        return answer.status()
-      }
-
-      async function revokeTheOther(page: Page): Promise<void> {
-        const revoke = page.getByRole('button', { name: 'Revoke' })
-        await revoke.click({ timeout: PAGE_LOAD_TIMEOUT })
-        await expect(revoke).toHaveCount(0)
-      }
-
-      test('signing out has ended', async ({ page }) => {
-        // It covers the menu
-        await page.getByRole('button', { name: 'Close' }).click()
-        await page.getByTestId('user-menu-button').click()
-        await page.getByText('Log out').click()
-        await page.waitForURL((url) => url.pathname === '/login')
-
-        expect(await statusOfLostPhone()).toBe(401)
-      })
-
-      test('leaving the app has ended', async ({ page }) => {
-        await page.goto('about:blank')
-
-        await expect.poll(statusOfLostPhone).toBe(401)
-      })
     })
   })
 })

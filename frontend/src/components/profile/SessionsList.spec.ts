@@ -1,8 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import {
+  enableAutoUnmount,
+  flushPromises,
+  mount,
+  type VueWrapper,
+} from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { rawApi } from '@/api/client'
-import { sendWithoutUndo } from '@/api/afterUndo'
 import { useNotificationsStore } from '@/stores'
 import type { Session } from '@/types'
 import SessionsList from './SessionsList.vue'
@@ -28,7 +32,6 @@ describe('SessionsList', () => {
   const remove = vi.spyOn(rawApi, 'delete')
 
   beforeEach(() => {
-    vi.useFakeTimers()
     setActivePinia(createPinia())
     remove.mockReset().mockResolvedValue({ data: undefined, status: 200 })
     vi.spyOn(rawApi, 'get').mockResolvedValue({
@@ -42,67 +45,87 @@ describe('SessionsList', () => {
     })
   })
 
-  afterEach(async () => {
-    await sendWithoutUndo()
-    vi.useRealTimers()
-  })
-
-  async function revokePhone() {
-    const list = mount(SessionsList)
-    await flushPromises()
+  async function press(list: VueWrapper, name: string): Promise<void> {
     await list
       .findAll('button')
-      .find((button) => button.text() === 'Revoke')!
+      .find((button) => button.text() === name)!
       .trigger('click')
+    await flushPromises()
+  }
+
+  async function mountAndRevoke() {
+    const list = mount(SessionsList)
+    await flushPromises()
+    await press(list, 'Revoke')
     return list
   }
 
-  function revoked(): string[] {
-    return remove.mock.calls.map(([path]) => path)
+  function shownSessions(list: VueWrapper): string {
+    return list.find('ul').text()
   }
 
-  it('revokes a session once Undo is no longer offered', async () => {
-    const list = await revokePhone()
-    expect(list.text()).not.toContain('Android')
-    expect(revoked()).toEqual([])
+  it('asks before it revokes a session', async () => {
+    const list = await mountAndRevoke()
 
-    await vi.advanceTimersByTimeAsync(4000)
+    expect(list.find('dialog').text()).toContain('Firefox on Android')
+    expect(remove).not.toHaveBeenCalled()
 
-    expect(revoked()).toEqual(['/auth/sessions/phone'])
+    await press(list, 'Cancel')
+
+    expect(remove).not.toHaveBeenCalled()
+    expect(shownSessions(list)).toContain('Android')
   })
 
-  it('puts the session back on Undo', async () => {
-    const list = await revokePhone()
+  it('takes a session off the list once the server has ended it', async () => {
+    let answer = () => {}
+    remove.mockReturnValue(
+      new Promise((resolve) => {
+        answer = () => resolve({ data: undefined as never, status: 200 })
+      })
+    )
+    const list = await mountAndRevoke()
 
-    void useNotificationsStore().notifications[0]!.action!()
-    await vi.advanceTimersByTimeAsync(4000)
+    await press(list, 'Revoke session')
+    expect(remove).toHaveBeenCalledWith('/auth/sessions/phone')
+    expect(shownSessions(list)).toContain('Android')
 
-    expect(list.text()).toContain('Android')
-    expect(revoked()).toEqual([])
+    answer()
+    await flushPromises()
+    expect(shownSessions(list)).not.toContain('Android')
+    expect(list.find('dialog').text()).not.toContain('Android')
   })
 
-  it('revokes at once when you leave the page', async () => {
-    const list = await revokePhone()
+  it('keeps the session and says so when it could not be revoked', async () => {
+    remove.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    const list = await mountAndRevoke()
 
-    list.unmount()
+    await press(list, 'Revoke session')
+    expect(list.find('dialog [role="alert"]').exists()).toBe(true)
+    expect(shownSessions(list)).toContain('Android')
 
-    expect(revoked()).toEqual(['/auth/sessions/phone'])
+    await press(list, 'Revoke session')
+    expect(shownSessions(list)).not.toContain('Android')
   })
 
-  it('still revokes the one you chose when revoking all others fails', async () => {
-    const list = await revokePhone()
-    remove.mockImplementation((path) => {
-      if (path === '/auth/sessions') {
-        return Promise.reject(new Error('Failed'))
-      } else {
-        return Promise.resolve({ data: undefined as never, status: 200 })
-      }
-    })
+  it('takes a session that had already ended off the list', async () => {
+    remove.mockRejectedValue({ status: 404, message: 'Session not found' })
+    const list = await mountAndRevoke()
 
-    await (
-      list.vm as unknown as { endAllOtherSessions: () => Promise<void> }
-    ).endAllOtherSessions()
+    await press(list, 'Revoke session')
 
-    expect(revoked()).toEqual(['/auth/sessions/phone', '/auth/sessions'])
+    expect(shownSessions(list)).not.toContain('Android')
+  })
+
+  it('says so when the other sessions could not be logged out', async () => {
+    remove.mockRejectedValue(new TypeError('Failed to fetch'))
+    const list = mount(SessionsList)
+    await flushPromises()
+
+    await list.vm.endAllOtherSessions()
+
+    expect(useNotificationsStore().notifications).toMatchObject([
+      { type: 'error' },
+    ])
+    expect(shownSessions(list)).toContain('Android')
   })
 })
