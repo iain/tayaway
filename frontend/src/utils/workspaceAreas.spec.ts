@@ -33,7 +33,6 @@ describe('isEventsRoute', () => {
     for (const name of [
       'home',
       'events',
-      'events-new',
       'event',
       'event-planning-vote',
       'event-chores',

@@ -81,12 +81,15 @@ describe('events store', () => {
         return okResponse({ objects: [] })
       }
 
-      const { eventId } = await store.createEvent({ name: 'Beach Trip' })
+      const { eventId, workspaceId } = await store.createEvent({
+        name: 'Beach Trip',
+      })
 
       expect(eventDuringCall).toBeDefined()
       expect(eventDuringCall!.name).toBe('Beach Trip')
       expect(eventDuringCall!.id).toBe(eventId)
       expect(eventDuringCall!.workspaceId).toBe('ws-1')
+      expect(workspaceId).toBe('ws-1')
       expect(eventDuringCall!.userId).toBe('user-1')
     })
 

@@ -177,7 +177,7 @@ const allQuickActions = computed<NavAction[]>(() => [
     id: 'new-event',
     name: 'New event',
     icon: PlusIcon,
-    href: '/events/new',
+    href: '/events?new',
   },
   {
     type: 'action',

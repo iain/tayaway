@@ -9,7 +9,7 @@ function setUp() {
     history: createMemoryHistory(),
     routes: [
       { path: '/', name: 'home', component: page },
-      { path: '/events/new', name: 'events-new', component: page },
+      { path: '/events', name: 'events', component: page },
       { path: '/events/:id', name: 'event', component: page },
       { path: '/events/:id/chores', name: 'event-chores', component: page },
     ],
@@ -29,7 +29,7 @@ describe('installEventAddress', () => {
     }
   )
 
-  it.each(['/', '/events/new'])('%s names no event', async (path) => {
+  it.each(['/', '/events'])('%s names no event', async (path) => {
     const { router, link } = setUp()
     await router.push(path)
     expect(link.open).not.toHaveBeenCalled()

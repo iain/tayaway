@@ -219,7 +219,7 @@ async function createEvent(): Promise<{ path: string; queued: boolean }> {
   const knowsDates = dateMode.value === 'known'
   const wantsPoll = dateMode.value === 'poll'
   const deadline = pollDeadline.value
-  const { eventId, queued } = await eventsStore.createEvent({
+  const { eventId, workspaceId, queued } = await eventsStore.createEvent({
     name: name.value.trim(),
     description: description.value.trim() || undefined,
     startDate: (knowsDates && selectedStart.value) || undefined,
@@ -240,7 +240,7 @@ async function createEvent(): Promise<{ path: string; queued: boolean }> {
   // poll waits behind it.
   if (wantsPoll && deadline) {
     try {
-      await datePollsStore.createPoll(eventId, deadline)
+      await datePollsStore.createPoll(eventId, deadline, workspaceId)
       path = `/events/${eventId}/planning/date-ranges`
     } catch {
       // Event created but poll failed — still navigate to event

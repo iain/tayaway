@@ -252,7 +252,7 @@ watch(
 // Pages where naming a focused event adds nothing: the events list is where
 // you go to *choose* one, so a bar pinning one competes with the list right
 // below it, and settings is account-level work with no event context at all.
-const focusBarSuppressedRoutes = new Set(['events', 'events-new'])
+const focusBarSuppressedRoutes = new Set(['events'])
 
 // Each event gets its own page: a reused one would keep what was open, such
 // as an editor, and save it to the next event
@@ -292,7 +292,6 @@ const routeTitleMap: Record<string, string> = {
   'settings-payment': 'Payment · Settings',
   events: 'Events',
   'settle-up': 'Settle up',
-  'events-new': 'New Event',
   event: '',
   'event-planning': 'Planning',
   'event-planning-vote': 'Vote',

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useCollectionReady } from '@/composables/useCollectionReady'
-import { ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import {
   ArchiveBoxIcon,
   BoltIcon,
@@ -20,9 +20,22 @@ import EmptyState from '@/components/common/EmptyState.vue'
 import DateRangeDisplay from '@/components/common/DateRangeDisplay.vue'
 import AppButton from '@/components/common/AppButton.vue'
 
+const route = useRoute()
 const router = useRouter()
 
 const showWizard = ref(false)
+
+// The address says it once, so going back or reloading doesn't open it again
+watch(
+  () => route.query.new,
+  (asked) => {
+    if (asked !== undefined) {
+      showWizard.value = true
+      void router.replace('/events')
+    }
+  },
+  { immediate: true }
+)
 
 const {
   currentEvents,

@@ -187,3 +187,9 @@ describe('routes', () => {
     expect(router.resolve('/chores').name).toBe('chores')
   })
 })
+
+it('still opens an old address for a new event', () => {
+  const route = router.resolve('/events/new')
+
+  expect(route.matched.at(-1)!.redirect).toBe('/events?new')
+})

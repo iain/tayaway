@@ -27,7 +27,11 @@ describe('CreateEventWizard', () => {
     saved: Promise<void> = Promise.resolve()
   ) {
     vi.spyOn(useEventsStore(), 'createEvent').mockReturnValue(
-      saved.then(() => ({ eventId: EVENT_ID, ...created })) as never
+      saved.then(() => ({
+        eventId: EVENT_ID,
+        workspaceId: 'ws-1',
+        ...created,
+      })) as never
     )
     vi.spyOn(useDatePollsStore(), 'createPoll').mockResolvedValue(undefined)
     const wizard = mount(CreateEventWizard, { props: { open: true } })
@@ -58,7 +62,7 @@ describe('CreateEventWizard', () => {
   it('opens the poll of a new event', async () => {
     const { wizard, createPoll } = await createWithPoll({ queued: false })
 
-    expect(createPoll).toHaveBeenCalledWith(EVENT_ID, DEADLINE)
+    expect(createPoll).toHaveBeenCalledWith(EVENT_ID, DEADLINE, 'ws-1')
     expect(push).toHaveBeenCalledWith(
       `/events/${EVENT_ID}/planning/date-ranges`
     )
@@ -68,7 +72,7 @@ describe('CreateEventWizard', () => {
   it('creates the poll too when the event waits to be sent', async () => {
     const { wizard, createPoll } = await createWithPoll({ queued: true })
 
-    expect(createPoll).toHaveBeenCalledWith(EVENT_ID, DEADLINE)
+    expect(createPoll).toHaveBeenCalledWith(EVENT_ID, DEADLINE, 'ws-1')
     expect(push).not.toHaveBeenCalled()
     expect(wizard.emitted('close')).toHaveLength(1)
   })
@@ -91,7 +95,7 @@ describe('CreateEventWizard', () => {
     finish()
     await flushPromises()
 
-    expect(createPoll).toHaveBeenCalledWith(EVENT_ID, DEADLINE)
+    expect(createPoll).toHaveBeenCalledWith(EVENT_ID, DEADLINE, 'ws-1')
   })
   it('opens no poll when you go back and skip the dates', async () => {
     const wizard = await wizardWithPoll()

@@ -22,6 +22,7 @@ export const useEventsStore = defineStore('events', () => {
 
   async function createEvent(data: CreateEventRequest) {
     const eventId = crypto.randomUUID()
+    const workspaceId = useWorkspaceStore().currentWorkspaceId!
     const now = nowIso()
     const tempEvent: PoolEvent = {
       id: eventId,
@@ -40,7 +41,7 @@ export const useEventsStore = defineStore('events', () => {
         data.timezone ??
         useWorkspaceStore().currentWorkspace?.timezone ??
         deviceTimezone(),
-      workspaceId: useWorkspaceStore().currentWorkspaceId!,
+      workspaceId,
       userId: useAuthStore().currentUserId!,
       datePollId: null,
       attendanceIds: [],
@@ -62,10 +63,10 @@ export const useEventsStore = defineStore('events', () => {
           longitude: data.longitude,
           timezone: data.timezone,
           id: eventId,
-          workspace_id: useWorkspaceStore().currentWorkspaceId,
+          workspace_id: workspaceId,
         })
     )
-    return { eventId, queued: result.queued }
+    return { eventId, workspaceId, queued: result.queued }
   }
 
   // `seen` holds the values the user had in front of them

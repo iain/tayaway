@@ -22,7 +22,6 @@ const SettingsWorkspaceGeneralPage = () =>
 const SettingsWorkspaceMembersPage = () =>
   import('@/pages/SettingsWorkspaceMembersPage.vue')
 const EventsPage = () => import('@/pages/EventsPage.vue')
-const EventCreatePage = () => import('@/pages/EventCreatePage.vue')
 const EventPage = () => import('@/pages/EventPage.vue')
 const EventPlanningPage = () => import('@/pages/EventPlanningPage.vue')
 const EventPlanningVotePage = () => import('@/pages/EventPlanningVotePage.vue')
@@ -109,8 +108,7 @@ const router = createRouter({
         },
         {
           path: 'events/new',
-          name: 'events-new',
-          component: EventCreatePage,
+          redirect: '/events?new',
         },
         {
           path: 'events/:id',
