@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, nextTick, onUnmounted, watch } from 'vue'
+import { ref, nextTick, watch } from 'vue'
 import { PencilIcon, TrashIcon, ArrowPathIcon } from '@heroicons/vue/24/outline'
 import { useAuthStore } from '@/stores/auth'
 import { useNotificationsStore } from '@/stores'
@@ -11,9 +11,8 @@ import IconButton from '@/components/common/IconButton.vue'
 import BaseModal from '@/components/common/BaseModal.vue'
 import FormInput from '@/components/form/FormInput.vue'
 import FormActions from '@/components/form/FormActions.vue'
+import ConfirmRemoval from '@/components/profile/ConfirmRemoval.vue'
 import { useOnlineOnly } from '@/composables/useOnlineOnly'
-
-const UNDO_DELAY_MS = 4000
 
 const authStore = useAuthStore()
 const { available: online, reason: offlineReason } =
@@ -104,16 +103,21 @@ async function savePasskeyName() {
 }
 
 async function closeRegisterModal() {
-  // Canceling deletes the passkey — name is mandatory
-  if (pendingPasskey.value) {
-    try {
-      await authStore.deletePasskey(pendingPasskey.value.id)
-    } catch {
-      // Best-effort cleanup
-    }
-    pendingPasskey.value = null
-  }
+  const unnamed = pendingPasskey.value
+  pendingPasskey.value = null
   registerOpen.value = false
+  // Canceling deletes the passkey — name is mandatory
+  if (unnamed) {
+    try {
+      await authStore.deletePasskey(unnamed.id)
+    } catch {
+      // It still signs you in, so it can't go unseen
+      passkeys.value.unshift(unnamed)
+      notifications.showError(
+        "The new passkey couldn't be deleted, so it's in your list."
+      )
+    }
+  }
 }
 
 // --- Inline rename ---
@@ -155,51 +159,25 @@ function cancelEdit() {
   editingId.value = null
 }
 
-// --- Delete with undo ---
-const pendingDeletes = ref<
-  Map<string, { passkey: Passkey; timer: ReturnType<typeof setTimeout> }>
->(new Map())
+// --- Delete ---
+// The one the user is asked about, or was last
+const deleting = ref<Passkey | null>(null)
+const askingToDelete = ref(false)
 
-function deletePasskey(id: string) {
-  const passkey = passkeys.value.find((p) => p.id === id)
-  if (!passkey) return
-
-  passkeys.value = passkeys.value.filter((p) => p.id !== id)
+function askToDelete(passkey: Passkey) {
   editingId.value = null
-
-  const timer = setTimeout(() => {
-    void executeDelete(id)
-  }, UNDO_DELAY_MS)
-
-  pendingDeletes.value.set(id, { passkey, timer })
-
-  notifications.showInfo('Passkey removed', {
-    actionLabel: 'Undo',
-    duration: UNDO_DELAY_MS,
-    action: () => undoDelete(id),
-  })
+  deleting.value = passkey
+  askingToDelete.value = true
 }
 
-function undoDelete(id: string) {
-  const pending = pendingDeletes.value.get(id)
-  if (!pending) return
-
-  clearTimeout(pending.timer)
-  pendingDeletes.value.delete(id)
-
-  passkeys.value.push(pending.passkey)
-  passkeys.value.sort(
-    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-  )
+function deletePasskey(): Promise<void> {
+  return authStore.deletePasskey(deleting.value!.id)
 }
 
-async function executeDelete(id: string) {
-  pendingDeletes.value.delete(id)
-  try {
-    await authStore.deletePasskey(id)
-  } catch {
-    // Error notification handled by api client
-  }
+function onDeleted() {
+  passkeys.value = passkeys.value.filter((p) => p.id !== deleting.value?.id)
+  askingToDelete.value = false
+  notifications.showInfo('Passkey deleted')
 }
 
 function formatDate(iso: string): string {
@@ -216,13 +194,6 @@ watch(
   },
   { immediate: true }
 )
-
-onUnmounted(() => {
-  for (const [id, { timer }] of pendingDeletes.value) {
-    clearTimeout(timer)
-    void executeDelete(id)
-  }
-})
 </script>
 
 <template>
@@ -307,7 +278,7 @@ onUnmounted(() => {
               variant="danger"
               label="Delete passkey"
               :disabled="!online"
-              @click="deletePasskey(passkey.id)"
+              @click="askToDelete(passkey)"
             >
               <TrashIcon class="size-4" />
             </IconButton>
@@ -336,6 +307,24 @@ onUnmounted(() => {
         </p>
       </div>
     </template>
+
+    <ConfirmRemoval
+      :open="askingToDelete"
+      title="Delete passkey"
+      confirm-label="Delete passkey"
+      :offline-reason="offlineReason"
+      :remove="deletePasskey"
+      @close="askingToDelete = false"
+      @removed="onDeleted"
+    >
+      <template v-if="deleting">
+        Delete
+        <strong class="text-ink">{{
+          deleting.name || 'this unnamed passkey'
+        }}</strong>? You can't sign in with it any more, and this can't be
+        undone.
+      </template>
+    </ConfirmRemoval>
 
     <!-- Registration modal -->
     <BaseModal

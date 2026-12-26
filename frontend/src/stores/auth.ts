@@ -983,8 +983,11 @@ export const useAuthStore = defineStore('auth', () => {
     return data.passkey
   }
 
+  // The caller tells the user when it fails
   async function deletePasskey(id: string): Promise<void> {
-    await rawApi.delete<PasskeyDeleteResponse>(`/auth/passkeys/${id}`)
+    await rawApi.delete<PasskeyDeleteResponse>(`/auth/passkeys/${id}`, {
+      silent: true,
+    })
   }
 
   function $reset() {

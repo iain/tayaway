@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onUnmounted, watch } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { rawApi } from '@/api/client'
 import TimeAnchor from '@/components/common/TimeAnchor.vue'
 import type { Session, SessionsResponse } from '@/types'
@@ -9,6 +9,7 @@ import { formatDateShort } from '@/utils/date'
 import BaseCard from '@/components/common/BaseCard.vue'
 import AppBadge from '@/components/common/AppBadge.vue'
 import TextButton from '@/components/common/TextButton.vue'
+import ConfirmRemoval from '@/components/profile/ConfirmRemoval.vue'
 import { useOnlineOnly } from '@/composables/useOnlineOnly'
 
 defineProps<{
@@ -25,15 +26,14 @@ const loading = ref(true)
 const error = ref<string | null>(null)
 
 const hasOtherSessions = computed(() => sessions.value.some((s) => !s.current))
-const revokingAll = ref(false)
 
 const hasGeolocation = computed(() =>
   sessions.value.some((s) => s.city || s.country)
 )
 
-const pendingRevokes = ref<
-  Map<string, { session: Session; timer: ReturnType<typeof setTimeout> }>
->(new Map())
+// The one the user is asked about, or was last
+const revoking = ref<Session | null>(null)
+const asking = ref<'one' | 'all others' | null>(null)
 
 async function fetchSessions() {
   loading.value = true
@@ -48,63 +48,33 @@ async function fetchSessions() {
   }
 }
 
-function endSession(id: string) {
-  const session = sessions.value.find((s) => s.id === id)
-  if (!session) return
-
-  sessions.value = sessions.value.filter((s) => s.id !== id)
-
-  const timer = setTimeout(() => {
-    void executeRevoke(id)
-  }, 4000)
-
-  pendingRevokes.value.set(id, { session, timer })
-
-  notifications.showInfo('Session revoked', {
-    actionLabel: 'Undo',
-    duration: 4000,
-    action: () => undoRevoke(id),
-  })
+function askToRevoke(session: Session): void {
+  revoking.value = session
+  asking.value = 'one'
 }
 
-function undoRevoke(id: string) {
-  const pending = pendingRevokes.value.get(id)
-  if (!pending) return
-
-  clearTimeout(pending.timer)
-  pendingRevokes.value.delete(id)
-
-  sessions.value.push(pending.session)
-  sessions.value.sort(
-    (a, b) =>
-      new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
-  )
+function askToRevokeOthers(): void {
+  asking.value = 'all others'
 }
 
-async function executeRevoke(id: string) {
-  pendingRevokes.value.delete(id)
-  try {
-    await rawApi.delete(`/auth/sessions/${id}`)
-  } catch {
-    // Error notification handled by api client
-  }
+async function revoke(): Promise<void> {
+  await rawApi.delete(`/auth/sessions/${revoking.value!.id}`, { silent: true })
 }
 
-async function endAllOtherSessions() {
-  // Cancel any pending individual revokes to avoid racing with the bulk delete
-  for (const [, { timer }] of pendingRevokes.value) clearTimeout(timer)
-  pendingRevokes.value.clear()
+async function revokeOthers(): Promise<void> {
+  await rawApi.delete('/auth/sessions', { silent: true })
+}
 
-  revokingAll.value = true
-  try {
-    await rawApi.delete('/auth/sessions')
-    sessions.value = sessions.value.filter((s) => s.current)
-    notifications.showInfo('All other sessions revoked')
-  } catch {
-    // Error notification handled by api client
-  } finally {
-    revokingAll.value = false
-  }
+function onRevoked(): void {
+  sessions.value = sessions.value.filter((s) => s.id !== revoking.value?.id)
+  asking.value = null
+  notifications.showInfo('Session revoked')
+}
+
+function onOthersRevoked(): void {
+  sessions.value = sessions.value.filter((s) => s.current)
+  asking.value = null
+  notifications.showInfo('All other sessions revoked')
 }
 
 function formatDate(iso: string): string {
@@ -127,11 +97,12 @@ function sessionContext(session: Session): string {
 }
 
 defineExpose({
+  online,
+  offlineReason,
   hasOtherSessions,
-  revokingAll,
   loading,
   error,
-  endAllOtherSessions,
+  askToRevokeOthers,
 })
 
 // Offline the list can't be read: it says so, and loads once back online
@@ -144,13 +115,6 @@ watch(
   },
   { immediate: true }
 )
-
-onUnmounted(() => {
-  for (const [id, { timer }] of pendingRevokes.value) {
-    clearTimeout(timer)
-    void executeRevoke(id)
-  }
-})
 </script>
 
 <template>
@@ -235,7 +199,7 @@ onUnmounted(() => {
                 class="ml-4 shrink-0"
                 :disabled="!online"
                 :title="offlineReason ?? undefined"
-                @click="endSession(session.id)"
+                @click="askToRevoke(session)"
               >
                 Revoke
               </TextButton>
@@ -260,5 +224,38 @@ onUnmounted(() => {
         </p>
       </div>
     </div>
+
+    <ConfirmRemoval
+      :open="asking === 'one'"
+      title="Revoke session"
+      confirm-label="Revoke session"
+      :offline-reason="offlineReason"
+      :remove="revoke"
+      @close="asking = null"
+      @removed="onRevoked"
+    >
+      <template v-if="revoking">
+        Log out
+        <strong class="text-ink">{{
+          sessionContext(revoking) || 'this unknown device'
+        }}</strong>? It has to sign in again to use your account.
+        <TimeAnchor v-if="revoking.last_active_at" :at="revoking.last_active_at"
+          >Last active</TimeAnchor
+        >
+      </template>
+    </ConfirmRemoval>
+
+    <ConfirmRemoval
+      :open="asking === 'all others'"
+      title="Log out all other sessions"
+      confirm-label="Log out all"
+      :offline-reason="offlineReason"
+      :remove="revokeOthers"
+      @close="asking = null"
+      @removed="onOthersRevoked"
+    >
+      Log out everywhere except here? Your other devices have to sign in again
+      to use your account.
+    </ConfirmRemoval>
   </component>
 </template>

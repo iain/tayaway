@@ -19,9 +19,11 @@ vi.mock('@/stores/auth', () => ({
 }))
 
 const mockShowInfo = vi.fn()
+const mockShowError = vi.fn()
 vi.mock('@/stores', () => ({
   useNotificationsStore: () => ({
     showInfo: mockShowInfo,
+    showError: mockShowError,
   }),
 }))
 
@@ -159,46 +161,85 @@ describe('PasskeysList', () => {
       await flushPromises()
 
       expect(mockDeletePasskey).toHaveBeenCalledWith('pk-new')
+      expect(wrapper.find('ul').findAll('li')).toHaveLength(1)
+    })
+
+    it('deletes it once when Cancel is pressed twice', async () => {
+      mockRegisterPasskey.mockResolvedValue({ ...fakePasskey, id: 'pk-new' })
+      mockDeletePasskey
+        .mockReset()
+        .mockResolvedValueOnce(undefined)
+        .mockRejectedValue({ status: 404 })
+      const wrapper = await mountAndLoad()
+      await openModalAndContinue(wrapper)
+
+      const cancel = wrapper.find('[data-role="cancel"]')
+      void cancel.trigger('click')
+      void cancel.trigger('click')
+      await flushPromises()
+
+      expect(mockDeletePasskey).toHaveBeenCalledOnce()
+      expect(wrapper.find('ul').findAll('li')).toHaveLength(1)
+    })
+
+    it('lists the passkey when it could not be deleted, as it still signs you in', async () => {
+      mockRegisterPasskey.mockResolvedValue({
+        ...fakePasskey,
+        id: 'pk-new',
+        name: 'iPhone',
+      })
+      mockDeletePasskey.mockRejectedValue(new TypeError('Failed to fetch'))
+      const wrapper = await mountAndLoad()
+      await openModalAndContinue(wrapper)
+
+      await wrapper.find('[data-role="cancel"]').trigger('click')
+      await flushPromises()
+
+      expect(wrapper.find('ul').text()).toContain('iPhone')
+      expect(mockShowError).toHaveBeenCalled()
     })
   })
 
-  describe('delete with undo', () => {
-    it('removes passkey from list and restores on undo', async () => {
-      const wrapper = await mountAndLoad()
-      expect(wrapper.text()).toContain('MacBook')
+  describe('delete', () => {
+    async function pressDelete(wrapper: VueWrapper) {
+      await findByText(wrapper, 'button', 'Delete passkey')!.trigger('click')
+    }
 
-      // Click delete button (button with trash icon / "Delete passkey" label)
-      const deleteBtn = findByText(wrapper, 'button', 'Delete passkey')
-      expect(deleteBtn).toBeTruthy()
-      await deleteBtn!.trigger('click')
-
-      // Passkey should be removed from the list
-      expect(wrapper.text()).not.toContain('MacBook')
-      expect(mockShowInfo).toHaveBeenCalledWith(
-        'Passkey removed',
-        expect.objectContaining({ actionLabel: 'Undo' })
-      )
-
-      // Call the undo action
-      const undoCall = mockShowInfo.mock.calls[0]
-      undoCall[1].action()
+    async function confirm(wrapper: VueWrapper) {
+      const modal = wrapper.find('[data-testid="modal"]')
+      await modal
+        .findAll('button')
+        .find((button) => button.text() === 'Delete passkey')!
+        .trigger('click')
       await flushPromises()
+    }
 
-      // Passkey should be restored
-      expect(wrapper.text()).toContain('MacBook')
+    it('asks first', async () => {
+      const wrapper = await mountAndLoad()
+      await pressDelete(wrapper)
+
+      expect(wrapper.find('[data-testid="modal"]').text()).toContain('MacBook')
+      expect(mockDeletePasskey).not.toHaveBeenCalled()
     })
 
-    it('executes delete after timer expires', async () => {
+    it('takes it off the list once the server has removed it', async () => {
       const wrapper = await mountAndLoad()
-
-      const deleteBtn = findByText(wrapper, 'button', 'Delete passkey')
-      await deleteBtn!.trigger('click')
-
-      // Fast-forward past the undo delay
-      vi.advanceTimersByTime(4000)
-      await flushPromises()
+      await pressDelete(wrapper)
+      await confirm(wrapper)
 
       expect(mockDeletePasskey).toHaveBeenCalledWith('pk-1')
+      expect(wrapper.text()).not.toContain('MacBook')
+      expect(wrapper.text()).toContain('No passkeys registered')
+    })
+
+    it('keeps it when it could not be deleted', async () => {
+      mockDeletePasskey.mockRejectedValue(new TypeError('Failed to fetch'))
+      const wrapper = await mountAndLoad()
+      await pressDelete(wrapper)
+      await confirm(wrapper)
+
+      expect(wrapper.find('[role="alert"]').exists()).toBe(true)
+      expect(wrapper.find('ul').text()).toContain('MacBook')
     })
   })
 

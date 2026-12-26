@@ -38,8 +38,12 @@ watch(
 )
 
 function handleClose(): void {
-  if (props.preventClose) return
-  emit('close')
+  if (props.preventClose && props.open) {
+    // A second Escape closes it whatever the page says
+    dialogRef.value?.showModal()
+  } else {
+    emit('close')
+  }
 }
 
 function handleCancel(e: Event): void {

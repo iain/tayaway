@@ -384,7 +384,11 @@ test.describe('Profile Feature', () => {
         sessionEmail,
         TEST_NAME
       )
-      await getTestSession(request, sessionEmail, TEST_NAME)
+      const { token: otherToken } = await getTestSession(
+        request,
+        sessionEmail,
+        TEST_NAME
+      )
 
       // Authenticate as the current session and visit security page
       await setupAuthenticatedPage(page, currentToken)
@@ -399,14 +403,22 @@ test.describe('Profile Feature', () => {
       await expect(page.getByTestId('current-session-badge')).toBeVisible()
 
       // Should see exactly one "Revoke" button (for the other session we created)
-      const endButtons = page.getByRole('button', { name: 'Revoke' })
+      const endButtons = page.getByRole('button', {
+        name: 'Revoke',
+        exact: true,
+      })
       await expect(endButtons).toHaveCount(1)
 
       // Click the "Revoke" button
       await endButtons.first().click()
+      await page.getByRole('button', { name: 'Revoke session' }).click()
 
-      // The session should be removed from the list
+      // Once it's off the list, the server has ended it
       await expect(endButtons).toHaveCount(0)
+      const answer = await request.get(`${API_BASE}/api/auth/sessions`, {
+        headers: { Cookie: `session_token=${otherToken}` },
+      })
+      expect(answer.status()).toBe(401)
 
       // Current session badge should still be visible (we didn't delete our own)
       await expect(page.getByTestId('current-session-badge')).toBeVisible()
