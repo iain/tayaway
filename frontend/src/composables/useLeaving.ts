@@ -19,7 +19,16 @@ export function useLeaving(): () => () => boolean {
     timesLeft++
   }
   onUnmounted(leave)
-  watch(() => workspaceStore.currentWorkspaceId, leave, { flush: 'sync' })
+  watch(
+    () => workspaceStore.currentWorkspaceId,
+    (_now, before) => {
+      // The first one is chosen for you at start-up
+      if (before !== null) {
+        leave()
+      }
+    },
+    { flush: 'sync' }
+  )
 
   return () => {
     const timesLeftBefore = timesLeft

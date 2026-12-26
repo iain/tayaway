@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { PlusCircleIcon } from '@heroicons/vue/24/outline'
 import EventForm, {
   type EventFormData,
@@ -11,16 +11,15 @@ import {
   useNotificationsStore,
   useWorkspaceStore,
 } from '@/stores'
-import { useLeaving } from '@/composables/useLeaving'
 import AlertBox from '@/components/common/AlertBox.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import BaseCard from '@/components/common/BaseCard.vue'
 
+const route = useRoute()
 const router = useRouter()
 const eventsStore = useEventsStore()
 const { loading, error } = storeToRefs(eventsStore)
 const formError = ref<string | null>(null)
-const watchForLeaving = useLeaving()
 
 // What was filled in goes along to the workspace you switch to
 const { currentWorkspace, currentWorkspaceId } =
@@ -29,19 +28,13 @@ const switched = ref(false)
 const submitting = ref(false)
 watch(currentWorkspaceId, (_now, before) => {
   if (before !== null) {
-    if (submitting.value) {
-      // It's on its way to the workspace it was filled in for
-      void router.push('/events')
-    } else {
-      switched.value = true
-    }
+    switched.value = true
   }
 })
 
 async function handleSubmit(data: EventFormData): Promise<void> {
   formError.value = null
   submitting.value = true
-  const hasLeft = watchForLeaving()
   try {
     const { queued } = await eventsStore.createEvent({
       name: data.name,
@@ -56,12 +49,11 @@ async function handleSubmit(data: EventFormData): Promise<void> {
       const notifications = useNotificationsStore()
       notifications.showInfo('Event will be created when back online')
     }
-    if (!hasLeft()) {
+    if (route.path === '/events/new') {
       void router.push('/events')
     }
   } catch {
     formError.value = error.value || 'Failed to create event'
-  } finally {
     submitting.value = false
   }
 }
@@ -82,7 +74,7 @@ function handleCancel(): void {
         </div>
 
         <AlertBox
-          v-if="switched && currentWorkspace"
+          v-if="switched && !submitting && currentWorkspace"
           variant="warning"
           class="mb-6"
         >

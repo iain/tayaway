@@ -167,7 +167,7 @@ describe('leaving a page', () => {
     }
   )
 
-  it.each(saves.slice(0, 3))(
+  it.each(saves.slice(1, 3))(
     'stays in the workspace you went to while $what took long',
     async ({ from, save }) => {
       await open(from)
@@ -181,6 +181,22 @@ describe('leaving a page', () => {
       await flushPromises()
 
       expect(push).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each(saves)(
+    'goes on after $what when the first workspace arrives meanwhile',
+    async ({ from, to, save }) => {
+      useWorkspaceStore().currentWorkspaceId = null
+      await open(from)
+      let finish = () => {}
+      await save(new Promise((resolve) => (finish = resolve)))
+      useWorkspaceStore().currentWorkspaceId = 'ws-1'
+
+      finish()
+      await flushPromises()
+
+      expect(router.currentRoute.value.path).toBe(to)
     }
   )
 
@@ -251,14 +267,34 @@ describe('leaving a page', () => {
       }
     )
 
-    it('leaves the form of an event that is already on its way', async () => {
+    it('leaves the form of an event once it is saved', async () => {
       await open('/events/new')
-      saves[0]!.save(new Promise(() => {}))
-
+      let finish = () => {}
+      void saves[0]!.save(new Promise((resolve) => (finish = resolve)))
       await switchTo('ws-2')
+      expect(app.text()).not.toContain('will be created in')
+
+      finish()
       await flushPromises()
 
       expect(router.currentRoute.value.path).toBe('/events')
+    })
+
+    it('keeps the form of an event that was refused', async () => {
+      await open('/events/new')
+      await app.get('#name').setValue('Trip')
+      let refuse = () => {}
+      void saves[0]!.save(
+        new Promise((_resolve, reject) => (refuse = () => reject(new Error())))
+      )
+      await switchTo('ws-2')
+
+      refuse()
+      await flushPromises()
+
+      expect(app.get<HTMLInputElement>('#name').element.value).toBe('Trip')
+      expect(app.text()).toContain('Failed to create event')
+      expect(app.text()).toContain('This event will be created in Beta.')
     })
 
     it('says where an event that was being filled in will go', async () => {

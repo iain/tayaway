@@ -152,4 +152,25 @@ test.describe('Workspace switching', () => {
       'expected a pull frame for the new workspace to be sent'
     ).toBeTruthy()
   })
+
+  test('an event being filled in says which workspace it will go to', async ({
+    page,
+  }) => {
+    await setupAuthenticatedPage(page, sessionToken)
+    await page.goto('/events/new')
+    await page.getByLabel('Event Name').fill('Camping')
+    const current = page.getByTestId('workspace-switcher-trigger').first()
+    await expect(current).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
+
+    await current.click()
+    await page
+      .locator(`[data-testid="workspace-switcher-option"][data-workspace-id="${workspaceB}"]`)
+      .first()
+      .click()
+
+    await expect(
+      page.getByText(`This event will be created in ${BETA_NAME}.`)
+    ).toBeVisible()
+    await expect(page.getByLabel('Event Name')).toHaveValue('Camping')
+  })
 })
