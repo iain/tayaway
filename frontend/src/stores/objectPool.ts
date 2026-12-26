@@ -332,8 +332,8 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
   // replaceScope() to distinguish temp objects (which must survive a full
   // sync) from server-confirmed objects that have since been deleted on the
   // server. Each maps to its create's mutation number once sent, null
-  // before: a reset that includes that mutation and lacks the object means
-  // it was deleted since (SYNC-G-304).
+  // before: once a sync message includes that mutation without the object,
+  // the object isn't coming (see forgetProcessedCreates).
   const tempObjectIds = new Map<string, number | null>()
 
   // Objects the user deleted, from then until the server's outcome shows
@@ -943,21 +943,19 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     }
   }
 
-  // Once a whole load of `scope` including this client's mutations up to
-  // `confirmedUpTo` has applied, a create among them that it didn't confirm
-  // was deleted since (SYNC-G-304)
+  // Once the sync messages for `scope` include this client's mutations up to
+  // `confirmedUpTo`, a create among them that they brought nothing of was
+  // deleted since, or the server kept another object instead (SYNC-G-304)
   function forgetProcessedCreates(scope: Scope, confirmedUpTo: number): void {
-    const inScope = new Set(idsIn(scope))
     for (const [objectId, mutationId] of [...tempObjectIds]) {
       const object = findAnywhere(objectId)
       if (
         object &&
-        inScope.has(objectId) &&
+        scopesOf(objectId).includes(scope) &&
         mutationId !== null &&
         mutationId <= confirmedUpTo
       ) {
-        forget(object.objectType, objectId)
-        bumpVersion(object.objectType)
+        remove(object.objectType, objectId)
       }
     }
   }

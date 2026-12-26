@@ -212,7 +212,9 @@ export const useAuthStore = defineStore('auth', () => {
     }
     // The answer to a repeat is the first one, and another device can have
     // changed the same since. Before caching, which can fail.
-    if (memberChangedAt.value) {
+    if (change.mayBeOutdated && change.userId === currentUserId.value) {
+      void refreshDetails()
+    } else if (memberChangedAt.value) {
       if (anyOutdated([change], memberChangedAt.value)) {
         void refreshDetails()
       }

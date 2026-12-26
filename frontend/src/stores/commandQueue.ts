@@ -209,6 +209,17 @@ function confirmOptimistic(
   }
 }
 
+function markCreatesSent(
+  optimistic: OptimisticRef | OptimisticRef[] | undefined,
+  mutationId: number
+): void {
+  for (const ref of optimisticRefs(optimistic)) {
+    if (ref.kind === 'create') {
+      useObjectPoolStore().markTempSent(ref.objectId, mutationId)
+    }
+  }
+}
+
 function acceptDeletion(removed: RemovedEntry[]): void {
   handleAnswer('deletion', () => useObjectPoolStore().acceptDeletion(removed))
 }
@@ -507,7 +518,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       awaitConfirmation(id, response, options, optimistic)
       if (isProfileChange(command)) {
         handleAnswer('acceptance', () => {
-          const answer = response.data as PoolApiResponse | null
+          const answer = response.data as Partial<PoolApiResponse> | null
           const change = acceptedProfile(command, answer)
           tabs.post({ type: 'accepted', change })
           emitProfileChangeAccepted(change)
@@ -641,7 +652,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       (scope) => !alreadyConfirmed(scope, mutationId)
     )
     if (scopes.length === 0) {
-      markConfirmed(commandId, optimistic, followed.length > 0)
+      markConfirmed(commandId, mutationId, optimistic, followed.length > 0)
     } else {
       const awaiting: Awaiting = {
         commandId,
@@ -706,20 +717,21 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   ): void {
     clearTimeout(awaiting.timer)
     awaitingConfirmation.delete(mutationId)
-    markConfirmed(awaiting.commandId, awaiting.optimistic, synced)
+    markConfirmed(awaiting.commandId, mutationId, awaiting.optimistic, synced)
     countAwaiting()
   }
 
   // `synced`: this tab's sync messages include the request
   function markConfirmed(
     commandId: string,
+    mutationId: number,
     optimistic: OptimisticRef | OptimisticRef[] | undefined,
     synced: boolean
   ): void {
     confirmOptimistic(optimistic)
     handleAnswer('confirmation', () => showKept(optimistic, synced))
     setState(commandId, 'confirmed')
-    announce('confirmed', optimistic)
+    tabs.post({ type: 'outcome', outcome: 'confirmed', optimistic, mutationId })
   }
 
   // Shows what the server still has of deleted objects. That can be from
@@ -789,6 +801,15 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   }
   onSyncApplied(confirmFromSync)
 
+  // For a tab that hears only now under which number a creation was sent: the
+  // sync message that includes it can have come before that
+  function forgetProcessedCreates(): void {
+    for (const [serverScope, upTo] of confirmedUpTo) {
+      const scope = Scope.fromServer(serverScope)
+      if (scope) useObjectPoolStore().forgetProcessedCreates(scope, upTo)
+    }
+  }
+
   // OQ-7: only the sending tab sends; the others queue, tell it, and hear
   // back how their commands ended (SYNC-G-901)
   const tabs = tabCoordinator()
@@ -810,8 +831,13 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     }
   })
 
-  function applyOutcome({ outcome, optimistic }: OutcomeMessage): void {
+  function applyOutcome(message: OutcomeMessage): void {
+    const { outcome, optimistic, mutationId } = message
     if (outcome === 'confirmed') {
+      if (mutationId !== undefined) {
+        markCreatesSent(optimistic, mutationId)
+        forgetProcessedCreates()
+      }
       acceptDeletion(removedBy(optimistic))
       confirmOptimistic(optimistic)
       // The other tab has its own connection, which can be ahead
@@ -876,11 +902,10 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     }
   }
 
-  function announce(
-    outcome: 'confirmed' | 'rejected',
+  function announceRejected(
     optimistic: OptimisticRef | OptimisticRef[] | undefined
   ): void {
-    tabs.post({ type: 'outcome', outcome, optimistic })
+    tabs.post({ type: 'outcome', outcome: 'rejected', optimistic })
   }
 
   let retryTimer: ReturnType<typeof setTimeout> | undefined
@@ -1047,7 +1072,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       return false
     }
     await takeOffQueue(commandId)
-    announce('rejected', command.optimistic)
+    announceRejected(command.optimistic)
     undoOptimistic(command.optimistic)
     return true
   }
@@ -1483,7 +1508,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     // Stryker disable next-line CallExpression: failures are read only for rows still queued
     forgetFailures(command.id)
     setState(command.id, 'rejected')
-    announce('rejected', command.optimistic)
+    announceRejected(command.optimistic)
     // First, as it names an object that undoing takes away
     await recordRejection(command, error)
     undoOptimistic(command.optimistic)
@@ -1506,11 +1531,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
         : await assignMutationId(command.id)
     // Pulls carry it, so sync messages can say what they confirm
     useWebSocketStore().setClientId(numbers.clientId)
-    for (const ref of optimisticRefs(command.optimistic)) {
-      if (ref.kind === 'create') {
-        useObjectPoolStore().markTempSent(ref.objectId, numbers.mutationId)
-      }
-    }
+    markCreatesSent(command.optimistic, numbers.mutationId)
     const options: SendOptions = {
       syncMutation: {
         ...numbers,

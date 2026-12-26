@@ -21,6 +21,8 @@ export type TabMessage =
   | {
       type: 'outcome'
       outcome: 'confirmed' | 'rejected'
+      // Of a confirmed change: only the tab that sent it knows
+      mutationId?: number
       optimistic: OptimisticRef | OptimisticRef[] | undefined
     }
 

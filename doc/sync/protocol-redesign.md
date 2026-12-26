@@ -129,6 +129,8 @@ The outcome arrives in the HTTP response; if that was lost, a resend returns it 
 
 A reset is the exception. It carries no tagged changes, only the scope's state, which includes every mutation the server has processed from the client: they apply in order, so a reset says how far with `confirmedUpTo`, the client's last processed number; a first load split in two (`SYNC-G-204`) carries it on both parts. The client needs it for a create it sent but never heard back about: missing once the whole load has applied, it is still on its way if its number is above `confirmedUpTo`, and was deleted since if not. The first part alone proves nothing, since the second may carry it. Without it the client kept such an object until the resend's answer, while a catch-up removed it at once (found 2026-12-09 by the history simulation, `SYNC-G-304`).
 
+The same goes for a tagged change that names the client's create without its object: the server kept another object instead, as it does for a second response of one person to an event. The client then drops its own.
+
 If a mutation's outcome names a scope but no tagged change arrives within the `OQ-6` bound, the client asks for a catch-up (`SYNC-G-407`).
 
 ## 5. Intents and replay (`OQ-3`)
