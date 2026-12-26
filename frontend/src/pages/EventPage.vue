@@ -295,9 +295,9 @@ async function commitEdit(): Promise<void> {
       data.endDate = editEndDate.value || undefined
       break
     case 'location':
-      data.locationName = editLocationName.value || undefined
-      data.latitude = editLatitude.value ?? undefined
-      data.longitude = editLongitude.value ?? undefined
+      data.locationName = editLocationName.value || null
+      data.latitude = editLatitude.value
+      data.longitude = editLongitude.value
       // A new location moves the zone with it (no change if we can't derive one).
       data.timezone =
         timezoneForCoordinates(editLatitude.value, editLongitude.value) ??

@@ -276,10 +276,14 @@ test.describe('Event Edit', () => {
     await expect(page.getByRole('dialog')).not.toBeVisible()
 
     await expect(page.getByTestId('event-dates')).toBeVisible()
-    await expect(page.getByTestId('event-dates')).toContainText(single.shortDate)
+    await expect(page.getByTestId('event-dates')).toContainText(
+      single.shortDate
+    )
   })
 
-  test('location set via API is displayed on event page', async ({ page }) => {
+  test('location set via API is displayed on event page, and can be removed', async ({
+    page,
+  }) => {
     // Create event with location set via API (coordinates required)
     const response = await apiContext.post(`${API_BASE}/api/events`, {
       data: {
@@ -300,6 +304,17 @@ test.describe('Event Edit', () => {
 
     // Location should be displayed on the event page
     await expect(page.getByText('Amsterdam, Netherlands')).toBeVisible()
+
+    // Clearing it removes it on the server
+    await page.getByTestId('edit-location-button').locator('..').hover()
+    await page.getByTestId('edit-location-button').click()
+    await page.getByRole('button', { name: 'Clear location' }).click()
+    await page.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByText('No location set')).toBeVisible()
+    await page.reload()
+    await expect(page.getByText('No location set')).toBeVisible({
+      timeout: PAGE_LOAD_TIMEOUT,
+    })
   })
 
   test('date editing with pre-existing dates', async ({ page }) => {
@@ -346,6 +361,8 @@ test.describe('Event Edit', () => {
     await expect(page.getByTestId('event-dates')).toContainText(
       newStart.shortDate
     )
-    await expect(page.getByTestId('event-dates')).toContainText(newEnd.shortDate)
+    await expect(page.getByTestId('event-dates')).toContainText(
+      newEnd.shortDate
+    )
   })
 })

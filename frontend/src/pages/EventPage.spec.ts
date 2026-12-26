@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useEventsStore } from '@/stores'
@@ -44,6 +44,52 @@ describe('EventPage', () => {
     await flushPromises()
 
     expect(page.find('[data-testid="edit-name-input"]').exists()).toBe(false)
+    page.unmount()
+  })
+
+  it.each([
+    [
+      'with the clear button',
+      (page: VueWrapper) =>
+        page.get('button[aria-label="Clear location"]').trigger('click'),
+    ],
+    [
+      'by erasing its text',
+      (page: VueWrapper) =>
+        page.get('input[aria-label="Location"]').setValue(''),
+    ],
+  ])('removes the location %s', async (_how, clear) => {
+    seedPool(
+      useObjectPoolStore(),
+      makeEvent({
+        id: 'evt-1',
+        name: 'Weekend away',
+        locationName: 'Texel',
+        latitude: 53.1,
+        longitude: 4.8,
+        updatedAt: '2030-01-01T00:00:00.000Z',
+        permissions: { edit: { allowed: true } },
+      })
+    )
+    const update = vi.spyOn(useEventsStore(), 'updateEvent').mockResolvedValue()
+    const page = mountPage()
+
+    await page.get('[data-testid="edit-location-button"]').trigger('click')
+    await clear(page)
+    const save = page
+      .findAll('button')
+      .filter((button) => !button.element.closest('dialog'))
+      .find((button) => button.text() === 'Save')
+    await save!.trigger('click')
+
+    expect(update).toHaveBeenCalledWith(
+      'evt-1',
+      expect.objectContaining({
+        locationName: null,
+        latitude: null,
+        longitude: null,
+      })
+    )
     page.unmount()
   })
 

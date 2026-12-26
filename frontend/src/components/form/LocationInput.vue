@@ -68,8 +68,7 @@ function handleInput(e: Event): void {
   if (debounceTimer) clearTimeout(debounceTimer)
 
   if (!value.trim()) {
-    suggestions.value = []
-    showDropdown.value = false
+    clear()
     return
   }
 
@@ -190,6 +189,7 @@ defineExpose({
       <button
         v-if="query"
         type="button"
+        aria-label="Clear location"
         class="text-ink-muted hover:text-ink absolute inset-y-0 right-0 flex items-center pr-3"
         @click="clear"
       >
