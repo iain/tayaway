@@ -262,6 +262,57 @@ describe('SettlementSection transfer ordering', () => {
   })
 })
 
+describe('SettlementSection preview', () => {
+  async function openPreview(expenses: PoolExpense[]) {
+    mockMembers = [mkMember()]
+    mockAttendances = [mkAttendance({ userId: 'user-test' })]
+    mockSettlements = []
+    mockTransfers = []
+    mockParticipants = []
+    mockExpenses = expenses
+    const wrapper = mountSection()
+    await wrapper
+      .get('[data-testid="start-settlement-button"]')
+      .trigger('click')
+    return wrapper
+  }
+
+  beforeEach(() => setActivePinia(createPinia()))
+
+  it("names an expense nobody attends, and doesn't settle it", async () => {
+    const wrapper = await openPreview([
+      mkExpense({ id: 'a', settlementId: null, description: 'Hotel' }),
+      mkExpense({
+        id: 'b',
+        settlementId: null,
+        description: 'Lunch',
+        startDate: '2026-08-01',
+        endDate: '2026-08-01',
+      }),
+    ])
+
+    const notice = wrapper.get('[data-testid="unshared-expenses"]').text()
+    expect(notice).toContain('Lunch')
+    expect(notice).not.toContain('Hotel')
+    expect(wrapper.text()).not.toContain('All balances are settled')
+    expect(wrapper.text()).not.toContain('will be locked')
+    expect(
+      wrapper.get('[data-testid="confirm-settlement-button"]').attributes()
+    ).toHaveProperty('disabled')
+  })
+
+  it('settles when somebody attends for every expense', async () => {
+    const wrapper = await openPreview([mkExpense({ settlementId: null })])
+
+    expect(wrapper.find('[data-testid="unshared-expenses"]').exists()).toBe(
+      false
+    )
+    expect(
+      wrapper.get('[data-testid="confirm-settlement-button"]').attributes()
+    ).not.toHaveProperty('disabled')
+  })
+})
+
 describe('SettlementSection drift detection', () => {
   beforeEach(() => {
     setActivePinia(createPinia())

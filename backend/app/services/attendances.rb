@@ -2,20 +2,16 @@
 
 module Attendances
   class << self
-    # Normalizes a mirrored/backfilled day list against its event: sorted and
-    # deduplicated, with full event coverage (or nothing at all) collapsing
-    # to nil — the canonical "whole event" storage, matching what
-    # Attendances::Upsert does for client-supplied day sets.
+    # Fits a day list to its event's dates: the days within them, sorted and
+    # deduplicated. All of them, or none, becomes nil, which means the whole
+    # event, as in Attendances::Upsert.
     def normalize_days(event, dates)
-      if dates.nil? || dates.empty?
+      window = (event.start_date..event.end_date).to_a
+      kept = window & Array(dates)
+      if kept.empty? || kept == window
         nil
       else
-        sorted = dates.uniq.sort
-        if event.start_date && sorted == (event.start_date..event.end_date).to_a
-          nil
-        else
-          sorted
-        end
+        kept
       end
     end
   end

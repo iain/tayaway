@@ -62,12 +62,16 @@ module Settlements
         }
       end
 
+      unshared = []
       expenses.each do |expense|
         if expense[:user_id]
           paid_by_user[expense[:user_id].to_s] += expense[:amount].to_f
         end
-        accumulate_shares(share_by_user, expense, participants_by_expense, parsed_snapshot)
+        shares = shares_of(expense, participants_by_expense[expense[:id].to_s] || [], parsed_snapshot)
+        shares.each { |user_id, amount| share_by_user[user_id] += amount }
+        unshared << expense if shares.empty?
       end
+      refuse_unshared(unshared)
 
       transfer_net = Hash.new(0.0)
       credited_transfers.each do |t|
@@ -89,49 +93,51 @@ module Settlements
       balances
     end
 
-    def accumulate_shares(share_by_user, expense, participants_by_expense, rsvp_snapshot)
-      expense_id = expense[:id].to_s
-      amount = expense[:amount].to_f
-      participants = participants_by_expense[expense_id] || []
-
+    # What each user owes for one expense. Empty when nobody attends on its
+    # days.
+    def shares_of(expense, participants, rsvp_snapshot)
       if participants.any?
-        total_factor = participants.sum(&:factor).to_f
-        if total_factor <= 0
+        weights = participants.map { |p| [p.user_id.to_s, p.factor] }
+        if weights.sum(&:last) <= 0
           raise InputError,
-                "Expense #{expense_id} has participants with total_factor=#{total_factor}; cannot distribute shares"
+                "Expense #{expense[:id]} has participants with total_factor=#{weights.sum(&:last).to_f}; cannot distribute shares"
         end
-
-        participants.each do |p|
-          share = (p.factor / total_factor) * amount
-          share_by_user[p.user_id.to_s] += share
-        end
-        return
+      else
+        weights = attended_heads(expense, rsvp_snapshot)
       end
 
-      expense_start = expense[:start_date]
-      expense_end = expense[:end_date]
-
-      # Each entry's share is proportional to its head-days that fall within
-      # the expense's own date window — one head per attended day, accrued to
-      # the entry's billing user (parsed once in compute_balances; whole-event
-      # attendances are expanded to the full event span upstream in
-      # snapshot_attendances). "Come and go" partial attendance and hosted
-      # guests fall out of the same proportional math, guests as their own
-      # entries billing their host.
-      overlaps = []
-      rsvp_snapshot.each do |rd|
-        heads = rd["days"].sum { |day| day[:date] >= expense_start && day[:date] <= expense_end ? day[:heads] : 0 }
-        next if heads <= 0
-
-        overlaps << { user_id: rd["user_id"], heads: heads }
+      total = weights.sum(&:last).to_f
+      weights.each_with_object(Hash.new(0.0)) do |(user_id, weight), shares|
+        shares[user_id] += (weight / total) * expense[:amount].to_f
       end
+    end
 
-      total = overlaps.sum { |o| o[:heads] }
-      return if total == 0
+    # Each entry's share is proportional to its head-days that fall within
+    # the expense's own date window — one head per attended day, accrued to
+    # the entry's billing user (parsed once in compute_balances; whole-event
+    # attendances are expanded to the full event span upstream in
+    # snapshot_attendances). "Come and go" partial attendance and hosted
+    # guests fall out of the same proportional math, guests as their own
+    # entries billing their host.
+    def attended_heads(expense, rsvp_snapshot)
+      window = expense[:start_date]..expense[:end_date]
+      rsvp_snapshot
+        .map { |rd| [rd["user_id"], rd["days"].sum { |day| window.cover?(day[:date]) ? day[:heads] : 0 }] }
+        .select { |_, heads| heads > 0 }
+    end
 
-      overlaps.each do |o|
-        share = (o[:heads].to_f / total) * amount
-        share_by_user[o[:user_id]] += share
+    # Whoever paid an expense nobody shares would count as owed money that
+    # nobody owes, and take what others are owed. An expense and its revert
+    # cancel out, so those are fine.
+    def refuse_unshared(expenses)
+      left_over = expenses
+                  .group_by { |expense| (expense[:reverts_expense_id] || expense[:id]).to_s }
+                  .values
+                  .reject { |pair| pair.sum { |expense| expense[:amount] }.zero? }
+      if left_over.any?
+        raise InputError,
+              "Nobody attends on the days of “#{left_over.first.first[:description]}”, so it can't be split. " \
+              "Change its dates or people, or revert it if it's already settled."
       end
     end
 

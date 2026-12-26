@@ -53,6 +53,16 @@ RSpec.describe Settlements::BalanceMath do
       # Only Alice overlaps, she paid her own whole share → nobody owes anything.
       expect(balances).to eq({})
     end
+
+    it "allows an expense nobody shares once it's reverted" do
+      expense = { id: "e1", user_id: "alice", amount: 50.0, start_date: d - 9, end_date: d - 9 }
+      revert = { **expense, id: "e2", amount: -50.0, reverts_expense_id: "e1" }
+      given = { current_snapshot: [snapshot("bob", [d])], participants_by_expense: {} }
+
+      expect(described_class.compute_balances(expenses: [expense, revert], **given)).to eq({})
+      expect { described_class.compute_balances(expenses: [expense], **given) }
+        .to raise_error(described_class::InputError, /Nobody attends/)
+    end
   end
 
   describe ".compute_balances (per-day plus-ones)" do

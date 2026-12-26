@@ -5,6 +5,7 @@ import {
   computeDriftBalances,
   deriveBalancesFromTransfers,
   minimizeTransfers,
+  unsharedExpenses,
 } from './settlement'
 
 // A going attendance billing `billingUserId`; days null = whole event.
@@ -362,6 +363,35 @@ describe('computeBalances', () => {
       expect(balances.get('alice')).toBe(-50)
       expect(balances.get('bob')).toBe(50)
     })
+  })
+})
+
+describe('unsharedExpenses', () => {
+  const expense = (id: string, day: string, amount = 100) => ({
+    id,
+    userId: 'alice',
+    startDate: day,
+    endDate: day,
+    amount,
+    revertsExpenseId: null as string | null,
+  })
+  const unshared = (expenses: ReturnType<typeof expense>[]) =>
+    unsharedExpenses(expenses, [going('bob')], '2026-07-01', '2026-07-07').map(
+      (e) => e.id
+    )
+
+  it('finds the expenses on days nobody attends', () => {
+    expect(
+      unshared([expense('shared', '2026-07-02'), expense('lost', '2026-08-01')])
+    ).toEqual(['lost'])
+  })
+
+  it('leaves out an expense that was reverted', () => {
+    const revert = {
+      ...expense('revert', '2026-08-01', -100),
+      revertsExpenseId: 'lost',
+    }
+    expect(unshared([expense('lost', '2026-08-01'), revert])).toEqual([])
   })
 })
 
