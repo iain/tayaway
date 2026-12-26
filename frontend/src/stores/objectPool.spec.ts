@@ -1357,6 +1357,30 @@ describe('objectPool store', () => {
       expect(pool.get('event', 'evt-1')).toBeUndefined()
     })
 
+    it('takes the revert of an expense along, once', () => {
+      const pool = useObjectPoolStore()
+      pool.importObjects(
+        [
+          makeEvent(),
+          makeExpense({ id: 'dinner' }),
+          makeExpense({ id: 'revert', revertsExpenseId: 'dinner' }),
+          makeExpense({ id: 'hotel' }),
+        ],
+        { scope: Scope.workspace('test') }
+      )
+
+      const idsWith = (type: 'event' | 'expense', id: string) =>
+        pool.cascadeOf(type, id).map(({ object }) => object.id)
+
+      expect(idsWith('expense', 'dinner')).toEqual(['dinner', 'revert'])
+      expect(idsWith('event', 'evt-1').sort()).toEqual([
+        'dinner',
+        'evt-1',
+        'hotel',
+        'revert',
+      ])
+    })
+
     it('removes deeply nested children in a single pass', () => {
       const pool = useObjectPoolStore()
       pool.importObjects(

@@ -19,24 +19,24 @@ module Expenses
           workspace_id: workspace_id,
           context: audit_context
         ) do
-          Success()
-            .bind { Expense.find_result(expense_id) }
-            .bind { |expense| Auditable.record_subject_user_id(audit_context, expense) }
-            .bind { |expense| load_event(expense) }
-            .bind { |expense, event| ExpensePolicy.enforce(:revert, expense, membership: membership, event: event).fmap { [expense, event] } }
-            .bind { |expense, event| check_event_ready(expense, event) }
-            .bind { |expense| insert_revert(expense, membership, workspace_id) }
+          DB.transaction do
+            Success()
+              .bind { Expense.find_result(expense_id) }
+              .bind { |expense| Auditable.record_subject_user_id(audit_context, expense) }
+              .bind { |expense| lock_with_event(expense) }
+              .bind { |expense, event| ExpensePolicy.enforce(:revert, expense, membership: membership, event: event).fmap { [expense, event] } }
+              .bind { |expense, event| check_event_ready(expense, event) }
+              .bind { |expense| insert_revert(expense, membership, workspace_id) }
+          end
         end
       end
 
       private
 
-      def load_event(expense)
-        event = Event.find(expense.event_id)
-        if event
-          Success([expense, event])
-        else
-          Failure(ServiceError.not_found("Event not found"))
+      # The event first, as a settlement does
+      def lock_with_event(expense)
+        Event.lock_result(expense.event_id).bind do |event|
+          Expense.lock_result(expense.id).fmap { |locked| [locked, event] }
         end
       end
 
@@ -55,9 +55,7 @@ module Expenses
         now = Time.now
 
         inserted = nil
-        # The savepoint keeps the request's own transaction usable for the
-        # refusal when the original turns out to be deleted
-        DB.transaction(savepoint: true) do
+        DB.transaction do
           # ON CONFLICT on the partial unique index means concurrent revert
           # attempts serialize at the DB; the loser gets back nil and we bail.
           inserted = DB[:expenses]
@@ -102,8 +100,6 @@ module Expenses
         refreshed_original = Expense.find(original.id)
         pool.add(:expense, [revert, refreshed_original].compact)
         Success({ objects: pool.to_a })
-      rescue Sequel::ForeignKeyConstraintViolation
-        Failure(ServiceError.validation("This expense was just deleted"))
       end
     end
   end

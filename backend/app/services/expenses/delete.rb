@@ -1,7 +1,8 @@
 # frozen_string_literal: true
 
 module Expenses
-  # Service to delete an expense, by any member of its workspace.
+  # Service to delete an expense, by any member of its workspace. Its revert
+  # goes along, as that has nothing left to offset.
   module Delete
     class << self
       def call(expense_id:, membership:, workspace_id:)
@@ -34,11 +35,10 @@ module Expenses
       private
 
       def delete_expense(expense)
-        expense_id = expense.id
+        ids = DB[:expenses].where(Sequel.|({ id: expense.id }, { reverts_expense_id: expense.id })).select_map(:id)
+        DB[:expenses].where(id: ids).delete
 
-        DB[:expenses].where(id: expense_id).delete
-
-        Success({ deleted: [{ objectType: "expense", id: expense_id.to_s }] })
+        Success({ deleted: ids.map { |id| { objectType: "expense", id: id.to_s } } })
       end
     end
   end

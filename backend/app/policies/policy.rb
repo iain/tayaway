@@ -37,6 +37,7 @@ module Policy
     settled: "This expense is locked into a settlement. Use Revert to offset it on the next settlement.",
     not_settled: "Only an expense that is part of a settlement can be reverted.",
     is_revert: "This is a revert entry. To change your mind, file a fresh expense instead.",
+    reverted: "This expense has been reverted, so it can't be changed anymore. Delete it, which also deletes the revert, or file a fresh expense.",
     revert_of_revert: "A revert can't be reverted. File a fresh expense instead.",
     superseded: "This transfer was rolled into a follow-up settlement.",
     locked_in_followup: "A follow-up settlement treats this transfer as paid. Delete the follow-up first if you really need to undo it.",

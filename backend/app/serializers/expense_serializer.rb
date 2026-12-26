@@ -39,8 +39,13 @@ class ExpenseSerializer
       event_ids = expenses.map { |e| e.event_id.to_s }.uniq
       events_by_id = Event.for_ids(event_ids).each_with_object({}) { |e, h| h[e.id.to_s] = e }
 
+      reverted_ids = Expense.reverted_ids(expenses.map { |e| e.id.to_s })
+
       expenses.each_with_object({}) do |expense, h|
-        h[expense.id.to_s] = { event: events_by_id[expense.event_id.to_s] }
+        h[expense.id.to_s] = {
+          event: events_by_id[expense.event_id.to_s],
+          reverted: reverted_ids.include?(expense.id.to_s)
+        }
       end
     end
   end

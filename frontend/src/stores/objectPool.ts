@@ -199,7 +199,10 @@ const CASCADE_RULES: Partial<
   chore: [{ childType: 'choreAssignment', foreignKey: 'choreId' }],
   taskList: [{ childType: 'taskItem', foreignKey: 'taskListId' }],
   taskItem: [{ childType: 'taskAlert', foreignKey: 'taskItemId' }],
-  expense: [{ childType: 'expenseParticipant', foreignKey: 'expenseId' }],
+  expense: [
+    { childType: 'expenseParticipant', foreignKey: 'expenseId' },
+    { childType: 'expense', foreignKey: 'revertsExpenseId' },
+  ],
 }
 
 // Reverse index for O(1) cascade lookups.
@@ -208,9 +211,8 @@ const CASCADE_RULES: Partial<
 type ReverseIndexKey = string // `${childType}:${foreignKey}`
 type ReverseIndex = Map<ReverseIndexKey, Map<string, Set<string>>>
 
-// Pre-compute a lookup from childType → rules that reference it (one child
-// type can be referenced by at most one parent, but we store as array for
-// generality and to match CASCADE_RULES structure).
+// Pre-compute a lookup from childType → rules that reference it (a
+// revert is a child of its event and of the expense it reverts).
 interface ChildRuleRef {
   childType: ObjectType
   foreignKey: string
@@ -1018,8 +1020,12 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     objectId: string
   ): RemovedEntry[] {
     const found: RemovedEntry[] = []
+    // A revert is a child of both its event and the expense it reverts
+    const collected = new Set<string>()
 
     function collect(type: ObjectType, id: string): void {
+      if (collected.has(id)) return
+      collected.add(id)
       const obj = objects.value.get(type)!.get(id)
       if (obj) {
         // Unwrapped, since the queue stores the entries in IndexedDB, which

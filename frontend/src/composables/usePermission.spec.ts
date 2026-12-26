@@ -81,6 +81,14 @@ describe('usePermission', () => {
       expect('message' in result && result.message).toContain('Revert')
     })
 
+    it('explains what can be done with a reverted expense', () => {
+      const perms = { edit: { allowed: false, reason: 'reverted' } }
+      expect(permissionUx(perms, 'edit')).toMatchObject({
+        behavior: 'modal',
+        message: expect.stringContaining('Delete it'),
+      })
+    })
+
     it('returns modal for is_revert — points the user at filing a fresh expense', () => {
       const permissions: Record<string, Permission> = {
         edit: { allowed: false, reason: 'is_revert' },

@@ -5,12 +5,14 @@ class ExpensePolicy
 
   ACTIONS = %i[edit delete revert].freeze
 
+  # `reverted` is whether another expense reverts this one, for `edit`.
   # `event` and `membership` are only consulted by `revert`. `edit` and
   # `delete` are pure invariant checks; the actor's workspace membership is
   # already established at the route layer.
-  def initialize(expense, membership: nil, event: nil, **)
+  def initialize(expense, membership: nil, event: nil, reverted: false, **)
     @settled = !expense.settlement_id.nil?
     @is_revert = !expense.reverts_expense_id.nil?
+    @is_reverted = reverted
     @subject = expense.user_id
     @creator = expense.created_by_user_id
     @membership = membership
@@ -19,12 +21,16 @@ class ExpensePolicy
 
   # Any workspace member can edit/delete an expense on the owner's behalf.
   # The structural rules — can't touch a settled expense, can't edit a revert
-  # entry — still hold regardless of who's acting.
+  # entry — still hold regardless of who's acting. Once its settlement is
+  # deleted, a reverted expense can only be deleted, with its revert: after an
+  # edit the revert would no longer offset it.
   def edit
     if @is_revert
       Failure(:is_revert)
     elsif @settled
       Failure(:settled)
+    elsif @is_reverted
+      Failure(:reverted)
     else
       Success()
     end

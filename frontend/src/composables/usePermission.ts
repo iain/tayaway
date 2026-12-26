@@ -64,6 +64,8 @@ const MODAL_REASONS: Record<string, string> = {
     'This expense is locked into a settlement. Use Revert to offset it on the next settlement.',
   is_revert:
     'This is a revert entry. To change your mind, file a fresh expense instead.',
+  reverted:
+    "This expense has been reverted, so it can't be changed anymore. Delete it, which also deletes the revert, or file a fresh expense.",
   not_tip: 'Only the most recent settlement can be deleted.',
   superseded: 'This transfer was rolled into a follow-up settlement.',
   has_going_guests:
