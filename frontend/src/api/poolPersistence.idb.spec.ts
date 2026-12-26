@@ -183,7 +183,7 @@ describe('poolPersistence against IndexedDB', () => {
         undefined,
         { serverScope: 'user:u-1', cursor: 'old-cursor' }
       )
-      await store(WORKSPACE, [makeEvent()])
+      await poolDb.replaceScope(WORKSPACE, [makeEvent()])
       ws.arrived.add(Scope.personal())
       ws.cursors.set('user:u-1', 'new-cursor')
 
@@ -520,6 +520,9 @@ describe('poolPersistence against IndexedDB', () => {
     }
 
     beforeEach(async () => {
+      // Changes are only added to what this page stored
+      await poolDb.replaceScope(Scope.personal(), [])
+      await poolDb.replaceScope(WORKSPACE, [])
       // Opened up front: settle() allows for writes, not for an upgrade
       await poolDb.loadMeta()
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
@@ -787,7 +790,12 @@ describe('poolPersistence against IndexedDB', () => {
       ],
       [
         'a reset',
-        (objects: PoolObject[]) => pool().replaceScope(WORKSPACE, objects),
+        (objects: PoolObject[]) => {
+          vi.spyOn(poolDb, 'replaceScope').mockRejectedValueOnce(
+            new DOMException('The disk is full', 'QuotaExceededError')
+          )
+          pool().replaceScope(WORKSPACE, objects)
+        },
       ],
     ])(
       '[SYNC-G-316] keeps the stored cursor behind after %s that failed, until the cache is loaded or replaced',

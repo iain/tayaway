@@ -51,6 +51,7 @@ vi.mock('@/api/poolDb', () => ({
   writeObjects: vi.fn().mockResolvedValue(undefined),
   replaceScope: vi.fn().mockResolvedValue(undefined),
   clearScope: vi.fn().mockResolvedValue(undefined),
+  goOnFromStored: vi.fn().mockResolvedValue(undefined),
   loadMeta: vi.fn().mockResolvedValue({
     syncedAt: new Map(),
     cursors: new Map(),

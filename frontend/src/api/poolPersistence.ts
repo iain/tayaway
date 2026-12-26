@@ -178,6 +178,7 @@ async function loadFromCache(): Promise<void> {
   const sessionChangedSince = watchForSessionChange()
   const cache = startReadingCache()
   try {
+    await poolDb.goOnFromStored()
     const { syncedAt, cursors } = await poolDb.loadMeta()
 
     const pool = useObjectPoolStore()

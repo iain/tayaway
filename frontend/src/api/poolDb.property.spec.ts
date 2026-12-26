@@ -14,6 +14,8 @@ const SCOPES = [
 const TYPES: ObjectType[] = ['taskList', 'event']
 
 interface Model {
+  // Scopes with a stored copy, which changes are added to
+  stored: Set<Scope>
   objects: Map<string, PoolObject>
   cursors: Map<Scope, poolDb.StoredCursor>
   syncedAt: Map<Scope, string>
@@ -21,6 +23,7 @@ interface Model {
 
 function emptyModel(): Model {
   return {
+    stored: new Set(),
     objects: new Map(),
     cursors: new Map(),
     syncedAt: new Map(),
@@ -28,6 +31,7 @@ function emptyModel(): Model {
 }
 
 function dropServerData(model: Model) {
+  model.stored.clear()
   model.objects.clear()
   model.cursors.clear()
   model.syncedAt.clear()
@@ -100,8 +104,11 @@ const commands = [
     .map(([scope, objects]) =>
       command(
         `save(${scope}, ${JSON.stringify(objects)})`,
-        (model) =>
-          objects.forEach((o) => model.objects.set(keyOf(scope, o), o)),
+        (model) => {
+          if (model.stored.has(scope)) {
+            objects.forEach((o) => model.objects.set(keyOf(scope, o), o))
+          }
+        },
         () =>
           poolDb.writeObjects(
             objects.map((object) => ({ kind: 'put', scope, object }))
@@ -124,6 +131,7 @@ const commands = [
       command(
         `replaceScope(${scope}, ${JSON.stringify(objects)}, ${syncedAt}, ${JSON.stringify(cursor)})`,
         (model) => {
+          model.stored.add(scope)
           dropScope(model, scope)
           objects.forEach((o) => model.objects.set(keyOf(scope, o), o))
           if (syncedAt) model.syncedAt.set(scope, syncedAt)
@@ -139,7 +147,9 @@ const commands = [
   fc.tuple(scopeArb, fc.constantFrom('t1', 't2')).map(([scope, time]) =>
     command(
       `syncedAt(${scope}, ${time})`,
-      (model) => model.syncedAt.set(scope, time),
+      (model) => {
+        if (model.stored.has(scope)) model.syncedAt.set(scope, time)
+      },
       () => poolDb.writeObjects([], [{ scope, syncedAt: time }])
     )
   ),
@@ -156,6 +166,7 @@ const commands = [
     command(
       `clearScope(${scope})`,
       (model) => {
+        model.stored.delete(scope)
         dropScope(model, scope)
         model.cursors.delete(scope)
         model.syncedAt.delete(scope)
@@ -168,7 +179,11 @@ const commands = [
     .map(([scope, cursor]) =>
       command(
         `cursor(${scope}, ${cursor})`,
-        (model) => model.cursors.set(scope, { serverScope: 's', cursor }),
+        (model) => {
+          if (model.stored.has(scope)) {
+            model.cursors.set(scope, { serverScope: 's', cursor })
+          }
+        },
         () =>
           poolDb.writeObjects(
             [],
