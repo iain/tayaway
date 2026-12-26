@@ -20,6 +20,8 @@ type Channel = {
 
 type Waiter = { device: Device; grant: () => void }
 
+type LockWork = (lock: Lock | null) => Promise<unknown>
+
 export class Browser {
   readonly indexedDb: IDBFactory = new IDBFactory()
   readonly storage: Storage = memoryStorage()
@@ -116,10 +118,7 @@ export class Browser {
   }
 
   private locksFor(device: Device): LockManager {
-    const request = (
-      name: string,
-      callback: (lock: Lock) => Promise<unknown>
-    ): Promise<unknown> =>
+    const wait = (name: string, callback: LockWork): Promise<unknown> =>
       new Promise((resolve) => {
         const grant = () => {
           within(device, () => {
@@ -141,6 +140,23 @@ export class Browser {
           this.grantNext(name)
         }
       })
+    const request = (
+      name: string,
+      ...rest: [LockWork] | [LockOptions, LockWork]
+    ): Promise<unknown> => {
+      let options: LockOptions = {}
+      let work: LockWork
+      if (rest.length === 2) {
+        ;[options, work] = rest
+      } else {
+        ;[work] = rest
+      }
+      if (options.ifAvailable && this.holders.has(name)) {
+        return work(null)
+      } else {
+        return wait(name, work)
+      }
+    }
     return { request } as unknown as LockManager
   }
 

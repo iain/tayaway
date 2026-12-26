@@ -16,6 +16,7 @@ export const STORAGE_NAMES = {
   // Set for a moment when the session expired, to tell the other tabs
   sessionEndedKey: `${APP}_session_ended`,
   syncReportsKey: `${APP}_sync_reports`,
+  syncReportsLockName: `${APP}-sync-reports`,
   storageMarkerKey: `${APP}_storage_marker`,
   // In sessionStorage: a start of this tab couldn't open the pool cache, and
   // none could since
