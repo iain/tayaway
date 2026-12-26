@@ -3,7 +3,12 @@ import type { RemovedEntry } from '@/stores/objectPool'
 import type { ObjectType, PoolObject } from '@/types/pool'
 import type { Scope } from '@/api/scope'
 import { STORAGE_NAMES } from '@/api/storageNames'
-import { noteQueueClosed, whenClosed } from '@/api/storageClosed'
+import { deleteDatabase } from '@/api/deleteDatabase'
+import {
+  noteQueueClosed,
+  noteQueueOpened,
+  whenClosed,
+} from '@/api/storageClosed'
 
 // What `objectPool.addPending` was given: the changes, and the intent they
 // are recomputed from against the latest server state (SYNC-G-404)
@@ -162,36 +167,41 @@ let dbPromise: Promise<IDBPDatabase<CommandQueueDB>> | null = null
 
 function getDb(): Promise<IDBPDatabase<CommandQueueDB>> {
   if (!dbPromise) {
-    dbPromise = openDB<CommandQueueDB>(STORAGE_NAMES.commandDb, 6, {
-      // Brings whatever an older build left to the current shape
-      upgrade(db, _oldVersion, _newVersion, transaction) {
-        if (!db.objectStoreNames.contains('commands')) {
-          db.createObjectStore('commands', { keyPath: 'id' })
-        }
-        const commands = transaction.objectStore('commands')
-        // createdAt: getPendingCommands sorts in memory via byQueueOrder
-        // (the index couldn't express the seq tiebreak), so nobody may
-        // reach for it and reintroduce random-tie ordering
-        for (const dead of ['status', 'createdAt']) {
-          if (commands.indexNames.contains(dead)) {
-            commands.deleteIndex(dead)
-          }
-        }
-        if (!commands.indexNames.contains('workspaceId')) {
-          commands.createIndex('workspaceId', 'workspaceId')
-        }
-        if (!db.objectStoreNames.contains('meta')) {
-          db.createObjectStore('meta', { keyPath: 'key' })
-        }
-        if (!db.objectStoreNames.contains('rejections')) {
-          db.createObjectStore('rejections', { keyPath: 'id' })
-        }
-      },
-      ...whenClosed(noteQueueClosed),
-    })
-    dbPromise.catch(noteQueueClosed)
+    dbPromise = openQueue()
+    dbPromise.then(noteQueueOpened, noteQueueClosed)
   }
   return dbPromise
+}
+
+// Async, as opening throws at once where the browser blocks storage
+async function openQueue(): Promise<IDBPDatabase<CommandQueueDB>> {
+  return openDB<CommandQueueDB>(STORAGE_NAMES.commandDb, 6, {
+    // Brings whatever an older build left to the current shape
+    upgrade(db, _oldVersion, _newVersion, transaction) {
+      if (!db.objectStoreNames.contains('commands')) {
+        db.createObjectStore('commands', { keyPath: 'id' })
+      }
+      const commands = transaction.objectStore('commands')
+      // createdAt: getPendingCommands sorts in memory via byQueueOrder
+      // (the index couldn't express the seq tiebreak), so nobody may
+      // reach for it and reintroduce random-tie ordering
+      for (const dead of ['status', 'createdAt']) {
+        if (commands.indexNames.contains(dead)) {
+          commands.deleteIndex(dead)
+        }
+      }
+      if (!commands.indexNames.contains('workspaceId')) {
+        commands.createIndex('workspaceId', 'workspaceId')
+      }
+      if (!db.objectStoreNames.contains('meta')) {
+        db.createObjectStore('meta', { keyPath: 'key' })
+      }
+      if (!db.objectStoreNames.contains('rejections')) {
+        db.createObjectStore('rejections', { keyPath: 'id' })
+      }
+    },
+    ...whenClosed(noteQueueClosed),
+  })
 }
 
 let seqCounter = 0
@@ -358,6 +368,11 @@ export async function getRejections(): Promise<Rejection[]> {
   const db = await getDb()
   const all = await db.getAll('rejections')
   return all.sort((a, b) => a.rejectedAt - b.rejectedAt)
+}
+
+// For a queue that can't be opened, so the next start makes a new one
+export async function deleteQueue(): Promise<void> {
+  await deleteDatabase(STORAGE_NAMES.commandDb)
 }
 
 // Everything this user's queue holds, rejections included (SYNC-G-106)

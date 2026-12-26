@@ -18,6 +18,7 @@ describe('storage names', () => {
       syncReportsLockName: 'tayaway-sync-reports',
       storageMarkerKey: 'tayaway_storage_marker',
       cacheFailedKey: 'tayaway_cache_failed',
+      queueFailedKey: 'tayaway_queue_failed',
       lastViewedKey: 'tayaway_last_viewed',
     })
   })

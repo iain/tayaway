@@ -1,4 +1,5 @@
 import { ref } from 'vue'
+import { STORAGE_NAMES } from '@/api/storageNames'
 
 // Whether this page lost a database it had open, or couldn't open one. It
 // stays that way until a reload, and then a pool cache that still can't be
@@ -12,11 +13,21 @@ export const storageClosed = ref(false)
 // app can go on sending.
 export const queueClosed = ref(false)
 
+// Whether loading the page again didn't bring it back. Remembered per tab.
+export const queueFailedAgain = ref(false)
+
 export function noteCacheClosed(): void {
   storageClosed.value = true
 }
 
+export function noteQueueOpened(): void {
+  sessionStorage.removeItem(STORAGE_NAMES.queueFailedKey)
+}
+
 export function noteQueueClosed(): void {
+  queueFailedAgain.value =
+    sessionStorage.getItem(STORAGE_NAMES.queueFailedKey) !== null
+  sessionStorage.setItem(STORAGE_NAMES.queueFailedKey, 'true')
   queueClosed.value = true
   storageClosed.value = true
 }

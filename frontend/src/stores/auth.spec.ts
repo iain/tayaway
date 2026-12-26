@@ -19,6 +19,12 @@ vi.mock('@/api/restartPage', () => ({
   restartAtHome: mockRestartAtHome,
 }))
 
+const deleteQueue = vi.hoisted(() => vi.fn(async () => {}))
+vi.mock('@/api/commandDb', async () => ({
+  ...(await vi.importActual<object>('@/api/commandDb')),
+  deleteQueue,
+}))
+
 const queueMocks = vi.hoisted(() => ({
   clientId: vi.fn(async (): Promise<string | undefined> => undefined),
   initialize: vi.fn(),
@@ -574,6 +580,67 @@ describe('auth store – logout()', () => {
 
     await expect(store.logout()).rejects.toBeInstanceOf(SignOutFailedError)
     expect(mockStopPersisting).not.toHaveBeenCalled()
+  })
+
+  describe('leaving without the queue', () => {
+    beforeEach(() => {
+      vi.mocked(fetch).mockResolvedValue(Response.json({}))
+      localStorage.setItem(STORAGE_NAMES.queueOwnerKey, 'u1')
+    })
+
+    async function signedIn() {
+      const { useAuthStore } = await import('./auth')
+      const store = useAuthStore()
+      store.account = { id: 'u1', email: 'a@example.com', name: 'A' } as never
+      return store
+    }
+
+    it('[SYNC-G-106] deletes it, and has the next start clear the rest', async () => {
+      const store = await signedIn()
+
+      await store.leaveWithoutQueue()
+
+      expect(fetch).toHaveBeenCalledOnce()
+      expect(deleteQueue).toHaveBeenCalledOnce()
+      expect(store.user).toBeNull()
+      expect(localStorage.getItem(STORAGE_NAMES.queueOwnerKey)).toBe(
+        BEING_CLEARED
+      )
+      expect(mockRestartAtHome).toHaveBeenCalledOnce()
+    })
+
+    it('[SYNC-G-106] deletes nothing when the server never heard the sign-out', async () => {
+      vi.mocked(fetch).mockRejectedValue(new TypeError('Failed to fetch'))
+      const { SignOutFailedError } = await import('./auth')
+      const store = await signedIn()
+
+      await expect(store.leaveWithoutQueue()).rejects.toBeInstanceOf(
+        SignOutFailedError
+      )
+
+      expect(deleteQueue).not.toHaveBeenCalled()
+      expect(store.user).not.toBeNull()
+      expect(localStorage.getItem(STORAGE_NAMES.queueOwnerKey)).toBe('u1')
+    })
+
+    it('starts again when the queue cannot be deleted either, to try it then', async () => {
+      vi.spyOn(console, 'error').mockImplementationOnce(() => {})
+      deleteQueue.mockRejectedValueOnce(new Error('Another tab uses it'))
+      const store = await signedIn()
+
+      await store.leaveWithoutQueue()
+
+      expect(mockRestartAtHome).toHaveBeenCalledOnce()
+    })
+
+    it('asks nothing of the server when nobody is signed in', async () => {
+      const { useAuthStore } = await import('./auth')
+
+      await useAuthStore().leaveWithoutQueue()
+
+      expect(fetch).not.toHaveBeenCalled()
+      expect(deleteQueue).toHaveBeenCalledOnce()
+    })
   })
 
   it('[SYNC-G-106] finishes a sign-out the server carried out though its answer was lost', async () => {

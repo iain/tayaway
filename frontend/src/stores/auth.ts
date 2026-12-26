@@ -55,7 +55,13 @@ import type {
 } from '@/types'
 import type { PoolApiResponse } from '@/types/pool'
 import { BEING_CLEARED } from '@/api/storageNames'
-import { claimStorage, storageIsKept, storageOwner } from '@/api/storageOwner'
+import { deleteQueue } from '@/api/commandDb'
+import {
+  claimStorage,
+  markStorageBeingCleared,
+  storageIsKept,
+  storageOwner,
+} from '@/api/storageOwner'
 import { isNewer } from '@/utils/timestamps'
 
 const AUTH_USER_KEY = 'tayaway_auth_user'
@@ -788,17 +794,13 @@ export const useAuthStore = defineStore('auth', () => {
     requireOpenStorage()
     const signedInSince = watchForSignIn()
     try {
-      await rawApi.post<LogoutResponse>('/auth/logout', undefined, {
-        syncClientId,
-      })
+      await endSessionAtServer(syncClientId)
     } catch (e) {
-      if (!sessionAlreadyGone(e)) {
-        // What the queue holds after signing in again wasn't agreed to
-        if (!signedInSince()) {
-          lostSignOut = new Set(await commandQueue.storedCommandIds())
-        }
-        throw new SignOutFailedError()
+      // What the queue holds after signing in again wasn't agreed to
+      if (!signedInSince()) {
+        lostSignOut = new Set(await commandQueue.storedCommandIds())
       }
+      throw e
     }
     lostSignOut = null
     forgetUser()
@@ -809,6 +811,34 @@ export const useAuthStore = defineStore('auth', () => {
       console.error('[auth] Failed to clear the storage:', e)
       await restartAtHome()
     }
+  }
+
+  async function endSessionAtServer(syncClientId?: string): Promise<void> {
+    try {
+      await rawApi.post<LogoutResponse>('/auth/logout', undefined, {
+        syncClientId,
+      })
+    } catch (e) {
+      if (!sessionAlreadyGone(e)) {
+        throw new SignOutFailedError()
+      }
+    }
+  }
+
+  // For a queue that can't be opened, once the user agreed to lose what is in
+  // it (SYNC-G-106). The next start clears the rest.
+  async function leaveWithoutQueue(): Promise<void> {
+    if (account.value) {
+      await endSessionAtServer()
+      forgetUser()
+    }
+    markStorageBeingCleared()
+    try {
+      await deleteQueue()
+    } catch (e) {
+      console.error('[auth] Failed to delete the queue:', e)
+    }
+    await restartAtHome()
   }
 
   // The server may have ended the session even though its answer to a
@@ -1006,6 +1036,7 @@ export const useAuthStore = defineStore('auth', () => {
     account,
     user,
     finishLostSignOut,
+    leaveWithoutQueue,
     loading,
     initialized,
     signedInElsewhere,

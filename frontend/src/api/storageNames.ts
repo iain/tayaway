@@ -21,6 +21,8 @@ export const STORAGE_NAMES = {
   // In sessionStorage: a start of this tab couldn't open the pool cache, and
   // none could since
   cacheFailedKey: `${APP}_cache_failed`,
+  // Likewise for the command queue, or a page lost it since it was opened
+  queueFailedKey: `${APP}_queue_failed`,
   lastViewedKey: `${APP}_last_viewed`,
 } as const
 

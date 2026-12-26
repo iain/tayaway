@@ -92,6 +92,60 @@ describe('storageClosed', () => {
     }
   )
 
+  describe('when the queue cannot be opened', () => {
+    async function failedAgain(): Promise<boolean> {
+      vi.resetModules()
+      await databases['the command queue']().catch(() => {})
+      return (await import('./storageClosed')).queueFailedAgain.value
+    }
+
+    it('[SYNC-G-105] tells whether a reload helped', async () => {
+      const open = vi.spyOn(indexedDB, 'open')
+      const failOnce = () =>
+        open.mockImplementationOnce(() => {
+          throw new DOMException('Try again', 'UnknownError')
+        })
+
+      failOnce()
+      expect(await failedAgain()).toBe(false)
+      failOnce()
+      expect(await failedAgain()).toBe(true)
+      expect(await failedAgain()).toBe(false)
+      failOnce()
+      expect(await failedAgain()).toBe(false)
+    })
+
+    it('[SYNC-G-105] counts one that closed under the page too', async () => {
+      const open = vi.spyOn(indexedDB, 'open')
+      expect(await failedAgain()).toBe(false)
+      forceCloseDatabase(open.mock.results[0]!.value.result)
+      await vi.waitFor(async () => expect(await isClosed()).toBe(true))
+      await makeUnopenable(STORAGE_NAMES.commandDb)
+
+      expect(await failedAgain()).toBe(true)
+    })
+
+    it('[SYNC-G-106] can be deleted, so the next start has a new one', async () => {
+      await makeUnopenable(STORAGE_NAMES.commandDb)
+      await failedAgain()
+
+      await (await import('./commandDb')).deleteQueue()
+      vi.resetModules()
+
+      const { count } = await import('./commandDb')
+      expect(await count()).toBe(0)
+    })
+
+    it('says so when another tab keeps it from being deleted', async () => {
+      const held = await openNewer(STORAGE_NAMES.commandDb)
+
+      const { deleteQueue } = await import('./commandDb')
+      await expect(deleteQueue()).rejects.toThrow('Another tab')
+
+      held.close()
+    })
+  })
+
   describe('while a tab with an older version keeps the pool cache open', () => {
     let held: IDBDatabase
 
