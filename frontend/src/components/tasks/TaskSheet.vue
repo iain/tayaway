@@ -76,8 +76,9 @@ const taskList = computed(() => {
 const sheet = ref<HTMLElement | null>(null)
 const titleInput = ref<HTMLTextAreaElement | null>(null)
 const title = ref(item.value?.content ?? '')
-// What the title was last saved as here, or last synced as: the store may
-// not show a save yet when the field loses focus right after it
+// What the title was last saved as here, or last synced as before typing in
+// it: the store may not show a save yet when the field loses focus right
+// after it
 let savedTitle = title.value
 // Typed in since the last save; until then the field follows the task
 let titleEdited = false
@@ -88,6 +89,7 @@ let noteEdited = false
 const assigneeOpen = ref(false)
 const assigneeToggle = ref<HTMLButtonElement | null>(null)
 const assigneeList = ref<HTMLElement | null>(null)
+const scheduleForm = ref<InstanceType<typeof TaskScheduleForm> | null>(null)
 const titleRow = ref<HTMLElement | null>(null)
 // The title shows in the header once it has scrolled out of view
 const titleOutOfView = ref(false)
@@ -102,20 +104,18 @@ const noteId = computed(() => `task-sheet-note-${props.itemId}`)
 watch(
   () => item.value?.content,
   (content) => {
-    if (content !== undefined) {
+    if (content !== undefined && !titleEdited) {
       savedTitle = content
-      if (!titleEdited) {
-        title.value = content
-      }
+      title.value = content
     }
   }
 )
 watch(
   () => item.value?.description,
   (description) => {
-    savedNote = description ?? ''
     if (!noteEdited) {
-      note.value = description ?? ''
+      savedNote = description ?? ''
+      note.value = savedNote
     }
   }
 )
@@ -298,11 +298,12 @@ function listId(): string {
 }
 
 async function update(
-  changes: Parameters<typeof taskItemsStore.updateItem>[2]
+  changes: Parameters<typeof taskItemsStore.updateItem>[2],
+  seen: PoolTaskItem
 ): Promise<void> {
   changedHere.value = true
   try {
-    await taskItemsStore.updateItem(listId(), props.itemId, changes)
+    await taskItemsStore.updateItem(listId(), props.itemId, changes, seen)
   } catch {
     // error shown via store
   }
@@ -314,9 +315,13 @@ function saveTitle(): void {
     return
   }
   if (titleEdited && content && content !== savedTitle.trim()) {
+    const seen = { ...item.value, content: savedTitle }
     savedTitle = content
-    void update({ content })
+    void update({ content }, seen)
   } else {
+    if (titleEdited) {
+      savedTitle = item.value.content
+    }
     title.value = savedTitle
   }
   titleEdited = false
@@ -331,9 +336,16 @@ function noteChanged(): void {
 function saveNote(): void {
   clearTimeout(noteTimer)
   noteTimer = undefined
-  if (item.value && noteEdited && note.value.trim() !== savedNote.trim()) {
-    savedNote = note.value
-    void update({ description: note.value })
+  if (item.value && noteEdited) {
+    const current = item.value.description ?? ''
+    if (note.value.trim() !== savedNote.trim()) {
+      const seen = { ...item.value, description: savedNote || null }
+      savedNote = note.value
+      void update({ description: note.value }, seen)
+    } else if (current.trim() !== savedNote.trim()) {
+      savedNote = current
+      note.value = current
+    }
   }
   noteEdited = false
 }
@@ -343,7 +355,10 @@ function toggleDone(): void {
   emit('toggle', item.value!)
 }
 
-async function saveSchedule(changes: DueChanges): Promise<void> {
+async function saveSchedule(
+  changes: DueChanges,
+  seen: PoolTaskItem
+): Promise<void> {
   const current = item.value
   if (!current) {
     return
@@ -351,8 +366,7 @@ async function saveSchedule(changes: DueChanges): Promise<void> {
   // Only what changed, so a partner's change to the rest stays
   const itemChanges: Parameters<typeof taskItemsStore.updateItem>[2] = {}
   const dueChanged =
-    changes.due !== current.due ||
-    changes.showWithoutTime !== current.showWithoutTime
+    changes.due !== seen.due || changes.showWithoutTime !== seen.showWithoutTime
   if (changes.due !== undefined && dueChanged) {
     itemChanges.due = changes.due
     itemChanges.showWithoutTime = changes.showWithoutTime
@@ -361,18 +375,24 @@ async function saveSchedule(changes: DueChanges): Promise<void> {
   if (
     changes.due !== null &&
     changes.recurrenceRules !== undefined &&
-    repeatChanged(current, changes)
+    repeatChanged(seen, changes)
   ) {
     itemChanges.recurrenceRules = changes.recurrenceRules
     itemChanges.repeatFrom = changes.repeatFrom
   }
-  if (changes.due === null && current.due !== null) {
+  if (itemChanges.due === null && current.due !== null) {
     offerUndoClear(current, alertOffset.value)
   }
   changedHere.value = true
   try {
     if (Object.keys(itemChanges).length > 0) {
-      await taskItemsStore.updateItem(listId(), props.itemId, itemChanges)
+      await taskItemsStore.updateItem(listId(), props.itemId, itemChanges, seen)
+    } else if (
+      changes.due !== undefined ||
+      changes.recurrenceRules !== undefined
+    ) {
+      // Put back to what it was, so it shows what someone else made of it
+      scheduleForm.value?.fromTask()
     }
     if (
       changes.alertOffset !== undefined &&
@@ -425,22 +445,22 @@ function offerUndoClear(before: PoolTaskItem, offset: string | null): void {
   })
 }
 
-function repeatChanged(current: PoolTaskItem, changes: DueChanges): boolean {
+function repeatChanged(seen: PoolTaskItem, changes: DueChanges): boolean {
   const rulesChanged = !sameRule(
     changes.recurrenceRules?.[0],
-    current.recurrenceRules?.[0]
+    seen.recurrenceRules?.[0]
   )
   if (changes.recurrenceRules === null) {
     return rulesChanged
   } else {
-    return rulesChanged || changes.repeatFrom !== current.repeatFrom
+    return rulesChanged || changes.repeatFrom !== seen.repeatFrom
   }
 }
 
 function pickAssignee(userId: string | null): void {
   foldAssignees()
-  if (userId !== item.value?.assigneeUserId) {
-    void update({ assigneeUserId: userId })
+  if (item.value && userId !== item.value.assigneeUserId) {
+    void update({ assigneeUserId: userId }, item.value)
   }
 }
 
@@ -732,6 +752,7 @@ onBeforeUnmount(() => {
       <div>
         <h3 class="text-eyebrow text-ink-faint">Schedule</h3>
         <TaskScheduleForm
+          ref="scheduleForm"
           class="mt-3"
           :item="item"
           :alert-offset="alertOffset"

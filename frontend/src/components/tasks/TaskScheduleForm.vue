@@ -52,7 +52,9 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  save: [changes: DueChanges]
+  // `seen` is the task as shown here, which leaves out a change made
+  // elsewhere to a part being edited
+  save: [changes: DueChanges, seen: PoolTaskItem]
 }>()
 
 const notifications = useNotificationsStore()
@@ -79,10 +81,17 @@ let saveTimer: ReturnType<typeof setTimeout> | undefined
 // Edited here and not saved yet
 const edited = new Set<Part>()
 
+let seen = props.item
+
 // The parts not being edited show the task as it is. A repeat reads
 // against the date, so a date being edited keeps the repeat too.
 function fromTask(): void {
   if (!edited.has('due')) {
+    seen = {
+      ...seen,
+      due: props.item.due,
+      showWithoutTime: props.item.showWithoutTime,
+    }
     date.value = props.item.due?.slice(0, 10) ?? ''
     if (props.item.due && !props.item.showWithoutTime) {
       time.value = props.item.due.slice(11, 16)
@@ -94,6 +103,11 @@ function fromTask(): void {
     remind.value = props.alertOffset ?? NO_REMINDER
   }
   if (!edited.has('due') && !edited.has('repeat')) {
+    seen = {
+      ...seen,
+      recurrenceRules: props.item.recurrenceRules,
+      repeatFrom: props.item.repeatFrom,
+    }
     repeat.value = choiceFor(
       props.item.recurrenceRules,
       props.item.repeatFrom,
@@ -108,6 +122,7 @@ function fromTask(): void {
 }
 
 fromTask()
+defineExpose({ fromTask })
 
 // Each change saves once you pause, like the note
 function edit(part: Part): void {
@@ -374,12 +389,12 @@ function save(): void {
     clearDate()
   } else {
     const changes = editedChanges()
-    if (Object.keys(changes).length > 0) {
-      emit('save', changes)
-    }
     edited.clear()
     if (repeatUnfinished()) {
       edited.add('repeat')
+    }
+    if (Object.keys(changes).length > 0) {
+      emit('save', changes, seen)
     }
   }
 }
@@ -411,13 +426,17 @@ function clearDate(): void {
   clearTimeout(saveTimer)
   saveTimer = undefined
   edited.clear()
-  emit('save', {
-    due: null,
-    showWithoutTime: false,
-    alertOffset: null,
-    recurrenceRules: null,
-    repeatFrom: 'due',
-  })
+  emit(
+    'save',
+    {
+      due: null,
+      showWithoutTime: false,
+      alertOffset: null,
+      recurrenceRules: null,
+      repeatFrom: 'due',
+    },
+    seen
+  )
   // The button goes with the date, so the cursor goes back to the date
   void nextTick(focus)
 }

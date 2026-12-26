@@ -10,14 +10,17 @@ import {
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { useCommandQueueStore } from '@/stores/commandQueue'
+import { useNotificationsStore } from '@/stores/notifications'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useWebSocketStore } from '@/stores/websocket'
 import LocationInput from '@/components/form/LocationInput.vue'
 import EditChoreTimePopover from '@/components/chores/EditChoreTimePopover.vue'
 import TaskListCard from '@/components/tasks/TaskListCard.vue'
+import TaskSheet from '@/components/tasks/TaskSheet.vue'
 import {
   makeChore,
   makeEvent,
+  makeTaskItem,
   makeTaskList,
   makeWorkspace,
   okResponse,
@@ -219,6 +222,131 @@ describe('[SYNC-G-408] an editor that was open while someone else saved', () => 
         base: { name: 'Shopping' },
       })
     })
+  })
+
+  describe('of a task', () => {
+    const task = makeTaskItem({
+      content: 'Bread',
+      description: 'The brown one',
+      due: '2099-05-04T09:30:00',
+      showWithoutTime: false,
+    })
+
+    beforeEach(() => {
+      vi.useFakeTimers()
+      seedPool(
+        useObjectPoolStore(),
+        makeTaskList({ id: task.taskListId }),
+        task
+      )
+      page = mount(TaskSheet, {
+        props: { itemId: task.id },
+        attachTo: document.body,
+      })
+    })
+
+    afterEach(() => vi.useRealTimers())
+
+    // Typed while someone else saves a change to the task
+    async function type(selector: string, value: string, theirs: object) {
+      await page!.get(selector).setValue(value)
+      seedPool(useObjectPoolStore(), { ...task, ...later, ...theirs })
+      await flushPromises()
+    }
+
+    async function pause() {
+      await vi.advanceTimersByTimeAsync(1000)
+      await flushPromises()
+    }
+
+    const shown = (selector: string) =>
+      (page!.get(selector).element as HTMLInputElement).value
+
+    const title = '[data-testid="task-sheet-title"]'
+    const note = '[data-testid="task-sheet-note"]'
+    const date = 'input[type="date"]'
+
+    it('says which title its user saw', async () => {
+      await type(title, 'White bread', { content: 'Rye bread' })
+      await page!.get(title).trigger('blur')
+      await flushPromises()
+
+      expect(saved()).toEqual({
+        fields: { content: 'White bread' },
+        base: { content: 'Bread' },
+      })
+    })
+
+    it('says which note its user saw', async () => {
+      await type(note, 'The white one', { description: 'The rye one' })
+      await pause()
+
+      expect(saved()).toEqual({
+        fields: { description: 'The white one' },
+        base: { description: 'The brown one' },
+      })
+    })
+
+    it('says which date its user saw, and leaves a repeat they set alone', async () => {
+      await type(date, '2099-05-06', {
+        due: '2099-05-04T18:00:00',
+        recurrenceRules: [{ '@type': 'RecurrenceRule', frequency: 'daily' }],
+        repeatFrom: 'due',
+      })
+      await pause()
+
+      expect(saved()).toEqual({
+        fields: { due: '2099-05-06T09:30:00', show_without_time: false },
+        base: { due: '2099-05-04T09:30:00', showWithoutTime: false },
+      })
+    })
+
+    it('keeps the date they set while its user typed one and cleared it', async () => {
+      const showInfo = vi.spyOn(useNotificationsStore(), 'showInfo')
+      seedPool(useObjectPoolStore(), {
+        ...task,
+        due: null,
+        updatedAt: '2029-01-01T00:00:00.000Z',
+      })
+      await flushPromises()
+
+      await type(date, '2099-05-06', { due: '2099-05-08T09:30:00' })
+      await page!.get(date).setValue('')
+      await pause()
+
+      expect(enqueue).not.toHaveBeenCalled()
+      expect(showInfo).not.toHaveBeenCalled()
+      expect(shown(date)).toBe('2099-05-08')
+    })
+
+    it.each([
+      ['title', title, 'Bread', { content: 'Rye bread' }, 'Rye bread'],
+      [
+        'note',
+        note,
+        'The brown one',
+        { description: 'The rye one' },
+        'The rye one',
+      ],
+      [
+        'date',
+        date,
+        '2099-05-04',
+        { due: '2099-05-08T09:30:00' },
+        '2099-05-08',
+      ],
+    ])(
+      'sends nothing for a %s typed back to what it was, and shows theirs',
+      async (_field, selector, before, change, theirs) => {
+        await page!.get(selector).setValue('2099-05-05')
+        await type(selector, before, change)
+        await page!.get(selector).trigger('blur')
+        await pause()
+
+        expect(enqueue).not.toHaveBeenCalled()
+        expect(shown(selector)).toBe(theirs)
+      }
+    )
   })
 
   describe('of a workspace', () => {

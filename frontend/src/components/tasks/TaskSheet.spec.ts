@@ -96,9 +96,14 @@ describe('TaskSheet', () => {
 
     await note.setValue('The oat one')
     await note.trigger('blur')
-    expect(updateItem).toHaveBeenCalledWith(taskList.id, 'item-1', {
-      description: 'The oat one',
-    })
+    expect(updateItem).toHaveBeenCalledWith(
+      taskList.id,
+      'item-1',
+      {
+        description: 'The oat one',
+      },
+      expect.anything()
+    )
   })
 
   it('saves the note while you type, after a pause', async () => {
@@ -111,9 +116,14 @@ describe('TaskSheet', () => {
       expect(updateItem).not.toHaveBeenCalled()
       await vi.advanceTimersByTimeAsync(1000)
 
-      expect(updateItem).toHaveBeenCalledWith(taskList.id, 'item-1', {
-        description: 'Oat',
-      })
+      expect(updateItem).toHaveBeenCalledWith(
+        taskList.id,
+        'item-1',
+        {
+          description: 'Oat',
+        },
+        expect.anything()
+      )
     } finally {
       vi.useRealTimers()
     }
@@ -148,9 +158,14 @@ describe('TaskSheet', () => {
 
     await title.setValue('Sourdough')
     await title.trigger('keydown.enter')
-    expect(updateItem).toHaveBeenCalledWith(taskList.id, 'item-1', {
-      content: 'Sourdough',
-    })
+    expect(updateItem).toHaveBeenCalledWith(
+      taskList.id,
+      'item-1',
+      {
+        content: 'Sourdough',
+      },
+      expect.anything()
+    )
   })
 
   it('saves a new title once, though the field loses focus before it lands', async () => {
@@ -215,9 +230,14 @@ describe('TaskSheet', () => {
     sheet.unmount()
     wrapper = undefined
 
-    expect(updateItem).toHaveBeenCalledWith(taskList.id, 'item-1', {
-      content: 'Sourdough',
-    })
+    expect(updateItem).toHaveBeenCalledWith(
+      taskList.id,
+      'item-1',
+      {
+        content: 'Sourdough',
+      },
+      expect.anything()
+    )
   })
 
   it('links what a note links to, without the full stop after it', () => {
@@ -470,10 +490,15 @@ describe('TaskSheet', () => {
         await afterAPause()
 
         expect(updateItem).toHaveBeenCalledTimes(1)
-        expect(updateItem).toHaveBeenCalledWith(taskList.id, 'item-1', {
-          due: '2099-05-04T00:00:00',
-          showWithoutTime: true,
-        })
+        expect(updateItem).toHaveBeenCalledWith(
+          taskList.id,
+          'item-1',
+          {
+            due: '2099-05-04T00:00:00',
+            showWithoutTime: true,
+          },
+          expect.anything()
+        )
         expect(setAlert).not.toHaveBeenCalled()
       } finally {
         vi.useRealTimers()
@@ -511,10 +536,15 @@ describe('TaskSheet', () => {
       await clear.trigger('click')
       await flushPromises()
 
-      expect(updateItem).toHaveBeenCalledWith(taskList.id, 'item-1', {
-        due: null,
-        showWithoutTime: false,
-      })
+      expect(updateItem).toHaveBeenCalledWith(
+        taskList.id,
+        'item-1',
+        {
+          due: null,
+          showWithoutTime: false,
+        },
+        expect.anything()
+      )
       expect(setAlert).toHaveBeenCalledWith(
         taskList.workspaceId,
         taskList.id,
@@ -711,10 +741,15 @@ describe('TaskSheet', () => {
         await dateField(sheet).setValue('')
         await afterAPause()
 
-        expect(updateItem).toHaveBeenCalledWith(taskList.id, 'item-1', {
-          due: null,
-          showWithoutTime: false,
-        })
+        expect(updateItem).toHaveBeenCalledWith(
+          taskList.id,
+          'item-1',
+          {
+            due: null,
+            showWithoutTime: false,
+          },
+          expect.anything()
+        )
       } finally {
         vi.useRealTimers()
       }
@@ -813,12 +848,17 @@ describe('TaskSheet', () => {
 
         await every.setValue('3')
         await afterAPause()
-        expect(updateItem).toHaveBeenCalledWith(taskList.id, 'item-1', {
-          recurrenceRules: [
-            expect.objectContaining({ frequency: 'daily', interval: 3 }),
-          ],
-          repeatFrom: 'due',
-        })
+        expect(updateItem).toHaveBeenCalledWith(
+          taskList.id,
+          'item-1',
+          {
+            recurrenceRules: [
+              expect.objectContaining({ frequency: 'daily', interval: 3 }),
+            ],
+            repeatFrom: 'due',
+          },
+          expect.anything()
+        )
       } finally {
         vi.useRealTimers()
       }
@@ -841,10 +881,15 @@ describe('TaskSheet', () => {
         await sheet.get('#task-due-item-1-interval').setValue('')
         await dateField(sheet).setValue('2099-06-01')
         await afterAPause()
-        expect(updateItem).toHaveBeenCalledWith(taskList.id, 'item-1', {
-          due: '2099-06-01T09:30:00',
-          showWithoutTime: false,
-        })
+        expect(updateItem).toHaveBeenCalledWith(
+          taskList.id,
+          'item-1',
+          {
+            due: '2099-06-01T09:30:00',
+            showWithoutTime: false,
+          },
+          expect.anything()
+        )
 
         sheet.unmount()
         expect(showError).toHaveBeenCalledWith(
@@ -862,13 +907,17 @@ describe('TaskSheet', () => {
         .mockResolvedValue(undefined)
       const sheet = open({ due: '2099-05-04T09:30:00', showWithoutTime: false })
 
-      sheet.findComponent(TaskScheduleForm).vm.$emit('save', {
-        due: '2099-05-04T09:30:00',
-        showWithoutTime: false,
-        alertOffset: '-PT15M',
-        recurrenceRules: null,
-        repeatFrom: 'due',
-      })
+      sheet.findComponent(TaskScheduleForm).vm.$emit(
+        'save',
+        {
+          due: '2099-05-04T09:30:00',
+          showWithoutTime: false,
+          alertOffset: '-PT15M',
+          recurrenceRules: null,
+          repeatFrom: 'due',
+        },
+        useObjectPoolStore().get('taskItem', 'item-1')
+      )
       await flushPromises()
 
       expect(updateItem).not.toHaveBeenCalled()
@@ -886,19 +935,28 @@ describe('TaskSheet', () => {
       const sheet = open({ due: '2099-05-04T09:30:00', showWithoutTime: false })
 
       const daily = [{ '@type': 'RecurrenceRule', frequency: 'daily' }] as const
-      sheet.findComponent(TaskScheduleForm).vm.$emit('save', {
-        due: '2099-05-04T09:30:00',
-        showWithoutTime: false,
-        alertOffset: null,
-        recurrenceRules: daily,
-        repeatFrom: 'completion',
-      })
+      sheet.findComponent(TaskScheduleForm).vm.$emit(
+        'save',
+        {
+          due: '2099-05-04T09:30:00',
+          showWithoutTime: false,
+          alertOffset: null,
+          recurrenceRules: daily,
+          repeatFrom: 'completion',
+        },
+        useObjectPoolStore().get('taskItem', 'item-1')
+      )
       await flushPromises()
 
-      expect(updateItem).toHaveBeenCalledWith(taskList.id, 'item-1', {
-        recurrenceRules: daily,
-        repeatFrom: 'completion',
-      })
+      expect(updateItem).toHaveBeenCalledWith(
+        taskList.id,
+        'item-1',
+        {
+          recurrenceRules: daily,
+          repeatFrom: 'completion',
+        },
+        expect.anything()
+      )
     })
 
     it('leaves a saved repeat alone when only the reminder changed', async () => {
@@ -913,19 +971,23 @@ describe('TaskSheet', () => {
         repeatFrom: 'due',
       })
 
-      sheet.findComponent(TaskScheduleForm).vm.$emit('save', {
-        due: '2099-05-05T09:30:00',
-        showWithoutTime: false,
-        alertOffset: '-PT15M',
-        recurrenceRules: [
-          {
-            '@type': 'RecurrenceRule',
-            frequency: 'weekly',
-            byDay: [{ '@type': 'NDay', day: 'tu' }],
-          },
-        ],
-        repeatFrom: 'due',
-      })
+      sheet.findComponent(TaskScheduleForm).vm.$emit(
+        'save',
+        {
+          due: '2099-05-05T09:30:00',
+          showWithoutTime: false,
+          alertOffset: '-PT15M',
+          recurrenceRules: [
+            {
+              '@type': 'RecurrenceRule',
+              frequency: 'weekly',
+              byDay: [{ '@type': 'NDay', day: 'tu' }],
+            },
+          ],
+          repeatFrom: 'due',
+        },
+        useObjectPoolStore().get('taskItem', 'item-1')
+      )
       await flushPromises()
 
       expect(updateItem).not.toHaveBeenCalled()
@@ -947,9 +1009,14 @@ describe('TaskSheet', () => {
       sheet.findComponent(TaskAssigneeChooser).vm.$emit('pick', 'user-2')
       await flushPromises()
 
-      expect(updateItem).toHaveBeenCalledWith(taskList.id, 'item-1', {
-        assigneeUserId: 'user-2',
-      })
+      expect(updateItem).toHaveBeenCalledWith(
+        taskList.id,
+        'item-1',
+        {
+          assigneeUserId: 'user-2',
+        },
+        expect.anything()
+      )
       expect(sheet.findComponent(TaskAssigneeChooser).exists()).toBe(false)
     })
 

@@ -79,7 +79,9 @@ export const useTaskItemsStore = defineStore('taskItems', () => {
       repeatFrom?: RepeatFrom
       // The note; blank removes it
       description?: string | null
-    }
+    },
+    // The task as an editor that stayed open shows it
+    seen?: PoolTaskItem
   ) {
     const pool = useObjectPoolStore()
     const item = pool.get('taskItem', itemId)
@@ -156,7 +158,7 @@ export const useTaskItemsStore = defineStore('taskItems', () => {
           `/task-lists/${taskListId}/items/${itemId}`,
           body
         ),
-      { also, unseen }
+      { also, unseen, seen }
     )
   }
 
