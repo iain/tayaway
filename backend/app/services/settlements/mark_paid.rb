@@ -34,7 +34,7 @@ module Settlements
         failure = nil
         updated = nil
 
-        DB.transaction do
+        DB.transaction(savepoint: true) do
           # Take the same event-level lock Settlements::Create holds so a
           # concurrent top-up can't commit a supersede or wedge a follow-up
           # between our policy checks and the paid_at write.

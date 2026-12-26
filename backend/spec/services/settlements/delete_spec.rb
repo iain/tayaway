@@ -135,7 +135,7 @@ RSpec.describe Settlements::Delete do
     race.finish
 
     expect(transfers.get(:superseded_at)).not_to be_nil
-    expect(result.failure.http_status).to eq(410).or eq(404)
+    expect(result.failure.http_status).to eq(410)
   end
 
   it "unlocks expenses (clears settlement_id) when deleting" do

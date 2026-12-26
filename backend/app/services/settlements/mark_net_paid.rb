@@ -51,7 +51,7 @@ module Settlements
         actor_role = nil
         now = Time.now
 
-        DB.transaction do
+        DB.transaction(savepoint: true) do
           # Workspace-scoped advisory lock — serialises any concurrent
           # MarkNetPaid run in this workspace, eliminating the lock-and-list
           # race where two callers each compute their own event set and lock

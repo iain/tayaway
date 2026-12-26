@@ -34,7 +34,7 @@ module Settlements
         restored_ids = []
         failure = nil
 
-        DB.transaction do
+        DB.transaction(savepoint: true) do
           # Event-level lock serializes delete against concurrent Create and
           # MarkPaid calls on the same event. Without it, a successor could
           # land between the tip check and the actual delete (the DB FK

@@ -34,7 +34,7 @@ module Settlements
         superseded_ids = []
         committed_transfers = []
 
-        DB.transaction do
+        DB.transaction(savepoint: true) do
           # Event-level lock serializes concurrent settlement attempts for the
           # same event. Without it, two callers who both observe an empty chain
           # could each insert a root settlement and fork the chain.

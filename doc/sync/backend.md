@@ -40,6 +40,8 @@ Broadcaster.object_changed("settlement", predecessor_id)
 
 That touches the row's `updated_at`, which logs it and makes clients accept the new copy. Announcing a row that did change is harmless.
 
+A queued request already runs in a transaction, `SyncMutation`'s, which also records its answer. A service that raises `Sequel::Rollback` to refuse needs `DB.transaction(savepoint: true)`; otherwise it undoes that one too, and the client gets an empty 404 instead of the reason.
+
 The response still lists what a mutation deleted (`{ deleted: [...] }`) for the client that made it, including the cascaded children, so it doesn't have to rely on its local cascade rule.
 
 ## Adding a new syncable object type
