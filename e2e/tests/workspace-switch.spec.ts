@@ -156,6 +156,12 @@ test.describe('Workspace switching', () => {
   test('an event being filled in says which workspace it will go to', async ({
     page,
   }) => {
+    let betaArrived = false
+    page.on('websocket', (ws) => {
+      ws.on('framereceived', ({ payload }) => {
+        betaArrived ||= String(payload).includes(EVENT_BETA)
+      })
+    })
     await setupAuthenticatedPage(page, sessionToken)
     await page.goto('/events/new')
     await page.getByLabel('Event Name').fill('Camping')
@@ -168,6 +174,7 @@ test.describe('Workspace switching', () => {
       .first()
       .click()
 
+    await expect.poll(() => betaArrived).toBe(true)
     await expect(
       page.getByText(`This event will be created in ${BETA_NAME}.`)
     ).toBeVisible()

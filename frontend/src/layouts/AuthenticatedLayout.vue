@@ -93,6 +93,21 @@ onBeforeUnmount(() => {
   if (loaderTimer !== null) clearTimeout(loaderTimer)
 })
 
+// The loader is for starting up. Putting it back later, such as on a switch
+// to a workspace that hasn't synced yet, would take the page away along with
+// what was typed in it.
+const hasStarted = ref(false)
+watchEffect(() => {
+  if (
+    hasSynced.value ||
+    hasCachedData.value ||
+    connectionFailed.value ||
+    loaderTimedOut.value
+  ) {
+    hasStarted.value = true
+  }
+})
+
 const failedCount = computed(() => commandQueueStore.rejections.length)
 const stuckCount = computed(
   () => commandQueueStore.pendingList.filter((c) => c.stuck).length
@@ -338,7 +353,7 @@ const { signOut: handleSignOut } = useSignOut()
 <template>
   <!-- Loading screen while waiting for initial sync -->
   <div
-    v-if="!hasSynced && !hasCachedData && !connectionFailed && !loaderTimedOut"
+    v-if="!hasStarted"
     class="bg-surface-page flex min-h-screen flex-col items-center justify-center"
   >
     <div class="text-center">
