@@ -20,6 +20,7 @@ import BaseModal from '@/components/common/BaseModal.vue'
 import AppButton from '@/components/common/AppButton.vue'
 import { permissionUx } from '@/composables/usePermission'
 import { useUndoDelete } from '@/composables/useUndoDelete'
+import { peopleOn } from '@/utils/expenseParticipants'
 
 const props = defineProps<{
   expense: PoolExpense
@@ -83,13 +84,15 @@ const hasParticipants = computed(() => {
   return (props.expense.participantIds ?? []).length > 0
 })
 
-const hasUnequalFactors = computed(() => {
-  if (!hasParticipants.value) return false
-  const ids = props.expense.participantIds ?? []
-  return ids
-    .map((pid) => pool.get('expenseParticipant', pid))
-    .some((p) => p != null && p.factor !== 1)
-})
+const participants = computed(() =>
+  peopleOn(props.expense.participantIds, (id) =>
+    pool.get('expenseParticipant', id)
+  )
+)
+
+const hasUnequalFactors = computed(() =>
+  participants.value.some(({ factor }) => factor !== 1)
+)
 
 const participantsHeading = computed(() =>
   hasUnequalFactors.value ? 'Custom split' : 'Equal split'
@@ -114,16 +117,9 @@ interface ExpensePayer {
 
 const payers = computed((): ExpensePayer[] => {
   // If expense has explicit participants, factor-weighted split
-  const participantIds = props.expense.participantIds ?? []
-  if (participantIds.length > 0) {
-    const participants = participantIds
-      .map((pid) => pool.get('expenseParticipant', pid))
-      .filter((p) => p != null)
-
-    if (participants.length === 0) return []
-
-    const totalFactor = participants.reduce((s, p) => s + p.factor, 0)
-    return participants.map((p) => {
+  if (hasParticipants.value) {
+    const totalFactor = participants.value.reduce((s, p) => s + p.factor, 0)
+    return participants.value.map((p) => {
       const m = pool.findBy('member', 'userId', p.userId)
       const share =
         totalFactor > 0 ? (p.factor / totalFactor) * props.expense.amount : 0

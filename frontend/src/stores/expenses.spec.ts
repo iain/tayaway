@@ -185,6 +185,124 @@ describe('expenses store: updateExpense', () => {
     ])
   })
 
+  describe('while the change waits', () => {
+    beforeEach(() => {
+      enqueue = (args) =>
+        showingChange(args, async () => {
+          throw new CommandQueuedError()
+        })
+    })
+
+    let received = 0
+
+    // A partner's change arrives, with the user ids of all who are on it then
+    function receive(userIds: string[]) {
+      const rows = userIds.map((userId) =>
+        makeExpenseParticipant({ id: userId.replace('user', 'row'), userId })
+      )
+      const participantIds = rows.map(({ id }) => id)
+      received++
+      const updatedAt = `2026-06-01T00:00:00.${String(received).padStart(3, '0')}Z`
+      useObjectPoolStore().importObjects([
+        ...rows,
+        makeExpense({ participantIds, updatedAt }),
+      ])
+    }
+
+    it('[SYNC-G-404] shows who a partner adds and removes', async () => {
+      await useExpensesStore().updateExpense('exp-1', {
+        participants: [
+          { userId: 'user-1', factor: 1 },
+          { userId: 'user-2', factor: 1 },
+          { userId: 'user-3', factor: 1 },
+        ],
+      })
+
+      receive(['user-2', 'user-4'])
+
+      expect(shownParticipants().map(([userId]) => userId)).toEqual([
+        'user-2',
+        'user-4',
+        'user-3',
+      ])
+    })
+
+    it('removes someone a partner added too', async () => {
+      const person = (userId: string) => ({ userId, factor: 1 })
+      const store = useExpensesStore()
+      await store.updateExpense('exp-1', {
+        participants: ['user-1', 'user-2', 'user-3'].map(person),
+      })
+      receive(['user-1', 'user-2', 'user-3'])
+
+      await store.updateExpense('exp-1', {
+        participants: ['user-1', 'user-2'].map(person),
+      })
+
+      expect(shownParticipants().map(([userId]) => userId)).toEqual([
+        'user-1',
+        'user-2',
+      ])
+    })
+
+    it('[SYNC-G-404] takes the list the server will when it did not have who was on it', async () => {
+      useObjectPoolStore().importObjects([
+        makeExpense({
+          participantIds: ['unknown'],
+          updatedAt: '2026-05-01T00:00:00Z',
+        }),
+      ])
+      await useExpensesStore().updateExpense('exp-1', {
+        participants: [{ userId: 'user-3', factor: 1 }],
+      })
+
+      receive(['user-4'])
+
+      expect(shownParticipants().map(([userId]) => userId)).toEqual(['user-3'])
+    })
+
+    // No one on it means that everyone shares, as at the server
+    it("shows the user's list when a partner lets everyone share", async () => {
+      await useExpensesStore().updateExpense('exp-1', changes)
+
+      receive([])
+
+      expect(shownParticipants().map(([userId]) => userId)).toEqual([
+        'user-2',
+        'user-3',
+      ])
+    })
+
+    it("shows the user's list when the changes of both would leave no one", async () => {
+      await useExpensesStore().updateExpense('exp-1', {
+        participants: [{ userId: 'user-2', factor: 1 }],
+      })
+
+      receive(['user-1'])
+
+      expect(shownParticipants().map(([userId]) => userId)).toEqual(['user-2'])
+    })
+
+    it("shows the user's list when everyone shared", async () => {
+      receive([])
+      await useExpensesStore().updateExpense('exp-1', {
+        participants: [{ userId: 'user-3', factor: 1 }],
+      })
+
+      receive(['user-4'])
+
+      expect(shownParticipants().map(([userId]) => userId)).toEqual(['user-3'])
+    })
+
+    it('shows that everyone shares when the user chose that', async () => {
+      await useExpensesStore().updateExpense('exp-1', { participants: [] })
+
+      receive(['user-1', 'user-2', 'user-4'])
+
+      expect(shownParticipants()).toEqual([])
+    })
+  })
+
   it('shows the participants there were when the server refuses', async () => {
     enqueue = (args) =>
       showingChange(args, async () => {

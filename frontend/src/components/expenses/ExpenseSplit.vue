@@ -10,6 +10,7 @@ import LedgerAmount from '@/components/common/LedgerAmount.vue'
 import SectionHeading from '@/components/common/SectionHeading.vue'
 import BaseCard from '@/components/common/BaseCard.vue'
 import type { HydratedEvent } from '@/composables/useHydratedEvent'
+import { peopleOn } from '@/utils/expenseParticipants'
 
 const props = defineProps<{
   event: HydratedEvent
@@ -114,9 +115,9 @@ const rows = computed((): SplitRow[] => {
     // If expense has explicit participants, factor-weighted split
     const participantIds = expense.participantIds ?? []
     if (participantIds.length > 0) {
-      const participants = participantIds
-        .map((pid) => pool.get('expenseParticipant', pid))
-        .filter((p) => p != null)
+      const participants = peopleOn(participantIds, (id) =>
+        pool.get('expenseParticipant', id)
+      )
 
       const totalFactor = participants.reduce((s, p) => s + p.factor, 0)
       if (participants.length > 0 && totalFactor > 0) {

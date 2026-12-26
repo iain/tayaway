@@ -12,13 +12,16 @@ export interface IntentRef {
   args: unknown
 }
 
-type Apply = (current: PoolObject, args: never) => Partial<PoolObject>
+type Apply = (
+  current: PoolObject,
+  args: never
+) => Partial<PoolObject> | undefined
 
 const registry = new Map<string, Apply>()
 
 function register<A>(
   name: string,
-  apply: (current: PoolObject, args: A) => Partial<PoolObject>
+  apply: (current: PoolObject, args: A) => Partial<PoolObject> | undefined
 ): void {
   registry.set(name, apply as Apply)
 }
@@ -60,6 +63,30 @@ register<{ dateRangeId: string }>(
     ({
       dateRangeIds: dateRangeIds(current).filter((id) => id !== dateRangeId),
     }) as Partial<PoolObject>
+)
+
+function participantIds(current: PoolObject): string[] {
+  return (
+    (current as unknown as { participantIds?: string[] }).participantIds ?? []
+  )
+}
+
+// No participants means that everyone shares. There is no one to add to or
+// remove from then, and removing the last one mustn't lead to it, so the
+// user's list stands, as at the server.
+register<{ added: string[]; removed: string[] }>(
+  'expense.changeParticipants',
+  (current, { added, removed }) => {
+    const ids = participantIds(current)
+    const kept = ids.filter((id) => !removed.includes(id))
+    const others = added.filter((id) => !kept.includes(id))
+    const merged = [...kept, ...others]
+    if (ids.length > 0 && merged.length > 0) {
+      return { participantIds: merged } as Partial<PoolObject>
+    } else {
+      return undefined
+    }
+  }
 )
 
 // Every intent this build knows, for tests that cover them all
