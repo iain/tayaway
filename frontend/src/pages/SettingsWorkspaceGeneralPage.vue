@@ -48,6 +48,7 @@ const nameEditor = useEditor({
 })
 const timezoneEditor = useEditor({
   values: () => ({ timezone: workspace.value?.timezone ?? '' }),
+  isSearch: true,
   save: update,
   focus: () => timezoneRef.value?.focus(),
 })

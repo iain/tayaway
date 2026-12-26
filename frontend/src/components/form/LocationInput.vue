@@ -43,11 +43,8 @@ let abortController: AbortController | null = null
 
 watch(
   () => props.modelValue,
-  (now, before) => {
-    const isSearching = query.value !== before
-    if (!isSearching) {
-      query.value = now
-    }
+  (v) => {
+    query.value = v
   }
 )
 

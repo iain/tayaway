@@ -74,6 +74,28 @@ describe('SettingsProfilePage', () => {
     }
   )
 
+  it.each([
+    ['address', 'locationName', 'Texel', 'Ameland'],
+    ['timezone', 'timezone', 'Europe/Paris', 'Europe/Rome'],
+  ])(
+    'keeps what is typed to search for another %s when it changes on another device',
+    async (editor, field, before, after) => {
+      signIn()
+      const auth = useAuthStore()
+      auth.account = { ...auth.account!, [field]: before }
+      const page = mount(SettingsProfilePage, { attachTo: document.body })
+      await page.get(`[data-testid="edit-${editor}-button"]`).trigger('click')
+      const input = page.get('input')
+      await input.setValue('Auck')
+
+      auth.account = { ...auth.account!, [field]: after }
+      await flushPromises()
+
+      expect(input.element.value).toBe('Auck')
+      page.unmount()
+    }
+  )
+
   it('saves a changed field', async () => {
     signIn()
     const save = vi.spyOn(useAuthStore(), 'updateProfile').mockResolvedValue()

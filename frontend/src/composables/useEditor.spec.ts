@@ -279,4 +279,17 @@ describe('useEditor', () => {
     expect(save).toHaveBeenCalledExactlyOnceWith({ note: '' }, place)
     expect(edit.isOpen).toBe(false)
   })
+
+  it('keeps the values it was opened with for a field that searches', async () => {
+    const edit = editor({ isSearch: true })
+    edit.open()
+
+    live.value = { ...place, name: 'Rome' }
+    await nextTick()
+    expect(edit.draft.name).toBe('Paris')
+
+    edit.draft.name = 'Oslo'
+    await edit.save()
+    expect(save).toHaveBeenCalledExactlyOnceWith({ name: 'Oslo' }, place)
+  })
 })

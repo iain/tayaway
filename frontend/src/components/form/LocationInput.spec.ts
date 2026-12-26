@@ -61,23 +61,6 @@ describe('LocationInput', () => {
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
   })
 
-  it('shows a location that was changed elsewhere', async () => {
-    const wrapper = mountInput()
-
-    await wrapper.setProps({ modelValue: 'Ameland' })
-
-    expect(wrapper.get('input').element.value).toBe('Ameland')
-  })
-
-  it('keeps the text being typed when the location is changed elsewhere', async () => {
-    const wrapper = mountInput()
-    await wrapper.get('input').setValue('Berl')
-
-    await wrapper.setProps({ modelValue: 'Ameland' })
-
-    expect(wrapper.get('input').element.value).toBe('Berl')
-  })
-
   it("can't be cleared while it is disabled", async () => {
     const wrapper = mountInput()
     await wrapper.setProps({ disabled: true })

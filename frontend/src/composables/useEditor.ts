@@ -13,6 +13,12 @@ interface EditorOptions<T extends Fields<T>> {
   tidy?: (draft: T) => T
   /** Fields that only make sense together: a place and its coordinates. */
   groups?: (keyof T)[][]
+  /**
+   * The field is one to search in, which keeps the text to itself until
+   * something is picked. It stays as it was opened: following others would
+   * replace that text, or count a value it doesn't show as seen.
+   */
+  isSearch?: boolean
   focus?: () => void
 }
 
@@ -39,6 +45,7 @@ export function useEditor<T extends Fields<T>>({
   save: saveChanges,
   tidy = (draft) => draft,
   groups = [],
+  isSearch = false,
   focus = () => {},
 }: EditorOptions<T>): Editor<T> {
   const draft = ref(values()) as Ref<T>
@@ -75,12 +82,14 @@ export function useEditor<T extends Fields<T>>({
   })
 
   function followOthers(): void {
-    const now = values()
-    const mine = changes()
-    for (const key of Object.keys(now) as (keyof T)[]) {
-      if (!(key in mine) && now[key] !== seen[key]) {
-        seen[key] = now[key]
-        draft.value[key] = now[key]
+    if (!isSearch) {
+      const now = values()
+      const mine = changes()
+      for (const key of Object.keys(now) as (keyof T)[]) {
+        if (!(key in mine) && now[key] !== seen[key]) {
+          seen[key] = now[key]
+          draft.value[key] = now[key]
+        }
       }
     }
   }

@@ -79,12 +79,14 @@ const addressEditor = useEditor<{
     }
   },
   groups: [['locationName', 'latitude', 'longitude']],
+  isSearch: true,
   save: authStore.updateProfile,
   focus: () => locationRef.value?.focus(),
 })
 const timezoneEditor = useEditor({
   // "" follows this device, and clears to NULL on the server
   values: () => ({ timezone: user.value?.timezone ?? '' }),
+  isSearch: true,
   save: authStore.updateProfile,
   focus: () => timezoneRef.value?.focus(),
 })
