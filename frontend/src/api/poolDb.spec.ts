@@ -150,17 +150,25 @@ describe('poolDb', () => {
 
       expect(await poolDb.loadObjectsByType(ws, 'event')).toEqual([event])
     })
+  })
 
-    // Another tab can store its latest changes in a cache that was just emptied
-    it('empties a cache in which no scope was stored whole yet', async () => {
-      await poolDb.clearAll()
-      await poolDb.writeObjects([
-        { kind: 'put', scope: ws, object: makeEvent() },
-      ])
+  // Another tab can still have a workspace open when a repair empties the cache
+  it("[SYNC-G-316] stores no changes of a scope it doesn't have whole", async () => {
+    const ws = Scope.workspace('ws-1')
+    const cursor = { serverScope: 'workspace:ws-1', cursor: 'c2' }
+    await poolDb.replaceScope(ws, [makeEvent({ id: 'e-1' })])
+    await poolDb.clearAll()
+    await poolDb.replaceScope(Scope.personal(), [])
 
-      await openAgain()
+    await poolDb.writeObjects(
+      [{ kind: 'put', scope: ws, object: makeEvent({ id: 'e-2' }) }],
+      [{ scope: ws, syncedAt: 't2', cursor }]
+    )
 
-      expect(await poolDb.loadObjectsByType(ws, 'event')).toEqual([])
+    expect(await poolDb.loadObjectsByType(ws, 'event')).toEqual([])
+    expect(await poolDb.loadMeta()).toEqual({
+      syncedAt: new Map(),
+      cursors: new Map(),
     })
   })
 
@@ -176,6 +184,7 @@ describe('poolDb', () => {
       upTo: old.updatedAt,
     } as const
     const stored = () => poolDb.loadObjectsByType(ws, 'event')
+    await poolDb.replaceScope(ws, [])
 
     await poolDb.writeObjects([
       { kind: 'put', scope: ws, object: old },
@@ -229,17 +238,14 @@ describe('poolDb', () => {
         serverScope: 'workspace:ws-1',
         cursor: 'c1',
       })
-      await poolDb.writeObjects(
-        [],
-        [{ scope: Scope.workspace('ws-2'), syncedAt: 't1' }]
-      )
+      await poolDb.replaceScope(Scope.workspace('ws-2'), [], 't1')
 
       await poolDb.clearScope(lost)
 
       const db = await openAt(poolDb.CACHE_VERSION)
       expect(await rowsIn(db, 'objects')).toEqual([])
       expect(await rowsIn(db, 'meta')).toEqual([
-        { key: 'storedWhole' },
+        { key: 'stored:workspace:ws-2' },
         { key: 'syncedAt:workspace:ws-2', syncedAt: 't1' },
       ])
       db.close()
@@ -252,7 +258,7 @@ describe('poolDb', () => {
       await poolDb.loadMeta()
       const db = await openAt(poolDb.CACHE_VERSION)
       await putRows(db, 'meta', [
-        { key: 'storedWhole' },
+        { key: 'stored:workspace:ws-1' },
         { key: 'syncedAt:workspace:ws-1', syncedAt: 't1' },
         {
           key: 'cursor:workspace:ws-1',
@@ -272,10 +278,7 @@ describe('poolDb', () => {
     })
 
     it('skips rows it cannot read', async () => {
-      await poolDb.writeObjects(
-        [],
-        [{ scope: Scope.personal(), syncedAt: 't-personal' }]
-      )
+      await poolDb.replaceScope(Scope.personal(), [], 't-personal')
       const db = await openAt(poolDb.CACHE_VERSION)
       await putRows(db, 'meta', [
         { key: 'syncedAt:bogus', syncedAt: 't' },

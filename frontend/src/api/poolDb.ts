@@ -1,10 +1,4 @@
-import {
-  deleteDB,
-  openDB,
-  type IDBPDatabase,
-  type IDBPTransaction,
-  type StoreNames,
-} from 'idb'
+import { deleteDB, openDB, type IDBPDatabase } from 'idb'
 import type { PoolObject, ObjectType } from '@/types/pool'
 import { Scope } from '@/api/scope'
 import { STORAGE_NAMES } from '@/api/storageNames'
@@ -93,10 +87,11 @@ interface PoolCacheDB {
 // Bumped to 34 when creations that wait to be sent were no longer cached:
 // older caches have them among what the server sent.
 // Bumped to 35 when it became the version of the database, which was 4.
-const CACHE_VERSION = 35
+// Bumped to 36 when each scope came to be marked as stored whole.
+const CACHE_VERSION = 36
 
-// Marks a cache in which a scope was stored whole
-const STORED_WHOLE_META_KEY = 'storedWhole'
+// Marks a scope that was stored whole, or the first part of its first load
+const STORED_META_PREFIX = 'stored:'
 const OPEN_LIMIT_MS = 10_000
 const SYNCED_AT_META_PREFIX = 'syncedAt:'
 const CURSOR_META_PREFIX = 'cursor:'
@@ -145,38 +140,15 @@ function deleteCache(): Promise<void> {
 
 async function openCurrentCache(): Promise<IDBPDatabase<PoolCacheDB>> {
   const cache = await openCache()
-  await emptyUnlessStoredWhole(cache)
-  return cache
-}
-
-// Another tab can store its latest changes in a cache that was just emptied,
-// and without the rest they are no use. Before anything can use it, and in one
-// transaction, as another tab can be storing the server's data already.
-async function emptyUnlessStoredWhole(
-  cache: IDBPDatabase<PoolCacheDB>
-): Promise<void> {
-  const tx = cache.transaction(['objects', 'meta'], 'readwrite')
-  const reading = tx.objectStore('meta').get(STORED_WHOLE_META_KEY)
-  const emptying = reading.then((storedWhole) => {
-    if (!storedWhole) {
-      emptyStores(tx)
-    }
-  })
-  const results = await Promise.allSettled([emptying, tx.done])
-  const failed = results.find((result) => result.status === 'rejected')
-  if (failed) {
-    // Else a new cache can't replace it. Only once the transaction ended, as
-    // the connection stays open until then.
+  try {
+    // A damaged one can open and still not be readable
+    await cache.get('meta', STORED_META_PREFIX)
+  } catch (error) {
+    // Else a new cache can't replace it
     cache.close()
-    throw failed.reason
+    throw error
   }
-}
-
-function emptyStores(
-  tx: IDBPTransaction<PoolCacheDB, StoreNames<PoolCacheDB>[], 'readwrite'>
-): void {
-  void tx.objectStore('objects').clear()
-  void tx.objectStore('meta').clear()
+  return cache
 }
 
 class CacheInUse extends Error {
@@ -263,6 +235,10 @@ export interface SyncState {
 // In order: an object removed and brought back before a flush must end up
 // stored. With the sync state the objects are at in the same transaction, so
 // what is stored never claims more, or less, than it holds (SYNC-G-316).
+//
+// Only for scopes that are stored already. A repair can have emptied the cache
+// while another tab has one open, and its latest changes are no use without
+// the rest.
 export async function writeObjects(
   writes: ObjectWrite[],
   syncStates: SyncState[] = []
@@ -270,7 +246,11 @@ export async function writeObjects(
   const db = await getDb()
   const tx = db.transaction(['objects', 'meta'], 'readwrite')
   const objects = tx.objectStore('objects')
-  for (const write of writes) {
+  const meta = tx.objectStore('meta')
+  const keys = await meta.getAllKeys()
+  const isStored = ({ scope }: { scope: Scope }) =>
+    keys.includes(`${STORED_META_PREFIX}${scope}`)
+  for (const write of writes.filter(isStored)) {
     if (write.kind === 'put') {
       void objects.put(stored(write.scope, write.object))
     } else {
@@ -285,8 +265,7 @@ export async function writeObjects(
       }
     }
   }
-  const meta = tx.objectStore('meta')
-  for (const { scope, syncedAt, cursor } of syncStates) {
+  for (const { scope, syncedAt, cursor } of syncStates.filter(isStored)) {
     if (syncedAt) {
       void meta.put({ key: `${SYNCED_AT_META_PREFIX}${scope}`, syncedAt })
     }
@@ -317,7 +296,7 @@ export async function replaceScope(
     void objectStore.put(stored(scope, obj))
   }
 
-  void tx.objectStore('meta').put({ key: STORED_WHOLE_META_KEY })
+  void tx.objectStore('meta').put({ key: `${STORED_META_PREFIX}${scope}` })
   if (syncedAt) {
     void tx.objectStore('meta').put({
       key: `${SYNCED_AT_META_PREFIX}${scope}`,
@@ -353,6 +332,7 @@ export async function clearScope(scope: Scope): Promise<void> {
   const db = await getDb()
   const tx = db.transaction(['objects', 'meta'], 'readwrite')
   void tx.objectStore('objects').delete(keysIn(scope))
+  void tx.objectStore('meta').delete(`${STORED_META_PREFIX}${scope}`)
   void tx.objectStore('meta').delete(`${SYNCED_AT_META_PREFIX}${scope}`)
   void tx.objectStore('meta').delete(`${CURSOR_META_PREFIX}${scope}`)
   await tx.done
@@ -413,11 +393,11 @@ export async function loadObjectsByType(
 
 export { CACHE_VERSION }
 
-// Also for a repair (SYNC-G-804): what waits to be sent is in the queue. Not
-// trusted again until a scope is stored whole.
+// Also for a repair (SYNC-G-804): what waits to be sent is in the queue
 export async function clearAll(): Promise<void> {
   const db = await getDb()
   const tx = db.transaction(['objects', 'meta'], 'readwrite')
-  emptyStores(tx)
+  void tx.objectStore('objects').clear()
+  void tx.objectStore('meta').clear()
   await tx.done
 }

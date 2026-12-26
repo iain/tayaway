@@ -183,7 +183,7 @@ describe('poolPersistence against IndexedDB', () => {
         undefined,
         { serverScope: 'user:u-1', cursor: 'old-cursor' }
       )
-      await store(WORKSPACE, [makeEvent()])
+      await poolDb.replaceScope(WORKSPACE, [makeEvent()])
       ws.arrived.add(Scope.personal())
       ws.cursors.set('user:u-1', 'new-cursor')
 
@@ -520,6 +520,9 @@ describe('poolPersistence against IndexedDB', () => {
     }
 
     beforeEach(async () => {
+      // Changes are only stored of what is there already
+      await poolDb.replaceScope(Scope.personal(), [])
+      await poolDb.replaceScope(WORKSPACE, [])
       // Opened up front: settle() allows for writes, not for an upgrade
       await poolDb.loadMeta()
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
