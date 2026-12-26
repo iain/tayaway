@@ -48,7 +48,7 @@ function flushIdleCallbacks(): void {
 }
 
 vi.mock('@/api/poolDb', () => ({
-  writeObjects: vi.fn().mockResolvedValue(undefined),
+  writeObjects: vi.fn().mockResolvedValue([]),
   replaceScope: vi.fn().mockResolvedValue(undefined),
   clearScope: vi.fn().mockResolvedValue(undefined),
   loadMeta: vi.fn().mockResolvedValue({
@@ -127,7 +127,7 @@ describe('poolPersistence — visibilitychange flush', () => {
     vi.useFakeTimers()
     // Install the polyfill after useFakeTimers() so it isn't overridden
     installIdlePolyfill()
-    vi.mocked(poolDb.writeObjects).mockReset().mockResolvedValue(undefined)
+    vi.mocked(poolDb.writeObjects).mockReset().mockResolvedValue([])
     vi.mocked(onPoolChange).mockReset()
 
     Object.defineProperty(document, 'visibilityState', {
@@ -374,7 +374,7 @@ describe('poolPersistence — multi-workspace scope routing', () => {
       .mockImplementation((h) => {
         capturedHandler = h
       })
-    vi.mocked(poolDb.writeObjects).mockReset().mockResolvedValue(undefined)
+    vi.mocked(poolDb.writeObjects).mockReset().mockResolvedValue([])
     vi.mocked(poolDb.replaceScope).mockReset().mockResolvedValue(undefined)
     // Pin a stable websocket store instance so per-test overrides in this
     // describe can't leak into each other
@@ -539,6 +539,7 @@ describe('poolPersistence — multi-workspace scope routing', () => {
     } as unknown as ReturnType<typeof useWebSocketStore>)
     vi.mocked(poolDb.writeObjects).mockImplementationOnce(async () => {
       cursor = 'cursor-8'
+      return []
     })
 
     capturedHandler!({
@@ -988,7 +989,7 @@ describe("poolPersistence — once the storage is another user's", () => {
     vi.useFakeTimers()
     installIdlePolyfill()
     vi.clearAllMocks()
-    vi.mocked(poolDb.writeObjects).mockReset().mockResolvedValue(undefined)
+    vi.mocked(poolDb.writeObjects).mockReset().mockResolvedValue([])
     vi.mocked(poolDb.replaceScope).mockReset().mockResolvedValue(undefined)
     vi.mocked(useObjectPoolStore).mockReturnValue(
       {} as unknown as ReturnType<typeof useObjectPoolStore>

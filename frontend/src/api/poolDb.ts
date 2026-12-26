@@ -21,7 +21,8 @@ interface MetaEntry {
   serverScope?: string
 }
 
-// Stored with a whole copy of the scope, not with a first part of it
+// Stored with a whole copy of the scope, not with a first part of it, so a
+// scope without one isn't whole
 export interface StoredCursor {
   serverScope: string
   // null when the copy can't be brought up to date, and has to load again
@@ -87,11 +88,10 @@ interface PoolCacheDB {
 // Bumped to 34 when creations that wait to be sent were no longer cached:
 // older caches have them among what the server sent.
 // Bumped to 35 when it became the version of the database, which was 4.
-// Bumped to 36 when each scope came to be marked as stored whole.
+// Bumped to 36 when a cursor came to be stored only with a whole scope: older
+// caches can have one with a part.
 const CACHE_VERSION = 36
 
-// Marks a scope that was stored whole, or the first part of its first load
-const STORED_META_PREFIX = 'stored:'
 const OPEN_LIMIT_MS = 10_000
 const SYNCED_AT_META_PREFIX = 'syncedAt:'
 const CURSOR_META_PREFIX = 'cursor:'
@@ -141,8 +141,10 @@ function deleteCache(): Promise<void> {
 async function openCurrentCache(): Promise<IDBPDatabase<PoolCacheDB>> {
   const cache = await openCache()
   // A damaged one can open and still not be readable
-  const tx = cache.transaction('meta')
-  const reading = tx.store.get(STORED_META_PREFIX)
+  const tx = cache.transaction(['objects', 'meta'])
+  const reading = tx
+    .objectStore('meta')
+    .get(`${CURSOR_META_PREFIX}${Scope.personal()}`)
   const results = await Promise.allSettled([reading, tx.done])
   const failed = results.find((result) => result.status === 'rejected')
   if (failed) {
@@ -239,21 +241,23 @@ export interface SyncState {
 // stored. With the sync state the objects are at in the same transaction, so
 // what is stored never claims more, or less, than it holds (SYNC-G-316).
 //
-// Only for scopes that are stored already. A repair can have emptied the cache
-// while another tab has one open, and its latest changes are no use without
-// the rest.
+// Only for scopes that are stored whole: without the rest, changes with a
+// cursor would pass for all of it. Returns the other scopes. Their first load
+// can be under way, or a repair in another tab emptied the cache.
 export async function writeObjects(
   writes: ObjectWrite[],
   syncStates: SyncState[] = []
-): Promise<void> {
+): Promise<Scope[]> {
   const db = await getDb()
   const tx = db.transaction(['objects', 'meta'], 'readwrite')
+  // When reading fails, this does too, and only one of them is awaited
+  tx.done.catch(() => {})
   const objects = tx.objectStore('objects')
   const meta = tx.objectStore('meta')
   const keys = await meta.getAllKeys()
-  const isStored = ({ scope }: { scope: Scope }) =>
-    keys.includes(`${STORED_META_PREFIX}${scope}`)
-  for (const write of writes.filter(isStored)) {
+  const isWhole = (scope: Scope) =>
+    keys.includes(`${CURSOR_META_PREFIX}${scope}`)
+  for (const write of writes.filter(({ scope }) => isWhole(scope))) {
     if (write.kind === 'put') {
       void objects.put(stored(write.scope, write.object))
     } else {
@@ -268,7 +272,8 @@ export async function writeObjects(
       }
     }
   }
-  for (const { scope, syncedAt, cursor } of syncStates.filter(isStored)) {
+  const wholeStates = syncStates.filter(({ scope }) => isWhole(scope))
+  for (const { scope, syncedAt, cursor } of wholeStates) {
     if (syncedAt) {
       void meta.put({ key: `${SYNCED_AT_META_PREFIX}${scope}`, syncedAt })
     }
@@ -277,6 +282,8 @@ export async function writeObjects(
     }
   }
   await tx.done
+  const scopes = new Set([...writes, ...syncStates].map(({ scope }) => scope))
+  return [...scopes].filter((scope) => !isWhole(scope))
 }
 
 /**
@@ -299,7 +306,6 @@ export async function replaceScope(
     void objectStore.put(stored(scope, obj))
   }
 
-  void tx.objectStore('meta').put({ key: `${STORED_META_PREFIX}${scope}` })
   if (syncedAt) {
     void tx.objectStore('meta').put({
       key: `${SYNCED_AT_META_PREFIX}${scope}`,
@@ -335,7 +341,6 @@ export async function clearScope(scope: Scope): Promise<void> {
   const db = await getDb()
   const tx = db.transaction(['objects', 'meta'], 'readwrite')
   void tx.objectStore('objects').delete(keysIn(scope))
-  void tx.objectStore('meta').delete(`${STORED_META_PREFIX}${scope}`)
   void tx.objectStore('meta').delete(`${SYNCED_AT_META_PREFIX}${scope}`)
   void tx.objectStore('meta').delete(`${CURSOR_META_PREFIX}${scope}`)
   await tx.done

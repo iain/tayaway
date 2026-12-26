@@ -158,18 +158,31 @@ describe('poolDb', () => {
     const cursor = { serverScope: 'workspace:ws-1', cursor: 'c2' }
     await poolDb.replaceScope(ws, [makeEvent({ id: 'e-1' })])
     await poolDb.clearAll()
-    await poolDb.replaceScope(Scope.personal(), [])
 
-    await poolDb.writeObjects(
+    const missing = await poolDb.writeObjects(
       [{ kind: 'put', scope: ws, object: makeEvent({ id: 'e-2' }) }],
       [{ scope: ws, syncedAt: 't2', cursor }]
     )
 
+    expect(missing).toEqual([ws])
     expect(await poolDb.loadObjectsByType(ws, 'event')).toEqual([])
     expect(await poolDb.loadMeta()).toEqual({
       syncedAt: new Map(),
       cursors: new Map(),
     })
+  })
+
+  it("[SYNC-G-316] doesn't take another tab's cursor for the first part of a load", async () => {
+    const ws = Scope.workspace('ws-1')
+    await poolDb.replaceScope(ws, [makeEvent()])
+
+    const missing = await poolDb.writeObjects(
+      [],
+      [{ scope: ws, cursor: { serverScope: 'workspace:ws-1', cursor: 'c9' } }]
+    )
+
+    expect(missing).toEqual([ws])
+    expect((await poolDb.loadMeta()).cursors).toEqual(new Map())
   })
 
   it('deletes an object up to a version, and keeps a newer one', async () => {
@@ -184,7 +197,10 @@ describe('poolDb', () => {
       upTo: old.updatedAt,
     } as const
     const stored = () => poolDb.loadObjectsByType(ws, 'event')
-    await poolDb.replaceScope(ws, [])
+    await poolDb.replaceScope(ws, [], undefined, {
+      serverScope: 'workspace:ws-1',
+      cursor: 'c1',
+    })
 
     await poolDb.writeObjects([
       { kind: 'put', scope: ws, object: old },
@@ -245,7 +261,6 @@ describe('poolDb', () => {
       const db = await openAt(poolDb.CACHE_VERSION)
       expect(await rowsIn(db, 'objects')).toEqual([])
       expect(await rowsIn(db, 'meta')).toEqual([
-        { key: 'stored:workspace:ws-2' },
         { key: 'syncedAt:workspace:ws-2', syncedAt: 't1' },
       ])
       db.close()
@@ -258,7 +273,6 @@ describe('poolDb', () => {
       await poolDb.loadMeta()
       const db = await openAt(poolDb.CACHE_VERSION)
       await putRows(db, 'meta', [
-        { key: 'stored:workspace:ws-1' },
         { key: 'syncedAt:workspace:ws-1', syncedAt: 't1' },
         {
           key: 'cursor:workspace:ws-1',

@@ -1,3 +1,4 @@
+import { toRaw } from 'vue'
 import {
   useObjectPoolStore,
   onPoolChange,
@@ -92,16 +93,29 @@ async function write(
   syncStates: poolDb.SyncState[]
 ): Promise<void> {
   try {
-    await poolDb.writeObjects(
+    const missing = await poolDb.writeObjects(
       writes,
       syncStates.filter(({ scope }) => !scopesBehind.has(scope))
     )
+    for (const scope of missing) {
+      await storeWhole(scope)
+    }
   } catch (e) {
     for (const { scope } of writes) {
       scopesBehind.add(scope)
     }
     // Stryker disable next-line StringLiteral: logging only
     console.warn('Failed to persist pool objects to IndexedDB', e)
+  }
+}
+
+// Not before it has arrived whole, which is when it has a cursor
+async function storeWhole(scope: Scope): Promise<void> {
+  const { syncedAt, cursor } = syncStateOf(scope)
+  if (cursor) {
+    const objects = useObjectPoolStore().serverObjectsIn(scope).map(toRaw)
+    await poolDb.replaceScope(scope, objects, syncedAt, cursor)
+    scopesBehind.delete(scope)
   }
 }
 

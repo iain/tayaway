@@ -82,8 +82,8 @@ describe('poolPersistence against IndexedDB', () => {
   let writesDone: typeof import('./cacheWrites').writesDone
   let ws: FakeSocketStore
 
-  function store(scope: Scope, objects: PoolObject[]): Promise<void> {
-    return poolDb.writeObjects(
+  async function store(scope: Scope, objects: PoolObject[]): Promise<void> {
+    await poolDb.writeObjects(
       objects.map((object) => ({ kind: 'put', scope, object }))
     )
   }
@@ -521,8 +521,14 @@ describe('poolPersistence against IndexedDB', () => {
 
     beforeEach(async () => {
       // Changes are only stored of what is there already
-      await poolDb.replaceScope(Scope.personal(), [])
-      await poolDb.replaceScope(WORKSPACE, [])
+      await poolDb.replaceScope(Scope.personal(), [], undefined, {
+        serverScope: 'user:u-1',
+        cursor: 'c0',
+      })
+      await poolDb.replaceScope(WORKSPACE, [], undefined, {
+        serverScope: 'workspace:ws-1',
+        cursor: 'c0',
+      })
       // Opened up front: settle() allows for writes, not for an upgrade
       await poolDb.loadMeta()
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
@@ -539,6 +545,36 @@ describe('poolPersistence against IndexedDB', () => {
         reset: false,
       })
     }
+
+    it("[SYNC-G-316] stores a scope whole when the cache doesn't have it", async () => {
+      poolPersistence.startPersisting()
+      pool().applyUpdate(WORKSPACE, {
+        kind: 'replace',
+        objects: [makeEvent({ id: 'e-1' }), makeEvent({ id: 'e-2' })],
+      })
+      await settle()
+      // A repair in another tab
+      await poolDb.clearAll()
+
+      ws.cursors.set('workspace:ws-1', 'c2')
+      pool().importObjects([makeEvent({ id: 'e-3' })], { scope: WORKSPACE })
+      await settle()
+
+      const events = await poolDb.loadObjectsByType(WORKSPACE, 'event')
+      expect(events.map(({ id }) => id).sort()).toEqual(['e-1', 'e-2', 'e-3'])
+      const { cursors } = await poolDb.loadMeta()
+      expect(cursors.get(WORKSPACE)?.cursor).toBe('c2')
+    })
+
+    it("[SYNC-G-316] stores no changes of a scope that hasn't arrived whole", async () => {
+      await poolDb.clearAll()
+      poolPersistence.startPersisting()
+
+      pool().importObjects([makeEvent()], { scope: WORKSPACE })
+      await settle()
+
+      expect(await poolDb.loadObjectsByType(WORKSPACE, 'event')).toEqual([])
+    })
 
     it('writes imported and set objects under their scopes, then their sync state', async () => {
       ws.syncedAt.set('ws-1', OLD)
@@ -607,6 +643,7 @@ describe('poolPersistence against IndexedDB', () => {
 
       expect((await poolDb.loadMeta()).cursors).toEqual(
         new Map([
+          [Scope.personal(), { serverScope: 'user:u-1', cursor: 'c0' }],
           [WORKSPACE, { serverScope: 'workspace:ws-1', cursor: 'ws-cursor' }],
         ])
       )
@@ -857,7 +894,7 @@ describe('poolPersistence against IndexedDB', () => {
 
       const meta = await poolDb.loadMeta()
       expect(meta.syncedAt.size).toBe(0)
-      expect(meta.cursors.size).toBe(0)
+      expect(meta.cursors.has(WORKSPACE)).toBe(false)
       expect(await poolDb.loadObjectsByType(WORKSPACE, 'event')).toEqual([])
     })
 
@@ -985,6 +1022,7 @@ describe('poolPersistence against IndexedDB', () => {
       pool().importObjects([makeEvent({ id: 'e-removed' })], {
         scope: WORKSPACE,
       })
+      ws.cursors.set('workspace:ws-1', 'c1')
       poolPersistence.startPersisting()
       const older = makeEvent({ id: 'e-1', name: 'older', updatedAt: OLD })
       const newer = makeEvent({ id: 'e-1', name: 'newer', updatedAt: NEW })
@@ -1058,7 +1096,9 @@ describe('poolPersistence against IndexedDB', () => {
       await settle()
 
       expect(await poolDb.loadObjectsByType(WORKSPACE, 'event')).toEqual([])
-      expect((await poolDb.loadMeta()).cursors.size).toBe(0)
+      const { cursors } = await poolDb.loadMeta()
+      expect(cursors.get(WORKSPACE)?.cursor).toBe('c0')
+      expect(cursors.has(Scope.workspace('ws-2'))).toBe(false)
     })
 
     it('[SYNC-G-106] keeps nothing of a reset that ends after it is stopped for the next start', async () => {
