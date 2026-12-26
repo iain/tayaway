@@ -34,6 +34,15 @@ describe('datePolls store', () => {
     enqueueImpl = async () => okResponse({ objects: [] })
   })
 
+  describe('createPoll', () => {
+    it('is a change to the workspace of its event, wherever you are now', async () => {
+      await useDatePollsStore().createPoll('evt-1', '2099-01-15', 'ws-1')
+
+      const queueOptions = enqueueMock.mock.lastCall![4]
+      expect(queueOptions).toEqual({ workspaceId: 'ws-1' })
+    })
+  })
+
   describe('closePoll', () => {
     it('optimistically updates the poll status to resolved', async () => {
       const pool = useObjectPoolStore()

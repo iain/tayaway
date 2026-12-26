@@ -36,6 +36,31 @@ test.describe('Command Palette', () => {
   })
 
   test.describe('Global behavior', () => {
+    test('starts a new event, as an old address for it still does', async ({
+      page,
+    }) => {
+      const wizard = page.getByRole('dialog', { name: 'New Event' })
+      await setupAuthenticatedPage(page, sessionToken)
+      await page.goto('/')
+      await expect(page.getByTestId('page-title')).toBeVisible({
+        timeout: PAGE_LOAD_TIMEOUT,
+      })
+
+      await openPalette(page)
+      await page.getByPlaceholder('Search...').fill('New event')
+      await page.keyboard.press('Enter')
+
+      await expect(wizard).toBeVisible()
+      await expect(page).toHaveURL('/events')
+      await wizard.getByRole('button', { name: 'Cancel' }).click()
+      await expect(wizard).toBeHidden()
+
+      await page.goto('/events/new')
+
+      await expect(wizard).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
+      await expect(page).toHaveURL('/events')
+    })
+
     test('opens with Ctrl+K and shows Navigation section', async ({ page }) => {
       await setupAuthenticatedPage(page, sessionToken)
       await page.goto('/')

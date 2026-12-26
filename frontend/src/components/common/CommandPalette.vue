@@ -177,7 +177,11 @@ const allQuickActions = computed<NavAction[]>(() => [
     id: 'new-event',
     name: 'New event',
     icon: PlusIcon,
-    href: '/events/new',
+    run: async () => {
+      // The page takes `new` out again, which would leave it in the history twice
+      const replace = router.currentRoute.value.path === '/events'
+      await router.push({ path: '/events', query: { new: null }, replace })
+    },
   },
   {
     type: 'action',

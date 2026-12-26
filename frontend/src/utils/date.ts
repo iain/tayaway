@@ -209,8 +209,8 @@ export function formatRelativeDate(
 /** "Past deadline", "Due today", "Due tomorrow", "Due in 3 days", or short date */
 export function formatDeadline(deadline: string, locale?: string): string {
   const date = DateTime.fromISO(deadline, { locale })
-  const now = DateTime.local()
-  const diffDays = Math.ceil(date.diff(now, 'days').days)
+  const today = DateTime.local().startOf('day')
+  const diffDays = date.startOf('day').diff(today, 'days').days
 
   if (diffDays < 0) return 'Past deadline'
   if (diffDays === 0) return 'Due today'

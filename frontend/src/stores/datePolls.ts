@@ -8,11 +8,20 @@ import type { PoolApiResponse, PoolDateRange } from '@/types/pool'
 export const useDatePollsStore = defineStore('datePolls', () => {
   const { loading, error, mutate, update } = useMutation()
 
-  async function createPoll(eventId: string, deadline: string) {
+  // `workspaceId` is for an event of which you may have left the workspace
+  async function createPoll(
+    eventId: string,
+    deadline: string,
+    workspaceId?: string
+  ) {
     await mutate('Failed to create poll', (commandQueue) =>
-      commandQueue.enqueue<PoolApiResponse>('POST', `/events/${eventId}/poll`, {
-        deadline,
-      })
+      commandQueue.enqueue<PoolApiResponse>(
+        'POST',
+        `/events/${eventId}/poll`,
+        { deadline },
+        undefined,
+        { workspaceId }
+      )
     )
   }
 

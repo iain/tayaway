@@ -178,6 +178,16 @@ describe('formatDeadline', () => {
     expect(formatDeadline('2024-06-16T12:00:00Z')).toBe('Due tomorrow')
   })
 
+  it('counts days on the calendar, not hours', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2024, 5, 15, 12))
+    const lateOn = (day: number) => new Date(2024, 5, day, 23, 59).toISOString()
+
+    expect(formatDeadline(lateOn(15))).toBe('Due today')
+    expect(formatDeadline(lateOn(16))).toBe('Due tomorrow')
+    expect(formatDeadline(lateOn(17))).toBe('Due in 2 days')
+  })
+
   it('returns "Due in N days" for nearby dates', () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2024-06-15T12:00:00Z'))
