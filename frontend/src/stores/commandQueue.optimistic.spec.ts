@@ -363,6 +363,38 @@ describe('what the queue shows of its changes', () => {
       expect(await commandDb.count()).toBe(0)
     })
 
+    it("doesn't wait again for a cache that is stuck", async () => {
+      await deleteList()
+      const startedAt = performance.now()
+
+      await useCommandQueueStore().enqueue('POST', '/x', {}, changes()[1])
+
+      expect(performance.now() - startedAt).toBeLessThan(500)
+      expect(await commandDb.count()).toBe(0)
+    })
+
+    it('waits again once the cache is no longer stuck', async () => {
+      await deleteList()
+      finishWrite()
+      await writesDone()
+      writeInOrder(
+        () => new Promise<void>((resolve) => (finishWrite = resolve))
+      )
+
+      const sending = useCommandQueueStore().enqueue(
+        'POST',
+        '/x',
+        {},
+        changes()[1]
+      )
+      await vi.waitFor(() => expect(network.answer).toHaveBeenCalledTimes(2))
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(await commandDb.count()).toBe(1)
+
+      finishWrite()
+      await sending
+    })
+
     it('leaves the queue of whoever signs in meanwhile alone', async () => {
       const queue = useCommandQueueStore()
       const deleting = deleteList()

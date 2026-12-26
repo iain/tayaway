@@ -7,7 +7,7 @@ import {
   type MutationOptions,
   type SyncMutationHeaders,
 } from '@/api/client'
-import { writesDone } from '@/api/cacheWrites'
+import { writesDoneWithin } from '@/api/cacheWrites'
 import { sha256Hex } from '@/api/checksum'
 import { deletesSomethingGone } from '@/api/deletesSomethingGone'
 import { isNetworkError, statusOf } from '@/api/networkError'
@@ -44,7 +44,6 @@ import {
 } from '@/api/syncEvents'
 import { tabCoordinator, type TabMessage } from '@/api/tabCoordinator'
 import { reportSyncEvent } from '@/api/syncReporter'
-import { withinLimit } from '@/utils/withinLimit'
 import type { PoolApiResponse } from '@/types/pool'
 import { useAuthStore } from './auth'
 import { useWebSocketStore } from './websocket'
@@ -60,9 +59,9 @@ import {
   idsOf,
   optimisticRefs,
   removedBy,
+  showChange,
   undoChange,
 } from './optimisticChanges'
-import { showChangesOf } from './queuedChanges'
 
 type OutcomeMessage = Extract<TabMessage, { type: 'outcome' }>
 
@@ -229,6 +228,19 @@ function undoOptimistic(
 ): void {
   for (const ref of optimisticRefs(optimistic)) {
     undoChange(ref)
+  }
+}
+
+// Showing it is a courtesy: the command is sent either way, and a start that
+// stopped here would leave the app offline
+function showOptimistic(command: QueuedCommand): void {
+  for (const ref of optimisticRefs(command.optimistic)) {
+    try {
+      showChange(ref, command.mutationId)
+    } catch (error) {
+      console.error('Could not show a queued change:', error)
+      reportSyncEvent('unhandled', { messageType: 'queued_command' })
+    }
   }
 }
 
@@ -494,7 +506,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     const acceptedIn = session
     acceptDeletion(removedBy(optimistic))
     if (optimistic) {
-      await withinLimit(writesDone(), CACHE_WRITE_LIMIT_MS, undefined)
+      await writesDoneWithin(CACHE_WRITE_LIMIT_MS)
     }
     // Else the queue is another session's by now
     if (acceptedIn === session) {
@@ -1007,7 +1019,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     }
     pendingCount.value++
     setState(command.id, 'queued')
-    showChangesOf(command)
+    showOptimistic(command)
     onStored?.()
   }
 
@@ -1163,8 +1175,9 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       heldUntil.set(command.id, command.notBefore ?? 0)
     }
 
-    // An overlay whose command is gone (confirmed or rejected while its
-    // overlay write was still debounced, then a reload) would never end.
+    // Loading the cache showed what the queue had then. An overlay whose
+    // command another tab has settled since, or that is too old to send,
+    // would never end.
     useObjectPoolStore().retainPending(pendingIdsOf(commands))
     useObjectPoolStore().retainHidden(
       new Set(
@@ -1172,7 +1185,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       )
     )
     for (const command of commands) {
-      showChangesOf(command)
+      showOptimistic(command)
     }
     // Listed before the drain that follows ends (SYNC-G-508)
     showPending(commands)
@@ -1195,7 +1208,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     if (startedIn === session && activeScopeId() === workspaceId) {
       for (const command of commands) {
         if (!hasOutcome(command)) {
-          showChangesOf(command)
+          showOptimistic(command)
         }
       }
     }
@@ -1232,7 +1245,6 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
         if (!sessionChangedSince()) {
           await recordRejection(command, new Error(OLDER_VERSION_REASON))
           await removeQueued(command.id)
-          undoOptimistic(command.optimistic)
         }
       }
       // The user can have made a change meanwhile

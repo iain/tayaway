@@ -18,7 +18,7 @@ import {
 } from '@/api/syncEvents'
 import { startReadingCache } from '@/api/cachedScope'
 import { getPendingCommands, type StoredCommand } from '@/api/commandDb'
-import { showChangesOf } from '@/stores/queuedChanges'
+import { optimisticRefs, showOnCachedObjects } from '@/stores/optimisticChanges'
 import type { PoolChange } from '@/stores/objectPool'
 import type { PoolObject, ObjectType } from '@/types/pool'
 import { OBJECT_TYPES, PRIORITY_TYPES } from '@/types/pool'
@@ -181,12 +181,13 @@ async function loadFromCache(): Promise<void> {
     // The server's data is newer, or the cache isn't the current user's
     const cacheIsOvertaken = () => wsStore.hasSynced || sessionChangedSince()
 
-    // What waits to be sent, before anything can abort the load: it has to
-    // show however the cache races the first sync, and the cache doesn't
-    // have it (SYNC-G-305)
+    // Before the objects, so that they don't show for a moment as they were
+    // before a change that waits to be sent
     const commands = await queuedCommands()
     if (sessionChangedSince()) return
-    commands.forEach(showChangesOf)
+    commands
+      .flatMap(({ optimistic }) => optimisticRefs(optimistic))
+      .forEach(showOnCachedObjects)
 
     // Whether a link's workspace is cached shows in the user's own list
     const workspaces = useWorkspaceStore()

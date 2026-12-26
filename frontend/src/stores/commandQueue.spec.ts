@@ -29,7 +29,6 @@ import type { OptimisticRef, StoredCommand } from '@/api/commandDb'
 import type { PoolEvent } from '@/types/pool'
 import * as activeScope from '@/api/activeScope'
 import { createRef } from './optimisticChanges'
-import { showChangesOf } from './queuedChanges'
 
 // Mock commandDb
 vi.mock('@/api/commandDb', () => {
@@ -1992,13 +1991,11 @@ describe('commandQueue store', () => {
       }
     )
 
-    // Loading the cache shows what waits before the queue looks at it
-    it('[SYNC-G-807] stops showing what a command from an older version made', async () => {
+    it("[SYNC-G-807] doesn't show what a command from an older version made", async () => {
       const pool = useObjectPoolStore()
       const optimistic = createRef(makeEvent({ id: 'evt-new' }), [
         Scope.workspace('ws-1'),
       ])
-      showChangesOf({ optimistic })
       vi.mocked(getPendingCommands)
         .mockResolvedValueOnce([
           { ...storedCommand('old'), protocolVersion: 2, optimistic },
@@ -2047,6 +2044,24 @@ describe('commandQueue store', () => {
       await store.initialize()
 
       expect(getPendingCommands).toHaveBeenCalledTimes(1)
+    })
+
+    // Its row is from before commands carried what they made
+    it("doesn't wait for a creation it can't show", async () => {
+      vi.mocked(getPendingCommands).mockResolvedValueOnce([
+        {
+          ...storedCommand('a'),
+          optimistic: {
+            kind: 'create' as const,
+            objectType: 'event' as const,
+            objectId: 'evt-1',
+          },
+        },
+      ])
+
+      await useCommandQueueStore().initialize()
+
+      expect(useObjectPoolStore().isTemp('evt-1')).toBe(false)
     })
 
     it('keeps the overlay of a queued update', async () => {

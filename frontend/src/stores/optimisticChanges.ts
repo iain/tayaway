@@ -87,14 +87,13 @@ export function showChange(
 ): void {
   const pool = useObjectPoolStore()
   if (ref.kind === 'create') {
-    const isMissing = !pool.getServer(ref.objectType, ref.objectId)
-    if (isMissing && ref.object) {
+    if (ref.object && !pool.getServer(ref.objectType, ref.objectId)) {
       for (const scope of ref.scopes ?? [undefined]) {
         pool.set(ref.object, { scope, isTemp: true })
       }
     }
     // Else it is the server's copy
-    if (isMissing || pool.isTemp(ref.objectId)) {
+    if (pool.isTemp(ref.objectId)) {
       pool.markTemp(ref.objectId, mutationId)
     }
   } else if (ref.kind === 'update') {
@@ -113,6 +112,17 @@ export function showChange(
     if (!ref.cached) {
       importRemoved(ref.removed)
     }
+  }
+}
+
+// Only what it did to objects the cache has, for a start that is still reading
+// it. Creations wait for the queue, which knows whether they can be sent, and
+// for the workspace to be known.
+export function showOnCachedObjects(ref: OptimisticRef): void {
+  if (ref.kind === 'update') {
+    showChange(ref)
+  } else if (ref.kind === 'destroy') {
+    useObjectPoolStore().hide(ref.removed.map(({ object }) => object))
   }
 }
 
