@@ -134,7 +134,7 @@ function syncStateOf(scope: Scope): poolDb.SyncState {
 
 function syncedAtFor(scope: Scope): string | undefined {
   const wsId = Scope.workspaceId(scope)
-  // Stryker disable next-line ConditionalExpression: the socket store keeps no sync time for the personal scope
+  // Stryker disable next-line ConditionalExpression: the socket store only gives the sync time of a workspace
   if (wsId) {
     return useWebSocketStore().getSyncedAt(wsId)
   }
