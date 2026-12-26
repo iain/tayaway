@@ -3957,6 +3957,7 @@ describe('commandQueue store — rejections', () => {
           objectId: 't-1',
           pendingId: 'p-1',
           base: { assigneeUserId: null },
+          replaced: { assigneeUserId: 'u-1' },
           overlay: { changes: { assigneeUserId: 'u-2' } },
         },
       },
@@ -3969,6 +3970,7 @@ describe('commandQueue store — rejections', () => {
     expect(store.rejections[0]).toMatchObject({
       changes: { assigneeUserId: 'u-2' },
       base: { assigneeUserId: null },
+      replaced: { assigneeUserId: 'u-1' },
     })
   })
 

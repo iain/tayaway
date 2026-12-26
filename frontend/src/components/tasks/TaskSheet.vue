@@ -23,7 +23,6 @@ import { useCommandQueueStore } from '@/stores/commandQueue'
 import { useLocale } from '@/composables/useLocale'
 import { getMemberName } from '@/utils/member'
 import { TEXT_LIMITS } from '@/constants/limits'
-import { sameRule } from './taskRepeat'
 import { taskItemMeta } from './taskItemMeta'
 import {
   useRetryRejection,
@@ -76,20 +75,19 @@ const taskList = computed(() => {
 const sheet = ref<HTMLElement | null>(null)
 const titleInput = ref<HTMLTextAreaElement | null>(null)
 const title = ref(item.value?.content ?? '')
-// What the title was last saved as here, or last synced as before typing in
-// it: the store may not show a save yet when the field loses focus right
-// after it
+// What the title was last saved as here, or last synced as: the store may
+// not show a save yet when the field loses focus right after it
 let savedTitle = title.value
-// Typed in since the last save; until then the field follows the task
-let titleEdited = false
+// What the title was when you started typing in it; until then the field
+// follows the task
+let titleSeen: string | null = null
 const note = ref(item.value?.description ?? '')
-// Like savedTitle and titleEdited, for the note
+// Like savedTitle and titleSeen, for the note
 let savedNote = note.value
-let noteEdited = false
+let noteSeen: string | null = null
 const assigneeOpen = ref(false)
 const assigneeToggle = ref<HTMLButtonElement | null>(null)
 const assigneeList = ref<HTMLElement | null>(null)
-const scheduleForm = ref<InstanceType<typeof TaskScheduleForm> | null>(null)
 const titleRow = ref<HTMLElement | null>(null)
 // The title shows in the header once it has scrolled out of view
 const titleOutOfView = ref(false)
@@ -104,17 +102,19 @@ const noteId = computed(() => `task-sheet-note-${props.itemId}`)
 watch(
   () => item.value?.content,
   (content) => {
-    if (content !== undefined && !titleEdited) {
+    if (content !== undefined) {
       savedTitle = content
-      title.value = content
+      if (titleSeen === null) {
+        title.value = content
+      }
     }
   }
 )
 watch(
   () => item.value?.description,
   (description) => {
-    if (!noteEdited) {
-      savedNote = description ?? ''
+    savedNote = description ?? ''
+    if (noteSeen === null) {
       note.value = savedNote
     }
   }
@@ -299,7 +299,7 @@ function listId(): string {
 
 async function update(
   changes: Parameters<typeof taskItemsStore.updateItem>[2],
-  seen: PoolTaskItem
+  seen?: PoolTaskItem
 ): Promise<void> {
   changedHere.value = true
   try {
@@ -314,21 +314,22 @@ function saveTitle(): void {
   if (!item.value) {
     return
   }
-  if (titleEdited && content && content !== savedTitle.trim()) {
-    const seen = { ...item.value, content: savedTitle }
+  if (titleSeen !== null && content && content !== titleSeen.trim()) {
+    const seen = { ...item.value, content: titleSeen }
     savedTitle = content
     void update({ content }, seen)
   } else {
-    if (titleEdited) {
-      savedTitle = item.value.content
-    }
     title.value = savedTitle
   }
-  titleEdited = false
+  titleSeen = null
+}
+
+function titleChanged(): void {
+  titleSeen ??= savedTitle
 }
 
 function noteChanged(): void {
-  noteEdited = true
+  noteSeen ??= savedNote
   clearTimeout(noteTimer)
   noteTimer = setTimeout(saveNote, NOTE_SAVE_DELAY_MS)
 }
@@ -336,18 +337,16 @@ function noteChanged(): void {
 function saveNote(): void {
   clearTimeout(noteTimer)
   noteTimer = undefined
-  if (item.value && noteEdited) {
-    const current = item.value.description ?? ''
-    if (note.value.trim() !== savedNote.trim()) {
-      const seen = { ...item.value, description: savedNote || null }
+  if (item.value && noteSeen !== null) {
+    if (note.value.trim() !== noteSeen.trim()) {
+      const seen = { ...item.value, description: noteSeen || null }
       savedNote = note.value
       void update({ description: note.value }, seen)
-    } else if (current.trim() !== savedNote.trim()) {
-      savedNote = current
-      note.value = current
+    } else if (savedNote.trim() !== noteSeen.trim()) {
+      note.value = savedNote
     }
   }
-  noteEdited = false
+  noteSeen = null
 }
 
 function toggleDone(): void {
@@ -356,53 +355,27 @@ function toggleDone(): void {
 }
 
 async function saveSchedule(
-  changes: DueChanges,
+  { alertOffset: offset, ...changes }: DueChanges,
   seen: PoolTaskItem
 ): Promise<void> {
   const current = item.value
   if (!current) {
     return
   }
-  // Only what changed, so a partner's change to the rest stays
-  const itemChanges: Parameters<typeof taskItemsStore.updateItem>[2] = {}
-  const dueChanged =
-    changes.due !== seen.due || changes.showWithoutTime !== seen.showWithoutTime
-  if (changes.due !== undefined && dueChanged) {
-    itemChanges.due = changes.due
-    itemChanges.showWithoutTime = changes.showWithoutTime
-  }
-  // Without a due date the repeat goes with it
-  if (
-    changes.due !== null &&
-    changes.recurrenceRules !== undefined &&
-    repeatChanged(seen, changes)
-  ) {
-    itemChanges.recurrenceRules = changes.recurrenceRules
-    itemChanges.repeatFrom = changes.repeatFrom
-  }
-  if (itemChanges.due === null && current.due !== null) {
+  if (changes.due === null && current.due !== null) {
     offerUndoClear(current, alertOffset.value)
   }
   changedHere.value = true
   try {
-    if (Object.keys(itemChanges).length > 0) {
-      await taskItemsStore.updateItem(listId(), props.itemId, itemChanges, seen)
-    } else if (
-      changes.due !== undefined ||
-      changes.recurrenceRules !== undefined
-    ) {
-      // Put back to what it was, so it shows what someone else made of it
-      scheduleForm.value?.fromTask()
+    if (Object.keys(changes).length > 0) {
+      await taskItemsStore.updateItem(listId(), props.itemId, changes, seen)
     }
-    if (
-      changes.alertOffset !== undefined &&
-      changes.alertOffset !== alertOffset.value
-    ) {
+    if (offset !== undefined && offset !== alertOffset.value) {
       await taskAlertsStore.setAlert(
         taskList.value!.workspaceId,
         listId(),
         props.itemId,
-        changes.alertOffset
+        offset
       )
     }
   } catch {
@@ -445,22 +418,10 @@ function offerUndoClear(before: PoolTaskItem, offset: string | null): void {
   })
 }
 
-function repeatChanged(seen: PoolTaskItem, changes: DueChanges): boolean {
-  const rulesChanged = !sameRule(
-    changes.recurrenceRules?.[0],
-    seen.recurrenceRules?.[0]
-  )
-  if (changes.recurrenceRules === null) {
-    return rulesChanged
-  } else {
-    return rulesChanged || changes.repeatFrom !== seen.repeatFrom
-  }
-}
-
 function pickAssignee(userId: string | null): void {
   foldAssignees()
-  if (item.value && userId !== item.value.assigneeUserId) {
-    void update({ assigneeUserId: userId }, item.value)
+  if (userId !== item.value?.assigneeUserId) {
+    void update({ assigneeUserId: userId })
   }
 }
 
@@ -562,10 +523,10 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onEscape)
   titleObserver?.disconnect()
-  if (titleEdited) {
+  if (titleSeen !== null) {
     saveTitle()
   }
-  if (noteEdited) {
+  if (noteSeen !== null) {
     saveNote()
   }
 })
@@ -680,7 +641,7 @@ onBeforeUnmount(() => {
               'text-ink-muted line-through focus:no-underline':
                 item.completedAt,
             }"
-            @input="titleEdited = true"
+            @input="titleChanged"
             @keydown.enter.prevent="saveTitle"
             @blur="saveTitle"
           />
@@ -752,7 +713,6 @@ onBeforeUnmount(() => {
       <div>
         <h3 class="text-eyebrow text-ink-faint">Schedule</h3>
         <TaskScheduleForm
-          ref="scheduleForm"
           class="mt-3"
           :item="item"
           :alert-offset="alertOffset"

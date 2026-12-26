@@ -2,7 +2,6 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import TaskSheet from './TaskSheet.vue'
-import TaskScheduleForm from './TaskScheduleForm.vue'
 import TaskAssigneeChooser from './TaskAssigneeChooser.vue'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useTaskItemsStore } from '@/stores'
@@ -901,96 +900,84 @@ describe('TaskSheet', () => {
     })
 
     it('leaves the due date alone when only the reminder changed', async () => {
-      const updateItem = spyUpdate()
-      const setAlert = vi
-        .spyOn(useTaskAlertsStore(), 'setAlert')
-        .mockResolvedValue(undefined)
-      const sheet = open({ due: '2099-05-04T09:30:00', showWithoutTime: false })
-
-      sheet.findComponent(TaskScheduleForm).vm.$emit(
-        'save',
-        {
+      vi.useFakeTimers()
+      try {
+        const updateItem = spyUpdate()
+        const setAlert = vi
+          .spyOn(useTaskAlertsStore(), 'setAlert')
+          .mockResolvedValue(undefined)
+        const sheet = open({
           due: '2099-05-04T09:30:00',
           showWithoutTime: false,
-          alertOffset: '-PT15M',
-          recurrenceRules: null,
-          repeatFrom: 'due',
-        },
-        useObjectPoolStore().get('taskItem', 'item-1')
-      )
-      await flushPromises()
+        })
 
-      expect(updateItem).not.toHaveBeenCalled()
-      expect(setAlert).toHaveBeenCalledWith(
-        taskList.workspaceId,
-        taskList.id,
-        'item-1',
-        '-PT15M'
-      )
+        await sheet.get('#task-due-item-1-remind').setValue('-PT15M')
+        await afterAPause()
+
+        expect(updateItem).not.toHaveBeenCalled()
+        expect(setAlert).toHaveBeenCalledWith(
+          taskList.workspaceId,
+          taskList.id,
+          'item-1',
+          '-PT15M'
+        )
+      } finally {
+        vi.useRealTimers()
+      }
     })
 
-    it('sends a repeat chosen with the due date, and only what changed', async () => {
-      const updateItem = spyUpdate()
-      vi.spyOn(useTaskAlertsStore(), 'setAlert').mockResolvedValue(undefined)
-      const sheet = open({ due: '2099-05-04T09:30:00', showWithoutTime: false })
-
-      const daily = [{ '@type': 'RecurrenceRule', frequency: 'daily' }] as const
-      sheet.findComponent(TaskScheduleForm).vm.$emit(
-        'save',
-        {
+    it('sends only the repeat when only that changed', async () => {
+      vi.useFakeTimers()
+      try {
+        const updateItem = spyUpdate()
+        const sheet = open({
           due: '2099-05-04T09:30:00',
           showWithoutTime: false,
-          alertOffset: null,
-          recurrenceRules: daily,
-          repeatFrom: 'completion',
-        },
-        useObjectPoolStore().get('taskItem', 'item-1')
-      )
-      await flushPromises()
+        })
 
-      expect(updateItem).toHaveBeenCalledWith(
-        taskList.id,
-        'item-1',
-        {
-          recurrenceRules: daily,
-          repeatFrom: 'completion',
-        },
-        expect.anything()
-      )
+        await sheet.get('#task-due-item-1-repeat').setValue('daily')
+        await afterAPause()
+
+        expect(updateItem).toHaveBeenCalledExactlyOnceWith(
+          taskList.id,
+          'item-1',
+          {
+            recurrenceRules: [expect.objectContaining({ frequency: 'daily' })],
+            repeatFrom: 'due',
+          },
+          expect.anything()
+        )
+      } finally {
+        vi.useRealTimers()
+      }
     })
 
-    it('leaves a saved repeat alone when only the reminder changed', async () => {
-      const updateItem = spyUpdate()
-      vi.spyOn(useTaskAlertsStore(), 'setAlert').mockResolvedValue(undefined)
-      const stored = JSON.parse(
-        '[{"@type": "RecurrenceRule", "byDay": [{"day": "tu", "@type": "NDay"}], "frequency": "weekly"}]'
-      )
-      const sheet = open({
-        due: '2099-05-05T09:30:00',
-        recurrenceRules: stored,
-        repeatFrom: 'due',
-      })
-
-      sheet.findComponent(TaskScheduleForm).vm.$emit(
-        'save',
-        {
+    it('leaves a saved repeat alone when only the time changed', async () => {
+      vi.useFakeTimers()
+      try {
+        const updateItem = spyUpdate()
+        // The keys in the order the database gives them back
+        const stored = JSON.parse(
+          '[{"@type": "RecurrenceRule", "byDay": [{"day": "tu", "@type": "NDay"}], "frequency": "weekly"}]'
+        )
+        const sheet = open({
           due: '2099-05-05T09:30:00',
-          showWithoutTime: false,
-          alertOffset: '-PT15M',
-          recurrenceRules: [
-            {
-              '@type': 'RecurrenceRule',
-              frequency: 'weekly',
-              byDay: [{ '@type': 'NDay', day: 'tu' }],
-            },
-          ],
+          recurrenceRules: stored,
           repeatFrom: 'due',
-        },
-        useObjectPoolStore().get('taskItem', 'item-1')
-      )
-      await flushPromises()
+        })
 
-      expect(updateItem).not.toHaveBeenCalled()
+        await sheet.get('input[type="time"]').setValue('10:00')
+        await afterAPause()
+
+        expect(updateItem).toHaveBeenCalledExactlyOnceWith(
+          taskList.id,
+          'item-1',
+          { due: '2099-05-05T10:00:00', showWithoutTime: false },
+          expect.anything()
+        )
+      } finally {
+        vi.useRealTimers()
+      }
     })
   })
 
@@ -1015,7 +1002,7 @@ describe('TaskSheet', () => {
         {
           assigneeUserId: 'user-2',
         },
-        expect.anything()
+        undefined
       )
       expect(sheet.findComponent(TaskAssigneeChooser).exists()).toBe(false)
     })

@@ -156,7 +156,11 @@ export function useMutation() {
     } = {}
   ): Promise<MutationResult<T>> {
     const pool = useObjectPoolStore()
-    const base = baseValues(seen ?? pool.get(objectType, objectId), changes)
+    const replaced = baseValues(pool.get(objectType, objectId), changes)
+    let base = { ...replaced }
+    if (seen) {
+      base = baseValues(seen, changes)
+    }
     for (const key of unseen) {
       delete base[key]
     }
@@ -168,6 +172,7 @@ export function useMutation() {
         args: plainCopy(changes),
       },
       base,
+      replaced,
     }
     let optimistic: OptimisticRef | OptimisticRef[]
     if (also.length === 0) {

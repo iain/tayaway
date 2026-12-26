@@ -568,6 +568,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       rejectedAt: Date.now(),
       changes: update?.overlay?.changes,
       base: update?.base,
+      replaced: update?.replaced,
     }
     // A crash between storing a rejection and removing its command makes
     // the next start reject it again; the store keeps one per id too
