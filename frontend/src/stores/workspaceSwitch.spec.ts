@@ -548,6 +548,35 @@ describe('switching workspaces', () => {
     expect(server.pulls).toEqual([{ scope: A, cursor: '5' }])
   })
 
+  it('adds what changes to the stored copy it opened', async () => {
+    await store()
+    await restart()
+    server.put(A, makeTaskList({ id: 'list-1', workspaceId: 'ws-a' }))
+    await store()
+    expect(await cached('list-1')).toBeDefined()
+
+    await workspaces.switchWorkspace('ws-b')
+    await settle()
+    const [lists, { cursors }] = await Promise.all([
+      poolDb.loadObjectsByType(Scope.workspace('ws-a'), 'taskList'),
+      poolDb.loadMeta(),
+    ])
+    vi.resetModules()
+    const otherTab = await import('@/api/poolDb')
+    await otherTab.replaceScope(
+      Scope.workspace('ws-a'),
+      lists,
+      undefined,
+      cursors.get(Scope.workspace('ws-a'))
+    )
+    await workspaces.switchWorkspace('ws-a')
+    await settle()
+    server.put(A, makeTaskList({ id: 'list-2', workspaceId: 'ws-a' }))
+    await store()
+
+    expect(await cached('list-2')).toBeDefined()
+  })
+
   it('[SYNC-G-320] ends in the workspace the user went to last, with its data only', async () => {
     await store()
 

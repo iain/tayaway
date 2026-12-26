@@ -152,37 +152,79 @@ describe('poolDb', () => {
     })
   })
 
-  // Another tab can still have a workspace open when a repair empties the cache
-  it("[SYNC-G-316] stores no changes of a scope it doesn't have whole", async () => {
+  describe('with another tab', () => {
     const ws = Scope.workspace('ws-1')
-    const cursor = { serverScope: 'workspace:ws-1', cursor: 'c2' }
-    await poolDb.replaceScope(ws, [makeEvent({ id: 'e-1' })])
-    await poolDb.clearAll()
-
-    const missing = await poolDb.writeObjects(
-      [{ kind: 'put', scope: ws, object: makeEvent({ id: 'e-2' }) }],
-      [{ scope: ws, syncedAt: 't2', cursor }]
-    )
-
-    expect(missing).toEqual([ws])
-    expect(await poolDb.loadObjectsByType(ws, 'event')).toEqual([])
-    expect(await poolDb.loadMeta()).toEqual({
-      syncedAt: new Map(),
-      cursors: new Map(),
+    const cursorAt = (cursor: string) => ({
+      serverScope: 'workspace:ws-1',
+      cursor,
     })
-  })
+    let otherTab: typeof poolDb
 
-  it("[SYNC-G-316] doesn't take another tab's cursor for the first part of a load", async () => {
-    const ws = Scope.workspace('ws-1')
-    await poolDb.replaceScope(ws, [makeEvent()])
+    beforeEach(async () => {
+      vi.resetModules()
+      otherTab = await import('./poolDb')
+    })
 
-    const missing = await poolDb.writeObjects(
-      [],
-      [{ scope: ws, cursor: { serverScope: 'workspace:ws-1', cursor: 'c9' } }]
-    )
+    function change(tab: typeof poolDb, id: string, cursor: string) {
+      return tab.writeObjects(
+        [{ kind: 'put', scope: ws, object: makeEvent({ id }) }],
+        [{ scope: ws, syncedAt: cursor, cursor: cursorAt(cursor) }]
+      )
+    }
 
-    expect(missing).toEqual([ws])
-    expect((await poolDb.loadMeta()).cursors).toEqual(new Map())
+    async function storedIds(): Promise<string[]> {
+      const events = await poolDb.loadObjectsByType(ws, 'event')
+      return events.map(({ id }) => id)
+    }
+
+    it('[SYNC-G-316] stores no changes once a repair there emptied the cache', async () => {
+      await poolDb.replaceScope(ws, [makeEvent({ id: 'e-1' })])
+      await otherTab.clearAll()
+      await otherTab.replaceScope(Scope.personal(), [])
+
+      await change(poolDb, 'e-2', 'c2')
+
+      expect(await storedIds()).toEqual([])
+      expect(await poolDb.loadMeta()).toEqual({
+        syncedAt: new Map(),
+        cursors: new Map(),
+      })
+    })
+
+    it('[SYNC-G-316] adds no changes to a copy that tab stored since', async () => {
+      await poolDb.replaceScope(ws, [], 'c1', cursorAt('c1'))
+      await otherTab.replaceScope(ws, [makeEvent({ id: 'e-first' })])
+
+      await change(poolDb, 'e-2', 'c2')
+      expect(await storedIds()).toEqual(['e-first'])
+      expect((await poolDb.loadMeta()).cursors).toEqual(new Map())
+
+      await change(otherTab, 'e-rest', 'c3')
+      expect(await storedIds()).toEqual(['e-first', 'e-rest'])
+      expect((await poolDb.loadMeta()).cursors.get(ws)).toEqual(cursorAt('c3'))
+    })
+
+    it('adds changes to a copy of that tab it went on from', async () => {
+      await otherTab.replaceScope(ws, [], 'c1', cursorAt('c1'))
+      await poolDb.goOnFromStored(Scope.personal())
+      await change(poolDb, 'e-0', 'c2')
+      expect(await storedIds()).toEqual([])
+
+      await poolDb.goOnFromStored(ws)
+      await change(poolDb, 'e-1', 'c2')
+
+      expect(await storedIds()).toEqual(['e-1'])
+      expect((await poolDb.loadMeta()).cursors.get(ws)).toEqual(cursorAt('c2'))
+    })
+
+    it('goes on from every stored copy when it is given no scope', async () => {
+      await otherTab.replaceScope(ws, [])
+
+      await poolDb.goOnFromStored()
+      await change(poolDb, 'e-1', 'c1')
+
+      expect(await storedIds()).toEqual(['e-1'])
+    })
   })
 
   it('deletes an object up to a version, and keeps a newer one', async () => {
@@ -197,10 +239,7 @@ describe('poolDb', () => {
       upTo: old.updatedAt,
     } as const
     const stored = () => poolDb.loadObjectsByType(ws, 'event')
-    await poolDb.replaceScope(ws, [], undefined, {
-      serverScope: 'workspace:ws-1',
-      cursor: 'c1',
-    })
+    await poolDb.replaceScope(ws, [])
 
     await poolDb.writeObjects([
       { kind: 'put', scope: ws, object: old },
@@ -261,6 +300,7 @@ describe('poolDb', () => {
       const db = await openAt(poolDb.CACHE_VERSION)
       expect(await rowsIn(db, 'objects')).toEqual([])
       expect(await rowsIn(db, 'meta')).toEqual([
+        { key: 'copy:workspace:ws-2', copyId: expect.any(String) },
         { key: 'syncedAt:workspace:ws-2', syncedAt: 't1' },
       ])
       db.close()
@@ -273,6 +313,7 @@ describe('poolDb', () => {
       await poolDb.loadMeta()
       const db = await openAt(poolDb.CACHE_VERSION)
       await putRows(db, 'meta', [
+        { key: 'copy:workspace:ws-1', copyId: 'copy-1' },
         { key: 'syncedAt:workspace:ws-1', syncedAt: 't1' },
         {
           key: 'cursor:workspace:ws-1',

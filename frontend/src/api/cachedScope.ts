@@ -1,4 +1,9 @@
-import { loadMeta, loadObjectsByType, type SyncState } from '@/api/poolDb'
+import {
+  goOnFromStored,
+  loadMeta,
+  loadObjectsByType,
+  type SyncState,
+} from '@/api/poolDb'
 import { writesDone } from '@/api/cacheWrites'
 import type { Scope } from '@/api/scope'
 import {
@@ -68,6 +73,7 @@ export async function loadCachedScope(
 ): Promise<SyncState | null> {
   try {
     await writesDone()
+    await goOnFromStored(scope)
     const { syncedAt, cursors } = await loadMeta()
     for (const type of OBJECT_TYPES) {
       if (!overtaken()) {
