@@ -1,4 +1,4 @@
-import { STORAGE_NAMES } from '@/api/storageNames'
+import { BEING_CLEARED, STORAGE_NAMES } from '@/api/storageNames'
 import { claimStorage, storageOwner } from '@/api/storageOwner'
 import { teardownSession } from '@/api/teardownSession'
 import { useCommandQueueStore } from '@/stores/commandQueue'
@@ -25,6 +25,16 @@ export async function leavePreviousAccount(
       }
     })
   }
+}
+
+// Signing out can stop halfway, when the storage closes or the page does
+export async function finishClearing(): Promise<void> {
+  await oneTabAtATime(async () => {
+    // Another tab may have finished it, and someone may have signed in there
+    if (storageOwner() === BEING_CLEARED) {
+      await teardownSession()
+    }
+  })
 }
 
 async function oneTabAtATime(work: () => Promise<void>): Promise<void> {

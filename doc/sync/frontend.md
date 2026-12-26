@@ -64,7 +64,7 @@ An error page from something in between, such as a captive portal, counts as a n
 
 **When a database closes** under the page, because the browser closed it or a newer version in another tab needs to upgrade it, the app asks the user to reload (`api/storageClosed.ts`). It doesn't open the database again itself: the browser may have emptied it, and the mutation numbers, cursors and unsent changes the page remembers would no longer match. Until then it doesn't sign out, as the user's data couldn't be deleted, and when it was the queue's database, it leaves the sending to another tab. Without only the pool cache, changes are still queued and sent, but an offline start can show older data. Without the queue the app still connects, to show what others change. When the server refuses the session while the storage is closed, or it closes during a sign-out, the page starts again, as only that opens it. A database that can't be opened counts as closed. When a reload doesn't make the pool cache open either, that is deleted and started anew: everything in it is also at the server or in the queue.
 
-**Signing out** sends what is left first, and asks before discarding anything unsent. An expired session keeps the queue for the same user.
+**Signing out** sends what is left first, and asks before discarding anything unsent. An expired session keeps the queue for the same user. When clearing the storage was interrupted, the next start finishes it, unless someone signed in meanwhile (`finishClearing()`).
 
 ## Pool cache
 

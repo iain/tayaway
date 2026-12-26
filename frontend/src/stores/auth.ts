@@ -17,7 +17,7 @@ import {
 import { useMutation, type CommandEnqueuer } from '@/composables/useMutation'
 
 import { teardownSession, untilTornDown } from '@/api/teardownSession'
-import { leavePreviousAccount } from '@/api/accountSwitch'
+import { finishClearing, leavePreviousAccount } from '@/api/accountSwitch'
 import {
   AnsweredElsewhereError,
   isFromElsewhere,
@@ -26,8 +26,7 @@ import {
   wasAnsweredElsewhere,
 } from '@/api/networkError'
 import { poolPersistence } from '@/api/poolPersistence'
-import { reloadAt } from '@/api/autoUpdate'
-import { restartPage } from '@/api/restartPage'
+import { restartAtHome, restartPage } from '@/api/restartPage'
 import { storageClosed } from '@/api/storageClosed'
 import {
   countSignIn,
@@ -54,6 +53,7 @@ import type {
   PasskeyDeleteResponse,
 } from '@/types'
 import type { PoolApiResponse } from '@/types/pool'
+import { BEING_CLEARED } from '@/api/storageNames'
 import { claimStorage, storageIsKept, storageOwner } from '@/api/storageOwner'
 import { isNewer } from '@/utils/timestamps'
 
@@ -498,6 +498,12 @@ export const useAuthStore = defineStore('auth', () => {
       } catch (e) {
         console.error("[auth] Failed to clear an ended session's data:", e)
       }
+    } else if (storageOwner() === BEING_CLEARED) {
+      try {
+        await leaveKeepingLink(finishClearing)
+      } catch (e) {
+        console.error('[auth] Failed to finish signing out:', e)
+      }
     }
   }
 
@@ -648,8 +654,7 @@ export const useAuthStore = defineStore('auth', () => {
       // Going on would let it clear the new session's data later. The browser
       // has that session already, so a fresh start signs in. Not where the
       // page is: that can be a login link, which is used up.
-      poolPersistence.stopPersisting()
-      reloadAt('/')
+      await restartAtHome()
       throw new Error("Couldn't clear the previous session in time")
     }
     const previousUserId = account.value?.id ?? storageOwner()
@@ -744,9 +749,9 @@ export const useAuthStore = defineStore('auth', () => {
     try {
       await teardownSession()
     } catch (e) {
-      // The storage closed meanwhile. The next sign-in clears what is left.
+      // The storage closed meanwhile. A new start opens it and clears it.
       console.error('[auth] Failed to clear the storage:', e)
-      await restartPage()
+      await restartAtHome()
     }
   }
 

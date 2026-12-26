@@ -59,8 +59,9 @@ vi.mock('@/stores/workspace', () => ({
   }),
 }))
 
-const mockRestartPage = vi.fn()
-vi.mock('@/api/restartPage', () => ({ restartPage: mockRestartPage }))
+// Not where the page is: that can be a login link that is used up
+const mockRestartAtHome = vi.fn()
+vi.mock('@/api/restartPage', () => ({ restartAtHome: mockRestartAtHome }))
 
 vi.mock('@/router', () => ({
   default: { push: mockRouterPush },
@@ -134,7 +135,7 @@ describe('handleSessionExpired', () => {
 
     await callHandler()
 
-    expect(mockRestartPage).toHaveBeenCalledOnce()
+    expect(mockRestartAtHome).toHaveBeenCalledOnce()
     expect(mockRouterPush).not.toHaveBeenCalled()
   })
 
@@ -145,7 +146,7 @@ describe('handleSessionExpired', () => {
 
     await callHandler()
 
-    expect(mockRestartPage).toHaveBeenCalledOnce()
+    expect(mockRestartAtHome).toHaveBeenCalledOnce()
     expect(mockRouterPush).not.toHaveBeenCalled()
   })
 
@@ -155,8 +156,8 @@ describe('handleSessionExpired', () => {
 
     await callHandler()
 
-    expect(mockReset).toHaveBeenCalledBefore(mockRestartPage)
-    expect(mockRestartPage).toHaveBeenCalledOnce()
+    expect(mockReset).toHaveBeenCalledBefore(mockRestartAtHome)
+    expect(mockRestartAtHome).toHaveBeenCalledOnce()
   })
 
   it('clears IndexedDB pool cache', async () => {

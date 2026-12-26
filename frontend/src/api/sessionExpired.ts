@@ -1,4 +1,4 @@
-import { restartPage } from '@/api/restartPage'
+import { restartAtHome } from '@/api/restartPage'
 import { watchForSignIn } from '@/api/signIns'
 import { storageClosed } from '@/api/storageClosed'
 import type { RouteLocationRaw } from 'vue-router'
@@ -56,7 +56,7 @@ async function endSession(confirmed: boolean): Promise<boolean> {
       // Only a new start opens the storage again. It also clears what an
       // ended session left behind, once there is no user to start with.
       authStore.$reset()
-      await restartPage()
+      await restartAtHome()
     }
     return true
   } else {
