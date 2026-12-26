@@ -171,6 +171,8 @@ While a form is open, someone else can change what it edits, and a save can take
 
 Older forms still do this by hand. Move one over when you change it.
 
+A form that creates something has nothing to follow, but a save can still take long. Use `composables/useSubmit.ts` there: it saves once, keeps the form with an error when it's refused, and doesn't move a user who has gone somewhere else. A store only creates. Going to what was made is up to the form.
+
 ## Quick Reference
 
 | Operation                              | Timeout                                      | Yield?                  | Cache?                                                       |

@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { nextTick, onMounted, ref, useTemplateRef } from 'vue'
 import BaseModal from '@/components/common/BaseModal.vue'
+import EditorError from '@/components/form/EditorError.vue'
 import FormInput from '@/components/form/FormInput.vue'
 import FormActions from '@/components/form/FormActions.vue'
 import FormRadioGroup from '@/components/form/FormRadioGroup.vue'
 import type { WorkspaceArea } from '@/utils/workspaceAreas'
+import { useSubmit } from '@/composables/useSubmit'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { deviceTimezone } from '@/utils/timezone'
 import { TEXT_LIMITS } from '@/constants/limits'
@@ -16,7 +18,7 @@ const workspaceStore = useWorkspaceStore()
 
 const name = ref('')
 const purpose = ref('everything')
-const creating = ref(false)
+const form = useSubmit("Couldn't create the workspace. Try again.")
 
 const purposeOptions = [
   { id: 'everything', label: 'Events and tasks' },
@@ -34,7 +36,6 @@ function areasFor(choice: string): WorkspaceArea[] {
     return ['events', 'tasks']
   }
 }
-const createError = ref<string | null>(null)
 
 // Opening the dialog puts focus on its close button (that's what showModal
 // does with the first focusable element), so claim it back for the field
@@ -56,21 +57,25 @@ onMounted(async () => {
 // settings when it isn't — not worth another field in the way of getting
 // started.
 async function submit(): Promise<void> {
-  if (creating.value || name.value.trim().length === 0) return
-  creating.value = true
-  createError.value = null
-  try {
-    const { workspaceId } = await workspaceStore.createWorkspace(
-      name.value.trim(),
-      deviceTimezone(),
-      areasFor(purpose.value)
+  const trimmed = name.value.trim()
+  if (trimmed) {
+    await form.submit(
+      () =>
+        workspaceStore.createWorkspace(
+          trimmed,
+          deviceTimezone(),
+          areasFor(purpose.value)
+        ),
+      async ({ workspaceId, queued }, movedWorkspace) => {
+        if (!movedWorkspace) {
+          if (!queued) {
+            await workspaceStore.switchWorkspace(workspaceId)
+          }
+          emit('created', workspaceId)
+        }
+        emit('close')
+      }
     )
-    emit('created', workspaceId)
-    emit('close')
-  } catch {
-    createError.value = "Couldn't create the workspace. Try again."
-  } finally {
-    creating.value = false
   }
 }
 </script>
@@ -101,19 +106,13 @@ async function submit(): Promise<void> {
         :options="purposeOptions"
       />
 
-      <p
-        v-if="createError"
-        role="alert"
-        class="text-state-danger-ink mt-2 text-sm"
-      >
-        {{ createError }}
-      </p>
+      <EditorError :message="form.error" />
 
       <FormActions
         submit-label="Create"
         loading-label="Creating..."
         submit-testid="create-workspace-button"
-        :loading="creating"
+        :loading="form.saving"
         :disabled="name.trim().length === 0"
         @cancel="emit('close')"
       />
