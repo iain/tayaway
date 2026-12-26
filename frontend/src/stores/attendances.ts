@@ -168,13 +168,16 @@ export const useAttendancesStore = defineStore('attendances', () => {
   ) {
     const actorUserId = useAuthStore().currentUserId!
     const userId = options.onBehalfOfUserId ?? actorUserId
-    const days = sortedDays(status, options.days)
+    const existing = findMemberRow(eventId, userId)
 
-    const body: Record<string, unknown> = { status, user_id: userId, days }
+    let days = sortedDays(status, options.days)
+    const body: Record<string, unknown> = { status, user_id: userId }
     if (status === 'going' && options.days === undefined) {
+      // The days shown count when the server has none to keep
+      days = sortedDays(status, existing?.days)
       body['keep_days'] = true
     }
-    const existing = findMemberRow(eventId, userId)
+    body['days'] = days
     const now = new Date().toISOString()
     const temp: PoolAttendance = {
       id: crypto.randomUUID(),

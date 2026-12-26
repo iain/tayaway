@@ -173,7 +173,11 @@ describe('attendances store', () => {
       await useAttendancesStore().submitMemberAttendance('evt-1', 'going')
 
       expect(shown).toEqual(['2026-07-02'])
-      expect(enqueueSpy.mock.calls[0]![2]).toMatchObject({ keep_days: true })
+      // The days shown, for when the server has none to keep
+      expect(enqueueSpy.mock.calls[0]![2]).toMatchObject({
+        keep_days: true,
+        days: ['2026-07-02'],
+      })
     })
 
     it('leaves the days to the server for someone whose answer it may not know yet', async () => {
