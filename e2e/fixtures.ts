@@ -14,6 +14,9 @@ export type Impairment = {
   // Share of API requests that fail: half before reaching the server, half
   // after it answered, so the client never sees the response
   lossRate: number
+  // How often in a row the same request can fail. Without it a high lossRate
+  // sometimes outlasts any timeout, as the app waits longer after each failure
+  maxLossesInARow?: number
   // Share of WebSocket messages after which that direction stalls for stallMs
   stallRate: number
   stallMs: number
@@ -76,19 +79,25 @@ export async function impair(context: BrowserContext, profile: Impairment, seed:
     offline = value
     await setOffline(value)
   }
+  const maxLosses = profile.maxLossesInARow ?? Infinity
+  const lossesInARow = new Map<string, number>()
   // By path: the dev server's source modules live under /src/api/ too
   await context.route((url) => url.pathname.startsWith('/api/'), async (route: Route) => {
     await sleep(profile.latencyMs + random() * profile.jitterMs)
     const roll = random()
+    const request = `${route.request().method()} ${new URL(route.request().url()).pathname}`
+    const losses = lossesInARow.get(request) ?? 0
     if (offline) {
       await route.abort('internetdisconnected')
-    } else if (roll < profile.lossRate / 2) {
-      await route.abort('failed')
-    } else if (roll < profile.lossRate) {
-      await route.fetch().catch(() => undefined)
-      await route.abort('failed')
-    } else {
+    } else if (roll >= profile.lossRate || losses >= maxLosses) {
+      lossesInARow.delete(request)
       await route.fallback()
+    } else {
+      lossesInARow.set(request, losses + 1)
+      if (roll >= profile.lossRate / 2) {
+        await route.fetch().catch(() => undefined)
+      }
+      await route.abort('failed')
     }
   })
   await context.routeWebSocket((url) => url.pathname === '/ws', (client: WebSocketRoute) => {

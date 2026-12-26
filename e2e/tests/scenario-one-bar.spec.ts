@@ -1,11 +1,11 @@
 import type { APIRequestContext } from '@playwright/test'
 import { impair, test, expect, pageLoadTimeout } from '../fixtures'
 import { API_BASE, addTaskItem, createTaskList, getObjectsByType } from '../helpers'
-import { addListItem, listItem, storedText } from '../scenarios'
+import { addListItem, listItem, untilStored } from '../scenarios'
 
 // Most requests are lost, the rest slow, and the socket keeps stalling. There
 // and back always takes over 3 s, from where the app calls a connection poor.
-const ONE_BAR = { latencyMs: 1_550, jitterMs: 700, lossRate: 0.6, stallRate: 0.2, stallMs: 4_000 }
+const ONE_BAR = { latencyMs: 1_550, jitterMs: 700, lossRate: 0.6, maxLossesInARow: 3, stallRate: 0.2, stallMs: 4_000 }
 
 async function itemsOnServer(api: APIRequestContext, workspaceId: string): Promise<string[]> {
   const response = await api.get(`${API_BASE}/api/task-lists?workspace_id=${workspaceId}`)
@@ -24,7 +24,7 @@ test(
 
     const phone = await bob.open('/tasks')
     await expect(listItem(phone, 'Camping', 'Tent')).toBeVisible({ timeout: pageLoadTimeout() })
-    await expect.poll(() => storedText(phone)).toContain('Tent')
+    await untilStored(phone, 'Tent')
     await impair(bob.context, ONE_BAR, testInfo.retry + 7)
 
     // Opened again on the bad connection, it shows what it has, not a spinner
