@@ -152,21 +152,28 @@ describe('VotingCard', () => {
     })
 
     // The vote shows the change while it is sent, and goes back when refused
-    it('keeps a comment being typed when the vote is refused', async () => {
-      const { wrapper, change } = open('')
-      await press(wrapper, 'Add a comment')
-      await wrapper.get('textarea').setValue('Only on Saturday')
-      submitVote.mockImplementationOnce(async () => {
-        await change('Only on Saturday')
-        void change('')
-        throw new Error('No')
-      })
+    it.each([
+      ['typed before', 'Only on Saturday'],
+      ['typed further while it was sent', 'Only on Saturday or Sunday'],
+    ])(
+      'keeps a comment %s when the vote is refused',
+      async (_when, atRefusal) => {
+        const { wrapper, change } = open('')
+        await press(wrapper, 'Add a comment')
+        await wrapper.get('textarea').setValue('Only on Saturday')
+        submitVote.mockImplementationOnce(async () => {
+          await change('Only on Saturday')
+          await wrapper.get('textarea').setValue(atRefusal)
+          void change('')
+          throw new Error('No')
+        })
 
-      await press(wrapper, 'No')
-      await flushPromises()
+        await press(wrapper, 'No')
+        await flushPromises()
 
-      expect(wrapper.get('textarea').element.value).toBe('Only on Saturday')
-    })
+        expect(wrapper.get('textarea').element.value).toBe(atRefusal)
+      }
+    )
 
     it('follows the saved comment after a refused one', async () => {
       const { wrapper, change } = open('Old')

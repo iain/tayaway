@@ -91,7 +91,7 @@ async function handleVote(response: VoteResponse) {
     // The error is shown by the store. Undoing the vote took its comment
     // along, which may not have been saved before.
     await nextTick()
-    if (typedHere) {
+    if (typedHere && comment.value === savedComment) {
       comment.value = typed
     }
   } finally {
