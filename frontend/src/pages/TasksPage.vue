@@ -38,6 +38,7 @@ import { sortTaskLists } from '@/components/tasks/sortTaskLists'
 import { useTaskActions } from '@/composables/useTaskActions'
 import { useMinuteTicker } from '@/composables/useMinuteTicker'
 import { useTaskListPrefs } from '@/composables/useTaskListPrefs'
+import { useLeaving } from '@/composables/useLeaving'
 import { useUndoDelete } from '@/composables/useUndoDelete'
 import { TEXT_LIMITS } from '@/constants/limits'
 import type { PoolTaskList, PoolTaskItem } from '@/types/pool'
@@ -239,20 +240,17 @@ const { undoableDelete } = useUndoDelete()
 // Undo takes you back to where the delete was made, the row or its sheet,
 // as long as you're still there: not once you've gone to another page or
 // workspace
-let leftPage = false
-onUnmounted(() => {
-  leftPage = true
-})
+const watchForLeaving = useLeaving()
 
 function deleteTask(item: PoolTaskItem, backToIt: () => void): void {
-  const workspaceId = currentWorkspaceId.value
+  const hasLeft = watchForLeaving()
   void undoableDelete({
     objectType: 'taskItem',
     objectId: item.id,
     message: 'Task deleted',
     apiPath: `/task-lists/${item.taskListId}/items/${item.id}`,
     onUndone: () => {
-      if (!leftPage && currentWorkspaceId.value === workspaceId) {
+      if (!hasLeft()) {
         backToIt()
       }
     },
@@ -609,7 +607,16 @@ async function openNewListInput(): Promise<void> {
 function cancelNewList(): void {
   showNewListInput.value = false
   newListName.value = ''
+  formError.value = null
 }
+
+// It would be created in the workspace you switch to
+watch(currentWorkspaceId, (_now, before) => {
+  if (before !== null) {
+    cancelNewList()
+    isSubmitting.value = false
+  }
+})
 
 async function handleNewListSubmit(): Promise<void> {
   const name = newListName.value.trim()
@@ -617,11 +624,13 @@ async function handleNewListSubmit(): Promise<void> {
 
   formError.value = null
   isSubmitting.value = true
+  const hasLeft = watchForLeaving()
 
   try {
     const { listId, queued } = await taskListsStore.createTaskList(name)
-    newListName.value = ''
-    showNewListInput.value = false
+    if (!hasLeft()) {
+      cancelNewList()
+    }
     const waiting = useSyncStatusStore().waitingForNetwork
     if (queued && waiting) {
       useNotificationsStore().showInfo(
@@ -630,11 +639,17 @@ async function handleNewListSubmit(): Promise<void> {
     }
     // Focus the new list's item input so the user can immediately add items
     await nextTick()
-    cardRefs.value[listId]?.focusInput()
+    if (!hasLeft()) {
+      cardRefs.value[listId]?.focusInput()
+    }
   } catch {
-    formError.value = 'Failed to create task list'
+    if (!hasLeft()) {
+      formError.value = 'Failed to create task list'
+    }
   } finally {
-    isSubmitting.value = false
+    if (!hasLeft()) {
+      isSubmitting.value = false
+    }
   }
 }
 

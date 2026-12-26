@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { PoolSettlementTransfer } from '@/types/pool'
+import { useCollectionReady } from '@/composables/useCollectionReady'
 import { useNoWorkspace } from '@/composables/useNoWorkspace'
 import { useWorkspaceTaskLists } from '@/composables/useWorkspaceTaskLists'
 import { computed, ref } from 'vue'
@@ -74,14 +75,22 @@ const tasksOn = computed(() =>
 const taskLists = useWorkspaceTaskLists()
 
 const noWorkspace = useNoWorkspace()
-const workspaceUndecided = computed(
-  () => workspaceStore.currentWorkspaceId === null && !noWorkspace.value
-)
+
+// Not "new" before its events and lists have arrived (SYNC-G-205)
+const eventsReady = useCollectionReady('event')
+const taskListsReady = useCollectionReady('taskList')
+const stillArriving = computed(() => {
+  if (workspaceStore.currentWorkspaceId === null) {
+    return !noWorkspace.value
+  } else {
+    return !eventsReady.value || !taskListsReady.value
+  }
+})
 
 // Lists left over from before tasks were switched off don't make it a
 // workspace in use
 const isNewUser = computed(() => {
-  if (workspaceUndecided.value || hasEvents.value) {
+  if (stillArriving.value || hasEvents.value) {
     return false
   } else if (tasksOn.value) {
     return taskLists.value.length === 0

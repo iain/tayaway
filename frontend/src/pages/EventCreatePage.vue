@@ -1,12 +1,17 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onUnmounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useRouter } from 'vue-router'
 import { PlusCircleIcon } from '@heroicons/vue/24/outline'
 import EventForm, {
   type EventFormData,
 } from '@/components/events/EventForm.vue'
-import { useEventsStore, useNotificationsStore } from '@/stores'
+import {
+  useEventsStore,
+  useNotificationsStore,
+  useWorkspaceStore,
+} from '@/stores'
+import AlertBox from '@/components/common/AlertBox.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import BaseCard from '@/components/common/BaseCard.vue'
 
@@ -15,8 +20,26 @@ const eventsStore = useEventsStore()
 const { loading, error } = storeToRefs(eventsStore)
 const formError = ref<string | null>(null)
 
+// What was filled in goes along to the workspace you switch to
+const { currentWorkspace, currentWorkspaceId } =
+  storeToRefs(useWorkspaceStore())
+const switched = ref(false)
+watch(currentWorkspaceId, (_now, before) => {
+  if (before !== null) {
+    switched.value = true
+  }
+})
+
+let leftPage = false
+onUnmounted(() => {
+  leftPage = true
+})
+
+const submitting = ref(false)
+
 async function handleSubmit(data: EventFormData): Promise<void> {
   formError.value = null
+  submitting.value = true
   try {
     const { queued } = await eventsStore.createEvent({
       name: data.name,
@@ -31,9 +54,12 @@ async function handleSubmit(data: EventFormData): Promise<void> {
       const notifications = useNotificationsStore()
       notifications.showInfo('Event will be created when back online')
     }
-    void router.push('/events')
+    if (!leftPage) {
+      void router.push('/events')
+    }
   } catch {
     formError.value = error.value || 'Failed to create event'
+    submitting.value = false
   }
 }
 
@@ -51,6 +77,14 @@ function handleCancel(): void {
         <div v-if="formError" class="text-state-danger-ink mb-4">
           {{ formError }}
         </div>
+
+        <AlertBox
+          v-if="switched && !submitting && currentWorkspace"
+          variant="warning"
+          class="mb-6"
+        >
+          This event will be created in {{ currentWorkspace.name }}.
+        </AlertBox>
 
         <EventForm
           submit-label="Create Event"

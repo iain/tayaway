@@ -144,6 +144,31 @@ describe('Home without a current workspace', () => {
   })
 })
 
+describe('[SYNC-G-205] a workspace that is still coming in', () => {
+  it.each([
+    ['home', 'Welcome'],
+    ['chores', 'No active event'],
+  ])('is not called empty on %s', async (name, empty) => {
+    async function textOf(arrived: boolean): Promise<string> {
+      setActivePinia(createPinia())
+      useWorkspaceStore().currentWorkspaceId = 'ws-1'
+      useAuthStore().$patch({ account: { id: 'user-1' } as never })
+      seedPool(useObjectPoolStore(), makeWorkspace())
+      vi.spyOn(useWebSocketStore(), 'isComplete').mockReturnValue(arrived)
+      const page = await mountPage(
+        signedInPages.find((route) => route.name === name)!
+      )
+      await flushPromises()
+      const text = page.text()
+      page.unmount()
+      return text
+    }
+
+    expect(await textOf(false)).not.toContain(empty)
+    expect(await textOf(true)).toContain(empty)
+  })
+})
+
 async function busyOn(route: RouteRecordNormalized): Promise<number> {
   params.id = route.path.includes('workspaces') ? 'ws-1' : 'evt-1'
   const page = await mountPage(route)

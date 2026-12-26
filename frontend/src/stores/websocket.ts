@@ -1098,12 +1098,17 @@ export const useWebSocketStore = defineStore('websocket', () => {
 
   // The user moved to a workspace: stops following any other
   function openWorkspace(workspaceId: string): void {
+    // hasCachedData gates the full-page loader, not per-route loading. After
+    // a first sync there is as much to show as with a cache, and the loader
+    // would take away the page with what was typed in it. Personal data
+    // (workspace selector, own memberships, notifications) is still in the
+    // pool, so the layout should keep rendering during the switch;
+    // route-level skeletons handle the empty new-workspace view until the
+    // sync arrives.
+    if (hasSynced.value) {
+      hasCachedData.value = true
+    }
     hasSynced.value = false
-    // hasCachedData stays as-is — it gates the full-page loader, not per-
-    // route loading. Personal data (workspace selector, own memberships,
-    // notifications) is still in the pool, so the layout should keep
-    // rendering during the switch; route-level skeletons handle the empty
-    // new-workspace view until the sync arrives.
     const next = `workspace:${workspaceId}`
     for (const scope of pulledWorkspaceScopes) {
       if (scope !== next) {

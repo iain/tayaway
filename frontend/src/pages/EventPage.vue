@@ -113,10 +113,14 @@ const deleteSummary = computed(() => {
 async function handleDeleteEvent(): Promise<void> {
   if (deleting.value) return
   deleting.value = true
+  const deletedId = eventId.value
   try {
-    await eventsStore.deleteEvent(eventId.value)
+    await eventsStore.deleteEvent(deletedId)
     showDeleteConfirm.value = false
-    void router.push('/events')
+    // Also from its other pages, but not once you've gone elsewhere
+    if (eventId.value === deletedId) {
+      void router.push('/events')
+    }
   } catch {
     // Error handled by store
   } finally {
