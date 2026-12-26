@@ -34,7 +34,7 @@ module Settlements
         restored_ids = []
         failure = nil
 
-        DB.transaction do
+        DB.transaction(savepoint: true) do
           # Event-level lock serializes delete against concurrent Create and
           # MarkPaid calls on the same event. Without it, a successor could
           # land between the tip check and the actual delete (the DB FK
@@ -44,12 +44,15 @@ module Settlements
 
           # Re-enforce the policy with chain state read inside the lock so
           # a race-window successor (created between the call-site enforce
-          # and now) is caught with the same `:not_tip` denial.
-          has_successor = Settlement.successor?(settlement.id)
-          re_enforce = SettlementPolicy.enforce(
-            :delete, settlement,
-            membership: membership, has_successor: has_successor
-          )
+          # and now) is caught with the same `:not_tip` denial. Someone else
+          # can have deleted it as well, and settled again since.
+          re_enforce = Settlement.find_result(settlement.id).bind do |current|
+            has_successor = Settlement.successor?(current.id)
+            SettlementPolicy.enforce(
+              :delete, current,
+              membership: membership, has_successor: has_successor
+            )
+          end
           if re_enforce.failure?
             failure = re_enforce
             raise Sequel::Rollback

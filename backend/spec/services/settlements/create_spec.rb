@@ -588,6 +588,48 @@ RSpec.describe Settlements::Create do
     end
   end
 
+  describe "[SYNC-G-506] when the dates change at the same moment", :committed do
+    # Its threads outlive a mutant that timed out and stall the run
+    before { skip "not under mutation testing" if ENV.key?("MUTATION_RUN") }
+
+    let(:event) { TestFactories.event(workspace: workspace, user: creator) }
+
+    def settle_during(changes)
+      set_event_dates(event, Date.new(2026, 1, 1), Date.new(2026, 1, 4))
+      TestFactories.attendance(event: event, user: creator)
+      insert_expense(event: event, user: creator, amount: 100, start_date: Date.new(2026, 1, 1), end_date: Date.new(2026, 1, 4))
+      given = { event_id: event[:id], membership: creator_membership, workspace_id: workspace[:id] }
+      result = nil
+      race = SyncInterleaving.new(
+        dates: lambda { |writer|
+          DB.transaction do
+            DB[:events].where(id: event[:id]).update(changes)
+            writer.pause
+          end
+        },
+        settle: ->(_writer) { result = described_class.call(**given) }
+      )
+
+      race.advance(:dates)
+      race.advance(:settle)
+      race.finish
+      result
+    end
+
+    it "splits by the new dates" do
+      settle_during(start_date: Date.new(2026, 1, 3), end_date: Date.new(2026, 1, 6))
+
+      days = DB[:settlements].get(:rsvp_snapshot)["attendances"].first["days"]
+      expect(days).to eq(%w[2026-01-03 2026-01-04 2026-01-05 2026-01-06])
+    end
+
+    it "refuses when the event has no dates anymore" do
+      result = settle_during(start_date: nil, end_date: nil)
+
+      expect(result.failure.message).to eq("Event must have dates set before settling expenses")
+    end
+  end
+
   describe "successful settlement creation" do
     it "marks expenses as settled (links them to the settlement)" do
       alice = TestFactories.user(name: "Alice")

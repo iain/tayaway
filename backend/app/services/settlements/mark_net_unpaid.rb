@@ -49,7 +49,7 @@ module Settlements
         notify_payload = nil
         now = Time.now
 
-        DB.transaction do
+        DB.transaction(savepoint: true) do
           # Same advisory lock MarkNetPaid takes — serialises any concurrent
           # mark/unmark attempt on the same workspace pair.
           DB.get(Sequel.function(:pg_advisory_xact_lock,
