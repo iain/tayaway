@@ -256,7 +256,17 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  watch(memberChangedAt, refreshIfNewer)
+  // A change accepted before the member was here couldn't be compared with it
+  function lastAcceptedAt(): string | undefined {
+    const own = acceptedChanges.filter(
+      (change) => change.userId === currentUserId.value
+    )
+    return own.at(-1)?.memberChangedAt
+  }
+
+  watch(memberChangedAt, (changedAt, known) =>
+    refreshIfNewer(changedAt, known ?? lastAcceptedAt())
+  )
 
   const isAuthenticated = computed(() => account.value !== null)
 

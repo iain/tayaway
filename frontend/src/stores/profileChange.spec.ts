@@ -218,6 +218,44 @@ describe("the user's own details", () => {
     expect(auth.user?.iban).toBe(ME.iban)
   })
 
+  it.each([
+    ['asks again', 'newer', '2099-01-02T00:00:00Z', 'Latest'],
+    ['asks nothing', 'no newer', '2099-01-01T00:00:00Z', 'Accepted'],
+  ])(
+    '%s when the member that loads after a start is %s than a change accepted during it',
+    async (_asks, _newer, updatedAt, shown) => {
+      close()
+      localStorage.removeItem('tayaway_auth_user')
+      let answer = () => {}
+      vi.mocked(fetch).mockImplementationOnce(async () => {
+        await new Promise<void>((resolve) => (answer = resolve))
+        return Response.json({ ...ME, name: 'Latest' })
+      })
+      const opening = open()
+      // The server's first answer, to a repeat
+      deliver({
+        type: 'accepted',
+        change: {
+          userId: 'user-1',
+          fields: { name: 'Accepted' },
+          memberChangedAt: '2099-01-01T00:00:00Z',
+        },
+      })
+      answer()
+      await opening
+      expect(auth.user?.name).toBe('Accepted')
+      vi.mocked(fetch).mockImplementation(async () =>
+        Response.json({ ...ME, name: 'Latest' })
+      )
+
+      const member = makeMember({ userId: 'user-1', updatedAt })
+      useObjectPoolStore().importObjects([member], { scope: Scope.personal() })
+      await new Promise((resolve) => setTimeout(resolve, 20))
+
+      expect(auth.user?.name).toBe(shown)
+    }
+  )
+
   describe('when they change on another device', () => {
     const member = makeMember({ userId: 'user-1', name: 'Alice' })
 
