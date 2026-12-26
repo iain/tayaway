@@ -108,6 +108,7 @@ class App
               note: r.params["note"]&.strip,
               user_id: r.params["user_id"],
               attendance_id: r.params["attendance_id"],
+              guest_id: r.params["guest_id"],
               pinned: pinned
             )
             handle_result(result)
@@ -134,6 +135,7 @@ class App
             chore_id: r.params["chore_id"],
             user_id: r.params["user_id"],
             attendance_id: r.params["attendance_id"],
+            guest_id: r.params["guest_id"],
             date: r.params["date"],
             note: r.params["note"]&.strip,
             id: r.params["id"]
