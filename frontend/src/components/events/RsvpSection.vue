@@ -522,7 +522,8 @@ async function handleRenameGuest(): Promise<void> {
   const name = modal.name.trim()
   try {
     // Saving a placeholder's name as it is makes them a real guest
-    if (name !== guest.name || guest.placeholder) {
+    const placeholder = pool.get('guest', guest.id)?.placeholder
+    if (name !== guest.name || placeholder) {
       await guestsStore.renameGuest(guest.workspaceId, guest.id, name, guest)
     }
     renameModal.value = null

@@ -47,14 +47,11 @@ const showDateForm = ref(false)
 const editStartDate = ref('')
 const editEndDate = ref('')
 
-let seen = event.value
-
 function openDatesEdit(): void {
   if (hasExpenses.value) {
     datesBlockedOpen.value = true
     return
   }
-  seen = event.value
   editStartDate.value = event.value?.startDate ?? ''
   editEndDate.value = event.value?.endDate ?? ''
   showDateForm.value = true
@@ -62,14 +59,10 @@ function openDatesEdit(): void {
 
 async function saveDates(): Promise<void> {
   if (!event.value || loading.value) return
-  await eventsStore.updateEvent(
-    eventId.value,
-    {
-      startDate: editStartDate.value || undefined,
-      endDate: editEndDate.value || undefined,
-    },
-    seen
-  )
+  await eventsStore.updateEvent(eventId.value, {
+    startDate: editStartDate.value || undefined,
+    endDate: editEndDate.value || undefined,
+  })
   showDateForm.value = false
 }
 

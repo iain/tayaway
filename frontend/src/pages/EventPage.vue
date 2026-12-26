@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, shallowRef } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useRouter } from 'vue-router'
 import {
@@ -69,11 +69,12 @@ const answeredCount = computed(
   () => eventAttendances.value.filter((a) => a.status !== 'pending').length
 )
 
-const datesActuallyChanged = computed(
-  () =>
-    editStartDate.value !== (seen.value?.startDate ?? null) ||
-    editEndDate.value !== (seen.value?.endDate ?? null)
-)
+function datesActuallyChanged(): boolean {
+  return (
+    editStartDate.value !== (seen?.startDate ?? null) ||
+    editEndDate.value !== (seen?.endDate ?? null)
+  )
+}
 
 // Delete event
 const showDeleteConfirm = ref(false)
@@ -135,7 +136,7 @@ const editLocationName = ref('')
 const editLatitude = ref<number | null>(null)
 const editLongitude = ref<number | null>(null)
 // The event as it was when the editor opened, which keeps showing that
-const seen = shallowRef(event.value)
+let seen = event.value
 const editTimezone = ref('')
 
 // The zone the event would derive from its current location, shown as the hint
@@ -213,7 +214,7 @@ async function openEdit(field: EditField): Promise<void> {
     return
   }
   editField.value = field
-  seen.value = event.value
+  seen = event.value
   switch (field) {
     case 'name':
       editName.value = event.value?.name ?? ''
@@ -260,7 +261,7 @@ async function saveEdit(): Promise<void> {
   // When changing dates, warn if RSVPs exist and dates actually changed
   if (
     editField.value === 'dates' &&
-    datesActuallyChanged.value &&
+    datesActuallyChanged() &&
     answeredCount.value > 0
   ) {
     showRsvpWarning.value = true
@@ -288,19 +289,13 @@ async function commitEdit(): Promise<void> {
       data.endDate = editEndDate.value || undefined
       break
     case 'location':
-      if (editLocationName.value) {
-        data.locationName = editLocationName.value
-        data.latitude = editLatitude.value
-        data.longitude = editLongitude.value
-      } else {
-        data.locationName = null
-        data.latitude = null
-        data.longitude = null
-      }
+      data.locationName = editLocationName.value || null
+      data.latitude = editLatitude.value
+      data.longitude = editLongitude.value
       // Another place moves the zone with it (no change if we can't derive one)
       if (
-        editLatitude.value !== seen.value?.latitude ||
-        editLongitude.value !== seen.value?.longitude
+        editLatitude.value !== seen?.latitude ||
+        editLongitude.value !== seen?.longitude
       ) {
         data.timezone =
           timezoneForCoordinates(editLatitude.value, editLongitude.value) ??
@@ -321,7 +316,7 @@ async function commitEdit(): Promise<void> {
   // transactionally and broadcast per row — the modal above is only the
   // user's confirmation.
   const saving = editField.value
-  await eventsStore.updateEvent(eventId.value, data, seen.value)
+  await eventsStore.updateEvent(eventId.value, data, seen)
   showRsvpWarning.value = false
   // On a slow connection the user may have opened another field meanwhile
   if (editField.value === saving) {

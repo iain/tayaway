@@ -10,10 +10,10 @@ import type { CreateEventRequest, UpdateEventRequest } from '@/types'
 import type { PoolApiResponse, PoolEvent } from '@/types/pool'
 
 // The server takes these only together: dates as a pair, a place as its
-// name with its coordinates
+// name with its coordinates. The place's time zone goes along with it.
 const EVENT_FIELD_GROUPS: (keyof UpdateEventRequest)[][] = [
   ['startDate', 'endDate'],
-  ['locationName', 'latitude', 'longitude'],
+  ['locationName', 'latitude', 'longitude', 'timezone'],
 ]
 
 // Stryker disable next-line StringLiteral: the id only tells stores apart

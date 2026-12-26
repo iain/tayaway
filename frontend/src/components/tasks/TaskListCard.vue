@@ -1,13 +1,5 @@
 <script setup lang="ts">
-import {
-  ref,
-  shallowRef,
-  computed,
-  watchEffect,
-  nextTick,
-  onUnmounted,
-  useId,
-} from 'vue'
+import { ref, computed, watchEffect, nextTick, onUnmounted, useId } from 'vue'
 import { ChevronDownIcon } from '@heroicons/vue/24/outline'
 import AppButton from '@/components/common/AppButton.vue'
 import ActionMenu from '@/components/common/ActionMenu.vue'
@@ -73,7 +65,7 @@ const newItemInput = ref<HTMLInputElement | null>(null)
 const isRenaming = ref(false)
 const renameValue = ref('')
 // The list as it was when the user started renaming it
-const renamedFrom = shallowRef<PoolTaskList>()
+let renamedFrom = props.taskList
 const renameInput = ref<HTMLInputElement | null>(null)
 
 // The add box hard-caps at TEXT_LIMITS.shortText; only surface a counter once
@@ -406,7 +398,7 @@ async function handleClearCompleted(): Promise<void> {
 // which restores focus to its trigger on close — without this the input
 // would render unfocused.
 async function startRename(): Promise<void> {
-  renamedFrom.value = props.taskList
+  renamedFrom = props.taskList
   renameValue.value = props.taskList.name
   isRenaming.value = true
   await nextTick()
@@ -415,15 +407,16 @@ async function startRename(): Promise<void> {
 }
 
 async function commitRename(): Promise<void> {
-  const name = renameValue.value.trim()
+  // Closing the input can take its focus away, which gets here again
+  if (!isRenaming.value) return
   isRenaming.value = false
-  const seen = renamedFrom.value
-  if (!name || name === seen?.name) return
-
-  try {
-    await taskListsStore.updateTaskList(props.taskList.id, name, seen)
-  } catch {
-    // error shown via store
+  const name = renameValue.value.trim()
+  if (name && name !== renamedFrom.name) {
+    try {
+      await taskListsStore.updateTaskList(props.taskList.id, name, renamedFrom)
+    } catch {
+      // error shown via store
+    }
   }
 }
 

@@ -15,7 +15,9 @@ export function changedFields<T extends object>(
   )
   for (const group of groups) {
     if (group.some((key) => changed.has(key))) {
-      for (const key of group) changed.add(key)
+      for (const key of group) {
+        if (data[key] !== undefined) changed.add(key)
+      }
     }
   }
 

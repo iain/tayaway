@@ -15,6 +15,7 @@ let mockExpenses: Array<{ eventId: string; userId: string }> = []
 
 vi.mock('@/stores/objectPool', () => ({
   useObjectPoolStore: () => ({
+    get: (_type: string, id: string) => mockGuests.find((g) => g.id === id),
     getAll: (type: string) =>
       type === 'expense' ? mockExpenses : type === 'guest' ? mockGuests : [],
     findBy: (_type: string, field: string, value: unknown) =>
@@ -688,11 +689,21 @@ describe('RsvpSection renaming a guest', () => {
 
   it("keeps a placeholder's name as a real guest's", async () => {
     const placeholder = { ...guest, placeholder: true }
+    mockGuests = [placeholder]
     const wrapper = await openRename(placeholder)
 
     await wrapper.get('[data-testid="guest-rename-save"]').trigger('click')
 
     expect(renameGuestSpy).toHaveBeenCalledOnce()
+  })
+
+  it('leaves a placeholder someone else named meanwhile', async () => {
+    mockGuests = [{ ...guest, name: 'Theirs' }]
+    const wrapper = await openRename({ ...guest, placeholder: true })
+
+    await wrapper.get('[data-testid="guest-rename-save"]').trigger('click')
+
+    expect(renameGuestSpy).not.toHaveBeenCalled()
   })
 })
 

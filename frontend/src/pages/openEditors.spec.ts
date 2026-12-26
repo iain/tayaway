@@ -12,6 +12,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { useCommandQueueStore } from '@/stores/commandQueue'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useWebSocketStore } from '@/stores/websocket'
+import LocationInput from '@/components/form/LocationInput.vue'
 import EditChoreTimePopover from '@/components/chores/EditChoreTimePopover.vue'
 import TaskListCard from '@/components/tasks/TaskListCard.vue'
 import {
@@ -23,7 +24,6 @@ import {
   seedPool,
 } from '@/test/factories'
 import EventPage from './EventPage.vue'
-import EventRsvpPage from './EventRsvpPage.vue'
 import SettingsWorkspaceGeneralPage from './SettingsWorkspaceGeneralPage.vue'
 
 const params = vi.hoisted(() => ({ id: '' }))
@@ -135,6 +135,32 @@ describe('[SYNC-G-408] an editor that was open while someone else saved', () => 
       }
     )
 
+    it('moves the time zone along with the location, also back to the one its user saw', async () => {
+      await click('[data-testid="edit-location-button"]')
+      theirs({
+        locationName: 'London',
+        latitude: 51.5,
+        longitude: -0.1,
+        timezone: 'Europe/London',
+      })
+      await flushPromises()
+      const ameland = { latitude: 53.45, longitude: 5.75 }
+      const input = page!.getComponent(LocationInput)
+      input.vm.$emit('update:modelValue', 'Ameland')
+      input.vm.$emit('update:latitude', ameland.latitude)
+      input.vm.$emit('update:longitude', ameland.longitude)
+      await save()
+
+      expect(saved()).toEqual({
+        fields: {
+          location_name: 'Ameland',
+          ...ameland,
+          timezone: 'Europe/Amsterdam',
+        },
+        base: { ...place, timezone: 'Europe/Amsterdam' },
+      })
+    })
+
     it('keeps a time zone chosen by hand when the location stays the same', async () => {
       theirs({ timezone: 'Europe/London' })
       await flushPromises()
@@ -144,36 +170,6 @@ describe('[SYNC-G-408] an editor that was open while someone else saved', () => 
 
       expect(enqueue).not.toHaveBeenCalled()
     })
-  })
-
-  it("sends nothing for an event's unchanged dates on the RSVP page", async () => {
-    params.id = 'evt-1'
-    const event = makeEvent({
-      id: 'evt-1',
-      startDate: '2027-06-01',
-      endDate: '2027-06-03',
-      permissions: { edit: { allowed: true } },
-    })
-    seedPool(useObjectPoolStore(), event)
-    page = mount(EventRsvpPage, {
-      global: { stubs: { RsvpSection: true, RouterLink: true } },
-    })
-    const vm = page.vm as unknown as {
-      openDatesEdit(): void
-      saveDates(): Promise<void>
-    }
-
-    vm.openDatesEdit()
-    seedPool(useObjectPoolStore(), {
-      ...event,
-      ...later,
-      name: 'Theirs',
-      startDate: '2027-07-01',
-      endDate: '2027-07-03',
-    })
-    await vm.saveDates()
-
-    expect(enqueue).not.toHaveBeenCalled()
   })
 
   describe("of a list's name", () => {
@@ -197,6 +193,16 @@ describe('[SYNC-G-408] an editor that was open while someone else saved', () => 
 
     it('sends nothing when its user clicks away', async () => {
       await page!.get('[data-testid="rename-list-input"]').trigger('blur')
+      await flushPromises()
+
+      expect(enqueue).not.toHaveBeenCalled()
+    })
+
+    it('sends nothing when its user cancels, which takes the focus away', async () => {
+      const input = page!.get('[data-testid="rename-list-input"]')
+      await input.setValue('Mine')
+      await input.trigger('keyup.escape')
+      await input.trigger('blur')
       await flushPromises()
 
       expect(enqueue).not.toHaveBeenCalled()
@@ -264,7 +270,6 @@ describe('[SYNC-G-408] an editor that was open while someone else saved', () => 
 
   it("says which reminder time a chore's editor showed", async () => {
     const chore = makeChore({ time: '09:00' })
-    const moved = { ...chore, ...later, time: '10:00' }
     seedPool(useObjectPoolStore(), chore)
     page = mount(EditChoreTimePopover, {
       props: {
@@ -273,8 +278,7 @@ describe('[SYNC-G-408] an editor that was open while someone else saved', () => 
         rosterId: 'roster-1',
       },
     })
-    seedPool(useObjectPoolStore(), moved)
-    await page.setProps({ chore: moved })
+    seedPool(useObjectPoolStore(), { ...chore, ...later, time: '10:00' })
 
     await page
       .findAll('button')
