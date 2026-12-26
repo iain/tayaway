@@ -81,15 +81,11 @@ const showConnectionBadge = computed(() => wsState.value !== 'authenticated')
 // back to it later, for the next attempt to connect or for a workspace still
 // loading, would take away the page with what was typed in it (SYNC-G-1013).
 const appShown = ref(false)
-watch(
-  () => hasSynced.value || hasCachedData.value || connectionFailed.value,
-  (somethingToShow) => {
-    if (somethingToShow) {
-      appShown.value = true
-    }
-  },
-  { immediate: true }
-)
+watchEffect(() => {
+  if (hasSynced.value || hasCachedData.value || connectionFailed.value) {
+    appShown.value = true
+  }
+})
 
 // Escape hatch: never trap the user on the full-page loader. If neither a
 // sync nor cached data arrives in time (cold cache + workspace sync failing
