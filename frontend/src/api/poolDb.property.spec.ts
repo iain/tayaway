@@ -3,7 +3,7 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import * as fc from 'fast-check'
 import * as poolDb from './poolDb'
 import { Scope } from './scope'
-import type { ObjectType, PendingUpdate, PoolObject } from '@/types/pool'
+import type { ObjectType, PoolObject } from '@/types/pool'
 
 const SCOPES = [
   Scope.personal(),
@@ -17,7 +17,6 @@ interface Model {
   objects: Map<string, PoolObject>
   cursors: Map<Scope, poolDb.StoredCursor>
   syncedAt: Map<Scope, string>
-  pending: Map<string, PendingUpdate[]>
 }
 
 function emptyModel(): Model {
@@ -25,7 +24,6 @@ function emptyModel(): Model {
     objects: new Map(),
     cursors: new Map(),
     syncedAt: new Map(),
-    pending: new Map(),
   }
 }
 
@@ -52,26 +50,6 @@ const cursorArb = fc.option(
   { nil: undefined }
 )
 const timeArb = fc.option(fc.constantFrom('t1', 't2', 't3'), { nil: undefined })
-const pendingArb = fc
-  .uniqueArray(fc.constantFrom('event:1', 'event:2', 'taskList:3'), {
-    maxLength: 3,
-  })
-  .map(
-    (keys) =>
-      new Map<string, PendingUpdate[]>(
-        keys.map((key) => {
-          const [objectType, objectId] = key.split(':') as [ObjectType, string]
-          const update = {
-            id: `p-${key}`,
-            objectType,
-            objectId,
-            changes: {},
-          }
-          return [key, [update]]
-        })
-      )
-  )
-
 type Command = fc.AsyncCommand<Model, object>
 
 function command(
@@ -104,7 +82,6 @@ async function expectStoredToMatch(model: Model) {
     syncedAt: model.syncedAt,
     cursors: model.cursors,
   })
-  expect(await poolDb.loadPendingUpdatesFromDb()).toEqual(model.pending)
 }
 
 function sortById(objects: PoolObject[]) {
@@ -166,30 +143,11 @@ const commands = [
       () => poolDb.writeObjects([], [{ scope, syncedAt: time }])
     )
   ),
-  pendingArb.map((pending) =>
-    command(
-      `savePendingUpdates(${JSON.stringify([...pending.keys()])})`,
-      (model) => {
-        model.pending = pending
-      },
-      () => poolDb.savePendingUpdates(pending)
-    )
-  ),
-  fc.constant(null).map(() =>
-    command(
-      'clearServerData()',
-      (model) => {
-        dropServerData(model)
-      },
-      () => poolDb.clearServerData()
-    )
-  ),
   fc.constant(null).map(() =>
     command(
       'clearAll()',
       (model) => {
         dropServerData(model)
-        model.pending = new Map()
       },
       () => poolDb.clearAll()
     )

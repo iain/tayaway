@@ -5,7 +5,7 @@ import {
   type IDBPTransaction,
   type StoreNames,
 } from 'idb'
-import type { PoolObject, ObjectType, PendingUpdate } from '@/types/pool'
+import type { PoolObject, ObjectType } from '@/types/pool'
 import { Scope } from '@/api/scope'
 import { STORAGE_NAMES } from '@/api/storageNames'
 import { noteCacheClosed, whenClosed } from '@/api/storageClosed'
@@ -17,11 +17,6 @@ interface StoredObject {
   objectType: ObjectType
   id: string
   data: PoolObject
-}
-
-interface StoredPendingEntry {
-  key: string
-  updates: PendingUpdate[]
 }
 
 interface MetaEntry {
@@ -50,9 +45,11 @@ interface PoolCacheDB {
     key: string
     value: MetaEntry
   }
+  // Nothing uses it any more, now that what waits to be sent is only in the
+  // queue. Dropping it takes a new database version.
   pendingUpdates: {
     key: string
-    value: StoredPendingEntry
+    value: { key: string }
   }
 }
 
@@ -98,7 +95,9 @@ interface PoolCacheDB {
 // shape is the same.
 // Bumped to 33 when an older cache came to be emptied while it opens; its
 // shape is the same.
-const CACHE_VERSION = 33
+// Bumped to 34 when creations that wait to be sent were no longer cached:
+// older caches have them among what the server sent.
+const CACHE_VERSION = 34
 
 const CACHE_VERSION_META_KEY = 'cacheVersion'
 const SYNCED_AT_META_PREFIX = 'syncedAt:'
@@ -291,18 +290,6 @@ export async function writeObjects(
   await tx.done
 }
 
-export async function savePendingUpdates(
-  entries: Map<string, PendingUpdate[]>
-): Promise<void> {
-  const db = await getDb()
-  const tx = db.transaction('pendingUpdates', 'readwrite')
-  void tx.store.clear()
-  for (const [key, updates] of entries) {
-    void tx.store.put({ key, updates })
-  }
-  await tx.done
-}
-
 /**
  * Replace one scope's objects atomically. Other scopes (other workspaces,
  * personal data) are left alone so a workspace full-sync doesn't wipe the
@@ -421,38 +408,10 @@ export async function loadObjectsByType(
   return stored.map((s) => s.data)
 }
 
-/**
- * Read all pending updates from the cache.
- */
-export async function loadPendingUpdatesFromDb(): Promise<
-  Map<string, PendingUpdate[]>
-> {
-  const db = await getDb()
-  const stored = await db.getAll('pendingUpdates')
-  const map = new Map<string, PendingUpdate[]>()
-  for (const entry of stored) {
-    map.set(entry.key, entry.updates)
-  }
-  return map
-}
-
 export { CACHE_VERSION }
 
-// Server data and cursors only; pending overlays stay with the queue they
-// belong to (repair, SYNC-G-804). The cache version stays: without it the
-// next start would wipe the overlays too.
-export async function clearServerData(): Promise<void> {
-  const db = await getDb()
-  const tx = db.transaction(['objects', 'meta'], 'readwrite')
-  void tx.objectStore('objects').clear()
-  void tx.objectStore('meta').clear()
-  void tx.objectStore('meta').put({
-    key: CACHE_VERSION_META_KEY,
-    cacheVersion: CACHE_VERSION,
-  })
-  await tx.done
-}
-
+// Also for a repair (SYNC-G-804): what waits to be sent is in the queue. Not
+// trusted again until a scope is stored whole, as that stores the version.
 export async function clearAll(): Promise<void> {
   const db = await getDb()
   const tx = db.transaction(['objects', 'meta', 'pendingUpdates'], 'readwrite')

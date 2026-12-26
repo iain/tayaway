@@ -1052,38 +1052,6 @@ describe('objectPool store', () => {
 
       expect(pool.get('event', 'temp-1')).toBeDefined()
     })
-
-    // Changes queued by older builds don't always have the object
-    it('keeps the temp mark of an object that only the cache has', () => {
-      const pool = useObjectPoolStore()
-      pool.markTemp('temp-1')
-
-      pool.importObjects([makeEvent({ id: 'temp-1' })], {
-        scope: Scope.workspace('A'),
-        fromCache: true,
-      })
-
-      expect(pool.isTemp('temp-1')).toBe(true)
-    })
-
-    // The cache can hold the optimistic object itself, which says nothing
-    // about the server
-    it('keeps the temp mark when the import comes from the cache', async () => {
-      const pool = useObjectPoolStore()
-      pool.importObjects([makeEvent({ id: 'temp-1' })], {
-        scope: Scope.workspace('A'),
-      })
-      pool.markTemp('temp-1')
-
-      // Switch-back hydration re-imports the optimistic object from IDB
-      pool.importObjects([makeEvent({ id: 'temp-1' })], {
-        scope: Scope.workspace('A'),
-        fromCache: true,
-      })
-      pool.replaceScope(Scope.workspace('A'), [])
-
-      expect(pool.get('event', 'temp-1')).toBeDefined()
-    })
   })
 
   describe('an object whose deletion waits', () => {
@@ -1244,42 +1212,6 @@ describe('objectPool store', () => {
 
       pool.cascadeRemove('event', 'evt-1')
       expect(pool.getServer('attendance', attendance.id)).toBeUndefined()
-    })
-  })
-
-  describe('restorePendingUpdates', () => {
-    it('restores cached pending updates', () => {
-      const pool = useObjectPoolStore()
-      pool.importObjects([makeEvent({ name: 'Server' })], {
-        scope: Scope.workspace('test'),
-      })
-
-      const cached = new Map([
-        [
-          'event:evt-1',
-          [
-            {
-              id: 'p1',
-              objectType: 'event' as const,
-              objectId: 'evt-1',
-              changes: { name: 'Cached Pending' },
-            },
-          ],
-        ],
-      ])
-      pool.restorePendingUpdates(cached)
-
-      expect(pool.hasPending('event', 'evt-1')).toBe(true)
-      expect(pool.get('event', 'evt-1')?.name).toBe('Cached Pending')
-    })
-
-    it('does nothing with empty map', () => {
-      const pool = useObjectPoolStore()
-      const eventVersionBefore = pool.getVersion('event')
-
-      pool.restorePendingUpdates(new Map())
-
-      expect(pool.getVersion('event')).toBe(eventVersionBefore)
     })
   })
 
@@ -2631,33 +2563,6 @@ describe('objectPool store — what it tells and keeps', () => {
     })) as never)
 
     expect(pool.getAll('event')[0]!.name).toBe('PLAIN')
-  })
-
-  it('[SYNC-G-404] restores pending changes from the cache, so they can be removed later', () => {
-    const pool = useObjectPoolStore()
-    pool.importObjects([makeEvent({ name: 'Server' })], { scope: ws1 })
-    const before = pool.getVersion('event')
-
-    pool.restorePendingUpdates(
-      new Map([
-        [
-          'event:evt-1',
-          [
-            {
-              id: 'p-1',
-              objectType: 'event',
-              objectId: 'evt-1',
-              changes: { name: 'Cached' },
-            },
-          ],
-        ],
-      ]) as never
-    )
-    expect(pool.get('event', 'evt-1')!.name).toBe('Cached')
-    expect(pool.getVersion('event')).toBe(before + 1)
-
-    pool.removePending('p-1')
-    expect(pool.get('event', 'evt-1')!.name).toBe('Server')
   })
 
   it('merges an update into the scope given', () => {

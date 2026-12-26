@@ -57,7 +57,7 @@ const storage = vi.hoisted(() => ({
 }))
 vi.mock('@/api/storageHealth', () => storage)
 
-const poolDb = vi.hoisted(() => ({ clearServerData: vi.fn(async () => {}) }))
+const poolDb = vi.hoisted(() => ({ clearAll: vi.fn(async () => {}) }))
 vi.mock('@/api/poolDb', () => poolDb)
 
 const toasts = vi.hoisted(() => ({ showError: vi.fn() }))
@@ -594,7 +594,7 @@ describe('syncStatus store', () => {
     it('discards the local copy and rebuilds it from the server, keeping the queue', async () => {
       await useSyncStatusStore().repair()
 
-      expect(poolDb.clearServerData).toHaveBeenCalled()
+      expect(poolDb.clearAll).toHaveBeenCalled()
       expect(useWebSocketStore().rebuildFromServer).toHaveBeenCalled()
       expect(useCommandQueueStore().processQueue).not.toHaveBeenCalled()
     })

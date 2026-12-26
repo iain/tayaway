@@ -29,6 +29,7 @@ import type { OptimisticRef, StoredCommand } from '@/api/commandDb'
 import type { PoolEvent } from '@/types/pool'
 import * as activeScope from '@/api/activeScope'
 import { createRef } from './optimisticChanges'
+import { showChangesOf } from './queuedChanges'
 
 // Mock commandDb
 vi.mock('@/api/commandDb', () => {
@@ -1991,6 +1992,24 @@ describe('commandQueue store', () => {
       }
     )
 
+    // Loading the cache shows what waits before the queue looks at it
+    it('[SYNC-G-807] stops showing what a command from an older version made', async () => {
+      const pool = useObjectPoolStore()
+      const optimistic = createRef(makeEvent({ id: 'evt-new' }), [
+        Scope.workspace('ws-1'),
+      ])
+      showChangesOf({ optimistic })
+      vi.mocked(getPendingCommands)
+        .mockResolvedValueOnce([
+          { ...storedCommand('old'), protocolVersion: 2, optimistic },
+        ])
+        .mockResolvedValue([])
+
+      await useCommandQueueStore().initialize()
+
+      expect(pool.get('event', 'evt-new')).toBeUndefined()
+    })
+
     // A start that crashed after storing the report but before removing
     // the command reports it again on the next start
     it('[SYNC-G-807] lists a command reported again after a crash once', async () => {
@@ -2028,34 +2047,6 @@ describe('commandQueue store', () => {
       await store.initialize()
 
       expect(getPendingCommands).toHaveBeenCalledTimes(1)
-    })
-
-    // tempObjectIds is in-memory: after a restart, the optimistic object of
-    // a still-queued create hydrates from the cache unmarked, and the next
-    // (reconciliation) full sync would silently drop it.
-    it('re-marks queued creates as temp so full syncs preserve them', async () => {
-      vi.mocked(getPendingCommands).mockResolvedValueOnce([
-        {
-          ...storedCommand('a'),
-          optimistic: {
-            kind: 'create' as const,
-            objectType: 'event' as const,
-            objectId: 'evt-1',
-          },
-        },
-      ])
-      const pool = useObjectPoolStore()
-      pool.importObjects([makeEvent({ id: 'evt-1' })], {
-        scope: Scope.workspace('ws-1'),
-        fromCache: true,
-      })
-
-      const store = useCommandQueueStore()
-      await store.initialize()
-      await vi.waitFor(() => expect(store.isProcessing).toBe(false))
-      pool.replaceScope(Scope.workspace('ws-1'), [])
-
-      expect(pool.get('event', 'evt-1')).toBeDefined()
     })
 
     it('keeps the overlay of a queued update', async () => {
@@ -3057,6 +3048,8 @@ describe('commandQueue store — mutation numbers', () => {
           kind: 'create' as const,
           objectType: 'event' as const,
           objectId: 'evt-new',
+          object: makeEvent({ id: 'evt-new' }),
+          scopes: [scope],
         },
         ...extra,
       })
@@ -3113,10 +3106,6 @@ describe('commandQueue store — mutation numbers', () => {
     })
 
     it('goes after a restart too, by the number stored with it', async () => {
-      useObjectPoolStore().importObjects([makeEvent({ id: 'evt-new' })], {
-        scope,
-        fromCache: true,
-      })
       vi.mocked(getPendingCommands).mockResolvedValue([
         create({ clientId: 'client-1', mutationId: 7 }),
       ])

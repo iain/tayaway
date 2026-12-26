@@ -289,13 +289,13 @@ export const useSyncStatusStore = defineStore('syncStatus', () => {
   // SYNC-G-804: discard the local copy of server data and rebuild it.
   // Queued changes stay queued and replay on top (OQ-13).
   async function repair(): Promise<void> {
-    const { clearServerData } = await import('@/api/poolDb')
+    const { clearAll } = await import('@/api/poolDb')
     // In this order, and between the other writes: nothing stored after the
     // cache is emptied may claim to be all there is
     socket.rebuildFromServer()
     writeInOrder(async () => {
       try {
-        await clearServerData()
+        await clearAll()
       } catch (e) {
         // Stryker disable next-line StringLiteral: logging only
         console.warn('Failed to empty the pool cache', e)

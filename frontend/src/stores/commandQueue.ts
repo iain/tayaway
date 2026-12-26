@@ -60,9 +60,9 @@ import {
   idsOf,
   optimisticRefs,
   removedBy,
-  showChange,
   undoChange,
 } from './optimisticChanges'
+import { showChangesOf } from './queuedChanges'
 
 type OutcomeMessage = Extract<TabMessage, { type: 'outcome' }>
 
@@ -229,22 +229,6 @@ function undoOptimistic(
 ): void {
   for (const ref of optimisticRefs(optimistic)) {
     undoChange(ref)
-  }
-}
-
-// Showing it is a courtesy: the command is sent either way, and a start that
-// stopped here would leave the app offline
-function showOptimistic(
-  command: QueuedCommand,
-  options?: { memoryOnly: boolean }
-): void {
-  for (const ref of optimisticRefs(command.optimistic)) {
-    try {
-      showChange(ref, { mutationId: command.mutationId, ...options })
-    } catch (error) {
-      console.error('Could not show a queued change:', error)
-      reportSyncEvent('unhandled', { messageType: 'queued_command' })
-    }
   }
 }
 
@@ -498,9 +482,9 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     }
   }
 
-  // The server applied the command. Its deletions leave the cache first, as
-  // after a restart only the queued command hides them. A stuck cache doesn't
-  // hold up the queue.
+  // The server applied the command. Until the cache has caught up, only the
+  // queued command knows, after a restart, what was deleted and what was made.
+  // So that goes last, but a stuck cache doesn't hold up the queue.
   async function accepted(
     command: QueuedCommand,
     response: ApiResponse<unknown>,
@@ -508,9 +492,8 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   ): Promise<void> {
     const { id, optimistic } = command
     const acceptedIn = session
-    const removed = removedBy(optimistic)
-    acceptDeletion(removed)
-    if (removed.length > 0) {
+    acceptDeletion(removedBy(optimistic))
+    if (optimisticRefs(optimistic).some((ref) => ref.kind !== 'update')) {
       await withinLimit(writesDone(), CACHE_WRITE_LIMIT_MS, undefined)
     }
     // Else the queue is another session's by now
@@ -1024,7 +1007,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     }
     pendingCount.value++
     setState(command.id, 'queued')
-    showOptimistic(command)
+    showChangesOf(command)
     onStored?.()
   }
 
@@ -1189,7 +1172,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       )
     )
     for (const command of commands) {
-      showOptimistic(command, { memoryOnly: true })
+      showChangesOf(command)
     }
     // Listed before the drain that follows ends (SYNC-G-508)
     showPending(commands)
@@ -1212,7 +1195,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     if (startedIn === session && activeScopeId() === workspaceId) {
       for (const command of commands) {
         if (!hasOutcome(command)) {
-          showOptimistic(command, { memoryOnly: true })
+          showChangesOf(command)
         }
       }
     }
@@ -1249,6 +1232,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
         if (!sessionChangedSince()) {
           await recordRejection(command, new Error(OLDER_VERSION_REASON))
           await removeQueued(command.id)
+          undoOptimistic(command.optimistic)
         }
       }
       // The user can have made a change meanwhile

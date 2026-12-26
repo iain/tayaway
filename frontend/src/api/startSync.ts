@@ -19,10 +19,9 @@ export async function startSync(): Promise<void> {
   // Before the cache is read, as what it reads can be older than what
   // another tab tells meanwhile
   useCommandQueueStore().beginStart()
-  // Cache hydration must complete before the command queue replays: a
-  // replay rejection rolls back pending overlays by id, which only works
-  // once loadFromCache has restored them, and the rollback only reaches
-  // the IDB cache once startPersisting is registered.
+  // The cache has to be loaded before the queue sends anything: the answers
+  // change the objects in the pool, and only reach the cache once
+  // startPersisting is registered.
   //
   // Offline, the socket never authenticates, so the workspace selection
   // comes from the cache. Chained on the load itself rather than the

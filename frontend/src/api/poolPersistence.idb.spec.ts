@@ -14,7 +14,7 @@ import {
   makeTaskList,
   makeWorkspace,
 } from '@/test/factories'
-import type { PendingUpdate, PoolObject } from '@/types/pool'
+import type { PoolObject } from '@/types/pool'
 
 // What poolPersistence asks of the socket store, kept in plain maps
 interface FakeSocketStore {
@@ -120,7 +120,6 @@ describe('poolPersistence against IndexedDB', () => {
     // before it was read
     it('replaces a cache of an older version, and keeps what is stored meanwhile', async () => {
       await poolDb.replaceScope(WORKSPACE, [makeEvent({ id: 'old' })])
-      await poolDb.savePendingUpdates(new Map([['event:old', []]]))
       await storeCacheVersion(poolDb.CACHE_VERSION - 1)
       vi.resetModules()
       poolDb = await import('./poolDb')
@@ -136,7 +135,6 @@ describe('poolPersistence against IndexedDB', () => {
         await poolDb.loadObjectsByType(Scope.personal(), 'workspace')
       ).toEqual([personal])
       expect(await poolDb.loadObjectsByType(WORKSPACE, 'event')).toEqual([])
-      expect(await poolDb.loadPendingUpdatesFromDb()).toEqual(new Map())
       const pool = objectPool.useObjectPoolStore()
       expect(pool.getServer('event', 'old')).toBeUndefined()
     })
@@ -204,22 +202,6 @@ describe('poolPersistence against IndexedDB', () => {
       return { personalMember, event, taskList }
     }
 
-    function pendingFor(objectId: string): Map<string, PendingUpdate[]> {
-      return new Map([
-        [
-          `event:${objectId}`,
-          [
-            {
-              id: `p-${objectId}`,
-              objectType: 'event',
-              objectId,
-              changes: { name: 'offline' },
-            },
-          ],
-        ],
-      ])
-    }
-
     it('hydrates the pool from both scopes and restores what the next pull needs', async () => {
       const { personalMember, event, taskList } = await seed()
 
@@ -255,7 +237,7 @@ describe('poolPersistence against IndexedDB', () => {
 
     it('leaves the sync times alone when the cache has none', async () => {
       await store(WORKSPACE, [makeEvent()])
-      await poolDb.clearServerData()
+      await poolDb.clearAll()
       await poolDb.replaceScope(WORKSPACE, [makeEvent()])
 
       await poolPersistence.loadFromCache()
@@ -310,17 +292,15 @@ describe('poolPersistence against IndexedDB', () => {
       expect(ws.cursors.size).toBe(0)
     })
 
-    it('[SYNC-G-601] leaves out a creation that is refused while it loads', async () => {
-      const refused = makeEvent({ id: 'evt-refused' })
+    it('leaves out what is removed while it loads', async () => {
+      const removed = makeEvent({ id: 'evt-removed' })
       await seed()
-      await store(WORKSPACE, [refused])
+      await store(WORKSPACE, [removed])
       const load = poolDb.loadObjectsByType
       vi.spyOn(poolDb, 'loadObjectsByType').mockImplementation(
         async (scope, type) => {
           const objects = await load(scope, type)
-          objectPool
-            .useObjectPoolStore()
-            .removeCached('event', refused.id, [WORKSPACE])
+          objectPool.useObjectPoolStore().remove('event', removed.id)
           return objects
         }
       )
@@ -382,6 +362,86 @@ describe('poolPersistence against IndexedDB', () => {
       expect(pool.getAll('event')).toEqual([])
     })
 
+    describe('with changes that wait to be sent', () => {
+      const created = makeEvent({ id: 'e-new', name: 'Trip' })
+
+      beforeEach(async () => {
+        await seed()
+        const commandDb = await import('./commandDb')
+        const { createRef, overlayRef } =
+          await import('@/stores/optimisticChanges')
+        const waiting = { path: '/x', protocolVersion: PROTOCOL_VERSION }
+        await commandDb.addCommand({
+          ...waiting,
+          method: 'POST',
+          optimistic: createRef(created, [WORKSPACE]),
+        })
+        await commandDb.addCommand({
+          ...waiting,
+          method: 'PATCH',
+          optimistic: overlayRef('event', 'e-1', {
+            changes: { name: 'Renamed' },
+          }),
+        })
+      })
+
+      it('[SYNC-G-305] shows them from the queue', async () => {
+        await poolPersistence.loadFromCache()
+
+        const pool = objectPool.useObjectPoolStore()
+        expect(pool.get('event', 'e-1')!.name).toBe('Renamed')
+        expect(pool.get('event', 'e-new')!.name).toBe('Trip')
+        expect(pool.isTemp('e-new')).toBe(true)
+      })
+
+      it.each([
+        ['the server synced first', () => void (ws.hasSynced = true)],
+        [
+          'no workspace was selected',
+          () => localStorage.removeItem(WORKSPACE_ID_STORAGE_KEY),
+        ],
+      ])('shows only them when %s', async (_when, setUp) => {
+        setUp()
+
+        await poolPersistence.loadFromCache()
+
+        const pool = objectPool.useObjectPoolStore()
+        expect(pool.hasPending('event', 'e-1')).toBe(true)
+        expect(pool.getServer('event', 'e-1')).toBeUndefined()
+        expect(pool.isTemp('e-new')).toBe(true)
+        expect(ws.cursors.size).toBe(0)
+        expect(ws.appShown).toBe(false)
+      })
+
+      it('[SYNC-G-106] shows nothing of them once the session ended', async () => {
+        const commandDb = await import('./commandDb')
+        const { countSessionEnd } = await import('./signIns')
+        const read = commandDb.getPendingCommands
+        vi.spyOn(commandDb, 'getPendingCommands').mockImplementation(
+          async () => {
+            const commands = await read()
+            countSessionEnd()
+            return commands
+          }
+        )
+
+        await poolPersistence.loadFromCache()
+
+        const pool = objectPool.useObjectPoolStore()
+        expect(pool.hasUnconfirmedWork()).toBe(false)
+      })
+
+      it("[SYNC-G-303] takes a creation in the cache for the server's copy, whatever its time", async () => {
+        await store(WORKSPACE, [{ ...created, name: 'Trip, as stored' }])
+
+        await poolPersistence.loadFromCache()
+
+        const pool = objectPool.useObjectPoolStore()
+        expect(pool.get('event', 'e-new')!.name).toBe('Trip, as stored')
+        expect(pool.isTemp('e-new')).toBe(false)
+      })
+    })
+
     it('shows the cache when the queue cannot be read', async () => {
       await seed()
       const commandDb = await import('./commandDb')
@@ -406,32 +466,6 @@ describe('poolPersistence against IndexedDB', () => {
 
       const pool = objectPool.useObjectPoolStore()
       expect(pool.get('event', 'e-1')).toBeDefined()
-    })
-
-    it('restores only pending overlays when the server synced first', async () => {
-      await seed()
-      await poolDb.savePendingUpdates(pendingFor('e-1'))
-      ws.hasSynced = true
-
-      await poolPersistence.loadFromCache()
-
-      const pool = objectPool.useObjectPoolStore()
-      expect(pool.hasPending('event', 'e-1')).toBe(true)
-      expect(pool.getServer('event', 'e-1')).toBeUndefined()
-      expect(ws.cursors.size).toBe(0)
-    })
-
-    it('restores only pending overlays when no workspace was selected', async () => {
-      await seed()
-      await poolDb.savePendingUpdates(pendingFor('e-1'))
-      localStorage.removeItem(WORKSPACE_ID_STORAGE_KEY)
-
-      await poolPersistence.loadFromCache()
-
-      const pool = objectPool.useObjectPoolStore()
-      expect(pool.hasPending('event', 'e-1')).toBe(true)
-      expect(pool.getServer('member', 'm-personal')).toBeUndefined()
-      expect(ws.appShown).toBe(false)
     })
 
     it('[SYNC-G-201] shows a workspace cache however long ago it synced', async () => {
@@ -594,6 +628,22 @@ describe('poolPersistence against IndexedDB', () => {
 
       expect(await poolDb.loadObjectsByType(WORKSPACE, 'event')).toEqual([
         newer,
+      ])
+    })
+
+    it('stores a creation once the server has sent it', async () => {
+      const queued = makeEvent({ id: 'e-new' })
+      const saved = { ...queued, name: 'Trip, as stored' }
+      poolPersistence.startPersisting()
+
+      pool().set(queued, { scope: WORKSPACE, isTemp: true })
+      await settle()
+      expect(await poolDb.loadObjectsByType(WORKSPACE, 'event')).toEqual([])
+
+      pool().importObjects([saved], { scope: WORKSPACE })
+      await settle()
+      expect(await poolDb.loadObjectsByType(WORKSPACE, 'event')).toEqual([
+        saved,
       ])
     })
 
@@ -941,45 +991,6 @@ describe('poolPersistence against IndexedDB', () => {
       ])
     })
 
-    it('saves pending overlays with the next change', async () => {
-      poolPersistence.startPersisting()
-      pool().addPending('event', 'e-1', { name: 'offline' })
-
-      pool().importObjects([makeEvent({ id: 'e-1' })], { scope: WORKSPACE })
-      await settle()
-
-      const saved = await poolDb.loadPendingUpdatesFromDb()
-      expect([...saved.keys()]).toEqual(['event:e-1'])
-      expect(saved.get('event:e-1')![0]!.changes).toEqual({ name: 'offline' })
-    })
-
-    it('saves overlays again for changes after the last save', async () => {
-      poolPersistence.startPersisting()
-      pool().importObjects([makeEvent({ id: 'e-1' })], { scope: WORKSPACE })
-      await settle()
-
-      pool().addPending('event', 'e-1', { name: 'later' })
-      pool().set(makeEvent({ id: 'e-1' }), { scope: WORKSPACE })
-      await settle()
-
-      expect([...(await poolDb.loadPendingUpdatesFromDb()).keys()]).toEqual([
-        'event:e-1',
-      ])
-    })
-
-    it('saves pending overlays with a removal too', async () => {
-      pool().importObjects([makeEvent({ id: 'e-2' })], { scope: WORKSPACE })
-      poolPersistence.startPersisting()
-      pool().addPending('event', 'e-1', { name: 'offline' })
-
-      pool().remove('event', 'e-2')
-      await settle()
-
-      expect([...(await poolDb.loadPendingUpdatesFromDb()).keys()]).toEqual([
-        'event:e-1',
-      ])
-    })
-
     it('flushes at once when the page is hidden, and not while it is visible', async () => {
       poolPersistence.startPersisting()
       pool().importObjects([makeEvent()], { scope: WORKSPACE })
@@ -1004,7 +1015,6 @@ describe('poolPersistence against IndexedDB', () => {
     it('writes nothing after it is stopped', async () => {
       poolPersistence.startPersisting()
       pool().importObjects([makeEvent({ id: 'e-1' })], { scope: WORKSPACE })
-      pool().addPending('event', 'e-1', { name: 'offline' })
       pool().importObjects([makeEvent({ id: 'e-2' })], { scope: WORKSPACE })
 
       poolPersistence.stopPersisting()
@@ -1017,7 +1027,6 @@ describe('poolPersistence against IndexedDB', () => {
       await settle()
 
       expect(await poolDb.loadObjectsByType(WORKSPACE, 'event')).toEqual([])
-      expect(await poolDb.loadPendingUpdatesFromDb()).toEqual(new Map())
     })
 
     it('drops the writes that wait for their turn when it is stopped', async () => {
@@ -1089,7 +1098,6 @@ describe('poolPersistence against IndexedDB', () => {
       poolPersistence.startPersisting()
       poolPersistence.startPersisting()
       pool().importObjects([makeEvent({ id: 'e-1' })], { scope: WORKSPACE })
-      pool().addPending('event', 'e-1', { name: 'offline' })
       poolPersistence.stopPersisting()
       pool().importObjects([makeEvent({ id: 'e-2' })], { scope: WORKSPACE })
       await settle()
@@ -1101,9 +1109,6 @@ describe('poolPersistence against IndexedDB', () => {
 
       const stored = await poolDb.loadObjectsByType(WORKSPACE, 'event')
       expect(stored.map((e) => e.id)).toEqual(['e-3'])
-      expect([...(await poolDb.loadPendingUpdatesFromDb()).keys()]).toEqual([
-        'event:e-1',
-      ])
     })
 
     it('keeps writing after a write fails', async () => {
