@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useChoreRostersStore } from '@/stores/choreRosters'
+import { useEditor } from '@/composables/useEditor'
 import PushPinIcon from '@/components/icons/PushPinIcon.vue'
 import AnchoredPopover from '@/components/common/AnchoredPopover.vue'
 import type { PoolChoreAssignment, PoolEvent, PoolMember } from '@/types/pool'
@@ -12,6 +13,7 @@ import {
 } from '@/utils/chores'
 import { TEXT_LIMITS } from '@/constants/limits'
 import TextButton from '@/components/common/TextButton.vue'
+import EditorError from '@/components/form/EditorError.vue'
 import AppButton from '@/components/common/AppButton.vue'
 
 const props = defineProps<{
@@ -31,7 +33,18 @@ const emit = defineEmits<{
 }>()
 
 const choreRostersStore = useChoreRostersStore()
-const note = ref(props.assignment.note ?? '')
+const noteEditor = useEditor({
+  values: () => ({ note: props.assignment.note ?? '' }),
+  tidy: ({ note }) => ({ note: note.trim() }),
+  save: ({ note }, seen) =>
+    choreRostersStore.updateAssignment(
+      props.rosterId,
+      props.assignment.id,
+      { note: note || null },
+      seen
+    ),
+})
+noteEditor.open()
 const showReassign = ref(false)
 
 const holderName = computed(
@@ -77,48 +90,57 @@ function candidateLabel(attendance: HydratedAttendance): string {
     : attendance.attendee.name
 }
 
-async function update(
+const error = ref<string | null>(null)
+
+// Apart from the note, so each is saved even when the other is refused
+async function updateWithNote(
   changes: Parameters<typeof choreRostersStore.updateAssignment>[2]
 ) {
-  await choreRostersStore.updateAssignment(
-    props.rosterId,
-    props.assignment.id,
-    changes,
-    props.assignment
-  )
+  error.value = null
+  const [, updated] = await Promise.allSettled([
+    noteEditor.save(),
+    choreRostersStore.updateAssignment(
+      props.rosterId,
+      props.assignment.id,
+      changes,
+      props.assignment
+    ),
+  ])
+  if (updated.status === 'fulfilled') {
+    closeWhenNoteIsSaved()
+  } else {
+    error.value = "Couldn't save. Try again."
+    noteEditor.open()
+  }
 }
 
-async function saveNote() {
-  const trimmed = note.value.trim()
-  if (trimmed !== (props.assignment.note ?? '')) {
-    await update({ note: trimmed || null })
+function closeWhenNoteIsSaved() {
+  if (!noteEditor.isOpen) {
+    emit('close')
   }
 }
 
 async function handleReassign(attendance: HydratedAttendance) {
-  await Promise.all([
-    saveNote(),
-    update({
-      attendanceId: attendance.id,
-      userId: attendance.attendee.member?.userId ?? null,
-    }),
-  ])
-  emit('close')
+  await updateWithNote({
+    attendanceId: attendance.id,
+    userId: attendance.attendee.member?.userId ?? null,
+  })
 }
 
 async function handleSaveNote() {
-  await saveNote()
-  emit('close')
+  error.value = null
+  await noteEditor.save()
+  closeWhenNoteIsSaved()
 }
 
 async function handleTogglePin() {
-  await Promise.all([saveNote(), update({ pinned: !props.assignment.pinned })])
-  emit('close')
+  await updateWithNote({ pinned: !props.assignment.pinned })
 }
 
 async function handleRemove() {
-  await choreRostersStore.deleteAssignment(props.rosterId, props.assignment.id)
+  // First, as it's gone at once, which would look like someone else's doing
   emit('close')
+  await choreRostersStore.deleteAssignment(props.rosterId, props.assignment.id)
 }
 </script>
 
@@ -148,7 +170,7 @@ async function handleRemove() {
     </div>
 
     <input
-      v-model="note"
+      v-model="noteEditor.draft.note"
       type="text"
       placeholder="Note (optional)"
       aria-label="Note (optional)"
@@ -156,6 +178,7 @@ async function handleRemove() {
       class="bg-surface-sunken text-ink outline-line placeholder:text-ink-placeholder focus:outline-focus mb-3 block w-full rounded-md px-2 py-1 text-base outline-1 -outline-offset-1 focus:outline-2 focus:outline-offset-2 sm:text-sm"
       @keydown.enter="handleSaveNote"
     />
+    <EditorError :message="noteEditor.error ?? error" class="mb-3" />
 
     <button
       type="button"
@@ -188,7 +211,9 @@ async function handleRemove() {
 
     <div class="flex items-center justify-between">
       <TextButton variant="danger" @click="handleRemove"> Remove </TextButton>
-      <AppButton size="sm" @click="handleSaveNote"> Save </AppButton>
+      <AppButton size="sm" :loading="noteEditor.saving" @click="handleSaveNote">
+        Save
+      </AppButton>
     </div>
   </AnchoredPopover>
 </template>

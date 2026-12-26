@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import EditChoreTimePopover from './EditChoreTimePopover.vue'
 import { makeChore } from '@/test/factories'
@@ -43,8 +43,32 @@ describe('EditChoreTimePopover', () => {
       'roster-1',
       'chore-1',
       { time: '09:00' },
-      chore
+      { time: '' }
     )
+  })
+
+  it('shows a time someone else set while it was open', async () => {
+    const chore = makeChore({ id: 'chore-1', time: '09:00' })
+    const wrapper = mountPopover(chore)
+
+    await wrapper.setProps({ chore: { ...chore, time: '10:00' } })
+
+    const input = wrapper.get<HTMLInputElement>('input[type="time"]')
+    expect(input.element.value).toBe('10:00')
+  })
+
+  it('stays open with the time when it is refused', async () => {
+    updateChoreSpy.mockRejectedValueOnce(new Error('Refused'))
+    const wrapper = mountPopover(makeChore({ id: 'chore-1', time: null }))
+    const input = wrapper.get<HTMLInputElement>('input[type="time"]')
+
+    await input.setValue('09:00')
+    await input.trigger('keydown.enter')
+    await flushPromises()
+
+    expect(wrapper.emitted('close')).toBeUndefined()
+    expect(input.element.value).toBe('09:00')
+    expect(wrapper.get('[role="alert"]').text()).toContain("Couldn't save")
   })
 
   it('closes without saving when nothing was entered', async () => {

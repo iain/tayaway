@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useChoreRostersStore } from '@/stores/choreRosters'
+import { useEditor } from '@/composables/useEditor'
 import type { PoolChore } from '@/types/pool'
 import AnchoredPopover from '@/components/common/AnchoredPopover.vue'
 import TextButton from '@/components/common/TextButton.vue'
+import EditorError from '@/components/form/EditorError.vue'
 import AppButton from '@/components/common/AppButton.vue'
 
 const props = defineProps<{
@@ -17,38 +19,40 @@ const emit = defineEmits<{
 }>()
 
 const choreRostersStore = useChoreRostersStore()
-// Opening the popover again for the same chore gives it a newer one, while
-// the input keeps its text
-const seen = props.chore
-const time = ref(seen.time ?? '')
 const inputRef = ref<HTMLInputElement | null>(null)
-
-async function saveTime(next: string | null) {
-  await choreRostersStore.updateChore(
-    props.rosterId,
-    seen.id,
-    { time: next },
-    seen
-  )
-}
+const editor = useEditor({
+  values: () => ({ time: props.chore.time ?? '' }),
+  save: ({ time }, seen) =>
+    choreRostersStore.updateChore(
+      props.rosterId,
+      props.chore.id,
+      { time: time || null },
+      seen
+    ),
+})
+editor.open()
 
 async function handleSave() {
   // Firefox commits a partially-typed minute (a lone "0", which it still
   // shows as "00") to the time input only on blur, firing 'change' rather
-  // than the 'input' event v-model listens to — so the bound ref can read ''
+  // than the 'input' event v-model listens to — so the draft can read ''
   // mid-edit and we'd silently save nothing. Blur to force the commit, then
-  // read the element itself rather than the lagging ref.
+  // read the element itself rather than the lagging draft.
   inputRef.value?.blur()
-  const next = inputRef.value?.value || time.value || null
-  if (next !== (seen.time ?? null)) {
-    await saveTime(next)
-  }
-  emit('close')
+  editor.draft.time = inputRef.value?.value || editor.draft.time
+  await editor.save()
+  closeWhenSaved()
 }
 
 async function handleClear() {
-  await saveTime(null)
-  emit('close')
+  await editor.send({ time: '' })
+  closeWhenSaved()
+}
+
+function closeWhenSaved() {
+  if (!editor.isOpen) {
+    emit('close')
+  }
 }
 </script>
 
@@ -68,18 +72,22 @@ async function handleClear() {
     <input
       :id="`chore-time-${chore.id}`"
       ref="inputRef"
-      v-model="time"
+      v-model="editor.draft.time"
       type="time"
       class="bg-surface-sunken text-ink outline-line focus:outline-focus mb-3 block w-full rounded-md px-2 py-1 text-base outline-1 -outline-offset-1 focus:outline-2 focus:outline-offset-2 sm:text-sm"
       @keydown.enter="handleSave"
     />
 
+    <EditorError :message="editor.error" class="mb-3" />
+
     <div class="flex items-center justify-between">
-      <TextButton v-if="seen.time" variant="danger" @click="handleClear">
+      <TextButton v-if="chore.time" variant="danger" @click="handleClear">
         Clear
       </TextButton>
       <span v-else />
-      <AppButton size="sm" @click="handleSave"> Save </AppButton>
+      <AppButton size="sm" :loading="editor.saving" @click="handleSave">
+        Save
+      </AppButton>
     </div>
   </AnchoredPopover>
 </template>
