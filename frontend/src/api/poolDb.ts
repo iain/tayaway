@@ -1,4 +1,10 @@
-import { deleteDB, openDB, type IDBPDatabase } from 'idb'
+import {
+  deleteDB,
+  openDB,
+  type IDBPDatabase,
+  type IDBPTransaction,
+  type StoreNames,
+} from 'idb'
 import type { PoolObject, ObjectType, PendingUpdate } from '@/types/pool'
 import { Scope } from '@/api/scope'
 import { STORAGE_NAMES } from '@/api/storageNames'
@@ -90,7 +96,9 @@ interface PoolCacheDB {
 // the same.
 // Bumped to 32 when a cache that can't be opened came to be replaced; its
 // shape is the same.
-const CACHE_VERSION = 32
+// Bumped to 33 when an older cache came to be emptied while it opens; its
+// shape is the same.
+const CACHE_VERSION = 33
 
 const CACHE_VERSION_META_KEY = 'cacheVersion'
 const SYNCED_AT_META_PREFIX = 'syncedAt:'
@@ -113,7 +121,7 @@ function getDb(): Promise<IDBPDatabase<PoolCacheDB>> {
 async function openOrReplaceCache(): Promise<IDBPDatabase<PoolCacheDB>> {
   let cache: IDBPDatabase<PoolCacheDB>
   try {
-    cache = await openCache()
+    cache = await openCurrentCache()
   } catch (error) {
     if (sessionStorage.getItem(STORAGE_NAMES.cacheFailedKey) === null) {
       sessionStorage.setItem(STORAGE_NAMES.cacheFailedKey, 'true')
@@ -121,7 +129,7 @@ async function openOrReplaceCache(): Promise<IDBPDatabase<PoolCacheDB>> {
     } else {
       console.warn("Starting a new cache, as the old one can't open:", error)
       await deleteCache()
-      cache = await openCache()
+      cache = await openCurrentCache()
     }
   }
   sessionStorage.removeItem(STORAGE_NAMES.cacheFailedKey)
@@ -134,6 +142,45 @@ function deleteCache(): Promise<void> {
     const blocked = () => reject(new Error('Another tab uses the cache'))
     deleteDB(STORAGE_NAMES.poolDb, { blocked }).then(resolve, reject)
   })
+}
+
+async function openCurrentCache(): Promise<IDBPDatabase<PoolCacheDB>> {
+  const cache = await openCache()
+  await emptyOlderVersion(cache)
+  return cache
+}
+
+// Before anything can use it, and in one transaction, as another tab can be
+// storing the server's data already
+async function emptyOlderVersion(
+  cache: IDBPDatabase<PoolCacheDB>
+): Promise<void> {
+  const tx = cache.transaction(
+    ['objects', 'meta', 'pendingUpdates'],
+    'readwrite'
+  )
+  const reading = tx.objectStore('meta').get(CACHE_VERSION_META_KEY)
+  const emptying = reading.then((version) => {
+    if (version?.cacheVersion !== CACHE_VERSION) {
+      emptyStores(tx)
+    }
+  })
+  const results = await Promise.allSettled([emptying, tx.done])
+  const failed = results.find((result) => result.status === 'rejected')
+  if (failed) {
+    // Else a new cache can't replace it. Only once the transaction ended, as
+    // the connection stays open until then.
+    cache.close()
+    throw failed.reason
+  }
+}
+
+function emptyStores(
+  tx: IDBPTransaction<PoolCacheDB, StoreNames<PoolCacheDB>[], 'readwrite'>
+): void {
+  void tx.objectStore('objects').clear()
+  void tx.objectStore('meta').clear()
+  void tx.objectStore('pendingUpdates').clear()
 }
 
 function openCache(): Promise<IDBPDatabase<PoolCacheDB>> {
@@ -322,26 +369,22 @@ export async function clearScope(scope: Scope): Promise<void> {
 
 /**
  * Read only the lightweight metadata record from the cache.
- * Returns the cache version and, per scope, when it last synced and its pull
- * cursor. The active workspace lives in localStorage; IDB doesn't track it.
+ * Returns, per scope, when it last synced and its pull cursor. The active
+ * workspace lives in localStorage; IDB doesn't track it.
  * The maps' keys are best-effort parsed into Scope — meta records persist
  * across schema changes and the parser skips anything it doesn't recognise.
  */
 export async function loadMeta(): Promise<{
-  cacheVersion: number | null
   syncedAt: Map<Scope, string>
   cursors: Map<Scope, StoredCursor>
 }> {
   const db = await getDb()
   const tx = db.transaction('meta', 'readonly')
   const all = await tx.store.getAll()
-  let cacheVersion: number | null = null
   const syncedAt = new Map<Scope, string>()
   const cursors = new Map<Scope, StoredCursor>()
   for (const entry of all) {
-    if (entry.key === CACHE_VERSION_META_KEY) {
-      cacheVersion = entry.cacheVersion ?? null
-    } else if (
+    if (
       entry.key.startsWith(CURSOR_META_PREFIX) &&
       entry.cursor !== undefined &&
       entry.serverScope
@@ -358,7 +401,7 @@ export async function loadMeta(): Promise<{
       if (scope) syncedAt.set(scope, entry.syncedAt)
     }
   }
-  return { cacheVersion, syncedAt, cursors }
+  return { syncedAt, cursors }
 }
 
 /**
@@ -413,8 +456,6 @@ export async function clearServerData(): Promise<void> {
 export async function clearAll(): Promise<void> {
   const db = await getDb()
   const tx = db.transaction(['objects', 'meta', 'pendingUpdates'], 'readwrite')
-  void tx.objectStore('objects').clear()
-  void tx.objectStore('meta').clear()
-  void tx.objectStore('pendingUpdates').clear()
+  emptyStores(tx)
   await tx.done
 }

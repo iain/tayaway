@@ -121,6 +121,19 @@ describe('storageClosed', () => {
       expect(await isClosed()).toBe(false)
     })
 
+    it('[SYNC-G-105] starts a new one when the next start opens it but cannot read it', async () => {
+      const get = vi.spyOn(IDBObjectStore.prototype, 'get')
+      get.mockImplementationOnce(function (this: IDBObjectStore) {
+        const reading = this.getAll()
+        this.transaction.abort()
+        return reading
+      })
+
+      expect(await cachedEvents()).toEqual([])
+      expect(await isClosed()).toBe(false)
+      get.mockRestore()
+    })
+
     it('[SYNC-G-105] keeps it when only a later start cannot open it', async () => {
       await cachedEvents()
       vi.resetModules()

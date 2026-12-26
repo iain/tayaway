@@ -49,19 +49,16 @@ function flushIdleCallbacks(): void {
 }
 
 vi.mock('@/api/poolDb', () => ({
-  CACHE_VERSION: 11,
   writeObjects: vi.fn().mockResolvedValue(undefined),
   savePendingUpdates: vi.fn().mockResolvedValue(undefined),
   replaceScope: vi.fn().mockResolvedValue(undefined),
   clearScope: vi.fn().mockResolvedValue(undefined),
   loadMeta: vi.fn().mockResolvedValue({
-    cacheVersion: 11,
     syncedAt: new Map(),
     cursors: new Map(),
   }),
   loadObjectsByType: vi.fn().mockResolvedValue([]),
   loadPendingUpdatesFromDb: vi.fn().mockResolvedValue(new Map()),
-  clearAll: vi.fn().mockResolvedValue(undefined),
 }))
 
 vi.mock('@/stores/objectPool', () => ({
@@ -384,7 +381,6 @@ describe('poolPersistence — multi-workspace scope routing', () => {
       })
     vi.mocked(poolDb.writeObjects).mockReset().mockResolvedValue(undefined)
     vi.mocked(poolDb.replaceScope).mockReset().mockResolvedValue(undefined)
-    vi.mocked(poolDb.clearAll).mockReset().mockResolvedValue(undefined)
     // Pin a stable websocket store instance so per-test overrides in this
     // describe can't leak into each other
     vi.mocked(useWebSocketStore).mockReturnValue({
@@ -657,7 +653,6 @@ describe('poolPersistence — multi-workspace scope routing', () => {
       undefined,
       undefined
     )
-    expect(poolDb.clearAll).not.toHaveBeenCalled()
   })
 
   it('[SYNC-G-701] deletes a scope the user lost from storage, buffered writes included', async () => {
@@ -714,7 +709,6 @@ describe('poolPersistence — progressive cache loading', () => {
     vi.mocked(poolDb.loadMeta)
       .mockReset()
       .mockResolvedValue({
-        cacheVersion: 11,
         syncedAt: new Map([
           [Scope.workspace('ws-1'), new Date().toISOString()],
         ]),
@@ -724,7 +718,6 @@ describe('poolPersistence — progressive cache loading', () => {
     vi.mocked(poolDb.loadPendingUpdatesFromDb)
       .mockReset()
       .mockResolvedValue(new Map())
-    vi.mocked(poolDb.clearAll).mockReset().mockResolvedValue(undefined)
 
     clearPoolScope.mockClear()
     vi.mocked(useObjectPoolStore).mockReturnValue({
@@ -865,7 +858,6 @@ describe('poolPersistence — progressive cache loading', () => {
       Date.now() - 1000 * 60 * 60 * 24 * 30
     ).toISOString()
     vi.mocked(poolDb.loadMeta).mockResolvedValue({
-      cacheVersion: 11,
       syncedAt: new Map([[Scope.workspace('ws-1'), monthAgo]]),
       cursors: new Map(),
     })
@@ -892,21 +884,6 @@ describe('poolPersistence — progressive cache loading', () => {
       scope: Scope.workspace('ws-1'),
       fromCache: true,
     })
-  })
-
-  it('clears cache and returns when cacheVersion is stale', async () => {
-    vi.mocked(poolDb.loadMeta).mockResolvedValue({
-      cacheVersion: 1, // old version
-      syncedAt: new Map(),
-      cursors: new Map(),
-    })
-
-    const pool = useObjectPoolStore()
-    const { loadFromCache } = poolPersistence
-    await loadFromCache()
-
-    expect(poolDb.clearAll).toHaveBeenCalledTimes(1)
-    expect(pool.importObjects).not.toHaveBeenCalled()
   })
 
   it('stops loading as soon as the server syncs mid-load', async () => {
@@ -1038,7 +1015,6 @@ describe('poolPersistence — progressive cache loading', () => {
 
   it('restores the pull cursors of the scopes it loaded', async () => {
     vi.mocked(poolDb.loadMeta).mockResolvedValue({
-      cacheVersion: 11,
       syncedAt: new Map(),
       cursors: new Map([
         [Scope.personal(), { serverScope: 'user:u1', cursor: 'c-user' }],
@@ -1076,7 +1052,6 @@ describe('poolPersistence — progressive cache loading', () => {
   it('restores when the workspace last synced', async () => {
     const syncedAt = new Date().toISOString()
     vi.mocked(poolDb.loadMeta).mockResolvedValue({
-      cacheVersion: 11,
       syncedAt: new Map([[Scope.workspace('ws-1'), syncedAt]]),
       cursors: new Map(),
     })

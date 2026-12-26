@@ -157,6 +157,9 @@ describe('poolDb', () => {
           data: event,
         },
       ])
+      await putRows(old, 'meta', [
+        { key: 'cacheVersion', cacheVersion: poolDb.CACHE_VERSION },
+      ])
       await putRows(old, 'pendingUpdates', [{ key: 'event:e-1', updates: [] }])
       old.close()
 
@@ -166,6 +169,65 @@ describe('poolDb', () => {
       )
       const db = await openAt(4)
       expect(await shape(db)).toEqual(CURRENT_SHAPE)
+      db.close()
+    })
+  })
+
+  describe('opening it again', () => {
+    const ws = Scope.workspace('ws-1')
+    const waiting = new Map([['event:e-1', []]])
+
+    async function openAgain(): Promise<void> {
+      vi.resetModules()
+      poolDb = await import('./poolDb')
+    }
+
+    it('keeps what this version stored', async () => {
+      const event = makeEvent()
+      await poolDb.savePendingUpdates(waiting)
+      await poolDb.replaceScope(ws, [event])
+
+      await openAgain()
+
+      expect(await poolDb.loadObjectsByType(ws, 'event')).toEqual([event])
+      expect(await poolDb.loadPendingUpdatesFromDb()).toEqual(waiting)
+    })
+
+    it("[SYNC-G-804] keeps the waiting changes after the server's data was cleared", async () => {
+      await poolDb.savePendingUpdates(waiting)
+      await poolDb.clearServerData()
+
+      await openAgain()
+
+      expect(await poolDb.loadPendingUpdatesFromDb()).toEqual(waiting)
+    })
+
+    // Another tab can store its latest changes in a cache that was just emptied
+    it('empties a cache in which no scope was stored whole yet', async () => {
+      await poolDb.clearAll()
+      await poolDb.writeObjects([
+        { kind: 'put', scope: ws, object: makeEvent() },
+      ])
+
+      await openAgain()
+
+      expect(await poolDb.loadObjectsByType(ws, 'event')).toEqual([])
+    })
+
+    it('empties what another version stored', async () => {
+      await poolDb.savePendingUpdates(waiting)
+      await poolDb.replaceScope(ws, [makeEvent()], 't1')
+      const db = await openAt(4)
+      await putRows(db, 'meta', [
+        { key: 'cacheVersion', cacheVersion: poolDb.CACHE_VERSION - 1 },
+      ])
+
+      await openAgain()
+      await poolDb.loadMeta()
+
+      expect(await rowsIn(db, 'objects')).toEqual([])
+      expect(await rowsIn(db, 'meta')).toEqual([])
+      expect(await rowsIn(db, 'pendingUpdates')).toEqual([])
       db.close()
     })
   })
@@ -270,7 +332,6 @@ describe('poolDb', () => {
 
       const ws1 = Scope.workspace('ws-1')
       expect(await poolDb.loadMeta()).toEqual({
-        cacheVersion: poolDb.CACHE_VERSION,
         syncedAt: new Map([[ws1, 't1']]),
         cursors: new Map([
           [ws1, { serverScope: 'workspace:ws-1', cursor: 'c1' }],
@@ -296,7 +357,6 @@ describe('poolDb', () => {
       db.close()
 
       expect(await poolDb.loadMeta()).toEqual({
-        cacheVersion: null,
         syncedAt: new Map([[Scope.personal(), 't-personal']]),
         cursors: new Map(),
       })

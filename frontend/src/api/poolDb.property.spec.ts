@@ -18,7 +18,6 @@ interface Model {
   cursors: Map<Scope, poolDb.StoredCursor>
   syncedAt: Map<Scope, string>
   pending: Map<string, PendingUpdate[]>
-  cacheVersion: number | null
 }
 
 function emptyModel(): Model {
@@ -27,7 +26,6 @@ function emptyModel(): Model {
     cursors: new Map(),
     syncedAt: new Map(),
     pending: new Map(),
-    cacheVersion: null,
   }
 }
 
@@ -103,7 +101,6 @@ async function expectStoredToMatch(model: Model) {
     }
   }
   expect(await poolDb.loadMeta()).toEqual({
-    cacheVersion: model.cacheVersion,
     syncedAt: model.syncedAt,
     cursors: model.cursors,
   })
@@ -152,7 +149,6 @@ const commands = [
         (model) => {
           dropScope(model, scope)
           objects.forEach((o) => model.objects.set(keyOf(scope, o), o))
-          model.cacheVersion = poolDb.CACHE_VERSION
           if (syncedAt) model.syncedAt.set(scope, syncedAt)
           if (cursor) {
             model.cursors.set(scope, cursor)
@@ -184,7 +180,6 @@ const commands = [
       'clearServerData()',
       (model) => {
         dropServerData(model)
-        model.cacheVersion = poolDb.CACHE_VERSION
       },
       () => poolDb.clearServerData()
     )
@@ -195,7 +190,6 @@ const commands = [
       (model) => {
         dropServerData(model)
         model.pending = new Map()
-        model.cacheVersion = null
       },
       () => poolDb.clearAll()
     )

@@ -1130,7 +1130,8 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       if (!sessionChangedSince()) {
         rejections.value = storedRejections
         if (knownClientId) useWebSocketStore().setClientId(knownClientId)
-        await showSendable(stored)
+        const commands = await sendableCommands(stored, sessionChangedSince)
+        if (!sessionChangedSince()) showSendable(commands)
       }
     }
   }
@@ -1147,8 +1148,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     }
   }
 
-  async function showSendable(stored: StoredCommand[]): Promise<void> {
-    const commands = await sendableCommands(stored)
+  function showSendable(commands: StoredCommand[]): void {
     pendingCount.value = commands.length
     for (const command of commands) {
       heldUntil.set(command.id, command.notBefore ?? 0)
@@ -1213,18 +1213,24 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   // carry no mutation numbers, so the server couldn't tell whether one
   // already reached it (SYNC-G-807)
   async function sendableCommands(
-    commands: StoredCommand[]
+    stored: StoredCommand[],
+    sessionChangedSince: () => boolean
   ): Promise<StoredCommand[]> {
-    const sendable: StoredCommand[] = []
-    for (const command of commands) {
-      if (isTooOld(command)) {
-        await recordRejection(command, new Error(OLDER_VERSION_REASON))
-        await removeQueued(command.id)
-      } else {
-        sendable.push(command)
+    const tooOld = stored.filter(isTooOld)
+    if (tooOld.length > 0) {
+      for (const command of tooOld) {
+        // Else the next user would find it (SYNC-G-106)
+        if (!sessionChangedSince()) {
+          await recordRejection(command, new Error(OLDER_VERSION_REASON))
+          await removeQueued(command.id)
+        }
       }
+      // The user can have made a change meanwhile
+      const storedNow = await getPendingCommands()
+      return storedNow.filter((command) => !isTooOld(command))
+    } else {
+      return stored
     }
-    return sendable
   }
 
   // For operators: how many changes wait, and how long the oldest has
