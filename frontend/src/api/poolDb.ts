@@ -97,7 +97,7 @@ const CACHE_VERSION = 35
 
 // Marks a cache in which a scope was stored whole
 const STORED_WHOLE_META_KEY = 'storedWhole'
-const BLOCKED_LIMIT_MS = 1_000
+const OPEN_LIMIT_MS = 10_000
 const SYNCED_AT_META_PREFIX = 'syncedAt:'
 const CURSOR_META_PREFIX = 'cursor:'
 
@@ -112,18 +112,17 @@ function getDb(): Promise<IDBPDatabase<PoolCacheDB>> {
 }
 
 // A cache can fail to open just once, so the user is asked to reload first.
-// When that doesn't help, it is damaged and would stay so, as one from a newer
-// build does. Everything in it is also at the server or in the command queue.
-// Remembered per tab, as another one can fail at the same moment.
+// When that doesn't help, it is damaged, or from a newer build than this one,
+// and would stay so. Everything in it is also at the server or in the command
+// queue. Remembered per tab, as another one can fail at the same moment.
 async function openOrReplaceCache(): Promise<IDBPDatabase<PoolCacheDB>> {
   let cache: IDBPDatabase<PoolCacheDB>
   try {
     cache = await openCurrentCache()
   } catch (error) {
-    const isFromNewerBuild = (error as DOMException).name === 'VersionError'
-    const failedBefore =
-      sessionStorage.getItem(STORAGE_NAMES.cacheFailedKey) !== null
-    if (!isFromNewerBuild && !failedBefore) {
+    if (error instanceof CacheInUse) {
+      throw error
+    } else if (sessionStorage.getItem(STORAGE_NAMES.cacheFailedKey) === null) {
       sessionStorage.setItem(STORAGE_NAMES.cacheFailedKey, 'true')
       throw error
     } else {
@@ -180,18 +179,24 @@ function emptyStores(
   void tx.objectStore('meta').clear()
 }
 
+class CacheInUse extends Error {
+  constructor() {
+    super('Another tab uses the cache')
+  }
+}
+
 // Tabs with an older build close theirs when asked, once they have stored what
-// they were storing. Those from before they did would hold this up for ever.
+// they were storing. Those from before they did would hold this up for ever,
+// and the browser doesn't always say so: not when a third tab waits already.
 async function openCache(): Promise<IDBPDatabase<PoolCacheDB>> {
-  let giveUp: (error: Error) => void
-  const gaveUp = new Promise<never>((_resolve, reject) => (giveUp = reject))
   let timer: ReturnType<typeof setTimeout> | undefined
-  const opening = openVersion(() => {
+  const opening = openVersion(() => clearTimeout(timer))
+  const gaveUp = new Promise<never>((_resolve, reject) => {
     timer = setTimeout(() => {
-      giveUp(new Error('Another tab uses the cache'))
+      reject(new CacheInUse())
       // It can still open later, when nothing uses it any more
       opening.then((cache) => cache.close()).catch(() => {})
-    }, BLOCKED_LIMIT_MS)
+    }, OPEN_LIMIT_MS)
   })
   try {
     return await Promise.race([opening, gaveUp])
@@ -200,11 +205,13 @@ async function openCache(): Promise<IDBPDatabase<PoolCacheDB>> {
   }
 }
 
-function openVersion(blocked: () => void): Promise<IDBPDatabase<PoolCacheDB>> {
+function openVersion(
+  onUpgrade: () => void
+): Promise<IDBPDatabase<PoolCacheDB>> {
   return openDB<PoolCacheDB>(STORAGE_NAMES.poolDb, CACHE_VERSION, {
-    blocked,
     // Starts afresh, as everything in it is also at the server or in the queue
     upgrade(db) {
+      onUpgrade()
       for (const name of Array.from(db.objectStoreNames)) {
         db.deleteObjectStore(name)
       }

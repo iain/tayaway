@@ -78,49 +78,62 @@ describe('storageClosed', () => {
     await vi.waitFor(() => expect(queueClosed.value).toBe(true))
   })
 
-  it('[SYNC-G-105] notices that the command queue could not be opened', async () => {
-    await makeUnopenable(STORAGE_NAMES.commandDb)
+  it.each([
+    ['the command queue', STORAGE_NAMES.commandDb],
+    ['the pool cache', STORAGE_NAMES.poolDb],
+  ] as const)(
+    '[SYNC-G-105] notices that %s could not be opened',
+    async (database, name) => {
+      await makeUnopenable(name)
 
-    await expect(databases['the command queue']()).rejects.toThrow()
+      await expect(databases[database]()).rejects.toThrow()
 
-    expect(await isClosed()).toBe(true)
-  })
-
-  it('[SYNC-G-105] notices that the pool cache could not be opened', async () => {
-    vi.spyOn(indexedDB, 'open').mockImplementationOnce(() => {
-      throw new DOMException('Try again', 'UnknownError')
-    })
-
-    await expect(databases['the pool cache']()).rejects.toThrow('Try again')
-
-    expect(await isClosed()).toBe(true)
-  })
-
-  // After a rollback. No reload would help.
-  it('[SYNC-G-105] starts a new pool cache at once when a newer version made it', async () => {
-    vi.spyOn(console, 'warn').mockImplementation(() => {})
-    await makeUnopenable(STORAGE_NAMES.poolDb)
-
-    expect(await cachedEvents()).toEqual([])
-
-    expect(await isClosed()).toBe(false)
-  })
+      expect(await isClosed()).toBe(true)
+    }
+  )
 
   describe('while a tab with an older version keeps the pool cache open', () => {
     let held: IDBDatabase
 
     beforeEach(async () => {
       held = await openAt(STORAGE_NAMES.poolDb, 4)
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     })
 
-    it("[SYNC-G-105] doesn't wait for ever", async () => {
-      await expect(cachedEvents()).rejects.toThrow('Another tab')
-
-      expect(await isClosed()).toBe(true)
+    afterEach(() => {
+      vi.useRealTimers()
       held.close()
     })
 
+    async function givesUp(): Promise<void> {
+      const opening = expect(cachedEvents()).rejects.toThrow('Another tab')
+      await vi.dynamicImportSettled()
+      await vi.advanceTimersByTimeAsync(10_000)
+      await opening
+      expect(await isClosed()).toBe(true)
+    }
+
+    it("[SYNC-G-105] doesn't wait for ever, also after a reload or in another tab", async () => {
+      await givesUp()
+      vi.resetModules()
+      await givesUp()
+      sessionStorage.clear()
+      vi.resetModules()
+      await givesUp()
+    })
+
+    it('opens it once that tab let go', async () => {
+      await givesUp()
+      held.close()
+      vi.resetModules()
+      vi.useRealTimers()
+
+      expect(await cachedEvents()).toEqual([])
+      expect(await isClosed()).toBe(false)
+    })
+
     it('waits for it to finish what it was storing', async () => {
+      vi.useRealTimers()
       setTimeout(() => held.close(), 100)
 
       expect(await cachedEvents()).toEqual([])
