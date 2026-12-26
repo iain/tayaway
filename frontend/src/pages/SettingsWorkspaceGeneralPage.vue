@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, useTemplateRef } from 'vue'
+import { computed, ref, useTemplateRef } from 'vue'
 import { useRoute } from 'vue-router'
 import { Cog6ToothIcon, Squares2X2Icon } from '@heroicons/vue/24/outline'
 import BaseCard from '@/components/common/BaseCard.vue'
@@ -11,7 +11,7 @@ import EmptyState from '@/components/common/EmptyState.vue'
 import TimezoneSelect from '@/components/form/TimezoneSelect.vue'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useObjectPoolStore } from '@/stores/objectPool'
-import type { PoolWorkspace } from '@/types/pool'
+import { useEditor } from '@/composables/useEditor'
 import { formatZoneName } from '@/utils/timezone'
 import { TEXT_LIMITS } from '@/constants/limits'
 import FormCheckbox from '@/components/form/FormCheckbox.vue'
@@ -22,8 +22,6 @@ import {
   type WorkspaceArea,
 } from '@/utils/workspaceAreas'
 
-type WorkspaceField = 'name' | 'timezone'
-
 const route = useRoute()
 const workspaceStore = useWorkspaceStore()
 const pool = useObjectPoolStore()
@@ -31,74 +29,35 @@ const pool = useObjectPoolStore()
 const workspaceId = computed(() => String(route.params.id ?? ''))
 const workspace = computed(() => pool.get('workspace', workspaceId.value))
 
-// Same per-field editing model as the profile and payment pages: the value
-// reads as text until you click it, and each field saves on its own.
-const editingFields = ref(new Set<WorkspaceField>())
-const savingFields = ref(new Set<WorkspaceField>())
-const saveErrors = ref(new Map<WorkspaceField, string>())
-
-// The workspace as it was when a field was opened
-const seen = new Map<WorkspaceField, PoolWorkspace | undefined>()
-const editName = ref('')
-const editTimezone = ref('')
-
 const nameInputRef = useTemplateRef<HTMLInputElement>('nameInputRef')
 const timezoneRef =
   useTemplateRef<InstanceType<typeof TimezoneSelect>>('timezoneRef')
 
-const canSaveName = computed(() => editName.value.trim().length > 0)
+type WorkspaceChanges = Parameters<typeof workspaceStore.updateWorkspace>[1]
 
-async function openField(field: WorkspaceField): Promise<void> {
-  if (editingFields.value.has(field)) return
-  saveErrors.value.delete(field)
-  seen.set(field, workspace.value)
-  if (field === 'name') {
-    editName.value = workspace.value?.name ?? ''
-  } else {
-    editTimezone.value = workspace.value?.timezone ?? ''
+function update(changes: WorkspaceChanges, seen: WorkspaceChanges) {
+  return workspaceStore.updateWorkspace(workspaceId.value, changes, seen)
+}
+
+// Each field is edited and saved on its own, as on the profile page
+const nameEditor = useEditor({
+  values: () => ({ name: workspace.value?.name ?? '' }),
+  tidy: ({ name }) => ({ name: name.trim() }),
+  save: update,
+  focus: () => nameInputRef.value?.focus(),
+})
+const timezoneEditor = useEditor({
+  values: () => ({ timezone: workspace.value?.timezone ?? '' }),
+  save: update,
+  focus: () => timezoneRef.value?.focus(),
+})
+
+const canSaveName = computed(() => nameEditor.draft.name.trim().length > 0)
+
+async function saveName(): Promise<void> {
+  if (canSaveName.value) {
+    await nameEditor.save()
   }
-  editingFields.value.add(field)
-  await nextTick()
-  if (field === 'name') {
-    nameInputRef.value?.focus()
-  } else {
-    timezoneRef.value?.focus()
-  }
-}
-
-function cancelEdit(field: WorkspaceField): void {
-  editingFields.value.delete(field)
-  saveErrors.value.delete(field)
-}
-
-async function persist(field: WorkspaceField, value: string): Promise<void> {
-  if (savingFields.value.has(field)) return
-  savingFields.value.add(field)
-  saveErrors.value.delete(field)
-  try {
-    const before = seen.get(field)
-    if (value !== before?.[field]) {
-      await workspaceStore.updateWorkspace(
-        workspaceId.value,
-        { [field]: value },
-        before
-      )
-    }
-    editingFields.value.delete(field)
-  } catch {
-    saveErrors.value.set(field, "Couldn't save. Try again.")
-  } finally {
-    savingFields.value.delete(field)
-  }
-}
-
-function saveName(): Promise<void> {
-  if (!canSaveName.value) return Promise.resolve()
-  return persist('name', editName.value.trim())
-}
-
-function saveTimezone(): Promise<void> {
-  return persist('timezone', editTimezone.value)
 }
 
 const areaOptions: {
@@ -163,50 +122,50 @@ async function toggleArea(area: WorkspaceArea, on: boolean): Promise<void> {
           value-class="truncate"
           edit-label="Edit workspace name"
           edit-testid="edit-workspace-name-button"
-          :editing="editingFields.has('name')"
-          @edit="openField('name')"
+          :editing="nameEditor.isOpen"
+          @edit="nameEditor.open()"
         >
           {{ workspace.name }}
           <template #editor>
             <div>
               <form
                 class="flex flex-wrap items-center gap-2"
-                :aria-busy="savingFields.has('name')"
+                :aria-busy="nameEditor.saving"
                 @submit.prevent="saveName"
               >
                 <input
                   ref="nameInputRef"
-                  v-model="editName"
+                  v-model="nameEditor.draft.name"
                   type="text"
                   aria-label="Workspace name"
                   :maxlength="TEXT_LIMITS.name"
-                  :disabled="savingFields.has('name')"
+                  :disabled="nameEditor.saving"
                   class="bg-surface-sunken text-ink outline-line placeholder:text-ink-placeholder focus:outline-focus min-w-0 flex-1 rounded-md px-3 py-1.5 text-base outline-1 -outline-offset-1 focus:outline-2 focus:outline-offset-2 sm:text-sm/6"
-                  @keyup.escape="cancelEdit('name')"
+                  @keyup.escape="nameEditor.cancel()"
                 />
                 <AppButton
                   type="submit"
                   size="sm"
                   data-testid="save-workspace-name"
                   :disabled="!canSaveName"
-                  :loading="savingFields.has('name')"
+                  :loading="nameEditor.saving"
                 >
                   Save
                 </AppButton>
                 <TextButton
                   variant="secondary"
-                  :disabled="savingFields.has('name')"
-                  @click="cancelEdit('name')"
+                  :disabled="nameEditor.saving"
+                  @click="nameEditor.cancel()"
                 >
                   Cancel
                 </TextButton>
               </form>
               <p
-                v-if="saveErrors.get('name')"
+                v-if="nameEditor.error"
                 role="alert"
                 class="text-state-danger-ink mt-1 text-sm"
               >
-                {{ saveErrors.get('name') }}
+                {{ nameEditor.error }}
               </p>
             </div>
           </template>
@@ -217,8 +176,8 @@ async function toggleArea(area: WorkspaceArea, on: boolean): Promise<void> {
           value-class="truncate"
           edit-label="Edit time zone"
           edit-testid="edit-workspace-timezone-button"
-          :editing="editingFields.has('timezone')"
-          @edit="openField('timezone')"
+          :editing="timezoneEditor.isOpen"
+          @edit="timezoneEditor.open()"
         >
           {{ formatZoneName(workspace.timezone) }}
           <template #editor>
@@ -226,17 +185,17 @@ async function toggleArea(area: WorkspaceArea, on: boolean): Promise<void> {
                  first Enter belongs to the combobox (it picks the highlighted
                  zone); once the list is closed the next one submits. -->
             <form
-              :aria-busy="savingFields.has('timezone')"
-              @submit.prevent="saveTimezone"
+              :aria-busy="timezoneEditor.saving"
+              @submit.prevent="timezoneEditor.save()"
             >
               <TimezoneSelect
                 id="workspace-timezone"
                 ref="timezoneRef"
-                v-model="editTimezone"
+                v-model="timezoneEditor.draft.timezone"
                 label="Time zone"
                 :auto-label="null"
                 hide-label
-                :disabled="savingFields.has('timezone')"
+                :disabled="timezoneEditor.saving"
               />
               <p class="text-ink-muted text-meta mt-1">
                 The group's home zone. Events fall back to it when they have no
@@ -247,24 +206,24 @@ async function toggleArea(area: WorkspaceArea, on: boolean): Promise<void> {
                   type="submit"
                   size="sm"
                   data-testid="save-workspace-timezone"
-                  :loading="savingFields.has('timezone')"
+                  :loading="timezoneEditor.saving"
                 >
                   Save
                 </AppButton>
                 <TextButton
                   variant="secondary"
-                  :disabled="savingFields.has('timezone')"
-                  @click="cancelEdit('timezone')"
+                  :disabled="timezoneEditor.saving"
+                  @click="timezoneEditor.cancel()"
                 >
                   Cancel
                 </TextButton>
               </div>
               <p
-                v-if="saveErrors.get('timezone')"
+                v-if="timezoneEditor.error"
                 role="alert"
                 class="text-state-danger-ink mt-1 text-sm"
               >
-                {{ saveErrors.get('timezone') }}
+                {{ timezoneEditor.error }}
               </p>
             </form>
           </template>

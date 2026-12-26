@@ -37,9 +37,9 @@ vi.mock('vue-router', () => ({
   useRouter: () => ({ push: vi.fn() }),
 }))
 
-// An editor shows the values it was opened with, also when someone else
-// changes them meanwhile. Saving may only send what its user changed, and
-// says which value they saw, so whoever's value it replaces is told.
+// Someone else can change what an editor is open for. Saving may only send
+// what its user changed, and says which value they saw, so whoever's value it
+// replaces is told.
 describe('[SYNC-G-408] an editor that was open while someone else saved', () => {
   let page: VueWrapper | undefined
   let enqueue: Mock<ReturnType<typeof useCommandQueueStore>['enqueue']>
@@ -481,8 +481,7 @@ describe('[SYNC-G-408] an editor that was open while someone else saved', () => 
       })
     })
 
-    async function edit(field: string) {
-      await click(`[data-testid="edit-workspace-${field}-button"]`)
+    async function changeByOther() {
       seedPool(useObjectPoolStore(), {
         ...workspace,
         ...later,
@@ -492,10 +491,15 @@ describe('[SYNC-G-408] an editor that was open while someone else saved', () => 
       await flushPromises()
     }
 
+    function nameInput() {
+      return page!.get<HTMLInputElement>('input[aria-label="Workspace name"]')
+    }
+
     it.each(['name', 'timezone'])(
       'sends nothing for an unchanged %s',
       async (field) => {
-        await edit(field)
+        await click(`[data-testid="edit-workspace-${field}-button"]`)
+        await changeByOther()
         await click(`[data-testid="save-workspace-${field}"]`)
 
         expect(enqueue).not.toHaveBeenCalled()
@@ -503,13 +507,29 @@ describe('[SYNC-G-408] an editor that was open while someone else saved', () => 
     )
 
     it('says which name its user saw', async () => {
-      await edit('name')
-      await page!.get('input[aria-label="Workspace name"]').setValue('Mine')
+      await click('[data-testid="edit-workspace-name-button"]')
+      await nameInput().setValue('Mine')
+      await changeByOther()
+      expect(nameInput().element.value).toBe('Mine')
       await click('[data-testid="save-workspace-name"]')
 
       expect(saved()).toEqual({
         fields: { name: 'Mine' },
         base: { name: 'Friends' },
+      })
+    })
+
+    it('shows their name as long as its user typed nothing', async () => {
+      await click('[data-testid="edit-workspace-name-button"]')
+      await changeByOther()
+      expect(nameInput().element.value).toBe('Theirs')
+
+      await nameInput().setValue('Mine')
+      await click('[data-testid="save-workspace-name"]')
+
+      expect(saved()).toEqual({
+        fields: { name: 'Mine' },
+        base: { name: 'Theirs' },
       })
     })
   })

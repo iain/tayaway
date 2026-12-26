@@ -152,6 +152,22 @@ Chrome DevTools Network Throttling is the minimum. Test these scenarios:
 
 If the app freezes for more than 200ms or shows a spinner for more than 1 second when cached data exists, something is wrong.
 
+### 10. Edit Through `useEditor`
+
+While a form is open, someone else can change what it edits, and a save can take long enough for the user to go on with something else. `composables/useEditor.ts` handles both for a form that edits an existing object.
+
+**Do:**
+
+- `useEditor({ values, save })`, and bind the inputs to its `draft`
+- Pass on both `changes` and `seen` to a store that takes them, so whoever's value is replaced is told (`SYNC-G-408`)
+- Put fields that only make sense together in one of its `groups`, such as a place and its coordinates
+
+**Don't:**
+
+- Copy an object's values into refs of the form's own: they don't follow a change made elsewhere, and saving can put the old value back
+
+Older forms still do this by hand. Move one over when you change it.
+
 ## Quick Reference
 
 | Operation                              | Timeout                                      | Yield?                  | Cache?                                                       |

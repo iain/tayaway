@@ -30,7 +30,6 @@ describe('SettingsPaymentPage', () => {
     return { auth, save, page }
   }
 
-  // The editor keeps the name it was opened with
   it('leaves a name changed on another device when saving without a change', async () => {
     const { auth, save, page } = await openHolderName()
 

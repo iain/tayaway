@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, ref, nextTick, useTemplateRef } from 'vue'
+import { computed, useTemplateRef } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useAuthStore } from '@/stores/auth'
 import { UserIcon, XCircleIcon } from '@heroicons/vue/24/outline'
 import { formatBirthday, formatDateDisplay, localIsoDate } from '@/utils/date'
+import { useEditor } from '@/composables/useEditor'
 import { useLocale } from '@/composables/useLocale'
 import BaseCard from '@/components/common/BaseCard.vue'
 import SectionHeading from '@/components/common/SectionHeading.vue'
@@ -13,43 +14,12 @@ import IconButton from '@/components/common/IconButton.vue'
 import TextButton from '@/components/common/TextButton.vue'
 import LocationInput from '@/components/form/LocationInput.vue'
 import TimezoneSelect from '@/components/form/TimezoneSelect.vue'
-import { sameJson } from '@/utils/sameJson'
 import { deviceTimezone, formatZoneName } from '@/utils/timezone'
 import { TEXT_LIMITS } from '@/constants/limits'
-
-type ProfileField = 'name' | 'phone' | 'birthday' | 'address' | 'timezone'
-
-interface ProfileFieldValues {
-  name?: string
-  phoneNumber?: string
-  birthday?: string
-  locationName?: string
-  latitude?: number | null
-  longitude?: number | null
-  timezone?: string | null
-}
 
 const authStore = useAuthStore()
 const { user } = storeToRefs(authStore)
 const { locale } = useLocale()
-
-// Per-field edit state. Multiple editors can be open at once — opening a new
-// one never silently discards another. The user got each form there by an
-// explicit click, so they own the visual density that follows.
-const editingFields = ref(new Set<ProfileField>())
-const savingFields = ref(new Set<ProfileField>())
-const saveErrors = ref(new Map<ProfileField, string>())
-
-// What each editor was opened with
-const opened = new Map<ProfileField, ProfileFieldValues>()
-const editName = ref('')
-const editPhone = ref('')
-const editBirthday = ref('')
-const editLocationName = ref('')
-const editLatitude = ref<number | null>(null)
-const editLongitude = ref<number | null>(null)
-// "" = follow this device.
-const editTimezone = ref('')
 
 // How the display zone reads when no explicit preference is set.
 const deviceZone = computed(() => deviceTimezone())
@@ -71,119 +41,58 @@ const locationRef =
 const timezoneRef =
   useTemplateRef<InstanceType<typeof TimezoneSelect>>('timezoneRef')
 
-async function openField(field: ProfileField): Promise<void> {
-  if (editingFields.value.has(field)) return
-  saveErrors.value.delete(field)
-  switch (field) {
-    case 'name':
-      editName.value = user.value?.name ?? ''
-      break
-    case 'phone':
-      editPhone.value = user.value?.phoneNumber ?? ''
-      break
-    case 'birthday':
-      editBirthday.value = user.value?.birthday ?? ''
-      break
-    case 'address':
-      editLocationName.value = user.value?.locationName ?? ''
-      editLatitude.value = user.value?.latitude ?? null
-      editLongitude.value = user.value?.longitude ?? null
-      break
-    case 'timezone':
-      editTimezone.value = user.value?.timezone ?? ''
-      break
+// Each field is edited and saved on its own, and several can be open at once
+const nameEditor = useEditor({
+  values: () => ({ name: user.value?.name ?? '' }),
+  tidy: ({ name }) => ({ name: name.trim() }),
+  save: (changes) => authStore.updateProfile(changes),
+  focus: () => nameInputRef.value?.focus(),
+})
+const phoneEditor = useEditor({
+  values: () => ({ phoneNumber: user.value?.phoneNumber ?? '' }),
+  tidy: ({ phoneNumber }) => ({ phoneNumber: phoneNumber.trim() }),
+  save: (changes) => authStore.updateProfile(changes),
+  focus: () => phoneInputRef.value?.focus(),
+})
+const birthdayEditor = useEditor({
+  values: () => ({ birthday: user.value?.birthday ?? '' }),
+  save: (changes) => authStore.updateProfile(changes),
+  focus: () => birthdayInputRef.value?.focus(),
+})
+const NO_ADDRESS = { locationName: '', latitude: null, longitude: null }
+const addressEditor = useEditor<{
+  locationName: string
+  latitude: number | null
+  longitude: number | null
+}>({
+  values: () => ({
+    locationName: user.value?.locationName ?? '',
+    latitude: user.value?.latitude ?? null,
+    longitude: user.value?.longitude ?? null,
+  }),
+  tidy: (address) => {
+    const locationName = address.locationName.trim()
+    if (locationName) {
+      return { ...address, locationName }
+    } else {
+      return NO_ADDRESS
+    }
+  },
+  groups: [['locationName', 'latitude', 'longitude']],
+  save: (changes) => authStore.updateProfile(changes),
+  focus: () => locationRef.value?.focus(),
+})
+const timezoneEditor = useEditor({
+  // "" follows this device, and clears to NULL on the server
+  values: () => ({ timezone: user.value?.timezone ?? '' }),
+  save: (changes) => authStore.updateProfile(changes),
+  focus: () => timezoneRef.value?.focus(),
+})
+
+async function saveName(): Promise<void> {
+  if (nameEditor.draft.name.trim()) {
+    await nameEditor.save()
   }
-  opened.set(field, enteredValues(field))
-  editingFields.value.add(field)
-  await nextTick()
-  switch (field) {
-    case 'name':
-      nameInputRef.value?.focus()
-      break
-    case 'phone':
-      phoneInputRef.value?.focus()
-      break
-    case 'birthday':
-      birthdayInputRef.value?.focus()
-      break
-    case 'address':
-      locationRef.value?.focus()
-      break
-    case 'timezone':
-      timezoneRef.value?.focus()
-      break
-  }
-}
-
-function cancelEdit(field: ProfileField): void {
-  editingFields.value.delete(field)
-  saveErrors.value.delete(field)
-}
-
-async function persist(
-  field: ProfileField,
-  payload: ProfileFieldValues
-): Promise<void> {
-  if (savingFields.value.has(field)) return
-  savingFields.value.add(field)
-  saveErrors.value.delete(field)
-  try {
-    await authStore.updateProfile(payload)
-    editingFields.value.delete(field)
-  } catch {
-    // The toast covers this for sighted users; the inline message is here so
-    // users who dismissed the toast (or never saw it) still get a clear signal
-    // that the save didn't land.
-    saveErrors.value.set(field, "Couldn't save. Try again.")
-  } finally {
-    savingFields.value.delete(field)
-  }
-}
-
-function enteredValues(field: ProfileField): ProfileFieldValues {
-  switch (field) {
-    case 'name':
-      return { name: editName.value.trim() }
-    case 'phone':
-      return { phoneNumber: editPhone.value.trim() }
-    case 'birthday':
-      return { birthday: editBirthday.value }
-    case 'address':
-      return {
-        locationName: editLocationName.value.trim(),
-        latitude: editLocationName.value.trim() ? editLatitude.value : null,
-        longitude: editLocationName.value.trim() ? editLongitude.value : null,
-      }
-    case 'timezone':
-      // "" clears to NULL on the server, i.e. follow the device.
-      return { timezone: editTimezone.value }
-  }
-}
-
-async function saveField(field: ProfileField): Promise<void> {
-  if (field === 'name' && !editName.value.trim()) return
-  const values = enteredValues(field)
-  if (!sameJson(values, opened.get(field))) {
-    await persist(field, values)
-  } else {
-    cancelEdit(field)
-  }
-}
-
-async function clearPhone(): Promise<void> {
-  return persist('phone', { phoneNumber: '' })
-}
-
-async function clearBirthday(): Promise<void> {
-  return persist('birthday', { birthday: '' })
-}
-
-async function clearAddress(): Promise<void> {
-  return persist('address', {
-    locationName: '',
-    latitude: null,
-    longitude: null,
-  })
 }
 </script>
 
@@ -196,51 +105,51 @@ async function clearAddress(): Promise<void> {
           label="Name"
           edit-label="Edit name"
           edit-testid="edit-name-button"
-          :editing="editingFields.has('name')"
-          @edit="openField('name')"
+          :editing="nameEditor.isOpen"
+          @edit="nameEditor.open()"
         >
           {{ user?.name ?? 'Not set' }}
           <template #editor>
             <div>
               <form
                 class="flex flex-wrap items-center gap-2"
-                :aria-busy="savingFields.has('name')"
-                @submit.prevent="saveField('name')"
+                :aria-busy="nameEditor.saving"
+                @submit.prevent="saveName"
               >
                 <input
                   ref="nameInputRef"
-                  v-model="editName"
+                  v-model="nameEditor.draft.name"
                   type="text"
                   aria-label="Name"
                   autocomplete="name"
                   placeholder="Your name"
                   :maxlength="TEXT_LIMITS.name"
-                  :disabled="savingFields.has('name')"
+                  :disabled="nameEditor.saving"
                   class="bg-surface-sunken text-ink outline-line placeholder:text-ink-placeholder focus:outline-focus min-w-0 flex-1 rounded-md px-3 py-1.5 text-base outline-1 -outline-offset-1 focus:outline-2 focus:outline-offset-2 sm:text-sm/6"
-                  @keyup.escape="cancelEdit('name')"
+                  @keyup.escape="nameEditor.cancel()"
                 />
                 <AppButton
                   type="submit"
                   size="sm"
-                  :disabled="!editName.trim()"
-                  :loading="savingFields.has('name')"
+                  :disabled="!nameEditor.draft.name.trim()"
+                  :loading="nameEditor.saving"
                 >
                   Save
                 </AppButton>
                 <TextButton
                   variant="secondary"
-                  :disabled="savingFields.has('name')"
-                  @click="cancelEdit('name')"
+                  :disabled="nameEditor.saving"
+                  @click="nameEditor.cancel()"
                 >
                   Cancel
                 </TextButton>
               </form>
               <p
-                v-if="saveErrors.get('name')"
+                v-if="nameEditor.error"
                 role="alert"
                 class="text-state-danger-ink mt-1 text-sm"
               >
-                {{ saveErrors.get('name') }}
+                {{ nameEditor.error }}
               </p>
             </div>
           </template>
@@ -250,40 +159,40 @@ async function clearAddress(): Promise<void> {
           value-class="truncate"
           edit-label="Edit phone"
           edit-testid="edit-contact-button"
-          :editing="editingFields.has('phone')"
-          @edit="openField('phone')"
+          :editing="phoneEditor.isOpen"
+          @edit="phoneEditor.open()"
         >
           {{ user?.phoneNumber || 'Not set' }}
           <template #editor>
             <div>
               <form
                 class="flex flex-wrap items-center gap-2"
-                :aria-busy="savingFields.has('phone')"
-                @submit.prevent="saveField('phone')"
+                :aria-busy="phoneEditor.saving"
+                @submit.prevent="phoneEditor.save()"
               >
                 <input
                   ref="phoneInputRef"
-                  v-model="editPhone"
+                  v-model="phoneEditor.draft.phoneNumber"
                   type="tel"
                   aria-label="Phone"
                   autocomplete="tel"
                   placeholder="Phone number"
                   :maxlength="TEXT_LIMITS.phone"
-                  :disabled="savingFields.has('phone')"
+                  :disabled="phoneEditor.saving"
                   class="bg-surface-sunken text-ink outline-line placeholder:text-ink-placeholder focus:outline-focus min-w-0 flex-1 rounded-md px-3 py-1.5 text-base outline-1 -outline-offset-1 focus:outline-2 focus:outline-offset-2 sm:text-sm/6"
-                  @keyup.escape="cancelEdit('phone')"
+                  @keyup.escape="phoneEditor.cancel()"
                 />
                 <AppButton
                   type="submit"
                   size="sm"
-                  :loading="savingFields.has('phone')"
+                  :loading="phoneEditor.saving"
                 >
                   Save
                 </AppButton>
                 <TextButton
                   variant="secondary"
-                  :disabled="savingFields.has('phone')"
-                  @click="cancelEdit('phone')"
+                  :disabled="phoneEditor.saving"
+                  @click="phoneEditor.cancel()"
                 >
                   Cancel
                 </TextButton>
@@ -292,18 +201,18 @@ async function clearAddress(): Promise<void> {
                   size="compact"
                   variant="danger"
                   label="Remove phone"
-                  :disabled="savingFields.has('phone')"
-                  @click="clearPhone"
+                  :disabled="phoneEditor.saving"
+                  @click="phoneEditor.send({ phoneNumber: '' })"
                 >
                   <XCircleIcon class="size-5" />
                 </IconButton>
               </form>
               <p
-                v-if="saveErrors.get('phone')"
+                v-if="phoneEditor.error"
                 role="alert"
                 class="text-state-danger-ink mt-1 text-sm"
               >
-                {{ saveErrors.get('phone') }}
+                {{ phoneEditor.error }}
               </p>
             </div>
           </template>
@@ -313,8 +222,8 @@ async function clearAddress(): Promise<void> {
           label="Birthday"
           edit-label="Edit birthday"
           edit-testid="edit-birthday-button"
-          :editing="editingFields.has('birthday')"
-          @edit="openField('birthday')"
+          :editing="birthdayEditor.isOpen"
+          @edit="birthdayEditor.open()"
         >
           {{
             user?.birthday ? formatBirthday(user.birthday, locale) : 'Not set'
@@ -323,30 +232,30 @@ async function clearAddress(): Promise<void> {
             <div>
               <form
                 class="flex flex-wrap items-center gap-2"
-                :aria-busy="savingFields.has('birthday')"
-                @submit.prevent="saveField('birthday')"
+                :aria-busy="birthdayEditor.saving"
+                @submit.prevent="birthdayEditor.save()"
               >
                 <input
                   ref="birthdayInputRef"
-                  v-model="editBirthday"
+                  v-model="birthdayEditor.draft.birthday"
                   aria-label="Birthday"
                   type="date"
                   :max="todayIso"
-                  :disabled="savingFields.has('birthday')"
+                  :disabled="birthdayEditor.saving"
                   class="bg-surface-sunken text-ink outline-line focus:outline-focus min-w-0 flex-1 rounded-md px-3 py-1.5 text-base outline-1 -outline-offset-1 focus:outline-2 focus:outline-offset-2 sm:text-sm/6 dark:[color-scheme:dark]"
-                  @keyup.escape="cancelEdit('birthday')"
+                  @keyup.escape="birthdayEditor.cancel()"
                 />
                 <AppButton
                   type="submit"
                   size="sm"
-                  :loading="savingFields.has('birthday')"
+                  :loading="birthdayEditor.saving"
                 >
                   Save
                 </AppButton>
                 <TextButton
                   variant="secondary"
-                  :disabled="savingFields.has('birthday')"
-                  @click="cancelEdit('birthday')"
+                  :disabled="birthdayEditor.saving"
+                  @click="birthdayEditor.cancel()"
                 >
                   Cancel
                 </TextButton>
@@ -355,25 +264,25 @@ async function clearAddress(): Promise<void> {
                   size="compact"
                   variant="danger"
                   label="Remove birthday"
-                  :disabled="savingFields.has('birthday')"
-                  @click="clearBirthday"
+                  :disabled="birthdayEditor.saving"
+                  @click="birthdayEditor.send({ birthday: '' })"
                 >
                   <XCircleIcon class="size-5" />
                 </IconButton>
               </form>
               <p
-                v-if="editBirthday"
+                v-if="birthdayEditor.draft.birthday"
                 data-testid="birthday-preview"
                 class="text-ink-muted mt-1 text-sm"
               >
-                {{ formatDateDisplay(editBirthday, locale) }}
+                {{ formatDateDisplay(birthdayEditor.draft.birthday, locale) }}
               </p>
               <p
-                v-if="saveErrors.get('birthday')"
+                v-if="birthdayEditor.error"
                 role="alert"
                 class="text-state-danger-ink mt-1 text-sm"
               >
-                {{ saveErrors.get('birthday') }}
+                {{ birthdayEditor.error }}
               </p>
             </div>
           </template>
@@ -384,35 +293,35 @@ async function clearAddress(): Promise<void> {
           value-class="truncate"
           edit-label="Edit address"
           edit-testid="edit-address-button"
-          :editing="editingFields.has('address')"
-          @edit="openField('address')"
+          :editing="addressEditor.isOpen"
+          @edit="addressEditor.open()"
         >
           {{ user?.locationName || 'Not set' }}
           <template #editor>
-            <div :aria-busy="savingFields.has('address')">
+            <div :aria-busy="addressEditor.saving">
               <LocationInput
                 ref="locationRef"
-                v-model="editLocationName"
+                v-model="addressEditor.draft.locationName"
                 aria-label="Address"
-                :latitude="editLatitude"
-                :longitude="editLongitude"
+                :latitude="addressEditor.draft.latitude"
+                :longitude="addressEditor.draft.longitude"
                 :maxlength="TEXT_LIMITS.name"
-                :disabled="savingFields.has('address')"
-                @update:latitude="editLatitude = $event"
-                @update:longitude="editLongitude = $event"
+                :disabled="addressEditor.saving"
+                @update:latitude="addressEditor.draft.latitude = $event"
+                @update:longitude="addressEditor.draft.longitude = $event"
               />
               <div class="mt-2 flex flex-wrap items-center gap-2">
                 <AppButton
                   size="sm"
-                  :loading="savingFields.has('address')"
-                  @click="saveField('address')"
+                  :loading="addressEditor.saving"
+                  @click="addressEditor.save()"
                 >
                   Save
                 </AppButton>
                 <TextButton
                   variant="secondary"
-                  :disabled="savingFields.has('address')"
-                  @click="cancelEdit('address')"
+                  :disabled="addressEditor.saving"
+                  @click="addressEditor.cancel()"
                 >
                   Cancel
                 </TextButton>
@@ -421,18 +330,18 @@ async function clearAddress(): Promise<void> {
                   size="compact"
                   variant="danger"
                   label="Remove address"
-                  :disabled="savingFields.has('address')"
-                  @click="clearAddress"
+                  :disabled="addressEditor.saving"
+                  @click="addressEditor.send(NO_ADDRESS)"
                 >
                   <XCircleIcon class="size-5" />
                 </IconButton>
               </div>
               <p
-                v-if="saveErrors.get('address')"
+                v-if="addressEditor.error"
                 role="alert"
                 class="text-state-danger-ink mt-1 text-sm"
               >
-                {{ saveErrors.get('address') }}
+                {{ addressEditor.error }}
               </p>
             </div>
           </template>
@@ -443,44 +352,44 @@ async function clearAddress(): Promise<void> {
           value-class="truncate"
           edit-label="Edit time zone"
           edit-testid="edit-timezone-button"
-          :editing="editingFields.has('timezone')"
-          @edit="openField('timezone')"
+          :editing="timezoneEditor.isOpen"
+          @edit="timezoneEditor.open()"
         >
           {{ timezoneDisplay }}
           <template #editor>
-            <div :aria-busy="savingFields.has('timezone')">
+            <div :aria-busy="timezoneEditor.saving">
               <TimezoneSelect
                 id="profile-timezone"
                 ref="timezoneRef"
-                v-model="editTimezone"
+                v-model="timezoneEditor.draft.timezone"
                 label="Time zone"
                 auto-label="Automatic (follow this device)"
                 hide-label
                 :effective-zone="deviceZone"
-                :disabled="savingFields.has('timezone')"
+                :disabled="timezoneEditor.saving"
               />
               <div class="mt-2 flex flex-wrap items-center gap-2">
                 <AppButton
                   size="sm"
-                  :loading="savingFields.has('timezone')"
-                  @click="saveField('timezone')"
+                  :loading="timezoneEditor.saving"
+                  @click="timezoneEditor.save()"
                 >
                   Save
                 </AppButton>
                 <TextButton
                   variant="secondary"
-                  :disabled="savingFields.has('timezone')"
-                  @click="cancelEdit('timezone')"
+                  :disabled="timezoneEditor.saving"
+                  @click="timezoneEditor.cancel()"
                 >
                   Cancel
                 </TextButton>
               </div>
               <p
-                v-if="saveErrors.get('timezone')"
+                v-if="timezoneEditor.error"
                 role="alert"
                 class="text-state-danger-ink mt-1 text-sm"
               >
-                {{ saveErrors.get('timezone') }}
+                {{ timezoneEditor.error }}
               </p>
             </div>
           </template>

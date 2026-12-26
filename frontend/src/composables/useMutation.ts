@@ -152,7 +152,7 @@ export function useMutation() {
     }: {
       also?: OptimisticRef[]
       unseen?: string[]
-      seen?: ObjectTypeMap[ObjectType]
+      seen?: Partial<ObjectTypeMap[ObjectType]>
     } = {}
   ): Promise<MutationResult<T>> {
     const pool = useObjectPoolStore()

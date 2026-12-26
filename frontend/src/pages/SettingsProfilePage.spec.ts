@@ -47,7 +47,6 @@ describe('SettingsProfilePage', () => {
     )
   })
 
-  // An editor keeps the values it was opened with
   it.each([
     ['contact', { phoneNumber: '+31 6 1' }, { phoneNumber: '+31 6 2' }],
     [
@@ -85,5 +84,22 @@ describe('SettingsProfilePage', () => {
     await page.get('form').trigger('submit')
 
     expect(save).toHaveBeenCalledExactlyOnceWith({ phoneNumber: '+31 6 1' })
+  })
+
+  it('removes a phone number, also when another one was being typed', async () => {
+    signIn()
+    const auth = useAuthStore()
+    auth.account = { ...auth.account!, phoneNumber: '+31 6 1' }
+    const save = vi.spyOn(auth, 'updateProfile').mockResolvedValue()
+    const page = mount(SettingsProfilePage)
+
+    await page.get('[data-testid="edit-contact-button"]').trigger('click')
+    await page.get('input[type="tel"]').setValue('+31 6 2')
+    await page
+      .findAll('button')
+      .find((button) => button.text() === 'Remove phone')!
+      .trigger('click')
+
+    expect(save).toHaveBeenCalledExactlyOnceWith({ phoneNumber: '' })
   })
 })
