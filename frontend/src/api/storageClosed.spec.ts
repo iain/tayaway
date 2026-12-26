@@ -78,19 +78,55 @@ describe('storageClosed', () => {
     await vi.waitFor(() => expect(queueClosed.value).toBe(true))
   })
 
-  it.each([
-    ['the command queue', STORAGE_NAMES.commandDb],
-    ['the pool cache', STORAGE_NAMES.poolDb],
-  ] as const)(
-    '[SYNC-G-105] notices that %s could not be opened',
-    async (database, name) => {
-      await makeUnopenable(name)
+  it('[SYNC-G-105] notices that the command queue could not be opened', async () => {
+    await makeUnopenable(STORAGE_NAMES.commandDb)
 
-      await expect(databases[database]()).rejects.toThrow()
+    await expect(databases['the command queue']()).rejects.toThrow()
+
+    expect(await isClosed()).toBe(true)
+  })
+
+  it('[SYNC-G-105] notices that the pool cache could not be opened', async () => {
+    vi.spyOn(indexedDB, 'open').mockImplementationOnce(() => {
+      throw new DOMException('Try again', 'UnknownError')
+    })
+
+    await expect(databases['the pool cache']()).rejects.toThrow('Try again')
+
+    expect(await isClosed()).toBe(true)
+  })
+
+  // After a rollback. No reload would help.
+  it('[SYNC-G-105] starts a new pool cache at once when a newer version made it', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await makeUnopenable(STORAGE_NAMES.poolDb)
+
+    expect(await cachedEvents()).toEqual([])
+
+    expect(await isClosed()).toBe(false)
+  })
+
+  describe('while a tab with an older version keeps the pool cache open', () => {
+    let held: IDBDatabase
+
+    beforeEach(async () => {
+      held = await openAt(STORAGE_NAMES.poolDb, 4)
+    })
+
+    it("[SYNC-G-105] doesn't wait for ever", async () => {
+      await expect(cachedEvents()).rejects.toThrow('Another tab')
 
       expect(await isClosed()).toBe(true)
-    }
-  )
+      held.close()
+    })
+
+    it('waits for it to finish what it was storing', async () => {
+      setTimeout(() => held.close(), 100)
+
+      expect(await cachedEvents()).toEqual([])
+      expect(await isClosed()).toBe(false)
+    })
+  })
 
   describe('after a start that could not open the pool cache', () => {
     beforeEach(async () => {
@@ -173,13 +209,17 @@ async function cachedEvents(): Promise<PoolObject[]> {
   return loadObjectsByType(Scope.personal(), 'event')
 }
 
+function openAt(name: string, version: number): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const opening = indexedDB.open(name, version)
+    opening.onsuccess = () => resolve(opening.result)
+    opening.onerror = reject
+  })
+}
+
 // A database newer than this build can't be opened
 function openNewer(name: string): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const newer = indexedDB.open(name, 99)
-    newer.onsuccess = () => resolve(newer.result)
-    newer.onerror = reject
-  })
+  return openAt(name, 99)
 }
 
 async function makeUnopenable(name: string): Promise<void> {
