@@ -213,7 +213,9 @@ export const useAuthStore = defineStore('auth', () => {
     // The answer to a repeat is the first one, and another device can have
     // changed the same since. Before caching, which can fail.
     if (memberChangedAt.value) {
-      refreshIfOutdated([change], memberChangedAt.value)
+      if (anyOutdated([change], memberChangedAt.value)) {
+        void refreshDetails()
+      }
     } else {
       notCompared.push(change)
     }
@@ -255,28 +257,28 @@ export const useAuthStore = defineStore('auth', () => {
     }
   })
 
-  function refreshIfOutdated(
-    changes: AcceptedProfile[],
-    changedAt: string
-  ): void {
-    const outdated = changes.some(
+  function anyOutdated(changes: AcceptedProfile[], changedAt: string): boolean {
+    return changes.some(
       (change) =>
         change.userId === currentUserId.value &&
         change.memberChangedAt &&
         isNewer(changedAt, change.memberChangedAt)
     )
-    if (outdated) {
-      void refreshDetails()
-    }
   }
 
-  watch(memberChangedAt, (changedAt, previous) => {
-    if (changedAt && previous) {
-      if (isNewer(changedAt, previous)) {
+  // Per user, as the member leaves the pool with its workspace
+  const newestSeen = new Map<string, string>()
+
+  watch(memberChangedAt, (changedAt) => {
+    if (changedAt && currentUserId.value) {
+      const seen = newestSeen.get(currentUserId.value)
+      const changed = seen !== undefined && isNewer(changedAt, seen)
+      if (changed || !seen) {
+        newestSeen.set(currentUserId.value, changedAt)
+      }
+      if (changed || anyOutdated(notCompared, changedAt)) {
         void refreshDetails()
       }
-    } else if (changedAt) {
-      refreshIfOutdated(notCompared, changedAt)
       notCompared = []
     }
   })

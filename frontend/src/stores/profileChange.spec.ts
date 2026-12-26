@@ -286,6 +286,22 @@ describe("the user's own details", () => {
       expect(auth.user?.iban).toBe(NEW_IBAN_SHOWN)
     })
 
+    it.each([
+      ['asks for them', 'changed', '2099-01-02T00:00:00Z', 1],
+      ['asks nothing', 'is the same', '2099-01-01T00:00:00Z', 0],
+    ])(
+      '%s when their member left the pool and %s once it is back',
+      async (_asks, _what, updatedAt, times) => {
+        useObjectPoolStore().clearScope(Scope.personal())
+        await nextTick()
+
+        sync(updatedAt)
+        await nextTick()
+
+        expect(fetch).toHaveBeenCalledTimes(times)
+      }
+    )
+
     it('asks nothing when someone else changed theirs', async () => {
       const pool = useObjectPoolStore()
       for (const updatedAt of [
