@@ -26,14 +26,14 @@ const loading = ref(true)
 const error = ref<string | null>(null)
 
 const hasOtherSessions = computed(() => sessions.value.some((s) => !s.current))
-const revokingAll = ref(false)
 
 const hasGeolocation = computed(() =>
   sessions.value.some((s) => s.city || s.country)
 )
 
-// The one the user is asked about
+// The one the user is asked about, or was last
 const revoking = ref<Session | null>(null)
+const asking = ref<'one' | 'all others' | null>(null)
 
 async function fetchSessions() {
   loading.value = true
@@ -48,26 +48,33 @@ async function fetchSessions() {
   }
 }
 
+function askToRevoke(session: Session): void {
+  revoking.value = session
+  asking.value = 'one'
+}
+
+function askToRevokeOthers(): void {
+  asking.value = 'all others'
+}
+
 async function revoke(): Promise<void> {
-  await rawApi.delete(`/auth/sessions/${revoking.value!.id}`)
+  await rawApi.delete(`/auth/sessions/${revoking.value!.id}`, { silent: true })
 }
 
-function takeOffList(): void {
+async function revokeOthers(): Promise<void> {
+  await rawApi.delete('/auth/sessions', { silent: true })
+}
+
+function onRevoked(): void {
   sessions.value = sessions.value.filter((s) => s.id !== revoking.value?.id)
-  revoking.value = null
+  asking.value = null
+  notifications.showInfo('Session revoked')
 }
 
-async function endAllOtherSessions() {
-  revokingAll.value = true
-  try {
-    await rawApi.delete('/auth/sessions', { silent: true })
-    sessions.value = sessions.value.filter((s) => s.current)
-    notifications.showInfo('All other sessions revoked')
-  } catch {
-    notifications.showError("Couldn't log out your other sessions. Try again.")
-  } finally {
-    revokingAll.value = false
-  }
+function onOthersRevoked(): void {
+  sessions.value = sessions.value.filter((s) => s.current)
+  asking.value = null
+  notifications.showInfo('All other sessions revoked')
 }
 
 function formatDate(iso: string): string {
@@ -93,10 +100,9 @@ defineExpose({
   online,
   offlineReason,
   hasOtherSessions,
-  revokingAll,
   loading,
   error,
-  endAllOtherSessions,
+  askToRevokeOthers,
 })
 
 // Offline the list can't be read: it says so, and loads once back online
@@ -193,7 +199,7 @@ watch(
                 class="ml-4 shrink-0"
                 :disabled="!online"
                 :title="offlineReason ?? undefined"
-                @click="revoking = session"
+                @click="askToRevoke(session)"
               >
                 Revoke
               </TextButton>
@@ -220,19 +226,36 @@ watch(
     </div>
 
     <ConfirmRemoval
-      :open="revoking !== null"
+      :open="asking === 'one'"
       title="Revoke session"
       confirm-label="Revoke session"
+      :offline-reason="offlineReason"
       :remove="revoke"
-      @close="revoking = null"
-      @removed="takeOffList"
+      @close="asking = null"
+      @removed="onRevoked"
     >
       <template v-if="revoking">
         Log out
         <strong class="text-ink">{{
           sessionContext(revoking) || 'this unknown device'
         }}</strong>? It has to sign in again to use your account.
+        <TimeAnchor v-if="revoking.last_active_at" :at="revoking.last_active_at"
+          >Last active</TimeAnchor
+        >
       </template>
+    </ConfirmRemoval>
+
+    <ConfirmRemoval
+      :open="asking === 'all others'"
+      title="Log out all other sessions"
+      confirm-label="Log out all"
+      :offline-reason="offlineReason"
+      :remove="revokeOthers"
+      @close="asking = null"
+      @removed="onOthersRevoked"
+    >
+      Log out everywhere except here? Your other devices have to sign in again
+      to use your account.
     </ConfirmRemoval>
   </component>
 </template>

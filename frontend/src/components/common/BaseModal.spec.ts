@@ -47,6 +47,16 @@ describe('BaseModal', () => {
       expect(wrapper.emitted('close')).toBeUndefined()
     })
 
+    it('opens again when the browser closes it anyway (a second Escape)', () => {
+      const wrapper = mount(BaseModal, {
+        props: { ...baseProps, preventClose: true },
+      })
+      const dialog = wrapper.get('dialog').element
+      dialog.close()
+      expect(dialog.hasAttribute('open')).toBe(true)
+      expect(wrapper.emitted('close')).toBeUndefined()
+    })
+
     it('disables the X button so it cannot dismiss the modal', () => {
       const wrapper = mount(BaseModal, {
         props: { ...baseProps, preventClose: true },

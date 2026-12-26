@@ -86,13 +86,15 @@ describe('SessionsList', () => {
     const list = await mountAndRevoke()
 
     await press(list, 'Revoke session')
-    expect(remove).toHaveBeenCalledWith('/auth/sessions/phone')
+    expect(remove).toHaveBeenCalledWith('/auth/sessions/phone', {
+      silent: true,
+    })
     expect(shownSessions(list)).toContain('Android')
 
     answer()
     await flushPromises()
     expect(shownSessions(list)).not.toContain('Android')
-    expect(list.find('dialog').text()).not.toContain('Android')
+    expect(list.find('dialog').attributes('open')).toBeUndefined()
   })
 
   it('keeps the session and says so when it could not be revoked', async () => {
@@ -116,16 +118,36 @@ describe('SessionsList', () => {
     expect(shownSessions(list)).not.toContain('Android')
   })
 
-  it('says so when the other sessions could not be logged out', async () => {
-    remove.mockRejectedValue(new TypeError('Failed to fetch'))
+  it("can't revoke while offline", async () => {
+    const list = await mountAndRevoke()
+    window.dispatchEvent(new Event('offline'))
+    await flushPromises()
+
+    await press(list, 'Revoke session')
+    window.dispatchEvent(new Event('online'))
+
+    expect(remove).not.toHaveBeenCalled()
+    expect(list.find('dialog').text()).toContain('needs a connection')
+  })
+
+  it('asks before it logs out all others, and says when that fails', async () => {
+    remove.mockRejectedValueOnce(new TypeError('Failed to fetch'))
     const list = mount(SessionsList)
     await flushPromises()
 
-    await list.vm.endAllOtherSessions()
+    list.vm.askToRevokeOthers()
+    await flushPromises()
+    expect(remove).not.toHaveBeenCalled()
 
-    expect(useNotificationsStore().notifications).toMatchObject([
-      { type: 'error' },
-    ])
+    await press(list, 'Log out all')
+    expect(list.find('dialog [role="alert"]').exists()).toBe(true)
     expect(shownSessions(list)).toContain('Android')
+
+    await press(list, 'Log out all')
+    expect(remove).toHaveBeenLastCalledWith('/auth/sessions', { silent: true })
+    expect(shownSessions(list)).not.toContain('Android')
+    expect(useNotificationsStore().notifications).toMatchObject([
+      { message: 'All other sessions revoked' },
+    ])
   })
 })

@@ -1,4 +1,4 @@
-import { test, expect, APIRequestContext, Page } from '@playwright/test'
+import { test, expect, APIRequestContext } from '@playwright/test'
 import {
   API_BASE,
   PAGE_LOAD_TIMEOUT,

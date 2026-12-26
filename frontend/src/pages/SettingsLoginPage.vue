@@ -163,15 +163,11 @@ const sessionsRef = ref<InstanceType<typeof SessionsList> | null>(null)
             !sessionsRef?.error
           "
           variant="danger"
-          :disabled="sessionsRef?.revokingAll || !sessionsRef?.online"
+          :disabled="!sessionsRef?.online"
           :title="sessionsRef?.offlineReason ?? undefined"
-          @click="sessionsRef?.endAllOtherSessions()"
+          @click="sessionsRef?.askToRevokeOthers()"
         >
-          {{
-            sessionsRef?.revokingAll
-              ? 'Logging out…'
-              : 'Log out all other sessions'
-          }}
+          Log out all other sessions
         </TextButton>
       </SectionHeading>
       <BaseCard padded>

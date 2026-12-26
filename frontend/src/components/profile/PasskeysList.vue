@@ -108,7 +108,11 @@ async function closeRegisterModal() {
     try {
       await authStore.deletePasskey(pendingPasskey.value.id)
     } catch {
-      // Best-effort cleanup
+      // It still signs you in, so it can't go unseen
+      passkeys.value.unshift(pendingPasskey.value)
+      notifications.showError(
+        "The new passkey couldn't be deleted, so it's in your list."
+      )
     }
     pendingPasskey.value = null
   }
@@ -155,21 +159,24 @@ function cancelEdit() {
 }
 
 // --- Delete ---
-// The one the user is asked about
+// The one the user is asked about, or was last
 const deleting = ref<Passkey | null>(null)
+const askingToDelete = ref(false)
 
 function askToDelete(passkey: Passkey) {
   editingId.value = null
   deleting.value = passkey
+  askingToDelete.value = true
 }
 
 function deletePasskey(): Promise<void> {
   return authStore.deletePasskey(deleting.value!.id)
 }
 
-function takeOffList() {
+function onDeleted() {
   passkeys.value = passkeys.value.filter((p) => p.id !== deleting.value?.id)
-  deleting.value = null
+  askingToDelete.value = false
+  notifications.showInfo('Passkey deleted')
 }
 
 function formatDate(iso: string): string {
@@ -301,12 +308,13 @@ watch(
     </template>
 
     <ConfirmRemoval
-      :open="deleting !== null"
+      :open="askingToDelete"
       title="Delete passkey"
       confirm-label="Delete passkey"
+      :offline-reason="offlineReason"
       :remove="deletePasskey"
-      @close="deleting = null"
-      @removed="takeOffList"
+      @close="askingToDelete = false"
+      @removed="onDeleted"
     >
       <template v-if="deleting">
         Delete

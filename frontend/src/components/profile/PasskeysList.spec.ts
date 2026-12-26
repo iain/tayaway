@@ -19,9 +19,11 @@ vi.mock('@/stores/auth', () => ({
 }))
 
 const mockShowInfo = vi.fn()
+const mockShowError = vi.fn()
 vi.mock('@/stores', () => ({
   useNotificationsStore: () => ({
     showInfo: mockShowInfo,
+    showError: mockShowError,
   }),
 }))
 
@@ -159,6 +161,24 @@ describe('PasskeysList', () => {
       await flushPromises()
 
       expect(mockDeletePasskey).toHaveBeenCalledWith('pk-new')
+      expect(wrapper.find('ul').findAll('li')).toHaveLength(1)
+    })
+
+    it('lists the passkey when it could not be deleted, as it still signs you in', async () => {
+      mockRegisterPasskey.mockResolvedValue({
+        ...fakePasskey,
+        id: 'pk-new',
+        name: 'iPhone',
+      })
+      mockDeletePasskey.mockRejectedValue(new TypeError('Failed to fetch'))
+      const wrapper = await mountAndLoad()
+      await openModalAndContinue(wrapper)
+
+      await wrapper.find('[data-role="cancel"]').trigger('click')
+      await flushPromises()
+
+      expect(wrapper.find('ul').text()).toContain('iPhone')
+      expect(mockShowError).toHaveBeenCalled()
     })
   })
 

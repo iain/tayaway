@@ -16,6 +16,8 @@ const props = defineProps<{
   open: boolean
   title: string
   confirmLabel: string
+  /** Why it can't be done now, while there's no connection. */
+  offlineReason: string | null
   remove: () => Promise<void>
 }>()
 
@@ -24,13 +26,18 @@ const emit = defineEmits<{
   removed: []
 }>()
 
+// It keeps showing what it asked while it fades out
+const hasOpened = ref(false)
 const removing = ref(false)
 const failed = ref(false)
 
 watch(
   () => props.open,
-  () => {
-    failed.value = false
+  (open) => {
+    if (open) {
+      hasOpened.value = true
+      failed.value = false
+    }
   }
 )
 
@@ -61,8 +68,8 @@ async function confirm(): Promise<void> {
     :prevent-close="removing"
     @close="emit('close')"
   >
-    <template v-if="open">
-      <p class="text-ink-muted text-sm">
+    <template v-if="hasOpened">
+      <p class="text-ink-muted text-sm break-words">
         <slot />
       </p>
       <AlertBox v-if="failed" variant="error" class="mt-4">
@@ -70,6 +77,9 @@ async function confirm(): Promise<void> {
           The server didn't confirm this, so it may not have worked. Try again.
         </p>
       </AlertBox>
+      <p v-if="offlineReason" class="text-ink-muted mt-4 text-xs">
+        {{ offlineReason }}
+      </p>
       <div class="mt-6 flex justify-end gap-3">
         <TextButton
           variant="secondary"
@@ -78,7 +88,12 @@ async function confirm(): Promise<void> {
         >
           Cancel
         </TextButton>
-        <AppButton variant="danger" :loading="removing" @click="confirm">
+        <AppButton
+          variant="danger"
+          :loading="removing"
+          :disabled="offlineReason !== null"
+          @click="confirm"
+        >
           {{ confirmLabel }}
         </AppButton>
       </div>
