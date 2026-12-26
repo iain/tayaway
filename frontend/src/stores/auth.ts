@@ -25,6 +25,7 @@ import {
   statusOf,
   wasAnsweredElsewhere,
 } from '@/api/networkError'
+import { waitBetweenAttempts, type AttemptWait } from '@/api/connectionWait'
 import { poolPersistence } from '@/api/poolPersistence'
 import { restartAtHome, restartPage } from '@/api/restartPage'
 import { storageClosed } from '@/api/storageClosed'
@@ -202,6 +203,8 @@ export const useAuthStore = defineStore('auth', () => {
   let lostSignOut: Set<string> | null = null
   // Every profile change the server accepted since the page loaded
   const acceptedChanges: AcceptedProfile[] = []
+  // Those that couldn't be compared with the user's member, as it wasn't here
+  let notCompared: AcceptedProfile[] = []
   const stopListening = onProfileChangeAccepted((change) => {
     acceptedChanges.push(change)
     if (account.value) {
@@ -209,8 +212,12 @@ export const useAuthStore = defineStore('auth', () => {
     }
     // The answer to a repeat is the first one, and another device can have
     // changed the same since. Before caching, which can fail.
-    if (change.userId === currentUserId.value) {
-      refreshIfNewer(memberChangedAt.value, change.memberChangedAt)
+    if (memberChangedAt.value) {
+      if (anyOutdated([change], memberChangedAt.value)) {
+        void refreshDetails()
+      }
+    } else {
+      notCompared.push(change)
     }
     // Another tab can have cached more recent values of the other fields
     const cached = getCachedUser() ?? account.value
@@ -249,13 +256,32 @@ export const useAuthStore = defineStore('auth', () => {
       return undefined
     }
   })
-  function refreshIfNewer(changedAt?: string, known?: string): void {
-    if (changedAt && known && isNewer(changedAt, known)) {
-      void refreshDetails()
-    }
+
+  function anyOutdated(changes: AcceptedProfile[], changedAt: string): boolean {
+    return changes.some(
+      (change) =>
+        change.userId === currentUserId.value &&
+        change.memberChangedAt &&
+        isNewer(changedAt, change.memberChangedAt)
+    )
   }
 
-  watch(memberChangedAt, refreshIfNewer)
+  // Per user, as the member leaves the pool with its workspace
+  const newestSeen = new Map<string, string>()
+
+  watch(memberChangedAt, (changedAt) => {
+    if (changedAt && currentUserId.value) {
+      const seen = newestSeen.get(currentUserId.value)
+      const changed = seen !== undefined && isNewer(changedAt, seen)
+      if (changed || !seen) {
+        newestSeen.set(currentUserId.value, changedAt)
+      }
+      if (changed || anyOutdated(notCompared, changedAt)) {
+        void refreshDetails()
+      }
+      notCompared = []
+    }
+  })
 
   const isAuthenticated = computed(() => account.value !== null)
 
@@ -354,6 +380,15 @@ export const useAuthStore = defineStore('auth', () => {
   // Each time it waits longer for the answer, or a slow connection would never
   // get one.
   async function askUntilAnswered(): Promise<MeAnswer> {
+    const attempts = waitBetweenAttempts()
+    try {
+      return await askAgainAfter(attempts.wait)
+    } finally {
+      attempts.stop()
+    }
+  }
+
+  async function askAgainAfter(wait: AttemptWait['wait']): Promise<MeAnswer> {
     let delayMs = FIRST_RETRY_MS
     let limitMs = FIRST_ANSWER_LIMIT_MS
     let ownerWhenAsked = storageOwner()
@@ -363,8 +398,12 @@ export const useAuthStore = defineStore('auth', () => {
       answer.kind === 'intercepted' ||
       (answer.kind === 'user' && storageOwner() !== ownerWhenAsked)
     ) {
-      await new Promise((resolve) => setTimeout(resolve, delayMs))
-      delayMs = Math.min(delayMs * 2, LONGEST_RETRY_MS)
+      const connectionIsBack = await wait(delayMs)
+      if (connectionIsBack) {
+        delayMs = FIRST_RETRY_MS
+      } else {
+        delayMs = Math.min(delayMs * 2, LONGEST_RETRY_MS)
+      }
       limitMs = Math.min(limitMs * 2, LONGEST_ANSWER_LIMIT_MS)
       ownerWhenAsked = storageOwner()
       answer = await fetchMe(limitMs)

@@ -218,6 +218,45 @@ describe("the user's own details", () => {
     expect(auth.user?.iban).toBe(ME.iban)
   })
 
+  const FIRST = '2099-01-01T00:00:00Z'
+  const LATER = '2099-01-02T00:00:00Z'
+
+  it.each([
+    ['asks again', 'newer than the change', [FIRST], LATER, 'Latest'],
+    ['asks again', 'newer than one of them', [FIRST, LATER], LATER, 'Latest'],
+    ['asks nothing', 'no newer than the change', [FIRST], FIRST, 'Accepted'],
+  ])(
+    '%s when the member that loads after a start is %s accepted during it',
+    async (_asks, _newer, acceptedAt, updatedAt, shown) => {
+      close()
+      localStorage.removeItem('tayaway_auth_user')
+      let answer = () => {}
+      vi.mocked(fetch).mockImplementationOnce(async () => {
+        await new Promise<void>((resolve) => (answer = resolve))
+        return Response.json({ ...ME, name: 'Latest' })
+      })
+      const opening = open()
+      // The server's first answer, to a repeat
+      for (const memberChangedAt of acceptedAt) {
+        const fields = { name: 'Accepted' }
+        const change = { userId: 'user-1', fields, memberChangedAt }
+        deliver({ type: 'accepted', change })
+      }
+      answer()
+      await opening
+      expect(auth.user?.name).toBe('Accepted')
+      vi.mocked(fetch).mockImplementation(async () =>
+        Response.json({ ...ME, name: 'Latest' })
+      )
+
+      const member = makeMember({ userId: 'user-1', updatedAt })
+      useObjectPoolStore().importObjects([member], { scope: Scope.personal() })
+      await new Promise((resolve) => setTimeout(resolve, 20))
+
+      expect(auth.user?.name).toBe(shown)
+    }
+  )
+
   describe('when they change on another device', () => {
     const member = makeMember({ userId: 'user-1', name: 'Alice' })
 
@@ -246,6 +285,22 @@ describe("the user's own details", () => {
       await vi.waitFor(() => expect(auth.user?.name).toBe('Alicia'))
       expect(auth.user?.iban).toBe(NEW_IBAN_SHOWN)
     })
+
+    it.each([
+      ['asks for them', 'changed', '2099-01-02T00:00:00Z', 1],
+      ['asks nothing', 'is the same', '2099-01-01T00:00:00Z', 0],
+    ])(
+      '%s when their member left the pool and %s once it is back',
+      async (_asks, _what, updatedAt, times) => {
+        useObjectPoolStore().clearScope(Scope.personal())
+        await nextTick()
+
+        sync(updatedAt)
+        await nextTick()
+
+        expect(fetch).toHaveBeenCalledTimes(times)
+      }
+    )
 
     it('asks nothing when someone else changed theirs', async () => {
       const pool = useObjectPoolStore()
