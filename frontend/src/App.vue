@@ -5,7 +5,7 @@ import { RouterView } from 'vue-router'
 import { useAuthStore } from '@/stores'
 import { watchForAccountChange } from '@/api/accountWatch'
 import { startSync } from '@/api/startSync'
-import { queueClosed, storageClosed } from '@/api/storageClosed'
+import { queueClosed } from '@/api/storageClosed'
 import { updateRequired } from '@/api/updateRequired'
 import QueueClosedDialog from '@/components/common/QueueClosedDialog.vue'
 import StorageClosedNotice from '@/components/common/StorageClosedNotice.vue'
@@ -26,7 +26,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <StorageClosedNotice v-if="storageClosed" />
+  <StorageClosedNotice v-if="queueClosed" />
   <RouterView v-if="initialized" />
   <div
     v-else

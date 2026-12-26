@@ -480,10 +480,10 @@ describe('auth store – logout()', () => {
     expect(mockRestartAtHome).toHaveBeenCalledOnce()
   })
 
-  // The session would end, but the user's data couldn't be deleted
-  it('[SYNC-G-106] refuses to sign out while the storage is closed', async () => {
-    const { storageClosed } = await import('@/api/storageClosed')
-    storageClosed.value = true
+  // What is unsent in it can't be counted, to ask about
+  it('[SYNC-G-106] refuses to sign out while the queue is closed', async () => {
+    const { queueClosed } = await import('@/api/storageClosed')
+    queueClosed.value = true
 
     const { useAuthStore, StorageClosedError } = await import('./auth')
 
@@ -493,10 +493,10 @@ describe('auth store – logout()', () => {
     expect(fetch).not.toHaveBeenCalled()
   })
 
-  it('[SYNC-G-106] refuses to sign out when the storage closes while changes are sent', async () => {
-    const { storageClosed } = await import('@/api/storageClosed')
+  it('[SYNC-G-106] refuses to sign out when the queue closes while changes are sent', async () => {
+    const { queueClosed } = await import('@/api/storageClosed')
     queueMocks.sendEverythingNow.mockImplementationOnce(async () => {
-      storageClosed.value = true
+      queueClosed.value = true
     })
 
     const { useAuthStore, StorageClosedError } = await import('./auth')
@@ -579,9 +579,8 @@ describe('auth store – logout()', () => {
 
   it('[SYNC-G-106] signs out without a queue that cannot be read', async () => {
     vi.mocked(fetch).mockResolvedValue(Response.json({}))
-    const { queueClosed, storageClosed } = await import('@/api/storageClosed')
+    const { queueClosed } = await import('@/api/storageClosed')
     queueClosed.value = true
-    storageClosed.value = true
     localStorage.setItem(LAST_USER_ID_KEY, 'u1')
     const { useAuthStore } = await import('./auth')
     const store = useAuthStore()

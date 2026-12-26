@@ -18,13 +18,14 @@ const databases = {
 }
 
 async function isClosed(): Promise<boolean> {
-  return (await import('./storageClosed')).storageClosed.value
+  return (await import('./storageClosed')).queueClosed.value
 }
 
 describe('storageClosed', () => {
   beforeEach(() => {
     vi.stubGlobal('indexedDB', new IDBFactory())
     sessionStorage.clear()
+    localStorage.clear()
     vi.resetModules()
   })
 
@@ -32,23 +33,33 @@ describe('storageClosed', () => {
     vi.unstubAllGlobals()
   })
 
-  describe.each(Object.entries(databases))('%s', (_name, use) => {
-    it('is fine while its database is open', async () => {
-      await use()
+  it('is fine while the queue is open', async () => {
+    await databases['the command queue']()
 
-      expect(await isClosed()).toBe(false)
-    })
+    expect(await isClosed()).toBe(false)
+  })
 
-    it('[SYNC-G-105] notices that the browser closed its database', async () => {
-      const open = vi.spyOn(indexedDB, 'open')
-      await use()
+  it('[SYNC-G-105] notices that the browser closed the queue', async () => {
+    const open = vi.spyOn(indexedDB, 'open')
+    await databases['the command queue']()
 
-      forceCloseDatabase(open.mock.results[0]!.value.result)
+    forceCloseDatabase(open.mock.results[0]!.value.result)
 
-      await vi.waitFor(async () => expect(await isClosed()).toBe(true))
-    })
+    await vi.waitFor(async () => expect(await isClosed()).toBe(true))
+  })
 
-    it('makes way for a newer version of the app in another tab', async () => {
+  it('[SYNC-G-105] notices that the queue could not be opened', async () => {
+    await makeUnopenable(STORAGE_NAMES.commandDb)
+
+    await expect(databases['the command queue']()).rejects.toThrow()
+
+    expect(await isClosed()).toBe(true)
+  })
+
+  it.each(Object.entries(databases))(
+    '%s makes way for a newer version of the app in another tab',
+    async (_name, use) => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
       const open = vi.spyOn(indexedDB, 'open')
       await use()
       const name = open.mock.calls[0]![0]
@@ -59,38 +70,20 @@ describe('storageClosed', () => {
         newer.onerror = reject
         newer.onblocked = reject
       })
-
-      expect(await isClosed()).toBe(true)
-    })
-  })
-
-  it('[SYNC-G-901] tells a closed queue from a closed pool cache, without which the app can go on sending', async () => {
-    const open = vi.spyOn(indexedDB, 'open')
-    await databases['the pool cache']()
-    forceCloseDatabase(open.mock.results[0]!.value.result)
-    await vi.waitFor(async () => expect(await isClosed()).toBe(true))
-    const { queueClosed } = await import('./storageClosed')
-    expect(queueClosed.value).toBe(false)
-
-    await databases['the command queue']()
-    forceCloseDatabase(open.mock.results[1]!.value.result)
-
-    await vi.waitFor(() => expect(queueClosed.value).toBe(true))
-  })
-
-  it.each([
-    ['the command queue', STORAGE_NAMES.commandDb],
-    ['the pool cache', STORAGE_NAMES.poolDb],
-  ] as const)(
-    '[SYNC-G-105] notices that %s could not be opened',
-    async (database, name) => {
-      await makeUnopenable(name)
-
-      await expect(databases[database]()).rejects.toThrow()
-
-      expect(await isClosed()).toBe(true)
+      vi.mocked(console.warn).mockRestore()
     }
   )
+
+  it('[SYNC-G-901] goes on sending without the pool cache, as nothing is lost with it', async () => {
+    vi.spyOn(console, 'warn').mockImplementationOnce(() => {})
+    const open = vi.spyOn(indexedDB, 'open')
+    await databases['the pool cache']()
+
+    forceCloseDatabase(open.mock.results[0]!.value.result)
+    await vi.waitFor(() => expect(console.warn).toHaveBeenCalled())
+
+    expect(await isClosed()).toBe(false)
+  })
 
   describe('when the queue cannot be opened', () => {
     async function failedAgain(): Promise<boolean> {
@@ -176,22 +169,8 @@ describe('storageClosed', () => {
       expect(await count()).toBe(0)
       const closed = await import('./storageClosed')
       expect(closed.queueClosed.value).toBe(false)
-      expect(closed.storageClosed.value).toBe(false)
       expect(closed.queueFailedAgain.value).toBe(false)
       expect(closed.askingToReload.value).toBe(false)
-    })
-
-    it('[SYNC-G-106] a new one does not hide that the pool cache is closed', async () => {
-      vi.spyOn(console, 'warn').mockImplementationOnce(() => {})
-      await makeUnopenable(STORAGE_NAMES.commandDb)
-      await failedAgain()
-      const closed = await import('./storageClosed')
-      closed.noteCacheClosed()
-
-      await (await import('./commandDb')).clearAll()
-
-      expect(closed.queueClosed.value).toBe(false)
-      expect(closed.storageClosed.value).toBe(true)
     })
 
     it('says so when another tab keeps it from being deleted', async () => {
@@ -204,6 +183,19 @@ describe('storageClosed', () => {
 
       held.close()
     })
+  })
+
+  it('[SYNC-G-106] clearing a pool cache that closed makes a new one', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const open = vi.spyOn(indexedDB, 'open')
+    const { clearAll, replaceScope } = await import('./poolDb')
+    await replaceScope(Scope.personal(), [makeEvent()])
+    forceCloseDatabase(open.mock.results[0]!.value.result)
+
+    await clearAll()
+
+    expect(await cachedEvents()).toEqual([])
+    vi.mocked(console.warn).mockRestore()
   })
 
   describe('while a tab with an older version keeps the pool cache open', () => {
@@ -224,26 +216,21 @@ describe('storageClosed', () => {
       await vi.dynamicImportSettled()
       await vi.advanceTimersByTimeAsync(10_000)
       await opening
-      expect(await isClosed()).toBe(true)
     }
 
     it("[SYNC-G-105] doesn't wait for ever, also after a reload or in another tab", async () => {
       await givesUp()
-      vi.resetModules()
-      await givesUp()
-      sessionStorage.clear()
-      vi.resetModules()
+      startAgain()
       await givesUp()
     })
 
     it('opens it once that tab let go', async () => {
       await givesUp()
       held.close()
-      vi.resetModules()
+      startAgain()
       vi.useRealTimers()
 
       expect(await cachedEvents()).toEqual([])
-      expect(await isClosed()).toBe(false)
     })
 
     it('waits for it to finish what it was storing', async () => {
@@ -251,7 +238,6 @@ describe('storageClosed', () => {
       setTimeout(() => held.close(), 100)
 
       expect(await cachedEvents()).toEqual([])
-      expect(await isClosed()).toBe(false)
     })
   })
 
@@ -263,9 +249,9 @@ describe('storageClosed', () => {
       vi.spyOn(indexedDB, 'open').mockImplementationOnce(() => {
         throw new DOMException('Try again', 'UnknownError')
       })
-      vi.resetModules()
+      startAgain()
       await expect(databases['the pool cache']()).rejects.toThrow('Try again')
-      vi.resetModules()
+      startAgain()
     })
 
     afterEach(() => {
@@ -274,14 +260,12 @@ describe('storageClosed', () => {
 
     it('[SYNC-G-105] still has it when the next start can open it', async () => {
       expect(await cachedEvents()).toHaveLength(1)
-      expect(await isClosed()).toBe(false)
     })
 
     it('[SYNC-G-105] starts a new one when the next start cannot open it either', async () => {
       await makeUnopenable(STORAGE_NAMES.poolDb)
 
       expect(await cachedEvents()).toEqual([])
-      expect(await isClosed()).toBe(false)
     })
 
     it('[SYNC-G-105] starts a new one when the next start opens it but cannot read it', async () => {
@@ -293,43 +277,48 @@ describe('storageClosed', () => {
       })
 
       expect(await cachedEvents()).toEqual([])
-      expect(await isClosed()).toBe(false)
       get.mockRestore()
     })
 
     it('[SYNC-G-105] keeps it when only a later start cannot open it', async () => {
       await cachedEvents()
-      vi.resetModules()
+      startAgain()
       vi.mocked(indexedDB.open).mockImplementationOnce(() => {
         throw new DOMException('Try again', 'UnknownError')
       })
       await expect(cachedEvents()).rejects.toThrow('Try again')
-      vi.resetModules()
+      startAgain()
 
       expect(await cachedEvents()).toHaveLength(1)
     })
 
-    it('[SYNC-G-105] keeps it when it fails to open in another tab, which has not reloaded yet', async () => {
-      sessionStorage.clear()
+    it('[SYNC-G-105] keeps it when it failed in another tab that started at the same moment', async () => {
+      vi.spyOn(performance, 'timeOrigin', 'get').mockReturnValue(0)
       vi.mocked(indexedDB.open).mockImplementationOnce(() => {
         throw new DOMException('Try again', 'UnknownError')
       })
       await expect(cachedEvents()).rejects.toThrow('Try again')
-      vi.resetModules()
+      startAgain()
 
       expect(await cachedEvents()).toHaveLength(1)
     })
 
-    it('[SYNC-G-105] notices that another tab keeps one that cannot be opened', async () => {
+    it('goes on without one when another tab keeps one that cannot be opened', async () => {
       const held = await openNewer(STORAGE_NAMES.poolDb)
 
       await expect(cachedEvents()).rejects.toThrow()
 
-      expect(await isClosed()).toBe(true)
       held.close()
     })
   })
 })
+
+// Of the app, in this tab or a new one
+function startAgain(): void {
+  vi.resetModules()
+  const now = Date.now() + 1
+  vi.spyOn(performance, 'timeOrigin', 'get').mockReturnValue(now)
+}
 
 async function cachedEvents(): Promise<PoolObject[]> {
   const { loadObjectsByType } = await import('./poolDb')

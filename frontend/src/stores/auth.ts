@@ -28,7 +28,7 @@ import {
 import { waitBetweenAttempts, type AttemptWait } from '@/api/connectionWait'
 import { poolPersistence } from '@/api/poolPersistence'
 import { restartAtHome, restartPage } from '@/api/restartPage'
-import { storageClosed } from '@/api/storageClosed'
+import { queueClosed } from '@/api/storageClosed'
 import {
   countSignIn,
   watchForSessionChange,
@@ -163,10 +163,10 @@ export class StorageClosedError extends Error {
   }
 }
 
-// What a user stored can't be deleted without it, so they can't sign out
-// (SYNC-G-106)
+// Without the queue nobody knows what is unsent, so signing out takes
+// another question (SYNC-G-106): see signOutWithoutQueue
 function requireOpenStorage(): void {
-  if (storageClosed.value) {
+  if (queueClosed.value) {
     throw new StorageClosedError()
   }
 }

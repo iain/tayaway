@@ -23,7 +23,7 @@ vi.mock('@/stores/auth', async () => {
   }
 })
 
-import { askingToReload, queueClosed } from '@/api/storageClosed'
+import { askingToReload } from '@/api/storageClosed'
 import { useSignOut } from './useSignOut'
 import {
   SignOutFailedError,
@@ -87,19 +87,7 @@ describe('useSignOut', () => {
     expect(push).not.toHaveBeenCalled()
   })
 
-  it('[SYNC-G-106] asks for a reload first when the storage is closed', async () => {
-    logout.mockRejectedValueOnce(new StorageClosedError())
-
-    await useSignOut().signOut()
-
-    expect(showError).toHaveBeenCalledWith(
-      "You're still signed in, as your data couldn't be deleted from this device. Reload the app and sign out again."
-    )
-    expect(push).not.toHaveBeenCalled()
-  })
-
   it('[SYNC-G-106] shows again what can be done when the queue is closed', async () => {
-    queueClosed.value = true
     askingToReload.value = false
     logout.mockRejectedValueOnce(new StorageClosedError())
 
@@ -107,7 +95,7 @@ describe('useSignOut', () => {
 
     expect(askingToReload.value).toBe(true)
     expect(showError).not.toHaveBeenCalled()
-    queueClosed.value = false
+    askingToReload.value = false
   })
 
   it('lets any other failure through, without asking or saying anything', async () => {
