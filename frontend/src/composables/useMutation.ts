@@ -136,8 +136,8 @@ export function useMutation() {
    * having looked at them (a done repeating task drops its rule), or that
    * mean nothing to them (a list of ids): they stay out of the Sync-Base,
    * so replacing a partner's value there isn't reported as overwriting it.
-   * `seen` is the object as the user saw it, for an editor that keeps showing
-   * the values it was opened with.
+   * `seen` holds the values the user had in front of them, at least of the
+   * changed fields, for an editor where those can differ from the current ones.
    */
   async function update<T>(
     errorMessage: string,

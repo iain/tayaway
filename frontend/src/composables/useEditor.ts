@@ -1,7 +1,10 @@
 import { nextTick, reactive, ref, watch, type Ref } from 'vue'
 import { changedFields } from '@/utils/changedFields'
 
-interface EditorOptions<T extends object> {
+// Changes are found by comparing values, which doesn't work for lists
+type Fields<T> = Record<keyof T, string | number | boolean | null>
+
+interface EditorOptions<T extends Fields<T>> {
   /** The values as they are now; one that can be missing gives null or ''. */
   values: () => T
   /** `seen` holds the values the user had in front of them. */
@@ -13,7 +16,7 @@ interface EditorOptions<T extends object> {
   focus?: () => void
 }
 
-export interface Editor<T extends object> {
+export interface Editor<T extends Fields<T>> {
   draft: T
   readonly isOpen: boolean
   readonly saving: boolean
@@ -31,7 +34,7 @@ export interface Editor<T extends object> {
  * open, a field the user left alone follows their changes. One the user
  * changed keeps their text, and remembers what they saw before.
  */
-export function useEditor<T extends object>({
+export function useEditor<T extends Fields<T>>({
   values,
   save: saveChanges,
   tidy = (draft) => draft,
@@ -46,13 +49,14 @@ export function useEditor<T extends object>({
   let timesOpened = 0
 
   function open(): void {
-    if (isOpen.value) return
-    timesOpened++
-    seen = values()
-    draft.value = { ...seen }
-    error.value = null
-    isOpen.value = true
-    void nextTick(focus)
+    if (!isOpen.value) {
+      timesOpened++
+      seen = values()
+      draft.value = { ...seen }
+      error.value = null
+      isOpen.value = true
+      void nextTick(focus)
+    }
   }
 
   function cancel(): void {
@@ -91,7 +95,12 @@ export function useEditor<T extends object>({
   }
 
   async function send(changed: Partial<T>): Promise<void> {
-    if (saving.value) return
+    if (!saving.value) {
+      await sendNow(changed)
+    }
+  }
+
+  async function sendNow(changed: Partial<T>): Promise<void> {
     const opening = timesOpened
     saving.value = true
     error.value = null
