@@ -377,6 +377,8 @@ test.describe('Task Keyboard Navigation', () => {
     await expect(card.getByText('Alpha')).toBeHidden()
     await expect(rows.filter({ hasText: 'Beta' }).getByTestId('task-item-open')).toBeFocused()
 
+    // The task goes a moment before Undo is there to take it back
+    await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeVisible()
     await page.keyboard.press('Control+z')
     await expect(card.getByText('Alpha')).toBeVisible()
     // Back where the delete was made
@@ -422,6 +424,8 @@ test.describe('Task Keyboard Navigation', () => {
     await page.keyboard.press('Backspace')
     await expect(card.getByText('Alpha')).toBeHidden()
 
+    // The task goes a moment before Undo is there to take it back
+    await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeVisible()
     await page.keyboard.press('Control+z')
     const alpha = rows.filter({ hasText: 'Alpha' })
     await expect(alpha.getByTestId('task-item-open')).toBeFocused()
