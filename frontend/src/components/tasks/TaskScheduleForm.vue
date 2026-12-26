@@ -51,24 +51,14 @@ export interface DueChanges {
   repeatFrom?: RepeatFrom
 }
 
-// Whether the device stored them. What it couldn't is still only here.
-export interface StoredParts {
-  schedule: boolean
-  reminder: boolean
-}
-
 // The parts of the schedule that save on their own
 type Part = 'due' | 'remind' | 'repeat'
 
 const props = defineProps<{
   item: PoolTaskItem
   alertOffset: string | null
-  save: (changes: DueChanges, seen: PoolTaskItem) => Promise<StoredParts>
-}>()
-
-const emit = defineEmits<{
-  // Edited back to what the task has, so there is nothing to save
-  unchanged: []
+  // Tells whether this device could store all of it
+  save: (changes: DueChanges, seen: PoolTaskItem) => Promise<boolean>
 }>()
 
 const notifications = useNotificationsStore()
@@ -405,17 +395,16 @@ function saveEdited(): void {
   } else {
     const changes = editedChanges()
     const scheduleEdited = edited.has('due') || edited.has('repeat')
-    const parts = [...edited]
     edited.clear()
     if (repeatUnfinished()) {
       edited.add('repeat')
     }
     const { due, recurrenceRules, alertOffset } = changes
     if (due !== undefined || recurrenceRules !== undefined) {
-      void saveSchedule(changes, parts)
+      saveSchedule(changes)
     } else {
       if (alertOffset !== undefined) {
-        void saveReminder(alertOffset)
+        void send(changes, seen.value)
       }
       if (scheduleEdited && date.value === '') {
         notifications.showError(
@@ -425,37 +414,22 @@ function saveEdited(): void {
       // Put back to what it was, so it shows what became of it elsewhere
       if (scheduleEdited) {
         fromTask()
-        emit('unchanged')
       }
     }
   }
 }
 
-async function saveSchedule(changes: DueChanges, parts: Part[]): Promise<void> {
+function saveSchedule(changes: DueChanges): void {
   const before = seen.value
   // The task may not show it yet when the next edit starts
   seen.value = { ...before, ...changes }
-  const stored = await props.save(changes, before)
-  if (!stored.schedule) {
-    seen.value = before
-    parts.forEach((part) => edited.add(part))
-  } else if (!stored.reminder) {
-    keepReminder(changes.alertOffset!)
-  }
+  void send(changes, before)
 }
 
-async function saveReminder(alertOffset: string | null): Promise<void> {
-  const stored = await props.save({ alertOffset }, seen.value)
-  if (!stored.reminder) {
-    keepReminder(alertOffset)
-  }
-}
-
-// The date it was saved with may have shown the old one again
-function keepReminder(alertOffset: string | null): void {
-  if (!edited.has('remind')) {
-    edited.add('remind')
-    remind.value = alertOffset ?? NO_REMINDER
+async function send(changes: DueChanges, before: PoolTaskItem): Promise<void> {
+  if (!(await props.save(changes, before))) {
+    // Back to what the task has, as nothing else shows it wasn't saved
+    fromTask()
   }
 }
 
@@ -525,27 +499,11 @@ function clearDate(): void {
     time.value = ''
     remind.value = NO_REMINDER
     repeat.value = 'never'
-    void sendClearedDate()
+    saveSchedule({ due: null, showWithoutTime: false, alertOffset: null })
+    seen.value = { ...seen.value, recurrenceRules: null, repeatFrom: null }
   }
   // The button goes with the date, so the cursor goes back to the date
   void nextTick(focus)
-}
-
-async function sendClearedDate(): Promise<void> {
-  const before = seen.value
-  const changes = { due: null, showWithoutTime: false }
-  seen.value = {
-    ...before,
-    ...changes,
-    recurrenceRules: null,
-    repeatFrom: null,
-  }
-  const stored = await props.save({ ...changes, alertOffset: null }, before)
-  if (!stored.schedule) {
-    // With the date back, there is a button to try again
-    seen.value = before
-    fromTask()
-  }
 }
 </script>
 

@@ -141,13 +141,10 @@ describe('TaskSheet', () => {
       }
     )
 
-    it('keeps the schedule as not saved, so the next change saves it too', async () => {
+    it('shows the schedule the task has', async () => {
       vi.useFakeTimers()
       try {
-        const updateItem = spyUpdate().mockRejectedValueOnce(notStored())
-        const setAlert = vi
-          .spyOn(useTaskAlertsStore(), 'setAlert')
-          .mockResolvedValue(undefined)
+        spyUpdate().mockRejectedValueOnce(notStored())
         const sheet = open({
           due: '2099-05-04T00:00:00',
           showWithoutTime: true,
@@ -155,83 +152,59 @@ describe('TaskSheet', () => {
         const date = sheet.get<HTMLInputElement>('input[type="date"]')
         await date.setValue('2099-05-05')
         await vi.advanceTimersByTimeAsync(1000)
-        expect(date.element.value).toBe('2099-05-05')
 
-        updateItem.mockClear()
+        expect(date.element.value).toBe('2099-05-04')
+        expect(sheet.text()).toContain('Couldn’t save')
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('shows the reminder the task has', async () => {
+      vi.useFakeTimers()
+      try {
+        spyUpdate()
+        vi.spyOn(useTaskAlertsStore(), 'setAlert').mockRejectedValueOnce(
+          notStored()
+        )
+        const sheet = open({
+          due: '2099-05-04T00:00:00',
+          showWithoutTime: true,
+        })
         const reminder = sheet.findAll('select')[0]!
         await reminder.setValue(
           reminder.findAll('option')[1]!.attributes('value')
         )
         await vi.advanceTimersByTimeAsync(1000)
 
-        expect(updateItem).toHaveBeenCalledWith(
-          taskList.id,
-          'item-1',
-          { due: '2099-05-05T00:00:00', showWithoutTime: true },
-          expect.objectContaining({ due: '2099-05-04T00:00:00' })
-        )
-        expect(setAlert).toHaveBeenCalledOnce()
+        expect((reminder.element as HTMLSelectElement).value).toBe('')
       } finally {
         vi.useRealTimers()
       }
     })
 
-    it('has nothing left to save once the date is put back', async () => {
-      vi.useFakeTimers()
-      try {
-        const updateItem = spyUpdate().mockRejectedValueOnce(notStored())
-        const sheet = open({
-          due: '2099-05-04T00:00:00',
-          showWithoutTime: true,
-        })
-        const date = sheet.get('input[type="date"]')
-        await date.setValue('2099-05-05')
-        await vi.advanceTimersByTimeAsync(1000)
-        expect(sheet.text()).toContain('Couldn’t save')
+    it('keeps what was typed since, when several saves in a row fail', async () => {
+      const updateItem = spyUpdate()
+        .mockRejectedValueOnce(notStored())
+        .mockRejectedValueOnce(notStored())
+      const sheet = open({ description: 'A' })
+      const note = sheet.get('[data-testid="task-sheet-note"]')
+      await note.setValue('AB')
+      void note.trigger('blur')
+      await note.setValue('ABC')
+      await note.trigger('blur')
+      await flushPromises()
 
-        updateItem.mockClear()
-        await date.setValue('2099-05-04')
-        await vi.advanceTimersByTimeAsync(1000)
+      updateItem.mockClear()
+      await note.setValue('AB')
+      await note.trigger('blur')
 
-        expect(updateItem).not.toHaveBeenCalled()
-        expect(sheet.text()).not.toContain('Couldn’t save')
-      } finally {
-        vi.useRealTimers()
-      }
-    })
-
-    it('keeps only the reminder as not saved when the date was', async () => {
-      vi.useFakeTimers()
-      try {
-        const updateItem = spyUpdate()
-        const setAlert = vi
-          .spyOn(useTaskAlertsStore(), 'setAlert')
-          .mockRejectedValueOnce(notStored())
-          .mockResolvedValue(undefined)
-        const sheet = open({
-          due: '2099-05-04T00:00:00',
-          showWithoutTime: true,
-        })
-        const reminder = sheet.findAll('select')[0]!
-        const offset = reminder.findAll('option')[1]!.attributes('value')
-        await reminder.setValue(offset)
-        await vi.advanceTimersByTimeAsync(1000)
-        expect((reminder.element as HTMLSelectElement).value).toBe(offset)
-
-        setAlert.mockClear()
-        await sheet.get('input[type="date"]').setValue('2099-05-05')
-        await vi.advanceTimersByTimeAsync(1000)
-
-        expect(updateItem).toHaveBeenCalledOnce()
-        expect(setAlert).toHaveBeenCalledWith(
-          taskList.workspaceId,
-          taskList.id,
-          'item-1',
-          offset
-        )
-      } finally {
-        vi.useRealTimers()
-      }
+      expect(updateItem).toHaveBeenCalledWith(
+        taskList.id,
+        'item-1',
+        { description: 'AB' },
+        expect.objectContaining({ description: 'A' })
+      )
     })
 
     it('shows the date again when it could not be cleared', async () => {
