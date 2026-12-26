@@ -625,6 +625,21 @@ describe('syncStatus store', () => {
       queueClosed.value = false
     })
 
+    it('still says so once a new queue replaced the closed one', async () => {
+      storage.checkStorage.mockResolvedValueOnce({
+        atRisk: true,
+        lost: false,
+      })
+      const status = useSyncStatusStore()
+      queueClosed.value = true
+      await status.checkStorage()
+
+      queueClosed.value = false
+      await nextTick()
+
+      expect(status.storageAtRisk).toBe(true)
+    })
+
     it('assumes storage is safe until checked', () => {
       expect(useSyncStatusStore().storageAtRisk).toBe(false)
     })

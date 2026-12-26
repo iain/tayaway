@@ -306,13 +306,15 @@ export const useSyncStatusStore = defineStore('syncStatus', () => {
 
   // SYNC-G-105: whether offline changes might not survive on this device
   const storageAtRisk = ref(queueClosed.value)
+  let healthAtRisk = false
   watch(queueClosed, (closed) => {
-    storageAtRisk.value = closed
+    storageAtRisk.value = healthAtRisk || closed
   })
 
   async function checkStorage(): Promise<void> {
     const health = await checkStorageHealth()
-    storageAtRisk.value = health.atRisk || queueClosed.value
+    healthAtRisk = health.atRisk
+    storageAtRisk.value = healthAtRisk || queueClosed.value
     if (health.lost) {
       const { reportSyncEvent } = await import('@/api/syncReporter')
       reportSyncEvent('storage_lost', {})
