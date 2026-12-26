@@ -21,6 +21,7 @@ module Expenses
         Success()
           .bind { read(participants, participant_ids) }
           .bind { |wanted| merge(wanted, seen, current) }
+          .bind { |wanted| validate_count(wanted) }
           .bind { |wanted| validate_people(wanted, workspace_id, current) }
           .bind { |wanted| validate_factors(wanted) }
           .bind { |wanted| validate_ids(wanted, current) }
@@ -44,9 +45,7 @@ module Expenses
       def read(participants, participant_ids)
         given = participants || participant_ids || []
 
-        if given.length > ValidationLimits::PARTICIPANT_MAX
-          Failure(ServiceError.validation("Too many participants (maximum #{ValidationLimits::PARTICIPANT_MAX})"))
-        elsif participants.nil?
+        if participants.nil?
           Success(given.map { |user_id| { id: nil, user_id: user_id.to_s.downcase, factor: nil } })
         elsif given.all?(Hash)
           Success(given.map { |participant| read_participant(participant.transform_keys(&:to_sym)) })
@@ -67,31 +66,22 @@ module Expenses
       # or remove from then, and removing the last one mustn't lead to it, so
       # the user's list is taken as it is.
       def apply_changes(wanted, seen, current)
-        merged = left_alone(wanted, seen, current) + chosen(wanted, seen)
-        if [wanted, seen, current, merged].any?(&:empty?)
-          wanted
-        else
+        merged = merged_people(wanted, seen, current)
+        if [wanted, seen, current, merged].all?(&:any?)
           merged
+        else
+          wanted
         end
       end
 
-      # Whom the user added or gave another factor
-      def chosen(wanted, seen)
-        wanted.reject { |person| factor_of(person[:user_id], seen) == person[:factor] }
-      end
+      def merged_people(wanted, seen, current)
+        rows = current.map { |row| { id: row.id.to_s, user_id: row.user_id.to_s, factor: row.factor } }
+        before, after, now = [seen, wanted, rows].map { |people| people.to_h { |person| [person[:user_id], person] } }
 
-      def left_alone(wanted, seen, current)
-        touched = user_ids_of(chosen(wanted, seen)) + (user_ids_of(seen) - user_ids_of(wanted))
-        current.map { |row| { id: row.id.to_s, user_id: row.user_id.to_s, factor: row.factor } }
-               .reject { |person| touched.include?(person[:user_id]) }
-      end
-
-      def factor_of(user_id, people)
-        people.find { |person| person[:user_id] == user_id }&.fetch(:factor)
-      end
-
-      def user_ids_of(people)
-        people.map { |person| person[:user_id] }
+        added = after.except(*before.keys)
+        reweighted = after.slice(*(before.keys & now.keys))
+                          .reject { |user_id, person| person[:factor] == before[user_id][:factor] }
+        now.merge(added, reweighted).except(*(before.keys - after.keys)).values
       end
 
       def read_participant(participant)
@@ -105,6 +95,14 @@ module Expenses
       # What isn't a number becomes 0, which is no valid factor
       def read_factor(factor)
         Float(factor, exception: false) || 0.0
+      end
+
+      def validate_count(wanted)
+        if wanted.length > ValidationLimits::PARTICIPANT_MAX
+          Failure(ServiceError.validation("Too many participants (maximum #{ValidationLimits::PARTICIPANT_MAX})"))
+        else
+          Success(wanted)
+        end
       end
 
       def validate_people(wanted, workspace_id, current)

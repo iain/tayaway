@@ -588,6 +588,24 @@ RSpec.describe Expenses::Update do
         expect(factors.keys).to eq([bob[:id]])
       end
 
+      it "leaves out who was removed meanwhile when the user only changed their factor" do
+        update_participants([{ user_id: alice[:id] }])
+
+        update_participants([{ user_id: alice[:id] }, { user_id: bob[:id], factor: 2.0 }], seen: alice_and_bob)
+
+        expect(factors).to eq(alice[:id] => 1.0)
+      end
+
+      it "refuses more participants than allowed, also when each user added only one" do
+        stub_const("ValidationLimits::PARTICIPANT_MAX", 3)
+        update_participants([*alice_and_bob, { user_id: carol[:id] }])
+
+        result = update_participants([*alice_and_bob, { user_id: member("Dave")[:id] }], seen: alice_and_bob)
+
+        expect(result.failure.message).to eq("Too many participants (maximum 3)")
+        expect(factors.length).to eq(3)
+      end
+
       it "refuses participants it can't read" do
         result = update_participants(alice_and_bob, seen: ["alice"])
 

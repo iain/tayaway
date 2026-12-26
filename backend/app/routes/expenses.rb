@@ -101,7 +101,7 @@ class App
         participants = participants_param.is_a?(Array) ? participants_param : nil
 
         seen_param = r.params["seen_participants"]
-        seen_participants = seen_param.is_a?(Array) ? seen_param : nil
+        seen_participants = seen_param if seen_param.is_a?(Array)
 
         result = Expenses::Update.call(
           expense_id: expense.id,

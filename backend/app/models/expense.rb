@@ -13,8 +13,12 @@ class Expense < Data.define(:id, :event_id, :user_id, :created_by_user_id, :sett
     # Locks it until the transaction ends, so changes to its participants
     # are made one after the other (SYNC-G-503)
     def lock_result(id)
-      dataset.where(id: id).for_update.first
-      find_result(id)
+      expense = dataset.where(id: id).for_update.first
+      if expense
+        Success(expense)
+      else
+        find_result(id)
+      end
     end
 
     def for_event(event_id)

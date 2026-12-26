@@ -33,8 +33,8 @@ function newParticipant(
   }
 }
 
-function factorOf(userId: string, people: ExpenseParticipantInput[]) {
-  return people.find((person) => person.userId === userId)?.factor
+function factorByUserId(people: ExpenseParticipantInput[]) {
+  return new Map(people.map(({ userId, factor }) => [userId, factor]))
 }
 
 // Makes the changes the user made to the participants they saw in those
@@ -45,18 +45,26 @@ function mergeParticipants(
   seen: ExpenseParticipantInput[],
   current: ExpenseParticipantInput[]
 ): ExpenseParticipantInput[] {
-  const chosen = wanted.filter(
-    ({ userId, factor }) => factorOf(userId, seen) !== factor
-  )
-  const removed = seen.filter(
-    ({ userId }) => factorOf(userId, wanted) === undefined
-  )
-  const touched = [...chosen, ...removed].map(({ userId }) => userId)
-  const leftAlone = current.filter(({ userId }) => !touched.includes(userId))
-  const merged = [...leftAlone, ...chosen]
+  const before = factorByUserId(seen)
+  const after = factorByUserId(wanted)
+  const now = factorByUserId(current)
+  const merged = new Map(now)
 
-  if ([wanted, seen, current, merged].every(({ length }) => length > 0)) {
-    return merged
+  for (const [userId, factor] of after) {
+    const added = !before.has(userId)
+    const reweighted = now.has(userId) && before.get(userId) !== factor
+    if (added || reweighted) {
+      merged.set(userId, factor)
+    }
+  }
+  for (const userId of before.keys()) {
+    if (!after.has(userId)) {
+      merged.delete(userId)
+    }
+  }
+
+  if ([before, after, now, merged].every(({ size }) => size > 0)) {
+    return [...merged].map(([userId, factor]) => ({ userId, factor }))
   } else {
     return wanted
   }

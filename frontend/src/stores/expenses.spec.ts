@@ -338,6 +338,17 @@ describe('expenses store: updateExpense', () => {
       ])
     })
 
+    it('leaves out who was removed since, also when the user changed their factor', async () => {
+      const seen = [person('user-1'), person('user-3')]
+
+      await choose([person('user-1'), person('user-3', 2)], seen)
+
+      expect(shownParticipants().map(([userId]) => userId)).toEqual([
+        'user-1',
+        'user-2',
+      ])
+    })
+
     it('keeps a factor changed since, and removes who the user removed', async () => {
       const seen = [person('user-1', 3), person('user-2')]
 
