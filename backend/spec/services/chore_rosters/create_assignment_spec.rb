@@ -55,6 +55,25 @@ RSpec.describe ChoreRosters::CreateAssignment do
     expect(DB[:audit_log_entries].select_map(:subject_id)).to match_array(DB[:chore_assignments].select_map(:id))
   end
 
+  # As when someone else assigned them while this change waited to be sent
+  it "refuses a second time for the same person, chore and day" do
+    membership_for(assignee)
+    attendance = TestFactories.attendance(event: event, user: assignee)
+    membership = membership_for(user)
+    assign = lambda do |date, **holder|
+      described_class.call(
+        roster_id: roster[:id], workspace_id: workspace[:id], membership: membership,
+        chore_id: chore[:id].to_s, date: date, **holder
+      )
+    end
+    assign.call("2026-03-02", attendance_id: attendance[:id].to_s)
+
+    again = assign.call("2026-03-02", user_id: assignee[:id].to_s)
+
+    expect(again.failure).to have_attributes(code: :conflict, message: "Assignee already has this chore that day")
+    expect(assign.call("2026-03-03", user_id: assignee[:id].to_s).success?).to be true
+  end
+
   describe "attendance resolution" do
     it "links the assignment to the assignee's existing attendance (user_id path)" do
       membership_for(assignee)

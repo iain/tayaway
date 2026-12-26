@@ -59,6 +59,7 @@ module ChoreRosters
           Success()
             .bind { find_event(roster_id) }
             .bind { |event| find_holder(event, user_id, attendance_id, membership) }
+            .bind { |attendance| not_yet_assigned(assignment, attendance) }
             .fmap { |attendance| { assignment: assignment, attendance: attendance } }
         end
       end
@@ -77,6 +78,12 @@ module ChoreRosters
         else
           Attendances::EnsureMemberRow.call(event: event, user_id: user_id, created_by_user_id: membership.user_id)
         end
+      end
+
+      def not_yet_assigned(assignment, attendance)
+        NotYetAssigned
+          .check(chore_id: assignment.chore_id, date: assignment.date, attendance: attendance, except_id: assignment.id)
+          .fmap { attendance }
       end
 
       def validate_attendance_on_event(attendance, event)

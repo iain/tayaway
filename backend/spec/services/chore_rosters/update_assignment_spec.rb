@@ -52,6 +52,23 @@ RSpec.describe ChoreRosters::UpdateAssignment do
     expect(updated[:attendanceId]).to eq(attendance[:id].to_s)
   end
 
+  it "refuses to reassign to someone who has the chore that day already, but not to who has this one" do
+    membership_for(other_user)
+    TestFactories.attendance(event: event, user: other_user)
+    TestFactories.chore_assignment(chore: chore, user: other_user, date: Date.new(2026, 3, 1))
+    membership = membership_for(user)
+    reassign = lambda do |holder|
+      described_class.call(
+        assignment_id: assignment[:id], roster_id: roster[:id], workspace_id: workspace[:id],
+        membership: membership, user_id: holder[:id].to_s
+      )
+    end
+
+    expect(reassign.call(other_user).failure)
+      .to have_attributes(code: :conflict, message: "Other already has this chore that day")
+    expect(reassign.call(user).success?).to be true
+  end
+
   it "reassigns via attendance_id, mirroring the member's user_id" do
     membership_for(other_user)
     attendance = TestFactories.attendance(event: event, user: other_user)

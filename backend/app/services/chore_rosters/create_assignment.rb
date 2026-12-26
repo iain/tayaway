@@ -25,6 +25,7 @@ module ChoreRosters
             .bind { |valid| validate_chore_belongs(valid, roster_id) }
             .bind { |valid| validate_date_in_range(valid, roster_id) }
             .bind { |valid| resolve_attendance(valid, roster_id, membership) }
+            .bind { |valid| NotYetAssigned.check(**valid.slice(:chore_id, :date, :attendance)).fmap { valid } }
             .bind { |valid| ClientId.unused(ChoreAssignment, new_id).fmap { valid } }
             .bind { |valid| create_assignment(valid, workspace_id, note, new_id, membership) }
         end

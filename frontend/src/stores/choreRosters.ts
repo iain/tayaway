@@ -136,8 +136,6 @@ export const useChoreRostersStore = defineStore('choreRosters', () => {
   async function createAssignment(
     rosterId: string,
     choreId: string,
-    // The attendance behind the holder is what the server keys on; userId
-    // rides along so the optimistic chip renders before the response lands.
     holder: { attendanceId: string; userId: string | null },
     date: string
   ) {
