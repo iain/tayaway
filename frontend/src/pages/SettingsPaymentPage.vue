@@ -115,11 +115,11 @@ function removeIban(): Promise<void> {
 function saveHolderName(): Promise<void> {
   if (!canSaveHolderName.value) return Promise.resolve()
   const ibanHolderName = editHolderName.value.trim()
-  if (ibanHolderName === openedHolderName) {
+  if (ibanHolderName !== openedHolderName) {
+    return persist('holderName', { ibanHolderName })
+  } else {
     cancelEdit('holderName')
     return Promise.resolve()
-  } else {
-    return persist('holderName', { ibanHolderName })
   }
 }
 

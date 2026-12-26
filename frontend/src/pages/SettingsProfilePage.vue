@@ -163,10 +163,10 @@ function enteredValues(field: ProfileField): ProfileFieldValues {
 async function saveField(field: ProfileField): Promise<void> {
   if (field === 'name' && !editName.value.trim()) return
   const values = enteredValues(field)
-  if (sameJson(values, opened.get(field))) {
-    cancelEdit(field)
-  } else {
+  if (!sameJson(values, opened.get(field))) {
     await persist(field, values)
+  } else {
+    cancelEdit(field)
   }
 }
 
