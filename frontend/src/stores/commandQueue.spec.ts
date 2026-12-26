@@ -4948,6 +4948,39 @@ describe('commandQueue store — several tabs', () => {
       expect(mockedApi.put).not.toHaveBeenCalled()
     })
 
+    it('[SYNC-G-807] shows a change made while it reports one of an old version', async () => {
+      const store = useCommandQueueStore()
+      const older = { ...queuedPut, id: 'old', protocolVersion: 2 }
+      vi.mocked(getPendingCommands).mockResolvedValueOnce([older])
+      vi.mocked(addRejection).mockImplementationOnce(async () => {
+        vi.mocked(getPendingCommands).mockResolvedValue([queuedPut])
+        await store.enqueue('PUT', '/api/events/1', {}).catch(() => {})
+      })
+      mockedApi.put.mockReturnValue(new Promise(() => {}))
+
+      await store.initialize()
+
+      expect(store.pendingCount).toBe(1)
+      expect(store.pendingList.map(({ id }) => id)).toEqual([queuedPut.id])
+      expect(store.rejections.map(({ id }) => id)).toEqual(['old'])
+    })
+
+    it('[SYNC-G-106] shows nothing when the session ended while it reported one of an old version', async () => {
+      const store = useCommandQueueStore()
+      const older = { ...queuedPut, id: 'old', protocolVersion: 2 }
+      vi.mocked(getPendingCommands)
+        .mockResolvedValueOnce([older, queuedPut])
+        .mockResolvedValueOnce([queuedPut])
+      vi.mocked(addRejection).mockImplementationOnce(async () => {
+        countSessionEnd()
+      })
+
+      await store.initialize()
+
+      expect(store.pendingCount).toBe(0)
+      expect(store.pendingList).toEqual([])
+    })
+
     it('[SYNC-G-401] sends a change made before it has read the queue after the older ones', async () => {
       const store = useCommandQueueStore()
       mockedApi.put.mockResolvedValue(okResponse(null))
