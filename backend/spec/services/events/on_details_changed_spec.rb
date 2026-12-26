@@ -33,6 +33,16 @@ RSpec.describe Events::OnDetailsChanged do
       expect(rows.first[:data]["body"]).to eq("New dates")
     end
 
+    it "says so when the location was removed" do
+      before_event = stored_event(start_date: Date.new(2026, 3, 1), location_name: "Old Place")
+      TestFactories.attendance(event: { id: before_event.id }, user: attendee)
+
+      described_class.call(before: before_event, after: before_event.with(location_name: nil), actor_user_id: owner[:id])
+
+      data = DB[:notifications].where(user_id: attendee[:id], kind: "event_details_changed").get(:data)
+      expect(data["body"]).to eq("Location removed")
+    end
+
     it "is silent when only the name changed" do
       before_event = stored_event(start_date: Date.new(2026, 3, 1))
       after_event = before_event.with(name: "Renamed")

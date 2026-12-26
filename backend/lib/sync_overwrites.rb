@@ -19,7 +19,9 @@ module SyncOverwrites
   FOLLOWS = {
     "completedByUserId" => "completedAt",
     "repeatFrom" => "recurrenceRules",
-    "userId" => "attendanceId"
+    "userId" => "attendanceId",
+    "latitude" => "locationName",
+    "longitude" => "locationName"
   }.freeze
 
   # Fields people know by another name

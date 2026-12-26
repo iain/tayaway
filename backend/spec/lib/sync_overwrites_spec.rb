@@ -475,6 +475,24 @@ RSpec.describe SyncOverwrites do
       end
     end
 
+    it "tells about a replaced location once, not again for its coordinates" do
+      event = TestFactories.event(workspace: workspace, user: me)
+      seen = { locationName: nil, latitude: nil, longitude: nil }
+      move = lambda do |by, name, longitude|
+        mutate(by, "event", event[:id], seen) do
+          DB[:events].where(id: event[:id])
+                     .update(location_name: name, location_coordinates: Sequel.lit("point(?, ?)", longitude, longitude + 40))
+        end
+      end
+      move.call(workspace_author, "Texel", 4.8)
+      move.call(me, "Berlin", 13.4)
+
+      expect(Notifications::Dispatch).to have_received(:call).once
+      expect(Notifications::Dispatch).to have_received(:call).with(
+        hash_including(data: hash_including(field_label: "location name", your_value: "Texel"))
+      )
+    end
+
     it "says whether they had pinned a chore's person" do
       assignment = TestFactories.chore_assignment(
         chore: TestFactories.chore(chore_roster: TestFactories.chore_roster(event: TestFactories.event(workspace: workspace, user: me)))
