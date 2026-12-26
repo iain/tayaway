@@ -336,5 +336,29 @@ test.describe('Command Palette', () => {
         page.getByRole('dialog').getByText('Navigation', { exact: true })
       ).toBeVisible()
     })
+
+    test('closes an open editor when going to another event', async ({
+      page,
+    }) => {
+      const first = await createBareEvent(apiContext, 'Palette Editor First')
+      await createBareEvent(apiContext, 'Palette Editor Second')
+      await setupAuthenticatedPage(page, sessionToken)
+      await page.goto(`/events/${first}`)
+      await page.getByTestId('edit-name-button').click()
+      await page.getByTestId('edit-name-input').fill('Meant for the first')
+
+      await page.keyboard.press('Control+k')
+      await page.getByPlaceholder('Search...').fill('Palette Editor Second')
+      await page
+        .getByRole('dialog')
+        .getByText('Palette Editor Second')
+        .first()
+        .click()
+
+      await expect(page.getByTestId('event-name')).toHaveText(
+        'Palette Editor Second'
+      )
+      await expect(page.getByTestId('edit-name-input')).toHaveCount(0)
+    })
   })
 })

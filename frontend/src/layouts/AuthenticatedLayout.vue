@@ -256,6 +256,16 @@ watch(
 // below it, and settings is account-level work with no event context at all.
 const focusBarSuppressedRoutes = new Set(['events', 'events-new'])
 
+// Each event gets its own page: a reused one would keep what was open, such
+// as an editor, and save it to the next event
+const pageEventId = computed(() => {
+  if (eventDetailRoutes.has(route.name as string)) {
+    return String(route.params.id)
+  } else {
+    return undefined
+  }
+})
+
 // The bar follows the URL when there is one, and the focused event otherwise,
 // so chores/settle-up/dashboard all say which event they're about. While the
 // URL's event isn't here, naming another one above its page would mislead.
@@ -759,7 +769,7 @@ const { signOut: handleSignOut } = useSignOut()
 
     <main>
       <div class="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
-        <RouterView />
+        <RouterView :key="pageEventId" />
       </div>
     </main>
   </div>
