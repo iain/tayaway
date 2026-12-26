@@ -380,6 +380,53 @@ RSpec.describe SyncOverwrites do
       end
     end
 
+    describe "on who does a chore" do
+      let(:event) { TestFactories.event(workspace: workspace, user: me) }
+      let(:mine) { TestFactories.attendance(event: event, user: me) }
+      let(:assignment) do
+        chore = TestFactories.chore(chore_roster: TestFactories.chore_roster(event: event, user: me), name: "Dishes")
+        TestFactories.chore_assignment(chore: chore, user: me, attendance: mine)
+      end
+
+      # By someone who still saw it as mine
+      def hand_over(by, to)
+        mutate(by, "choreAssignment", assignment[:id], { attendanceId: mine[:id], userId: me[:id] }) do
+          DB[:chore_assignments].where(id: assignment[:id]).update(attendance_id: to[:id], user_id: to[:user_id])
+        end
+      end
+
+      it "tells once, with the name of the chore and of the person they chose" do
+        hand_over(workspace_author, TestFactories.attendance(event: event, user: user_scope_author))
+        hand_over(me, TestFactories.attendance(event: event, user: workspace_author))
+
+        expect(Notifications::Dispatch).to have_received(:call).once
+        expect(Notifications::Dispatch).to have_received(:call).with(
+          hash_including(data: hash_including(object_label: "Dishes", field_label: "person", your_value: "User scope author"))
+        )
+      end
+
+      it "names a guest they chose" do
+        guest = TestFactories.guest(workspace: workspace, name: "Emma")
+        hand_over(workspace_author, TestFactories.attendance(event: event, guest: guest, host: me))
+        hand_over(me, TestFactories.attendance(event: event, user: workspace_author))
+
+        expect(Notifications::Dispatch).to have_received(:call).once
+        expect(Notifications::Dispatch).to have_received(:call).with(
+          hash_including(data: hash_including(field_label: "person", your_value: "Emma"))
+        )
+      end
+
+      it "calls a person without a name Someone" do
+        DB[:users].where(id: user_scope_author[:id]).update(name: nil)
+        hand_over(workspace_author, TestFactories.attendance(event: event, user: user_scope_author))
+        hand_over(me, TestFactories.attendance(event: event, user: workspace_author))
+
+        expect(Notifications::Dispatch).to have_received(:call).with(
+          hash_including(data: hash_including(field_label: "person", your_value: "Someone"))
+        )
+      end
+    end
+
     it "finds the author of this type's field only" do
       DB[:sync_field_authors].insert(object_type: "event", object_id: list[:id], field: "name",
                                      user_id: workspace_author[:id], value_digest: Digest::SHA256.hexdigest(JSON.dump("Groceries"))

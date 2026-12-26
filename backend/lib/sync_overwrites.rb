@@ -16,13 +16,16 @@ module SyncOverwrites
   Seen = Data.define(:entry, :id, :workspace_id, :values, :before)
 
   # A field that changes with another, whose notice already tells it
-  FOLLOWS = { "completedByUserId" => "completedAt", "repeatFrom" => "recurrenceRules" }.freeze
+  FOLLOWS = { "completedByUserId" => "completedAt", "repeatFrom" => "recurrenceRules", "userId" => "attendanceId" }.freeze
 
   # Fields people know by another name
   LABELS = { "recurrenceRules" => "repeat", "repeatFrom" => "repeat" }.freeze
 
   # Fields one type of object calls by another name
-  LABELS_BY_TYPE = { "taskItem" => { "description" => "note" } }.freeze
+  LABELS_BY_TYPE = {
+    "taskItem" => { "description" => "note" },
+    "choreAssignment" => { "attendanceId" => "person" }
+  }.freeze
 
   # What a repeat counts from, in words
   COUNTS_FROM = { "due" => "counting from the due date", "completion" => "counting from when it’s done" }.freeze
@@ -203,6 +206,8 @@ module SyncOverwrites
         repeat_in_words(value&.first)
       elsif field == "repeatFrom"
         COUNTS_FROM.fetch(value, "no repeat")
+      elsif field == "attendanceId"
+        attendee_name(value)
       elsif !USER_FIELD.match?(field)
         value.to_s
       elsif value.nil?
@@ -210,6 +215,10 @@ module SyncOverwrites
       else
         user_name(value)
       end
+    end
+
+    def attendee_name(attendance_id)
+      Attendance.find(attendance_id)&.attendee&.display_name || "Someone"
     end
 
     def user_name(user_id)
@@ -235,6 +244,15 @@ module SyncOverwrites
       labels.fetch(field) { field.sub(USER_FIELD, "").gsub(/([A-Z])/, ' \1').downcase }
     end
 
+    # A task is known by its text, and an assignment by its chore
+    def object_label(seen)
+      if seen.entry.client_type == "choreAssignment"
+        Chore.find(seen.before[:choreId]).name
+      else
+        seen.before[:name] || seen.before[:content] || seen.entry.client_type
+      end
+    end
+
     def notify(seen, author, user, field)
       Notifications::Safely.deliver(context: "SyncOverwrites") do
         Notifications::Dispatch.call(
@@ -242,8 +260,7 @@ module SyncOverwrites
           user_id: author,
           workspace_id: seen.workspace_id,
           data: {
-            # A task is known by its text
-            object_label: seen.before[:name] || seen.before[:content] || seen.entry.client_type,
+            object_label: object_label(seen),
             field_label: field_label(seen.entry.client_type, field),
             # evilution:equivalent: a replaced field is one the object has
             your_value: shown_value(field, seen.before[field.to_sym]),
