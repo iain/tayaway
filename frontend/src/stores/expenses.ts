@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { nowIso } from '@/utils/date'
+import { changedFields } from '@/utils/changedFields'
 import { useMutation } from '@/composables/useMutation'
 import { useAuthStore } from './auth'
 import { useObjectPoolStore } from './objectPool'
@@ -146,7 +147,7 @@ export const useExpensesStore = defineStore('expenses', () => {
 
   async function updateExpense(
     id: string,
-    changes: {
+    data: {
       description?: string
       amount?: number
       startDate?: string
@@ -154,29 +155,31 @@ export const useExpensesStore = defineStore('expenses', () => {
       // Only when the user changed them: they replace those there are, also
       // what a partner changed meanwhile
       participants?: ExpenseParticipantInput[]
-    }
+    },
+    // The expense as the user saw it
+    seen = useObjectPoolStore().get('expense', id)
   ) {
-    const apiChanges: Record<string, unknown> = {}
-    if (changes.description !== undefined)
-      apiChanges.description = changes.description
-    if (changes.amount !== undefined) apiChanges.amount = changes.amount
-    if (changes.startDate !== undefined)
-      apiChanges.start_date = changes.startDate
-    if (changes.endDate !== undefined) apiChanges.end_date = changes.endDate
-
-    const poolChanges: Partial<PoolExpense> = {}
-    if (changes.description !== undefined)
-      poolChanges.description = changes.description
-    if (changes.amount !== undefined) poolChanges.amount = changes.amount
-    if (changes.startDate !== undefined)
-      poolChanges.startDate = changes.startDate
-    if (changes.endDate !== undefined) poolChanges.endDate = changes.endDate
+    const { participants, ...fields } = data
+    // Only what the user changed, so what a partner changed in the other
+    // fields survives (SYNC-G-502)
+    const poolChanges: Partial<PoolExpense> = changedFields(seen, fields, [
+      ['startDate', 'endDate'],
+    ])
+    if (participants === undefined && Object.keys(poolChanges).length === 0) {
+      return
+    }
+    const apiChanges: Record<string, unknown> = {
+      description: poolChanges.description,
+      amount: poolChanges.amount,
+      start_date: poolChanges.startDate,
+      end_date: poolChanges.endDate,
+    }
 
     let also: OptimisticRef[] = []
-    if (changes.participants !== undefined) {
+    if (participants !== undefined) {
       const { wanted, refs, otherPeople } = changedParticipants(
         id,
-        changes.participants
+        participants
       )
       apiChanges.participants = participantsForApi(wanted)
       if (otherPeople) {
@@ -196,7 +199,7 @@ export const useExpensesStore = defineStore('expenses', () => {
           `/expenses/${id}`,
           apiChanges
         ),
-      { also, unseen: ['participantIds'] }
+      { also, unseen: ['participantIds'], seen }
     )
   }
 

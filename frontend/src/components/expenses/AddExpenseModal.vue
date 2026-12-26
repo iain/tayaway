@@ -286,13 +286,17 @@ async function handleSubmit(): Promise<void> {
   submitting.value = true
   try {
     if (props.expense) {
-      await expensesStore.updateExpense(props.expense.id, {
-        description: desc,
-        amount: amt,
-        startDate: startDate.value,
-        endDate: endDate.value,
-        participants: changedParticipants.value,
-      })
+      await expensesStore.updateExpense(
+        props.expense.id,
+        {
+          description: desc,
+          amount: amt,
+          startDate: startDate.value,
+          endDate: endDate.value,
+          participants: changedParticipants.value,
+        },
+        props.expense
+      )
     } else {
       const onBehalfOf =
         payerUserId.value && payerUserId.value !== authStore.currentUserId

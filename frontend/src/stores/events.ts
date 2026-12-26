@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { nowIso } from '@/utils/date'
+import { changedFields } from '@/utils/changedFields'
 import { useMutation } from '@/composables/useMutation'
 import { useAuthStore } from './auth'
 import { useWorkspaceStore } from './workspace'
@@ -8,42 +9,12 @@ import { deviceTimezone } from '@/utils/timezone'
 import type { CreateEventRequest, UpdateEventRequest } from '@/types'
 import type { PoolApiResponse, PoolEvent } from '@/types/pool'
 
-// The fields of `data` whose values differ from `current`
-function changedFields<T extends object>(
-  current: object | undefined,
-  data: T
-): Partial<T> {
-  const seen = (current ?? {}) as Record<string, unknown>
-  const changed: Partial<T> = {}
-  for (const [key, value] of Object.entries(data)) {
-    if (value !== undefined && value !== seen[key]) {
-      changed[key as keyof T] = value as T[keyof T]
-    }
-  }
-  return changed
-}
-
 // The server takes these only together: dates as a pair, a place as its
 // name with its coordinates
 const EVENT_FIELD_GROUPS: (keyof UpdateEventRequest)[][] = [
   ['startDate', 'endDate'],
   ['locationName', 'latitude', 'longitude'],
 ]
-
-function withWholeGroups(
-  changed: Partial<UpdateEventRequest>,
-  data: UpdateEventRequest
-): Partial<UpdateEventRequest> {
-  const whole = { ...changed }
-  for (const group of EVENT_FIELD_GROUPS) {
-    if (group.some((field) => field in changed)) {
-      for (const field of group) {
-        whole[field] = data[field] as never
-      }
-    }
-  }
-  return whole
-}
 
 // Stryker disable next-line StringLiteral: the id only tells stores apart
 export const useEventsStore = defineStore('events', () => {
@@ -100,9 +71,10 @@ export const useEventsStore = defineStore('events', () => {
   async function updateEvent(id: string, data: UpdateEventRequest) {
     // Only what the user changed, so concurrent edits to other fields
     // survive (SYNC-G-502)
-    const changed = withWholeGroups(
-      changedFields(useObjectPoolStore().get('event', id), data),
-      data
+    const changed = changedFields(
+      useObjectPoolStore().get('event', id),
+      data,
+      EVENT_FIELD_GROUPS
     )
     if (Object.keys(changed).length === 0) return
     await update(

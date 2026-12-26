@@ -212,6 +212,74 @@ describe('expenses store: updateExpense', () => {
     expect(pool.hasPending('expenseParticipant', 'row-2')).toBe(false)
   })
 
+  describe('from an editor that has been open for a while', () => {
+    const opened = makeExpense({
+      description: 'Hotl',
+      amount: 50,
+      startDate: '2026-07-01',
+      endDate: '2026-07-02',
+    })
+    const unchanged = {
+      description: 'Hotl',
+      amount: 50,
+      startDate: '2026-07-01',
+      endDate: '2026-07-02',
+    }
+    let requests: { body: unknown; optimistic: unknown }[]
+
+    beforeEach(() => {
+      useObjectPoolStore().importObjects([
+        { ...opened, amount: 80, updatedAt: '2030-01-01T00:00:00.000Z' },
+      ])
+      requests = []
+      enqueue = async (args) => {
+        requests.push({ body: args[2], optimistic: args[3] })
+        return okResponse({ objects: [] })
+      }
+    })
+
+    it('[SYNC-G-502] sends only what its user changed, so what a partner changed stays', async () => {
+      await useExpensesStore().updateExpense(
+        'exp-1',
+        { ...unchanged, description: 'Hotel' },
+        opened
+      )
+
+      expect(requests.map(({ body }) => body)).toEqual([
+        { description: 'Hotel' },
+      ])
+    })
+
+    it('[SYNC-G-408] says what its user saw, not what came in since', async () => {
+      await useExpensesStore().updateExpense(
+        'exp-1',
+        { ...unchanged, amount: 60 },
+        opened
+      )
+
+      expect(requests[0]!.optimistic).toMatchObject({ base: { amount: 50 } })
+    })
+
+    it('sends both dates when one changed, as the server takes them together', async () => {
+      await useExpensesStore().updateExpense(
+        'exp-1',
+        { ...unchanged, endDate: '2026-07-03' },
+        opened
+      )
+
+      expect(requests[0]!.body).toEqual({
+        start_date: '2026-07-01',
+        end_date: '2026-07-03',
+      })
+    })
+
+    it('sends nothing when nothing changed', async () => {
+      await useExpensesStore().updateExpense('exp-1', unchanged, opened)
+
+      expect(requests).toEqual([])
+    })
+  })
+
   it('leaves the participants alone when only something else changes', async () => {
     let args: unknown[] = []
     enqueue = async (given) => {
