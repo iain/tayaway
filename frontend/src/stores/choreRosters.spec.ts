@@ -248,13 +248,17 @@ describe('choreRosters store — a holder whose response waits to be sent', () =
     expect(body).toEqual({ user_id: 'user-2' })
   })
 
-  it('names the attendance of a guest, who has no user', async () => {
+  it('names the guest, who has no user', async () => {
+    useObjectPoolStore().set(
+      makeAttendance({ id: 'att-guest', userId: null, guestId: 'guest-1' }),
+      { scope: Scope.workspace('test'), isTemp: true }
+    )
     await useChoreRostersStore().updateAssignment('roster-1', 'assign-1', {
-      attendanceId: 'att-new',
+      attendanceId: 'att-guest',
       userId: null,
     })
 
-    expect(body).toEqual({ attendance_id: 'att-new' })
+    expect(body).toEqual({ guest_id: 'guest-1' })
   })
 })
 

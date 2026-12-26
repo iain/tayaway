@@ -121,13 +121,14 @@ export const useChoreRostersStore = defineStore('choreRosters', () => {
   }
 
   // An attendance the server hasn't confirmed can end up under another id, when
-  // someone else had responded for this member. A guest has only the attendance.
-  function holderParams(
-    attendanceId: string,
-    userId: string | null | undefined
-  ): Record<string, string> {
-    if (userId && useObjectPoolStore().isTemp(attendanceId)) {
-      return { user_id: userId }
+  // someone else had filed one for this person: then the person is sent.
+  function holderParams(attendanceId: string): Record<string, string> {
+    const pool = useObjectPoolStore()
+    const attendance = pool.get('attendance', attendanceId)
+    if (pool.isTemp(attendanceId) && attendance?.userId) {
+      return { user_id: attendance.userId }
+    } else if (pool.isTemp(attendanceId) && attendance?.guestId) {
+      return { guest_id: attendance.guestId }
     } else {
       return { attendance_id: attendanceId }
     }
@@ -163,7 +164,7 @@ export const useChoreRostersStore = defineStore('choreRosters', () => {
           `/chore-rosters/${rosterId}/assignments`,
           {
             chore_id: choreId,
-            ...holderParams(holder.attendanceId, holder.userId),
+            ...holderParams(holder.attendanceId),
             date,
             id: assignmentId,
           }
@@ -187,10 +188,7 @@ export const useChoreRostersStore = defineStore('choreRosters', () => {
     // null clears the note; the server reads a blank string as "clear".
     if (changes.note !== undefined) apiChanges.note = changes.note ?? ''
     if (changes.attendanceId !== undefined) {
-      Object.assign(
-        apiChanges,
-        holderParams(changes.attendanceId, changes.userId)
-      )
+      Object.assign(apiChanges, holderParams(changes.attendanceId))
     }
     if (changes.pinned !== undefined) apiChanges.pinned = changes.pinned
 

@@ -177,7 +177,26 @@ RSpec.describe ChoreRosters::CreateAssignment do
       expect(assignment[:userId]).to be_nil
     end
 
-    it "requires attendance_id or user_id, but not both" do
+    # Their attendance can have been queued on the client under another id
+    it "finds the attendance of a guest at the event by guest_id" do
+      guest = TestFactories.guest(workspace: workspace, name: "Emma")
+      TestFactories.attendance(event: TestFactories.event(workspace: workspace, user: user), guest: guest, host: user)
+      membership = membership_for(user)
+      assign = lambda do
+        described_class.call(
+          roster_id: roster[:id], workspace_id: workspace[:id], membership: membership,
+          chore_id: chore[:id].to_s, guest_id: guest[:id].to_s, date: "2026-03-02"
+        )
+      end
+
+      expect(assign.call.failure).to have_attributes(code: :not_found, message: "Attendance not found on this event")
+
+      attendance = TestFactories.attendance(event: event, guest: guest, host: user)
+      expect(assign.call.success?).to be true
+      expect(DB[:chore_assignments].select_map(%i[attendance_id user_id])).to eq([[attendance[:id], nil]])
+    end
+
+    it "requires one of attendance_id, user_id and guest_id" do
       membership = membership_for(user)
       attendance = TestFactories.attendance(event: event, user: user)
 
@@ -185,13 +204,15 @@ RSpec.describe ChoreRosters::CreateAssignment do
         roster_id: roster[:id], workspace_id: workspace[:id], membership: membership,
         chore_id: chore[:id].to_s, date: "2026-03-02"
       )
-      expect(neither.failure.message).to eq("attendance_id or user_id is required")
+      expect(neither.failure.message).to eq("attendance_id, user_id or guest_id is required")
 
-      both = described_class.call(
-        roster_id: roster[:id], workspace_id: workspace[:id], membership: membership,
-        chore_id: chore[:id].to_s, attendance_id: attendance[:id].to_s, user_id: user[:id].to_s, date: "2026-03-02"
-      )
-      expect(both.failure.message).to eq("attendance_id and user_id are mutually exclusive")
+      [{ user_id: user[:id].to_s }, { guest_id: SecureRandom.uuid }].each do |other|
+        both = described_class.call(
+          roster_id: roster[:id], workspace_id: workspace[:id], membership: membership,
+          chore_id: chore[:id].to_s, attendance_id: attendance[:id].to_s, date: "2026-03-02", **other
+        )
+        expect(both.failure.message).to eq("attendance_id, user_id and guest_id are mutually exclusive")
+      end
     end
   end
 

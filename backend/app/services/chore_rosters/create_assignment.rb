@@ -2,14 +2,12 @@
 
 module ChoreRosters
   # Service to pin an assignment (always pinned=true). The assignee arrives
-  # as an attendance_id, or as a user_id (stale clients, and members whose
-  # answer was still queued on the client) that is resolved to the member's
-  # attendance row — synthesizing a pending one when they haven't answered yet.
+  # as an attendance_id, a user_id or a guest_id (see FindHolder).
   module CreateAssignment
     class << self
       include LengthValidation
 
-      def call(roster_id:, workspace_id:, membership:, chore_id:, date:, user_id: nil, attendance_id: nil, note: nil, id: nil)
+      def call(roster_id:, workspace_id:, membership:, chore_id:, date:, user_id: nil, attendance_id: nil, guest_id: nil, note: nil, id: nil)
         new_id = id || SecureRandom.uuid
 
         Auditable.around(
@@ -19,12 +17,13 @@ module ChoreRosters
           subject_id: new_id
         ) do
           Success()
-            .bind { validate(chore_id, user_id, attendance_id, date) }
+            .bind { FindHolder.given(attendance_id: attendance_id, user_id: user_id, guest_id: guest_id) }
+            .bind { |holder| validate(chore_id, holder, date) }
             .bind { |valid| validate_length(note, max: ValidationLimits::MEDIUM_TEXT, field: "Note").fmap { valid } }
             .bind { |valid| enforce_policy(roster_id, membership, valid) }
             .bind { |valid| validate_chore_belongs(valid, roster_id) }
             .bind { |valid| validate_date_in_range(valid, roster_id) }
-            .bind { |valid| resolve_attendance(valid, roster_id, membership) }
+            .bind { |valid| resolve_attendance(valid, membership) }
             .bind { |valid| NotYetAssigned.check(**valid.slice(:chore_id, :date, :attendance)).fmap { valid } }
             .bind { |valid| ClientId.unused(ChoreAssignment, new_id).fmap { valid } }
             .bind { |valid| create_assignment(valid, workspace_id, note, new_id, membership) }
@@ -33,28 +32,20 @@ module ChoreRosters
 
       private
 
-      def validate(chore_id, user_id, attendance_id, date)
+      def validate(chore_id, holder, date)
         if chore_id.nil? || chore_id.empty?
           return Failure(ServiceError.validation("chore_id is required"))
         end
 
-        if given?(attendance_id) && given?(user_id)
-          return Failure(ServiceError.validation("attendance_id and user_id are mutually exclusive"))
-        end
-
-        if !given?(attendance_id) && !given?(user_id)
-          return Failure(ServiceError.validation("attendance_id or user_id is required"))
+        if holder.empty?
+          return Failure(ServiceError.validation("attendance_id, user_id or guest_id is required"))
         end
 
         if date.nil? || date.empty?
           return Failure(ServiceError.validation("date is required"))
         end
 
-        Success({ chore_id: chore_id, user_id: user_id, attendance_id: attendance_id, date: Date.parse(date) })
-      end
-
-      def given?(value)
-        !(value.nil? || value.to_s.empty?)
+        Success({ chore_id: chore_id, holder: holder, date: Date.parse(date) })
       end
 
       def enforce_policy(roster_id, membership, valid)
@@ -90,25 +81,10 @@ module ChoreRosters
         Success(valid.merge(event: event))
       end
 
-      def resolve_attendance(valid, _roster_id, membership)
-        if valid[:attendance_id]
-          Success()
-            .bind { Attendance.find_result(valid[:attendance_id]) }
-            .bind { |attendance| validate_attendance_on_event(attendance, valid[:event]) }
-            .fmap { |attendance| valid.merge(attendance: attendance) }
-        else
-          Attendances::EnsureMemberRow
-            .call(event: valid[:event], user_id: valid[:user_id], created_by_user_id: membership.user_id)
-            .fmap { |attendance| valid.merge(attendance: attendance) }
-        end
-      end
-
-      def validate_attendance_on_event(attendance, event)
-        if attendance.event_id.to_s == event.id.to_s
-          Success(attendance)
-        else
-          Failure(ServiceError.not_found("Attendance not found on this event"))
-        end
+      def resolve_attendance(valid, membership)
+        FindHolder
+          .call(event: valid[:event], holder: valid[:holder], created_by_user_id: membership.user_id)
+          .fmap { |attendance| valid.merge(attendance: attendance) }
       end
 
       def create_assignment(valid, workspace_id, note, assignment_id, membership)

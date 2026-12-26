@@ -105,6 +105,19 @@ RSpec.describe ChoreRosters::UpdateAssignment do
     expect(updated[:userId]).to be_nil
   end
 
+  it "reassigns to a guest at the event by guest_id" do
+    guest = TestFactories.guest(workspace: workspace, name: "Emma")
+    attendance = TestFactories.attendance(event: event, guest: guest, host: user)
+
+    result = described_class.call(
+      assignment_id: assignment[:id], roster_id: roster[:id], workspace_id: workspace[:id],
+      membership: membership_for(user), guest_id: guest[:id].to_s
+    )
+
+    expect(result.success?).to be true
+    expect(DB[:chore_assignments].where(id: assignment[:id]).get(%i[attendance_id user_id])).to eq([attendance[:id], nil])
+  end
+
   it "rejects reassigning to an attendance from another event" do
     other_event = TestFactories.event(workspace: workspace, user: user)
     attendance = TestFactories.attendance(event: other_event, user: user)
