@@ -17,16 +17,18 @@ const emit = defineEmits<{
 }>()
 
 const choreRostersStore = useChoreRostersStore()
-const time = ref(props.chore.time ?? '')
+// Opening the popover again for the same chore gives it a newer one, while
+// the input keeps its text
+const seen = props.chore
+const time = ref(seen.time ?? '')
 const inputRef = ref<HTMLInputElement | null>(null)
 
-// `chore` stays as it was when the popover opened
 async function saveTime(next: string | null) {
   await choreRostersStore.updateChore(
     props.rosterId,
-    props.chore.id,
+    seen.id,
     { time: next },
-    props.chore
+    seen
   )
 }
 
@@ -38,7 +40,7 @@ async function handleSave() {
   // read the element itself rather than the lagging ref.
   inputRef.value?.blur()
   const next = inputRef.value?.value || time.value || null
-  if (next !== (props.chore.time ?? null)) {
+  if (next !== (seen.time ?? null)) {
     await saveTime(next)
   }
   emit('close')
@@ -73,7 +75,7 @@ async function handleClear() {
     />
 
     <div class="flex items-center justify-between">
-      <TextButton v-if="chore.time" variant="danger" @click="handleClear">
+      <TextButton v-if="seen.time" variant="danger" @click="handleClear">
         Clear
       </TextButton>
       <span v-else />

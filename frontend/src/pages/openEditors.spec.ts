@@ -278,7 +278,10 @@ describe('[SYNC-G-408] an editor that was open while someone else saved', () => 
         rosterId: 'roster-1',
       },
     })
-    seedPool(useObjectPoolStore(), { ...chore, ...later, time: '10:00' })
+    const moved = { ...chore, ...later, time: '10:00' }
+    seedPool(useObjectPoolStore(), moved)
+    // Opening it again for the same chore keeps the popover, and its input
+    await page.setProps({ chore: moved })
 
     await page
       .findAll('button')
