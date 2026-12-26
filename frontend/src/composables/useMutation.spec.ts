@@ -459,6 +459,7 @@ describe('useMutation', () => {
 
       expect(enqueueMock.mock.calls[0]![3]).toMatchObject({
         base: { name: 'Original' },
+        replaced: { name: 'Newer' },
       })
     })
 

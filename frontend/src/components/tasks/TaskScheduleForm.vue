@@ -1,5 +1,12 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  ref,
+  shallowRef,
+  watch,
+} from 'vue'
 import { XMarkIcon } from '@heroicons/vue/16/solid'
 import TextButton from '@/components/common/TextButton.vue'
 import FormInput from '@/components/form/FormInput.vue'
@@ -12,6 +19,7 @@ import {
   followDate,
   presetRule,
   repeatChoices,
+  sameRule,
   seriesDay,
   WEEKDAYS,
   type CustomRepeat,
@@ -31,7 +39,7 @@ import type {
   Weekday,
 } from '@/types/pool'
 
-// Only the parts edited here, so a change made elsewhere to the rest stays
+// Only what was changed here, so a change made elsewhere to the rest stays
 export interface DueChanges {
   // JSCalendar's Task fields; a null due removes it
   due?: string | null
@@ -52,7 +60,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  save: [changes: DueChanges]
+  save: [changes: DueChanges, seen: PoolTaskItem]
 }>()
 
 const notifications = useNotificationsStore()
@@ -79,10 +87,19 @@ let saveTimer: ReturnType<typeof setTimeout> | undefined
 // Edited here and not saved yet
 const edited = new Set<Part>()
 
+// The task as shown here: a change made elsewhere to a part being edited
+// is left out
+const seen = shallowRef(props.item)
+
 // The parts not being edited show the task as it is. A repeat reads
 // against the date, so a date being edited keeps the repeat too.
 function fromTask(): void {
   if (!edited.has('due')) {
+    seen.value = {
+      ...seen.value,
+      due: props.item.due,
+      showWithoutTime: props.item.showWithoutTime,
+    }
     date.value = props.item.due?.slice(0, 10) ?? ''
     if (props.item.due && !props.item.showWithoutTime) {
       time.value = props.item.due.slice(11, 16)
@@ -94,6 +111,11 @@ function fromTask(): void {
     remind.value = props.alertOffset ?? NO_REMINDER
   }
   if (!edited.has('due') && !edited.has('repeat')) {
+    seen.value = {
+      ...seen.value,
+      recurrenceRules: props.item.recurrenceRules,
+      repeatFrom: props.item.repeatFrom,
+    }
     repeat.value = choiceFor(
       props.item.recurrenceRules,
       props.item.repeatFrom,
@@ -213,7 +235,7 @@ function todayDate(): string {
 // back to (the 31st on 28 February), otherwise the date's, so a moved date
 // takes the series with it
 const repeatDay = computed(() =>
-  seriesDay(props.item.recurrenceRules, date.value || todayDate())
+  seriesDay(seen.value.recurrenceRules, date.value || todayDate())
 )
 
 const repeatOptions = computed(() =>
@@ -374,25 +396,54 @@ function save(): void {
     clearDate()
   } else {
     const changes = editedChanges()
-    if (Object.keys(changes).length > 0) {
-      emit('save', changes)
-    }
+    const scheduleEdited = edited.has('due') || edited.has('repeat')
     edited.clear()
     if (repeatUnfinished()) {
       edited.add('repeat')
     }
+    const { due, recurrenceRules, alertOffset } = changes
+    if (due !== undefined || recurrenceRules !== undefined) {
+      saveSchedule(changes)
+    } else {
+      if (alertOffset !== undefined) {
+        emit('save', changes, seen.value)
+      }
+      if (scheduleEdited && date.value === '') {
+        notifications.showError(
+          'Your repeat wasn’t saved: the date was removed.'
+        )
+      }
+      // Put back to what it was, so it shows what became of it elsewhere
+      if (scheduleEdited) {
+        fromTask()
+      }
+    }
   }
+}
+
+function saveSchedule(changes: DueChanges): void {
+  const before = seen.value
+  // The task may not show it yet when the next edit starts
+  seen.value = { ...before, ...changes }
+  emit('save', changes, before)
 }
 
 function editedChanges(): DueChanges {
   const changes: DueChanges = {}
-  if (edited.has('due')) {
-    changes.due = `${date.value}T${time.value || '00:00'}:00`
-    changes.showWithoutTime = !time.value
+  const due = `${date.value}T${time.value || '00:00'}:00`
+  const showWithoutTime = !time.value
+  const dueChanged =
+    edited.has('due') &&
+    (due !== seen.value.due || showWithoutTime !== seen.value.showWithoutTime)
+  const repeatChanged = repeatChangedHere()
+  // Removed elsewhere, the date took the repeat with it: they go back together
+  const restore =
+    !props.item.due && !!seen.value.due && (dueChanged || repeatChanged)
+  if (dueChanged || restore) {
+    changes.due = due
+    changes.showWithoutTime = showWithoutTime
   }
-  // A preset repeat reads against the date, so a moved date takes it along
-  const repeatEdited = edited.has('due') || edited.has('repeat')
-  if (repeatEdited && !repeatUnfinished()) {
+  if (repeatChanged || (restore && !repeatUnfinished())) {
     Object.assign(changes, chosenRepeat(date.value))
   }
   if (edited.has('remind')) {
@@ -401,23 +452,51 @@ function editedChanges(): DueChanges {
   return changes
 }
 
+// A preset repeat reads against the date, so a moved date takes it along,
+// unless someone else has set another meanwhile
+function repeatChangedHere(): boolean {
+  if (date.value === '' || repeatUnfinished()) {
+    return false
+  } else if (edited.has('repeat')) {
+    return !sameRepeat(chosenRepeat(date.value), seen.value)
+  } else if (edited.has('due')) {
+    return (
+      !sameRepeat(chosenRepeat(date.value), seen.value) &&
+      sameRepeat(props.item, seen.value)
+    )
+  } else {
+    return false
+  }
+}
+
+type Repeat = Pick<PoolTaskItem, 'recurrenceRules' | 'repeatFrom'>
+
+function sameRepeat(a: Repeat, b: Repeat): boolean {
+  const sameRules = sameRule(a.recurrenceRules?.[0], b.recurrenceRules?.[0])
+  if (a.recurrenceRules === null) {
+    return sameRules
+  } else {
+    return sameRules && a.repeatFrom === b.repeatFrom
+  }
+}
+
 // Without a due date there's nothing for a reminder or a repeat to be
-// relative to
+// relative to: the server drops the repeat with the date
 function clearDate(): void {
-  date.value = ''
-  time.value = ''
-  remind.value = NO_REMINDER
-  repeat.value = 'never'
   clearTimeout(saveTimer)
   saveTimer = undefined
   edited.clear()
-  emit('save', {
-    due: null,
-    showWithoutTime: false,
-    alertOffset: null,
-    recurrenceRules: null,
-    repeatFrom: 'due',
-  })
+  if (seen.value.due === null) {
+    // Only typed here, never saved
+    fromTask()
+  } else {
+    date.value = ''
+    time.value = ''
+    remind.value = NO_REMINDER
+    repeat.value = 'never'
+    saveSchedule({ due: null, showWithoutTime: false, alertOffset: null })
+    seen.value = { ...seen.value, recurrenceRules: null, repeatFrom: null }
+  }
   // The button goes with the date, so the cursor goes back to the date
   void nextTick(focus)
 }

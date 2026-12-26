@@ -99,7 +99,9 @@ function stampedNow(changes: Record<string, unknown>): Record<string, unknown> {
  * changed: then sending it again would undo that later change.
  */
 export function isSuperseded(rejection: Rejection): boolean {
-  if (!rejection.base || !rejection.objectType || !rejection.objectId) {
+  // Older rejections only say what the user saw
+  const before = rejection.replaced ?? rejection.base
+  if (!before || !rejection.objectType || !rejection.objectId) {
     return false
   }
   const current = useObjectPoolStore().get(
@@ -108,8 +110,7 @@ export function isSuperseded(rejection: Rejection): boolean {
   ) as Record<string, unknown> | undefined
   // Not on this device: nothing to tell
   if (!current) return false
-  const base = rejection.base
-  return Object.keys(base).some(
-    (field) => !sameJson(current[field], base[field])
+  return Object.keys(before).some(
+    (field) => !sameJson(current[field], before[field])
   )
 }

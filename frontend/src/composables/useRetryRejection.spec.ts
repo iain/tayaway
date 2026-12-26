@@ -173,6 +173,17 @@ describe('useRetryRejection', () => {
       expect(isSuperseded(rejectedAssign())).toBe(true)
     })
 
+    it('is not, for a change its user hadn’t seen when making theirs', () => {
+      expect(
+        isSuperseded(
+          rejectedAssign({
+            base: { assigneeUserId: 'u-1' },
+            replaced: { assigneeUserId: null },
+          })
+        )
+      ).toBe(false)
+    })
+
     it('reads values alike whatever order their keys came in', () => {
       const rule = { frequency: 'weekly', interval: 2 }
       seedPool(

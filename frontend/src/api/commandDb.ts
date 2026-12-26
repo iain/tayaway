@@ -36,6 +36,9 @@ export type OptimisticRef =
       // (SYNC-G-408), for replay and overwrite detection
       intent?: { name: string; version: number; args: unknown }
       base?: Record<string, unknown>
+      // What this device had in those fields, which an editor that stayed
+      // open may not have shown. Absent on rows from before the field existed.
+      replaced?: Record<string, unknown>
       // The pool's overlay, so the queue can show it again when the pool
       // cache is gone. Absent on rows from before the field existed.
       overlay?: PendingOverlay
@@ -122,6 +125,7 @@ export interface Rejection {
   // told apart from one made since. Absent on older rejections.
   changes?: Record<string, unknown>
   base?: Record<string, unknown>
+  replaced?: Record<string, unknown>
 }
 
 // The client's identity and its last mutation number. One record, cleared
