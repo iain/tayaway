@@ -31,6 +31,7 @@ describe('storageClosed', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals()
+    vi.spyOn(Date, 'now').mockRestore()
   })
 
   it('is fine while the queue is open', async () => {
@@ -89,6 +90,15 @@ describe('storageClosed', () => {
 
       expect(await cachedEvents()).toHaveLength(1)
       expect(await isClosed()).toBe(false)
+    })
+
+    it('does not take it for damaged when a newer version of the app has it', async () => {
+      await closeCache()
+      await makeUnopenable(STORAGE_NAMES.poolDb)
+
+      await expect(cachedEvents()).rejects.toThrow()
+
+      expect(localStorage.getItem(STORAGE_NAMES.cacheFailedKey)).toBeNull()
     })
 
     it('[SYNC-G-316] adds nothing to it when the browser emptied it', async () => {
@@ -257,10 +267,24 @@ describe('storageClosed', () => {
     })
 
     it('[SYNC-G-106] fails to clear it, rather than waiting for ever', async () => {
+      vi.spyOn(console, 'warn').mockImplementationOnce(() => {})
       await givesUp()
 
       const { clearAll } = await import('./poolDb')
-      await expect(clearAll()).rejects.toThrow('Another tab')
+      const clearing = expect(clearAll()).rejects.toThrow('Another tab')
+      await vi.advanceTimersByTimeAsync(2_000)
+      await clearing
+    })
+
+    it('[SYNC-G-106] clears it once that tab let go, also without a reload', async () => {
+      vi.spyOn(console, 'warn').mockImplementationOnce(() => {})
+      await givesUp()
+      held.close()
+      vi.useRealTimers()
+
+      await (await import('./poolDb')).clearAll()
+
+      expect(await cachedEvents()).toEqual([])
     })
 
     it('opens it once that tab let go', async () => {
@@ -331,21 +355,19 @@ describe('storageClosed', () => {
       expect(await cachedEvents()).toHaveLength(1)
     })
 
-    it('[SYNC-G-105] keeps it when it fails in two tabs that started at the same moment', async () => {
+    it('[SYNC-G-105] keeps it when it fails in two tabs that started together', async () => {
       await cachedEvents()
       const failure = () => {
         throw new DOMException('Try again', 'UnknownError')
       }
       startAgain()
-      const one = await import('./poolDb')
-      vi.resetModules()
-      const other = await import('./poolDb')
-      vi.mocked(indexedDB.open)
-        .mockImplementationOnce(failure)
-        .mockImplementationOnce(failure)
-      await expect(one.loadMeta()).rejects.toThrow('Try again')
-      await expect(other.loadMeta()).rejects.toThrow('Try again')
-      vi.resetModules()
+      const open = vi.mocked(indexedDB.open)
+      open.mockImplementationOnce(failure)
+      await expect(cachedEvents()).rejects.toThrow('Try again')
+      startAgain(1_000)
+      open.mockImplementationOnce(failure)
+      await expect(cachedEvents()).rejects.toThrow('Try again')
+      startAgain(1_000)
 
       expect(await cachedEvents()).toHaveLength(1)
     })
@@ -371,12 +393,10 @@ describe('storageClosed', () => {
 })
 
 // Of the app, in this tab or a new one
-function startAgain(): void {
+function startAgain(afterMs = 60_000): void {
   vi.resetModules()
-  const before = Date.now()
-  while (Date.now() === before) {
-    // A start takes longer than this
-  }
+  const later = Date.now() + afterMs
+  vi.spyOn(Date, 'now').mockImplementation(() => later)
 }
 
 async function cachedEvents(): Promise<PoolObject[]> {

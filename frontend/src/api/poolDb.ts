@@ -101,6 +101,8 @@ const CURSOR_META_PREFIX = 'cursor:'
 const COPY_META_PREFIX = 'copy:'
 
 const startedAt = Date.now()
+// Tabs that start together can fail for the same passing cause
+const STARTED_TOGETHER_MS = 10_000
 
 let dbPromise: Promise<IDBPDatabase<PoolCacheDB>> | null = null
 let timesClosed = 0
@@ -135,14 +137,16 @@ async function openOrReplaceCache(): Promise<IDBPDatabase<PoolCacheDB>> {
   try {
     cache = await openCurrentCache()
   } catch (error) {
-    if (error instanceof CacheInUse) {
+    // One that closed was fine, and may be a newer build's by now
+    const isReopened = timesClosed > 0
+    if (error instanceof CacheInUse || isReopened) {
       throw error
-    } else if (failedBeforeThisStart()) {
+    } else if (failedInEarlierStart()) {
       console.warn("Starting a new cache, as the old one can't open:", error)
       await deleteDatabase(STORAGE_NAMES.poolDb)
       cache = await openCurrentCache()
     } else {
-      localStorage.setItem(STORAGE_NAMES.cacheFailedKey, String(Date.now()))
+      noteFailedStart()
       throw error
     }
   }
@@ -150,15 +154,26 @@ async function openOrReplaceCache(): Promise<IDBPDatabase<PoolCacheDB>> {
   return cache
 }
 
-// Not in a tab that started at the same moment, which can have the same cause
-function failedBeforeThisStart(): boolean {
+function failedInEarlierStart(): boolean {
   const failedAt = localStorage.getItem(STORAGE_NAMES.cacheFailedKey)
   if (failedAt === null) {
     return false
   } else {
     const clockWasSetBack = Number(failedAt) > Date.now()
-    return Number(failedAt) < startedAt || clockWasSetBack
+    return Number(failedAt) < startedAt - STARTED_TOGETHER_MS || clockWasSetBack
   }
+}
+
+// Keeps the first time, or quick reloads would put off replacing it
+function noteFailedStart(): void {
+  if (localStorage.getItem(STORAGE_NAMES.cacheFailedKey) === null) {
+    localStorage.setItem(STORAGE_NAMES.cacheFailedKey, String(Date.now()))
+  }
+}
+
+// Once it is open, or can't be
+export async function cacheTried(): Promise<void> {
+  await getDb().catch(() => {})
 }
 
 async function openCurrentCache(): Promise<IDBPDatabase<PoolCacheDB>> {
@@ -470,19 +485,14 @@ export async function loadObjectsByType(
 export { CACHE_VERSION }
 
 // Also for a repair (SYNC-G-804): what waits to be sent is in the queue. A
-// cache that can't be cleared is replaced (SYNC-G-106), unless another tab
-// holds it: deleting would wait for that tab, without a word.
+// cache that can't be cleared is replaced (SYNC-G-106).
 export async function clearAll(): Promise<void> {
   try {
     await clearStores()
   } catch (error) {
-    if (error instanceof CacheInUse) {
-      throw error
-    } else {
-      console.warn("Replacing the cache, as it can't be cleared:", error)
-      await deleteDatabase(STORAGE_NAMES.poolDb)
-      dbPromise = null
-    }
+    console.warn("Replacing the cache, as it can't be cleared:", error)
+    await deleteDatabase(STORAGE_NAMES.poolDb)
+    dbPromise = null
   }
 }
 
