@@ -11,6 +11,7 @@ import { useEventsStore } from '@/stores'
 import { useCommandQueueStore } from '@/stores/commandQueue'
 import { useWebSocketStore } from '@/stores/websocket'
 import { makeEvent, seedPool } from '@/test/factories'
+import CalendarMonth from '@/components/calendar/CalendarMonth.vue'
 import EventPage from './EventPage.vue'
 
 vi.mock('vue-router', () => ({
@@ -145,6 +146,41 @@ describe('EventPage', () => {
     expect(page.find<HTMLInputElement>(name).element.value).toBe(
       'Beach weekend'
     )
+    page.unmount()
+  })
+
+  it('edits the location or the time zone, as a place brings its own zone', async () => {
+    const page = mountPage()
+    await page.find('[data-testid="edit-timezone-button"]').trigger('click')
+
+    await page.find('[data-testid="edit-location-button"]').trigger('click')
+    expect(page.find('#event-edit-timezone').exists()).toBe(false)
+
+    await page.find('[data-testid="edit-timezone-button"]').trigger('click')
+    expect(page.find('input[aria-label="Location"]').exists()).toBe(false)
+    page.unmount()
+  })
+
+  it('shows the month someone else moves the event to', async () => {
+    const page = mountPage()
+    await page.find('[data-testid="edit-dates-button"]').trigger('click')
+
+    seedPool(
+      useObjectPoolStore(),
+      makeEvent({
+        id: 'evt-1',
+        startDate: '2031-10-03',
+        endDate: '2031-10-05',
+        updatedAt: '2030-01-01T00:00:00.000Z',
+        permissions: { edit: { allowed: true } },
+      })
+    )
+    await flushPromises()
+
+    expect(page.findComponent(CalendarMonth).props()).toMatchObject({
+      year: 2031,
+      month: 9,
+    })
     page.unmount()
   })
 

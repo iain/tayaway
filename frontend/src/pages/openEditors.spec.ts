@@ -215,12 +215,16 @@ describe('[SYNC-G-408] an editor that was open while someone else saved', () => 
         props: { taskList },
         attachTo: document.body,
       })
+      await pickRename()
+    })
+
+    async function pickRename() {
       await click('[data-testid="list-menu-button"]')
       document
         .querySelector<HTMLElement>('[data-testid="rename-list-button"]')!
         .click()
       await flushPromises()
-    })
+    }
 
     async function renameByOther() {
       const renamed = { ...taskList, ...later, name: 'Theirs' }
@@ -263,11 +267,27 @@ describe('[SYNC-G-408] an editor that was open while someone else saved', () => 
       enqueue.mockReturnValue(new Promise(() => {}))
       const input = page!.get('[data-testid="rename-list-input"]')
       await input.setValue('Mine')
-      await input.trigger('keyup.enter')
+      await input.trigger('keydown.enter')
 
       expect(page!.find('[data-testid="rename-list-input"]').exists()).toBe(
         false
       )
+    })
+
+    it('can be renamed again while the last name is still being saved', async () => {
+      enqueue.mockReturnValue(new Promise(() => {}))
+      await page!.get('[data-testid="rename-list-input"]').setValue('Mien')
+      await page!
+        .get('[data-testid="rename-list-input"]')
+        .trigger('keydown.enter')
+
+      await pickRename()
+      const input = page!.get('[data-testid="rename-list-input"]')
+      expect(document.activeElement).toBe(input.element)
+      await input.setValue('Mine')
+      await input.trigger('keydown.enter')
+
+      expect(enqueue).toHaveBeenCalledTimes(2)
     })
 
     it('gives the typed name back when it is refused', async () => {

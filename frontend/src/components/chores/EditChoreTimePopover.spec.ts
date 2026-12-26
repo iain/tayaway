@@ -57,6 +57,17 @@ describe('EditChoreTimePopover', () => {
     expect(input.element.value).toBe('10:00')
   })
 
+  it("can't be changed while it is being saved", async () => {
+    updateChoreSpy.mockReturnValueOnce(new Promise(() => {}))
+    const wrapper = mountPopover(makeChore({ id: 'chore-1', time: null }))
+    const input = wrapper.get('input[type="time"]')
+
+    await input.setValue('09:00')
+    await input.trigger('keydown.enter')
+
+    expect(input.attributes('disabled')).toBeDefined()
+  })
+
   it('stays open with the time when it is refused', async () => {
     updateChoreSpy.mockRejectedValueOnce(new Error('Refused'))
     const wrapper = mountPopover(makeChore({ id: 'chore-1', time: null }))

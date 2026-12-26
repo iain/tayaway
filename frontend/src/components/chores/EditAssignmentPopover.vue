@@ -91,12 +91,15 @@ function candidateLabel(attendance: HydratedAttendance): string {
 }
 
 const error = ref<string | null>(null)
+const updating = ref(false)
+const busy = computed(() => updating.value || noteEditor.saving)
 
 // Apart from the note, so each is saved even when the other is refused
 async function updateWithNote(
   changes: Parameters<typeof choreRostersStore.updateAssignment>[2]
 ) {
   error.value = null
+  updating.value = true
   const [, updated] = await Promise.allSettled([
     noteEditor.save(),
     choreRostersStore.updateAssignment(
@@ -106,6 +109,7 @@ async function updateWithNote(
       props.assignment
     ),
   ])
+  updating.value = false
   if (updated.status === 'fulfilled') {
     closeWhenNoteIsSaved()
   } else {
@@ -163,6 +167,7 @@ async function handleRemove() {
             : 'text-ink-muted hover:bg-surface-sunken hover:text-ink'
         "
         :title="assignment.pinned ? 'Unpin' : 'Pin'"
+        :disabled="busy"
         @click="handleTogglePin"
       >
         <PushPinIcon class="size-3.5" />
@@ -171,6 +176,7 @@ async function handleRemove() {
 
     <input
       v-model="noteEditor.draft.note"
+      :disabled="busy"
       type="text"
       placeholder="Note (optional)"
       aria-label="Note (optional)"
@@ -196,6 +202,7 @@ async function handleRemove() {
         :key="attendance.id"
         type="button"
         :aria-label="`Reassign to ${candidateLabel(attendance)}`"
+        :disabled="busy"
         class="text-ink focus-visible:outline-focus hover:bg-surface-sunken block w-full cursor-pointer rounded-md px-2 py-1.5 text-left text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2"
         @click="handleReassign(attendance)"
       >
@@ -210,8 +217,10 @@ async function handleRemove() {
     </div>
 
     <div class="flex items-center justify-between">
-      <TextButton variant="danger" @click="handleRemove"> Remove </TextButton>
-      <AppButton size="sm" :loading="noteEditor.saving" @click="handleSaveNote">
+      <TextButton variant="danger" :disabled="busy" @click="handleRemove">
+        Remove
+      </TextButton>
+      <AppButton size="sm" :loading="busy" @click="handleSaveNote">
         Save
       </AppButton>
     </div>

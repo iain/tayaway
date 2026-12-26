@@ -406,18 +406,20 @@ watch(
       notifications.showInfo(`${guestModal.value.name} is no longer attending.`)
       guestModal.value = null
     }
-    if (
-      guestNameEditor.isOpen &&
-      renaming.value &&
-      isOffEvent(renaming.value)
-    ) {
-      notifications.showInfo(
-        `${renaming.value.attendee.name} is no longer attending.`
-      )
-      guestNameEditor.cancel()
+    if (guestNameEditor.isOpen && renaming.value) {
+      followRenamedGuest(renaming.value)
     }
   }
 )
+
+function followRenamedGuest(seen: HydratedAttendance): void {
+  if (isOffEvent(seen)) {
+    notifications.showInfo(`${seen.attendee.name} is no longer attending.`)
+    guestNameEditor.cancel()
+  } else {
+    renaming.value = currentAttendance(seen) ?? seen
+  }
+}
 
 // Saving changed days would put someone who declined back on the event
 function closeDayPickerIfOffEvent(): void {
@@ -439,10 +441,16 @@ function noLongerAttending(userId: string | null, name: string): string {
 }
 
 function isOffEvent(seen: HydratedAttendance): boolean {
-  const current = props.event.attendances.find(
+  const current = currentAttendance(seen)
+  return current === undefined || current.status === 'declined'
+}
+
+function currentAttendance(
+  seen: HydratedAttendance
+): HydratedAttendance | undefined {
+  return props.event.attendances.find(
     (a) => a.userId === seen.userId && a.guestId === seen.guestId
   )
-  return current === undefined || current.status === 'declined'
 }
 
 // Hosts to offer: every workspace member, with decliners kept visible but
@@ -669,12 +677,9 @@ async function handleRemoveGuest(
   }
 }
 
+// The guest being renamed, as they are now
 const renaming = shallowRef<HydratedAttendance | null>(null)
-const renamedGuest = computed(
-  () =>
-    props.event.attendances.find((a) => a.id === renaming.value?.id)?.attendee
-      .guest
-)
+const renamedGuest = computed(() => renaming.value?.attendee.guest)
 const guestNameEditor = useEditor({
   values: () => ({
     name: renamedGuest.value?.name ?? '',

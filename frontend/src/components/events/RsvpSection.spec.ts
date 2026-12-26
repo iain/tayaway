@@ -1011,8 +1011,21 @@ describe('RsvpSection renaming a guest', () => {
     expect(wrapper.text()).toContain("Couldn't save")
   })
 
-  it('closes and says so when the guest is taken off the event', async () => {
+  it('saves the name when the guest was added to the event again', async () => {
     const wrapper = await openRename(guest)
+    await input(wrapper).setValue('Emily')
+    const again = showing(guest)
+    again.attendances[0]!.id = 'att-again'
+
+    await wrapper.setProps({ event: again })
+    await save(wrapper)
+
+    expect(renameGuestSpy).toHaveBeenCalledOnce()
+  })
+
+  it('closes and says so when the guest is taken off the event', async () => {
+    const wrapper = await openRename({ ...guest, name: 'Em' })
+    await wrapper.setProps({ event: showing(guest) })
     await input(wrapper).setValue('Emily')
 
     await wrapper.setProps({ event: mkEvent([]) })

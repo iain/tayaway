@@ -63,9 +63,11 @@ export function useEditor<T extends Fields<T>>({
       seen = values()
       draft.value = { ...seen }
       error.value = null
+      // One that was cancelled can still be on its way
+      saving.value = false
       isOpen.value = true
-      void nextTick(focus)
     }
+    void nextTick(focus)
   }
 
   function cancel(): void {
@@ -128,8 +130,10 @@ export function useEditor<T extends Fields<T>>({
         error.value = "Couldn't save. Try again."
       }
     } finally {
-      saving.value = false
-      followOthers()
+      if (opening === timesOpened) {
+        saving.value = false
+        followOthers()
+      }
     }
   }
 

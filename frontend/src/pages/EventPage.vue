@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, useTemplateRef } from 'vue'
+import { computed, ref, useTemplateRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useRouter } from 'vue-router'
 import {
@@ -133,7 +133,7 @@ function update(changes: UpdateEventRequest, seen: UpdateEventRequest) {
   return eventsStore.updateEvent(eventId.value, changes, seen)
 }
 
-// Each field is edited and saved on its own, and several can be open at once
+// Each field is edited and saved on its own
 const nameEditor = useEditor({
   values: () => ({ name: event.value?.name ?? '' }),
   tidy: ({ name }) => ({ name: name.trim() }),
@@ -263,6 +263,17 @@ const canSaveDates = computed(
   () => !!datesEditor.draft.startDate && !!datesEditor.draft.endDate
 )
 
+// A place brings its own time zone, so they aren't edited at the same time
+function openLocation(): void {
+  timezoneEditor.cancel()
+  locationEditor.open()
+}
+
+function openTimezone(): void {
+  locationEditor.cancel()
+  timezoneEditor.open()
+}
+
 function openDates(): void {
   if (hasExpenses.value) {
     datesBlockedOpen.value = true
@@ -278,6 +289,15 @@ function showMonthOf(date: string): void {
   calYear.value = year
   calMonth.value = month - 1
 }
+
+watch(
+  () => event.value?.startDate,
+  (startDate) => {
+    if (startDate && !datesEditor.isChanged()) {
+      showMonthOf(startDate)
+    }
+  }
+)
 
 async function saveName(): Promise<void> {
   if (nameEditor.draft.name.trim()) {
@@ -578,7 +598,7 @@ function handleDownloadIcs(): void {
           label="Edit location"
           data-testid="edit-location-button"
           class="-my-2 shrink-0 sm:my-0"
-          @click="locationEditor.open()"
+          @click="openLocation"
         >
           <PencilIcon class="size-4" />
         </IconButton>
@@ -626,7 +646,7 @@ function handleDownloadIcs(): void {
           label="Edit time zone"
           data-testid="edit-timezone-button"
           class="-my-2 shrink-0 sm:my-0"
-          @click="timezoneEditor.open()"
+          @click="openTimezone"
         >
           <PencilIcon class="size-4" />
         </IconButton>

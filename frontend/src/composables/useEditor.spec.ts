@@ -314,4 +314,34 @@ describe('useEditor', () => {
 
     expect(save).not.toHaveBeenCalled()
   })
+
+  it('can save again in a new edit while the last one is still being saved', async () => {
+    let finishFirst = () => {}
+    save.mockReturnValueOnce(
+      new Promise<void>((resolve) => (finishFirst = resolve))
+    )
+    const edit = editor()
+    edit.open()
+    edit.draft.name = 'Rome'
+    const first = edit.save()
+    edit.cancel()
+
+    edit.open()
+    expect(edit.saving).toBe(false)
+    edit.draft.name = 'Oslo'
+    let finishSecond = () => {}
+    save.mockReturnValueOnce(
+      new Promise<void>((resolve) => (finishSecond = resolve))
+    )
+    const second = edit.save()
+    finishFirst()
+    await first
+
+    expect(save).toHaveBeenCalledTimes(2)
+    expect(edit.saving).toBe(true)
+    expect(edit.isOpen).toBe(true)
+    finishSecond()
+    await second
+    expect(edit.isOpen).toBe(false)
+  })
 })

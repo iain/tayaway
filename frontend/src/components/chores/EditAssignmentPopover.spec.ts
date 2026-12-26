@@ -208,6 +208,20 @@ describe('EditAssignmentPopover', () => {
     expect(wrapper.get('[role="alert"]').text()).toContain("Couldn't save")
   })
 
+  it('takes no other change while one is being sent', async () => {
+    updateAssignmentSpy.mockReturnValueOnce(new Promise(() => {}))
+    const wrapper = mountPopover()
+    const pin = wrapper.get('button[title="Pin"]')
+
+    await pin.trigger('click')
+    await pin.trigger('click')
+
+    expect(updateAssignmentSpy).toHaveBeenCalledOnce()
+    expect(
+      wrapper.get('input[aria-label="Note (optional)"]').attributes('disabled')
+    ).toBeDefined()
+  })
+
   it('still saves a note after something else was refused', async () => {
     updateAssignmentSpy.mockRejectedValueOnce(new Error('Refused'))
     const wrapper = mountPopover()

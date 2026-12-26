@@ -73,6 +73,7 @@ function closeWhenSaved() {
       :id="`chore-time-${chore.id}`"
       ref="inputRef"
       v-model="editor.draft.time"
+      :disabled="editor.saving"
       type="time"
       class="bg-surface-sunken text-ink outline-line focus:outline-focus mb-3 block w-full rounded-md px-2 py-1 text-base outline-1 -outline-offset-1 focus:outline-2 focus:outline-offset-2 sm:text-sm"
       @keydown.enter="handleSave"
@@ -81,7 +82,12 @@ function closeWhenSaved() {
     <EditorError :message="editor.error" class="mb-3" />
 
     <div class="flex items-center justify-between">
-      <TextButton v-if="chore.time" variant="danger" @click="handleClear">
+      <TextButton
+        v-if="chore.time"
+        variant="danger"
+        :disabled="editor.saving"
+        @click="handleClear"
+      >
         Clear
       </TextButton>
       <span v-else />
