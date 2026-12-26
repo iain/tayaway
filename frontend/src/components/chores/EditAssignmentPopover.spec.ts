@@ -43,7 +43,7 @@ function att(
   )
 }
 
-describe('EditAssignmentPopover reassign', () => {
+describe('EditAssignmentPopover', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     updateAssignmentSpy.mockClear()
@@ -59,7 +59,8 @@ describe('EditAssignmentPopover reassign', () => {
 
   function mountPopover({
     attendances,
-  }: { attendances?: HydratedAttendance[] } = {}) {
+    note = null,
+  }: { attendances?: HydratedAttendance[]; note?: string | null } = {}) {
     const resolved = attendances ?? [
       att('att-user-1', alice),
       att('att-user-2', bob),
@@ -67,7 +68,7 @@ describe('EditAssignmentPopover reassign', () => {
     ]
     return mount(EditAssignmentPopover, {
       props: {
-        assignment,
+        assignment: { ...assignment, note },
         anchorEl: document.createElement('div'),
         rosterId: 'roster-1',
         attendanceMap: new Map(resolved.map((a) => [a.id, a])),
@@ -103,6 +104,19 @@ describe('EditAssignmentPopover reassign', () => {
     expect(updateAssignmentSpy).toHaveBeenCalledWith('roster-1', 'a1', {
       attendanceId: 'att-user-2',
       userId: 'user-2',
+    })
+    expect(wrapper.emitted('close')).toBeTruthy()
+  })
+
+  it('removes the note when its text is cleared', async () => {
+    const wrapper = mountPopover({ note: 'Bring gloves' })
+    const input = wrapper.get('input[aria-label="Note (optional)"]')
+
+    await input.setValue(' ')
+    await input.trigger('keydown.enter')
+
+    expect(updateAssignmentSpy).toHaveBeenCalledWith('roster-1', 'a1', {
+      note: null,
     })
     expect(wrapper.emitted('close')).toBeTruthy()
   })

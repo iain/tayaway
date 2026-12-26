@@ -16,13 +16,20 @@ module SyncOverwrites
   Seen = Data.define(:entry, :id, :workspace_id, :values, :before)
 
   # A field that changes with another, whose notice already tells it
-  FOLLOWS = { "completedByUserId" => "completedAt", "repeatFrom" => "recurrenceRules" }.freeze
+  FOLLOWS = {
+    "completedByUserId" => "completedAt",
+    "repeatFrom" => "recurrenceRules",
+    "userId" => "attendanceId"
+  }.freeze
 
   # Fields people know by another name
   LABELS = { "recurrenceRules" => "repeat", "repeatFrom" => "repeat" }.freeze
 
   # Fields one type of object calls by another name
-  LABELS_BY_TYPE = { "taskItem" => { "description" => "note" } }.freeze
+  LABELS_BY_TYPE = {
+    "taskItem" => { "description" => "note" },
+    "choreAssignment" => { "attendanceId" => "person", "pinned" => "pin" }
+  }.freeze
 
   # What a repeat counts from, in words
   COUNTS_FROM = { "due" => "counting from the due date", "completion" => "counting from when it’s done" }.freeze
@@ -126,7 +133,12 @@ module SyncOverwrites
         # evilution:equivalent: both sides are booleans without side effects, and serialized values of one field share a class
         !seen?(prior, value) && after[field.to_sym] != prior
       end
-      replaced.keys.reject { |field| replaced.key?(FOLLOWS[field]) }
+      replaced.keys.reject { |field| replaced.key?(FOLLOWS[field]) || days_of_no_one_going?(field, seen.before) }
+    end
+
+    # Any answer but going clears the days, which nobody chose
+    def days_of_no_one_going?(field, before)
+      field == "days" && before[:status] != "going"
     end
 
     # Who set the field's value before this mutation, if it is someone else
@@ -203,6 +215,14 @@ module SyncOverwrites
         repeat_in_words(value&.first)
       elsif field == "repeatFrom"
         COUNTS_FROM.fetch(value, "no repeat")
+      elsif field == "attendanceId"
+        attendee_name(value)
+      elsif field == "days"
+        days_in_words(value)
+      elsif value == true
+        "on"
+      elsif value == false
+        "off"
       elsif !USER_FIELD.match?(field)
         value.to_s
       elsif value.nil?
@@ -210,6 +230,23 @@ module SyncOverwrites
       else
         user_name(value)
       end
+    end
+
+    # No days chosen means all of them
+    def days_in_words(days)
+      if days.nil?
+        "the whole event"
+      else
+        days.map { |day| day_in_words(day) }.join(", ")
+      end
+    end
+
+    def day_in_words(day)
+      Date.iso8601(day).strftime("%B %-d")
+    end
+
+    def attendee_name(attendance_id)
+      Attendance.find(attendance_id)&.attendee&.display_name || "Someone"
     end
 
     def user_name(user_id)
@@ -235,6 +272,15 @@ module SyncOverwrites
       labels.fetch(field) { field.sub(USER_FIELD, "").gsub(/([A-Z])/, ' \1').downcase }
     end
 
+    # A task is known by its text, and an assignment by its chore and day
+    def object_label(seen)
+      if seen.entry.client_type == "choreAssignment"
+        "#{Chore.find(seen.before[:choreId]).name} on #{day_in_words(seen.before[:date])}"
+      else
+        seen.before[:name] || seen.before[:content] || seen.entry.client_type
+      end
+    end
+
     def notify(seen, author, user, field)
       Notifications::Safely.deliver(context: "SyncOverwrites") do
         Notifications::Dispatch.call(
@@ -242,8 +288,7 @@ module SyncOverwrites
           user_id: author,
           workspace_id: seen.workspace_id,
           data: {
-            # A task is known by its text
-            object_label: seen.before[:name] || seen.before[:content] || seen.entry.client_type,
+            object_label: object_label(seen),
             field_label: field_label(seen.entry.client_type, field),
             # evilution:equivalent: a replaced field is one the object has
             your_value: shown_value(field, seen.before[field.to_sym]),

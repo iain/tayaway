@@ -80,6 +80,27 @@ describe('choreRosters store — updateAssignment', () => {
     expect(noteDuringCall).toBe('bring towel')
   })
 
+  it('shows no note and sends an empty one to clear it', async () => {
+    const pool = useObjectPoolStore()
+    pool.importObjects([makeAssignment({ note: 'bring towel' })], {
+      scope: Scope.workspace('test'),
+    })
+    let body: unknown
+    let noteDuringCall: string | null | undefined
+    enqueueImpl = async (...args: unknown[]) => {
+      body = args[2]
+      noteDuringCall = pool.get('choreAssignment', 'assign-1')?.note
+      return okResponse({})
+    }
+
+    await useChoreRostersStore().updateAssignment('roster-1', 'assign-1', {
+      note: null,
+    })
+
+    expect(body).toEqual({ note: '' })
+    expect(noteDuringCall).toBeNull()
+  })
+
   it('rolls back the optimistic update when the API call fails', async () => {
     const pool = useObjectPoolStore()
     pool.importObjects([makeAssignment({ note: 'original note' })], {

@@ -14,9 +14,19 @@ module Notifications
         def in_app_payload(object_label:, field_label:, your_value:, by_name:, href:, **)
           {
             title: "#{by_name} changed #{object_label} after you",
-            body: "Your #{field_label} was “#{your_value}”.",
+            body: body(field_label, your_value),
             href: href
           }
+        end
+
+        private
+
+        def body(field_label, your_value)
+          if your_value.empty?
+            "You had cleared the #{field_label}."
+          else
+            "Your #{field_label} was “#{your_value}”."
+          end
         end
       end
     end

@@ -176,7 +176,7 @@ export const useChoreRostersStore = defineStore('choreRosters', () => {
     rosterId: string,
     assignmentId: string,
     changes: {
-      note?: string
+      note?: string | null
       pinned?: boolean
       attendanceId?: string
       // Mirror of the attendance's member, for showing it at once
@@ -184,7 +184,8 @@ export const useChoreRostersStore = defineStore('choreRosters', () => {
     }
   ) {
     const apiChanges: Record<string, unknown> = {}
-    if (changes.note !== undefined) apiChanges.note = changes.note
+    // null clears the note; the server reads a blank string as "clear".
+    if (changes.note !== undefined) apiChanges.note = changes.note ?? ''
     if (changes.attendanceId !== undefined) {
       Object.assign(
         apiChanges,

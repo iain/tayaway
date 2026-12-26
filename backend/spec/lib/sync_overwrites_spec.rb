@@ -380,6 +380,122 @@ RSpec.describe SyncOverwrites do
       end
     end
 
+    describe "on who does a chore" do
+      let(:event) { TestFactories.event(workspace: workspace, user: me) }
+      let(:mine) { TestFactories.attendance(event: event, user: me) }
+      let(:assignment) do
+        chore = TestFactories.chore(chore_roster: TestFactories.chore_roster(event: event, user: me), name: "Dishes")
+        TestFactories.chore_assignment(chore: chore, user: me, attendance: mine, date: Date.new(2027, 3, 5))
+      end
+
+      # By someone who still saw it as mine
+      def hand_over(by, to)
+        mutate(by, "choreAssignment", assignment[:id], { attendanceId: mine[:id], userId: me[:id] }) do
+          DB[:chore_assignments].where(id: assignment[:id]).update(attendance_id: to[:id], user_id: to[:user_id])
+        end
+      end
+
+      it "tells once, with the name of the chore and of the person they chose" do
+        hand_over(workspace_author, TestFactories.attendance(event: event, user: user_scope_author))
+        hand_over(me, TestFactories.attendance(event: event, user: workspace_author))
+
+        expect(Notifications::Dispatch).to have_received(:call).once
+        expect(Notifications::Dispatch).to have_received(:call).with(
+          hash_including(data: hash_including(object_label: "Dishes on March 5", field_label: "person", your_value: "User scope author"))
+        )
+      end
+
+      it "names a guest they chose" do
+        guest = TestFactories.guest(workspace: workspace, name: "Emma")
+        hand_over(workspace_author, TestFactories.attendance(event: event, guest: guest, host: me))
+        hand_over(me, TestFactories.attendance(event: event, user: workspace_author))
+
+        expect(Notifications::Dispatch).to have_received(:call).once
+        expect(Notifications::Dispatch).to have_received(:call).with(
+          hash_including(data: hash_including(field_label: "person", your_value: "Emma"))
+        )
+      end
+
+      it "calls a person without a name Someone" do
+        DB[:users].where(id: user_scope_author[:id]).update(name: nil)
+        hand_over(workspace_author, TestFactories.attendance(event: event, user: user_scope_author))
+        hand_over(me, TestFactories.attendance(event: event, user: workspace_author))
+
+        expect(Notifications::Dispatch).to have_received(:call).with(
+          hash_including(data: hash_including(field_label: "person", your_value: "Someone"))
+        )
+      end
+    end
+
+    describe "on someone's attendance" do
+      let(:attendance) do
+        TestFactories.attendance(event: TestFactories.event(workspace: workspace, user: me), user: me, days: ["2027-03-05"])
+      end
+
+      def answer(by, seen, changes)
+        mutate(by, "attendance", attendance[:id], seen) { DB[:attendances].where(id: attendance[:id]).update(changes) }
+      end
+
+      it "says the whole event when they chose no days, and else which days" do
+        answer(workspace_author, { days: ["2027-03-05"] }, days: nil)
+        answer(me, { days: ["2027-03-05"] }, days: Sequel.pg_jsonb(%w[2027-03-06 2027-03-07]))
+        answer(workspace_author, { days: nil }, days: nil)
+
+        expect(Notifications::Dispatch).to have_received(:call).with(
+          hash_including(user_id: workspace_author[:id], data: hash_including(field_label: "days", your_value: "the whole event"))
+        )
+        expect(Notifications::Dispatch).to have_received(:call).with(
+          hash_including(user_id: me[:id], data: hash_including(field_label: "days", your_value: "March 6, March 7"))
+        )
+      end
+
+      it "tells which days they had chosen when someone declined instead" do
+        seen = { status: "pending", days: nil }
+        DB[:attendances].where(id: attendance[:id]).update(status: "pending", days: nil)
+        answer(workspace_author, seen, status: "going", days: Sequel.pg_jsonb(["2027-03-06"]))
+        answer(me, seen, status: "declined", days: nil)
+
+        expect(Notifications::Dispatch).to have_received(:call).with(
+          hash_including(data: hash_including(field_label: "status", your_value: "going"))
+        )
+        expect(Notifications::Dispatch).to have_received(:call).with(
+          hash_including(data: hash_including(field_label: "days", your_value: "March 6"))
+        )
+      end
+
+      it "tells about a replaced decline once, as it has no days" do
+        seen = { status: "going", days: ["2027-03-05"] }
+        answer(workspace_author, seen, status: "declined", days: nil)
+        answer(me, seen, status: "going", days: Sequel.pg_jsonb(["2027-03-06"]))
+
+        expect(Notifications::Dispatch).to have_received(:call).once
+        expect(Notifications::Dispatch).to have_received(:call).with(
+          hash_including(data: hash_including(field_label: "status", your_value: "declined"))
+        )
+      end
+    end
+
+    it "says whether they had pinned a chore's person" do
+      assignment = TestFactories.chore_assignment(
+        chore: TestFactories.chore(chore_roster: TestFactories.chore_roster(event: TestFactories.event(workspace: workspace, user: me)))
+      )
+      pin = lambda do |by, seen, pinned|
+        mutate(by, "choreAssignment", assignment[:id], { pinned: seen }) do
+          DB[:chore_assignments].where(id: assignment[:id]).update(pinned: pinned)
+        end
+      end
+      pin.call(workspace_author, false, true)
+      pin.call(me, false, false)
+      pin.call(workspace_author, true, true)
+
+      expect(Notifications::Dispatch).to have_received(:call).with(
+        hash_including(user_id: workspace_author[:id], data: hash_including(field_label: "pin", your_value: "on"))
+      )
+      expect(Notifications::Dispatch).to have_received(:call).with(
+        hash_including(user_id: me[:id], data: hash_including(field_label: "pin", your_value: "off"))
+      )
+    end
+
     it "finds the author of this type's field only" do
       DB[:sync_field_authors].insert(object_type: "event", object_id: list[:id], field: "name",
                                      user_id: workspace_author[:id], value_digest: Digest::SHA256.hexdigest(JSON.dump("Groceries"))
