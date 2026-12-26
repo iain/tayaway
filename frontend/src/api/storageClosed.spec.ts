@@ -92,6 +92,120 @@ describe('storageClosed', () => {
     }
   )
 
+  describe('when the queue cannot be opened', () => {
+    async function failedAgain(): Promise<boolean> {
+      vi.resetModules()
+      await databases['the command queue']().catch(() => {})
+      return (await import('./storageClosed')).queueFailedAgain.value
+    }
+
+    it('[SYNC-G-105] tells whether a reload helped', async () => {
+      const open = vi.spyOn(indexedDB, 'open')
+      const failOnce = () =>
+        open.mockImplementationOnce(() => {
+          throw new DOMException('Try again', 'UnknownError')
+        })
+
+      failOnce()
+      expect(await failedAgain()).toBe(false)
+      failOnce()
+      expect(await failedAgain()).toBe(true)
+      expect(await failedAgain()).toBe(false)
+      failOnce()
+      expect(await failedAgain()).toBe(false)
+    })
+
+    it('[SYNC-G-105] counts one that closed under the page too', async () => {
+      const open = vi.spyOn(indexedDB, 'open')
+      expect(await failedAgain()).toBe(false)
+      forceCloseDatabase(open.mock.results[0]!.value.result)
+      await vi.waitFor(async () => expect(await isClosed()).toBe(true))
+      await makeUnopenable(STORAGE_NAMES.commandDb)
+
+      expect(await failedAgain()).toBe(true)
+    })
+
+    it('[SYNC-G-105] says so where sessionStorage cannot be used either', async () => {
+      const blocked = () => {
+        throw new DOMException('Blocked', 'SecurityError')
+      }
+      vi.spyOn(Storage.prototype, 'getItem').mockImplementation(blocked)
+      vi.spyOn(Storage.prototype, 'setItem').mockImplementation(blocked)
+      await makeUnopenable(STORAGE_NAMES.commandDb)
+
+      await failedAgain()
+
+      expect(await isClosed()).toBe(true)
+      vi.restoreAllMocks()
+    })
+
+    it('[SYNC-G-105] counts one that opens but cannot be read', async () => {
+      const count = vi.spyOn(IDBObjectStore.prototype, 'count')
+      count.mockImplementationOnce(() => {
+        throw new DOMException('Damaged', 'UnknownError')
+      })
+
+      await failedAgain()
+
+      expect(await isClosed()).toBe(true)
+      count.mockRestore()
+    })
+
+    it('[SYNC-G-105] offers a reload first when it closes while it is first read', async () => {
+      const open = vi.spyOn(indexedDB, 'open')
+      const count = vi.spyOn(IDBObjectStore.prototype, 'count')
+      count.mockImplementationOnce(() => {
+        const queue: IDBDatabase = open.mock.results[0]!.value.result
+        queue.dispatchEvent(new Event('versionchange'))
+        throw new DOMException('Closed', 'InvalidStateError')
+      })
+
+      expect(await failedAgain()).toBe(false)
+      expect(await isClosed()).toBe(true)
+      count.mockRestore()
+    })
+
+    it('[SYNC-G-106] clearing it makes a new one, which can be used at once', async () => {
+      vi.spyOn(console, 'warn').mockImplementationOnce(() => {})
+      await makeUnopenable(STORAGE_NAMES.commandDb)
+      await failedAgain()
+
+      const { clearAll, count } = await import('./commandDb')
+      await clearAll()
+
+      expect(await count()).toBe(0)
+      const closed = await import('./storageClosed')
+      expect(closed.queueClosed.value).toBe(false)
+      expect(closed.storageClosed.value).toBe(false)
+      expect(closed.queueFailedAgain.value).toBe(false)
+      expect(closed.askingToReload.value).toBe(false)
+    })
+
+    it('[SYNC-G-106] a new one does not hide that the pool cache is closed', async () => {
+      vi.spyOn(console, 'warn').mockImplementationOnce(() => {})
+      await makeUnopenable(STORAGE_NAMES.commandDb)
+      await failedAgain()
+      const closed = await import('./storageClosed')
+      closed.noteCacheClosed()
+
+      await (await import('./commandDb')).clearAll()
+
+      expect(closed.queueClosed.value).toBe(false)
+      expect(closed.storageClosed.value).toBe(true)
+    })
+
+    it('says so when another tab keeps it from being deleted', async () => {
+      const held = await openNewer(STORAGE_NAMES.commandDb)
+
+      vi.spyOn(console, 'warn').mockImplementationOnce(() => {})
+      const { clearAll } = await import('./commandDb')
+      await expect(clearAll()).rejects.toThrow('Another tab')
+      expect(await isClosed()).toBe(true)
+
+      held.close()
+    })
+  })
+
   describe('while a tab with an older version keeps the pool cache open', () => {
     let held: IDBDatabase
 

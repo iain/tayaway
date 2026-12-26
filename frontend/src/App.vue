@@ -5,8 +5,9 @@ import { RouterView } from 'vue-router'
 import { useAuthStore } from '@/stores'
 import { watchForAccountChange } from '@/api/accountWatch'
 import { startSync } from '@/api/startSync'
-import { storageClosed } from '@/api/storageClosed'
+import { queueClosed, storageClosed } from '@/api/storageClosed'
 import { updateRequired } from '@/api/updateRequired'
+import QueueClosedDialog from '@/components/common/QueueClosedDialog.vue'
 import StorageClosedNotice from '@/components/common/StorageClosedNotice.vue'
 import ToastContainer from '@/components/common/ToastContainer.vue'
 import UpdateRequiredOverlay from '@/components/common/UpdateRequiredOverlay.vue'
@@ -37,5 +38,6 @@ onMounted(async () => {
     <p class="text-ink-placeholder mt-3 text-sm">Loading...</p>
   </div>
   <ToastContainer />
+  <QueueClosedDialog v-if="queueClosed && !updateRequired" />
   <UpdateRequiredOverlay v-if="updateRequired" />
 </template>

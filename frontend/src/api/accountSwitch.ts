@@ -47,19 +47,29 @@ async function oneTabAtATime(work: () => Promise<void>): Promise<void> {
 }
 
 async function clearPreviousAccount(): Promise<void> {
-  const queue = useCommandQueueStore()
-  const unsent = await queue.storedCount()
-  const unseen = await queue.storedRejectionCount()
+  const report = await discardReport()
   await teardownSession()
-  await reportDiscardedChanges(unsent, unseen)
+  if (report) {
+    const { useNotificationsStore } = await import('@/stores/notifications')
+    useNotificationsStore().showError(report)
+  }
 }
 
 // The previous account's owner isn't here to confirm, so the next best is
 // to say it happened (SYNC-G-103, SYNC-G-601)
-async function reportDiscardedChanges(
-  unsent: number,
-  unseen: number
-): Promise<void> {
+async function discardReport(): Promise<string> {
+  const queue = useCommandQueueStore()
+  try {
+    const unsent = await queue.storedCount()
+    const unseen = await queue.storedRejectionCount()
+    return sentencesFor(unsent, unseen).join(' ')
+  } catch (error) {
+    console.warn('Could not count what is discarded:', error)
+    return "This device couldn't read the saved changes of the account previously signed in here. Any that weren't sent yet are lost."
+  }
+}
+
+function sentencesFor(unsent: number, unseen: number): string[] {
   const sentences: string[] = []
   if (unsent > 0) {
     sentences.push(
@@ -71,10 +81,7 @@ async function reportDiscardedChanges(
       `${countOf(unseen, 'change')} that couldn't be saved for the account previously signed in on this device ${pastTenseOfBe(unseen)} discarded unseen.`
     )
   }
-  if (sentences.length > 0) {
-    const { useNotificationsStore } = await import('@/stores/notifications')
-    useNotificationsStore().showError(sentences.join(' '))
-  }
+  return sentences
 }
 
 function countOf(count: number, noun: string): string {

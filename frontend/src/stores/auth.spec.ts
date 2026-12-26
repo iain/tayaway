@@ -104,6 +104,7 @@ vi.mock('@/api/updateRequired', () => ({
 
 // Cache key and TTL must match the constants in auth.ts
 const AUTH_USER_KEY = 'tayaway_auth_user'
+const LAST_USER_ID_KEY = 'tayaway_last_user_id'
 const AUTH_USER_TTL_MS = 24 * 60 * 60 * 1000 // 24 hours
 
 const CACHED_USER = {
@@ -576,6 +577,52 @@ describe('auth store – logout()', () => {
     expect(mockStopPersisting).not.toHaveBeenCalled()
   })
 
+  it('[SYNC-G-106] signs out without a queue that cannot be read', async () => {
+    vi.mocked(fetch).mockResolvedValue(Response.json({}))
+    const { queueClosed, storageClosed } = await import('@/api/storageClosed')
+    queueClosed.value = true
+    storageClosed.value = true
+    localStorage.setItem(LAST_USER_ID_KEY, 'u1')
+    const { useAuthStore } = await import('./auth')
+    const store = useAuthStore()
+    store.account = { id: 'u1', email: 'a@example.com', name: 'A' } as never
+
+    await store.signOutWithoutQueue()
+
+    expect(queueMocks.sendEverythingNow).not.toHaveBeenCalled()
+    expect(mockStopPersisting).toHaveBeenCalledOnce()
+    expect(store.user).toBeNull()
+  })
+
+  it('[SYNC-G-106] only starts again when someone else signed in from another tab meanwhile', async () => {
+    localStorage.setItem(LAST_USER_ID_KEY, 'u2')
+    const { useAuthStore } = await import('./auth')
+    const store = useAuthStore()
+    store.account = { id: 'u1', email: 'a@example.com', name: 'A' } as never
+
+    await store.signOutWithoutQueue()
+
+    expect(fetch).not.toHaveBeenCalled()
+    expect(mockStopPersisting).not.toHaveBeenCalled()
+    expect(localStorage.getItem(LAST_USER_ID_KEY)).toBe('u2')
+    expect(mockRestartPage).toHaveBeenCalledOnce()
+  })
+
+  it('[SYNC-G-106] keeps a queue that cannot be read when the server never heard the sign-out', async () => {
+    localStorage.setItem(LAST_USER_ID_KEY, 'u1')
+    vi.mocked(fetch).mockRejectedValue(new TypeError('Failed to fetch'))
+    const { useAuthStore, SignOutFailedError } = await import('./auth')
+    const store = useAuthStore()
+    store.account = { id: 'u1', email: 'a@example.com', name: 'A' } as never
+
+    await expect(store.signOutWithoutQueue()).rejects.toBeInstanceOf(
+      SignOutFailedError
+    )
+
+    expect(mockStopPersisting).not.toHaveBeenCalled()
+    expect(store.user).not.toBeNull()
+  })
+
   it('[SYNC-G-106] finishes a sign-out the server carried out though its answer was lost', async () => {
     queueMocks.storedCommandIds.mockResolvedValue(['c1', 'c2'])
     vi.mocked(fetch).mockRejectedValue(new TypeError('Failed to fetch'))
@@ -926,7 +973,6 @@ describe('auth store – initialize() with cached user (background validation)',
 
 describe('auth store – completeLogin() user switch', () => {
   // Key must match the constant in auth.ts
-  const LAST_USER_ID_KEY = 'tayaway_last_user_id'
 
   beforeEach(() => {
     vi.resetModules()
@@ -1308,8 +1354,6 @@ describe('auth store – initialize() finding the session ended', () => {
 // Someone can sign in outside this page: from another tab, or in a sign-in
 // that set the cookie but got no further
 describe('auth store – initialize() finding a sign-in made elsewhere', () => {
-  const LAST_USER_ID_KEY = 'tayaway_last_user_id'
-
   beforeEach(() => {
     vi.resetModules()
     setActivePinia(createPinia())
@@ -1394,7 +1438,9 @@ describe('auth store – initialize() finding a sign-in made elsewhere', () => {
   it("stays signed out, without starting again for ever, when it can't leave the previous account", async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     localStorage.setItem(LAST_USER_ID_KEY, 'user-1')
-    queueMocks.storedCount.mockRejectedValueOnce(new Error('no IndexedDB'))
+    mockStopPersisting.mockImplementationOnce(() => {
+      throw new Error('storage is broken')
+    })
     meAnswers(me('user-2'), me('user-2'))
 
     const store = await startedStore()
@@ -1635,7 +1681,9 @@ describe('auth store – initialize() finding a sign-in made elsewhere', () => {
   it("doesn't call the session expired when the previous account can't be left", async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     localStorage.setItem(LAST_USER_ID_KEY, 'user-1')
-    queueMocks.storedCount.mockRejectedValueOnce(new Error('no IndexedDB'))
+    mockStopPersisting.mockImplementationOnce(() => {
+      throw new Error('storage is broken')
+    })
     meAnswers(me('user-2'))
 
     const store = await startedStore()
@@ -1647,7 +1695,9 @@ describe('auth store – initialize() finding a sign-in made elsewhere', () => {
   it('asks again about the session after signing in on a page that failed to start', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     localStorage.setItem(LAST_USER_ID_KEY, 'user-1')
-    queueMocks.storedCount.mockRejectedValueOnce(new Error('no IndexedDB'))
+    mockStopPersisting.mockImplementationOnce(() => {
+      throw new Error('storage is broken')
+    })
     meAnswers(me('user-2'))
     const store = await startedStore()
     meAnswers(Response.json({}), me('user-2'))

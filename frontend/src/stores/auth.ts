@@ -788,19 +788,43 @@ export const useAuthStore = defineStore('auth', () => {
     requireOpenStorage()
     const signedInSince = watchForSignIn()
     try {
+      await endSessionAtServer(syncClientId)
+    } catch (e) {
+      // What the queue holds after signing in again wasn't agreed to
+      if (!signedInSince()) {
+        lostSignOut = new Set(await commandQueue.storedCommandIds())
+      }
+      throw e
+    }
+    lostSignOut = null
+    await clearAfterSignOut()
+  }
+
+  async function endSessionAtServer(syncClientId?: string): Promise<void> {
+    try {
       await rawApi.post<LogoutResponse>('/auth/logout', undefined, {
         syncClientId,
       })
     } catch (e) {
       if (!sessionAlreadyGone(e)) {
-        // What the queue holds after signing in again wasn't agreed to
-        if (!signedInSince()) {
-          lostSignOut = new Set(await commandQueue.storedCommandIds())
-        }
         throw new SignOutFailedError()
       }
     }
-    lostSignOut = null
+  }
+
+  // For a queue that can't be read, once the user agreed to lose what is in it
+  // (SYNC-G-106). While they were asked, another tab can have signed someone
+  // else in, whose session and storage these are then.
+  async function signOutWithoutQueue(): Promise<void> {
+    if (storageOwner() === currentUserId.value) {
+      await endSessionAtServer()
+      await clearAfterSignOut()
+    } else {
+      await restartPage()
+    }
+  }
+
+  async function clearAfterSignOut(): Promise<void> {
     forgetUser()
     try {
       await teardownSession()
@@ -1006,6 +1030,7 @@ export const useAuthStore = defineStore('auth', () => {
     account,
     user,
     finishLostSignOut,
+    signOutWithoutQueue,
     loading,
     initialized,
     signedInElsewhere,
