@@ -2,9 +2,9 @@
 
 module ChoreRosters
   # Service to update a chore assignment (note, pinned, or the holder). A
-  # reassign arrives as an attendance_id, or as a legacy user_id (stale
-  # clients and queued offline commands) resolved to the member's attendance
-  # row; both columns are kept in step either way.
+  # reassign arrives as an attendance_id, or as a user_id (stale clients, and
+  # members whose answer was still queued on the client) resolved to the
+  # member's attendance row; both columns are kept in step either way.
   module UpdateAssignment
     class << self
       include LengthValidation

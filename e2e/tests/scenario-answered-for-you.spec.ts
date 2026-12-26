@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { test, expect, pageLoadTimeout } from '../fixtures'
-import { API_BASE, createDatedEvent, offsetDate } from '../helpers'
+import { API_BASE, createDatedEvent, getObjectByType, offsetDate } from '../helpers'
 
 async function expectAttending(page: Page, count: number): Promise<void> {
   const section = page.getByTestId('rsvp-section')
@@ -49,3 +49,40 @@ for (const tabs of [1, 2]) {
     }
   )
 }
+
+test("a chore a member takes offline, right after responding, stays theirs when someone responds for them", async ({
+  twoClients,
+}) => {
+  const { alice, bob } = twoClients
+  const eventId = await createDatedEvent(alice.api, 'Camping', offsetDate(10), offsetDate(12))
+  const roster = await alice.api.post(`${API_BASE}/api/chore-rosters`, { data: { event_id: eventId } })
+  const rosterId = getObjectByType((await roster.json()).objects, 'choreRoster')!.id
+  const chore = await alice.api.post(`${API_BASE}/api/chore-rosters/${rosterId}/chores`, {
+    data: { name: 'Cooking', people_per_day: 1 },
+  })
+  expect(chore.ok()).toBe(true)
+
+  const phone = await bob.open(`/events/${eventId}/chores`)
+  const tabs = phone.getByTestId('event-tabs')
+  await expect(phone.getByRole('button', { name: 'Assign someone' }).first()).toBeVisible({
+    timeout: pageLoadTimeout(),
+  })
+  await tabs.getByRole('link', { name: 'RSVP' }).click()
+  await expectAttending(phone, 1)
+  await bob.goOffline()
+  await phone.getByTestId('rsvp-attend').click()
+  await expectAttending(phone, 2)
+  await tabs.getByRole('link', { name: 'Chores' }).click()
+  await phone.getByRole('button', { name: 'Assign someone' }).first().click()
+  await phone.getByRole('button', { name: /^Assign (Bob|You)/ }).click()
+
+  const answered = await alice.api.post(`${API_BASE}/api/events/${eventId}/attendances`, {
+    data: { status: 'going', user_id: bob.userId },
+  })
+  expect(answered.ok()).toBe(true)
+  await bob.goOnline()
+  await expect(phone.getByTestId('pending-changes-pill')).toBeHidden({ timeout: 30_000 })
+
+  const laptop = await alice.open(`/events/${eventId}/chores`)
+  await expect(laptop.getByRole('button', { name: /^Bob/ })).toBeVisible({ timeout: pageLoadTimeout() })
+})

@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { nowIso } from '@/utils/date'
 import { useMutation } from '@/composables/useMutation'
 import { useAuthStore } from './auth'
+import { useObjectPoolStore } from './objectPool'
 import type {
   PoolApiResponse,
   PoolChoreRoster,
@@ -119,6 +120,19 @@ export const useChoreRostersStore = defineStore('choreRosters', () => {
     )
   }
 
+  // An attendance the server hasn't confirmed can end up under another id, when
+  // someone else had responded for this member. A guest has only the attendance.
+  function holderParams(
+    attendanceId: string,
+    userId: string | null | undefined
+  ): Record<string, string> {
+    if (userId && useObjectPoolStore().isTemp(attendanceId)) {
+      return { user_id: userId }
+    } else {
+      return { attendance_id: attendanceId }
+    }
+  }
+
   async function createAssignment(
     rosterId: string,
     choreId: string,
@@ -151,7 +165,7 @@ export const useChoreRostersStore = defineStore('choreRosters', () => {
           `/chore-rosters/${rosterId}/assignments`,
           {
             chore_id: choreId,
-            attendance_id: holder.attendanceId,
+            ...holderParams(holder.attendanceId, holder.userId),
             date,
             id: assignmentId,
           }
@@ -167,15 +181,18 @@ export const useChoreRostersStore = defineStore('choreRosters', () => {
       note?: string
       pinned?: boolean
       attendanceId?: string
-      // Optimistic-only mirror of the attendance's member; not sent — the
-      // server derives it from attendance_id.
+      // Mirror of the attendance's member, for showing it at once
       userId?: string | null
     }
   ) {
     const apiChanges: Record<string, unknown> = {}
     if (changes.note !== undefined) apiChanges.note = changes.note
-    if (changes.attendanceId !== undefined)
-      apiChanges.attendance_id = changes.attendanceId
+    if (changes.attendanceId !== undefined) {
+      Object.assign(
+        apiChanges,
+        holderParams(changes.attendanceId, changes.userId)
+      )
+    }
     if (changes.pinned !== undefined) apiChanges.pinned = changes.pinned
 
     await update(

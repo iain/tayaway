@@ -7,7 +7,7 @@ import { CommandQueuedError } from '@/stores/commandQueue'
 import type { ObjectTypeMap } from '@/types/pool'
 import { showingChange } from '@/test/fakeQueue'
 import type { ApiResponse } from '@/api/client'
-import { makeChore, okResponse } from '@/test/factories'
+import { makeAttendance, makeChore, okResponse } from '@/test/factories'
 
 function makeAssignment(
   overrides: Partial<ObjectTypeMap['choreAssignment']> = {}
@@ -185,6 +185,55 @@ describe('choreRosters store — reassign via updateAssignment', () => {
 
     expect(body).toEqual({ attendance_id: 'att-2' })
     expect(during).toMatchObject({ attendanceId: 'att-2', userId: 'user-2' })
+  })
+})
+
+// The server can keep another response of theirs, under another id
+describe('choreRosters store — a holder whose response waits to be sent', () => {
+  const holder = { attendanceId: 'att-new', userId: 'user-2' }
+  let body: unknown
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    enqueueImpl = async (...args: unknown[]) => {
+      body = args[2]
+      return okResponse({})
+    }
+    useObjectPoolStore().set(
+      makeAttendance({ id: 'att-new', userId: 'user-2' }),
+      { scope: Scope.workspace('test'), isTemp: true }
+    )
+  })
+
+  it('names the member when assigning', async () => {
+    await useChoreRostersStore().createAssignment(
+      'roster-1',
+      'chore-1',
+      holder,
+      '2026-03-11'
+    )
+
+    expect(body).toMatchObject({ user_id: 'user-2' })
+    expect(body).not.toHaveProperty('attendance_id')
+  })
+
+  it('names the member when reassigning', async () => {
+    await useChoreRostersStore().updateAssignment(
+      'roster-1',
+      'assign-1',
+      holder
+    )
+
+    expect(body).toEqual({ user_id: 'user-2' })
+  })
+
+  it('names the attendance of a guest, who has no user', async () => {
+    await useChoreRostersStore().updateAssignment('roster-1', 'assign-1', {
+      attendanceId: 'att-new',
+      userId: null,
+    })
+
+    expect(body).toEqual({ attendance_id: 'att-new' })
   })
 })
 

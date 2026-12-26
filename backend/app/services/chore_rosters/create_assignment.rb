@@ -2,9 +2,9 @@
 
 module ChoreRosters
   # Service to pin an assignment (always pinned=true). The assignee arrives
-  # as an attendance_id, or as a legacy user_id (stale clients and queued
-  # offline commands) that is resolved to the member's attendance row —
-  # synthesizing a pending one when they haven't answered yet.
+  # as an attendance_id, or as a user_id (stale clients, and members whose
+  # answer was still queued on the client) that is resolved to the member's
+  # attendance row — synthesizing a pending one when they haven't answered yet.
   module CreateAssignment
     class << self
       include LengthValidation
