@@ -449,7 +449,21 @@ RSpec.describe SyncOverwrites do
         )
       end
 
-      it "tells about a replaced answer once, not again for its days" do
+      it "tells which days they had chosen when someone declined instead" do
+        seen = { status: "pending", days: nil }
+        DB[:attendances].where(id: attendance[:id]).update(status: "pending", days: nil)
+        answer(workspace_author, seen, status: "going", days: Sequel.pg_jsonb(["2027-03-06"]))
+        answer(me, seen, status: "declined", days: nil)
+
+        expect(Notifications::Dispatch).to have_received(:call).with(
+          hash_including(data: hash_including(field_label: "status", your_value: "going"))
+        )
+        expect(Notifications::Dispatch).to have_received(:call).with(
+          hash_including(data: hash_including(field_label: "days", your_value: "March 6"))
+        )
+      end
+
+      it "tells about a replaced decline once, as it has no days" do
         seen = { status: "going", days: ["2027-03-05"] }
         answer(workspace_author, seen, status: "declined", days: nil)
         answer(me, seen, status: "going", days: Sequel.pg_jsonb(["2027-03-06"]))

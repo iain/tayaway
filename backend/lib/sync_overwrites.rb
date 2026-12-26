@@ -19,8 +19,7 @@ module SyncOverwrites
   FOLLOWS = {
     "completedByUserId" => "completedAt",
     "repeatFrom" => "recurrenceRules",
-    "userId" => "attendanceId",
-    "days" => "status"
+    "userId" => "attendanceId"
   }.freeze
 
   # Fields people know by another name
@@ -134,7 +133,12 @@ module SyncOverwrites
         # evilution:equivalent: both sides are booleans without side effects, and serialized values of one field share a class
         !seen?(prior, value) && after[field.to_sym] != prior
       end
-      replaced.keys.reject { |field| replaced.key?(FOLLOWS[field]) }
+      replaced.keys.reject { |field| replaced.key?(FOLLOWS[field]) || days_of_no_one_going?(field, seen.before) }
+    end
+
+    # Any answer but going clears the days, which nobody chose
+    def days_of_no_one_going?(field, before)
+      field == "days" && before[:status] != "going"
     end
 
     # Who set the field's value before this mutation, if it is someone else
