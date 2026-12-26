@@ -10,6 +10,13 @@ class Expense < Data.define(:id, :event_id, :user_id, :created_by_user_id, :sett
       dataset.where(id: id).first
     end
 
+    # Locks it until the transaction ends, so changes to its participants
+    # are made one after the other (SYNC-G-503)
+    def lock_result(id)
+      dataset.where(id: id).for_update.first
+      find_result(id)
+    end
+
     def for_event(event_id)
       dataset.where(event_id: event_id).order(:created_at).limit(ValidationLimits::QUERY_LIMIT).all
     end

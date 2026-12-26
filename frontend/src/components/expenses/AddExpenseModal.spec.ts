@@ -660,6 +660,17 @@ describe('AddExpenseModal, editing the participants', () => {
     ])
   })
 
+  it('says who it was opened with, not who came since', async () => {
+    const wrapper = await openPeopleStep()
+    mockParticipants = [makeExpenseParticipant({ id: 'row-1', factor: 5 })]
+
+    await wrapper.find('[data-testid="participant-alice"] input').setValue(true)
+    await wrapper.find('form').trigger('submit')
+
+    const [, changes] = updateExpenseSpy.mock.calls[0]!
+    expect(changes.seenParticipants).toEqual([{ userId: 'bob', factor: 1 }])
+  })
+
   it('passes an empty list when everyone shares from now on, also when the participants are not loaded', async () => {
     mockParticipants = []
     const wrapper = await openPeopleStep()

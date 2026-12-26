@@ -153,6 +153,23 @@ RSpec.describe "Expenses endpoints" do
       expect(updated["amount"]).to eq(60.0)
     end
 
+    it "[SYNC-G-503] adds a participant to those there are, given those the user saw" do
+      expense = create_expense(event: event, user: user)
+      meanwhile, added = Array.new(2) do
+        TestFactories.user.tap { |member| TestFactories.workspace_membership(workspace: workspace, user: member) }
+      end
+      seen = [{ user_id: user[:id], factor: 1 }]
+      headers = auth_headers.merge("CONTENT_TYPE" => "application/json")
+
+      put "/api/expenses/#{expense[:id]}", { participants: [*seen, { user_id: meanwhile[:id] }] }.to_json, headers
+      put "/api/expenses/#{expense[:id]}",
+          { participants: [*seen, { user_id: added[:id] }], seen_participants: seen }.to_json, headers
+
+      expect(last_response.status).to eq(200)
+      expect(ExpenseParticipant.user_ids_for_expense(expense[:id]))
+        .to contain_exactly(user[:id], meanwhile[:id], added[:id])
+    end
+
     it "lets another workspace member update an expense on the owner's behalf" do
       other_user = TestFactories.user
       TestFactories.workspace_membership(workspace: workspace, user: other_user)

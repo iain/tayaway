@@ -366,15 +366,21 @@ RSpec.describe Expenses::Update do
       created.value![:objects].find { |o| o[:objectType] == "expense" }[:id]
     end
 
-    def update_participants(participants)
+    def update_participants(participants, seen: nil)
       described_class.call(
         expense_id: expense_id,
         membership: user_membership,
         workspace_id: workspace[:id],
         description: nil,
         amount: nil,
-        participants: participants
+        participants: participants,
+        seen_participants: seen
       )
+    end
+
+    # User id => factor
+    def factors
+      ExpenseParticipant.for_expense(expense_id).to_h { |p| [p.user_id.to_s, p.factor] }
     end
 
     # Row id => [user id, factor]
@@ -502,6 +508,113 @@ RSpec.describe Expenses::Update do
 
       expect(result.failure.message).to eq("Something with this id already exists")
       expect(result.failure.http_status).to eq(409)
+    end
+
+    describe "from someone who saw other participants than there are now" do
+      let(:carol) { member("Carol") }
+
+      def alice_and_bob
+        [{ user_id: alice[:id], factor: 1.0 }, { user_id: bob[:id], factor: 1.0 }]
+      end
+
+      it "[SYNC-G-503] keeps who was added meanwhile" do
+        dave = member("Dave")
+        update_participants([*alice_and_bob, { user_id: carol[:id] }])
+
+        update_participants([*alice_and_bob, { user_id: dave[:id] }], seen: alice_and_bob)
+
+        expect(factors.keys).to contain_exactly(alice[:id], bob[:id], carol[:id], dave[:id])
+      end
+
+      it "keeps the row of who both added under the id it was given last" do
+        id = SecureRandom.uuid
+        update_participants([*alice_and_bob, { user_id: carol[:id] }])
+
+        update_participants([*alice_and_bob, { id: id, user_id: carol[:id], factor: 2.0 }], seen: alice_and_bob)
+
+        expect(participants_by_row[id]).to eq([carol[:id], 2.0])
+        expect(factors.length).to eq(3)
+      end
+
+      it "leaves out who was removed meanwhile, also under the id they had" do
+        dave = member("Dave")
+        with_ids = participants_by_row.map { |id, (user_id, factor)| { id: id, user_id: user_id, factor: factor } }
+        update_participants([{ user_id: alice[:id] }])
+
+        result = update_participants([*with_ids, { user_id: dave[:id] }], seen: with_ids)
+
+        expect(result.success?).to be true
+        expect(factors.keys).to contain_exactly(alice[:id], dave[:id])
+      end
+
+      it "keeps a factor someone else changed, and changes the one the user did" do
+        update_participants([{ user_id: alice[:id], factor: 3.0 }, { user_id: bob[:id] }])
+
+        update_participants([{ user_id: alice[:id] }, { user_id: bob[:id], factor: 2.0 }], seen: alice_and_bob)
+
+        expect(factors).to eq(alice[:id] => 3.0, bob[:id] => 2.0)
+      end
+
+      it "removes who the user removed, and no one else" do
+        update_participants([*alice_and_bob, { user_id: carol[:id] }])
+
+        update_participants([{ user_id: alice[:id] }], seen: alice_and_bob)
+
+        expect(factors.keys).to contain_exactly(alice[:id], carol[:id])
+      end
+
+      it "takes the user's whole list when everyone shares by now" do
+        dave = member("Dave")
+        update_participants([])
+
+        update_participants([*alice_and_bob, { user_id: dave[:id] }], seen: alice_and_bob)
+
+        expect(factors.keys).to contain_exactly(alice[:id], bob[:id], dave[:id])
+      end
+
+      it "lets everyone share when the user chose that" do
+        update_participants([*alice_and_bob, { user_id: carol[:id] }])
+
+        update_participants([], seen: alice_and_bob)
+
+        expect(factors).to be_empty
+      end
+
+      it "takes the user's whole list when no one would be left, as that means everyone" do
+        update_participants([{ user_id: alice[:id] }])
+
+        update_participants([{ user_id: bob[:id] }], seen: alice_and_bob)
+
+        expect(factors.keys).to eq([bob[:id]])
+      end
+
+      it "refuses participants it can't read" do
+        result = update_participants(alice_and_bob, seen: ["alice"])
+
+        expect(result.failure.message).to eq("Each participant must be an object with user_id")
+      end
+    end
+
+    it "[SYNC-G-503] waits for another change to the same expense, then adds to it", :committed do
+      seen = participants_by_row.values.map { |user_id, factor| { user_id: user_id, factor: factor } }
+      carol = member("Carol")
+      dave = member("Dave")
+      add = ->(user) { update_participants([*seen, { user_id: user[:id] }], seen: seen) }
+      race = SyncInterleaving.new(
+        carol: lambda { |writer|
+          DB.transaction do
+            add.call(carol)
+            writer.pause
+          end
+        },
+        dave: ->(_writer) { add.call(dave) }
+      )
+
+      race.advance(:carol)
+      race.advance(:dave)
+      race.finish
+
+      expect(factors.keys).to include(carol[:id], dave[:id])
     end
 
     it "stamps a changed factor with when it changed, not when the request began" do

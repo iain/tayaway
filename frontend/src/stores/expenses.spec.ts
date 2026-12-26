@@ -7,7 +7,7 @@ import {
 } from '@/test/factories'
 import type { ApiResponse } from '@/api/client'
 import type { PoolExpense } from '@/types/pool'
-import { useExpensesStore } from './expenses'
+import { useExpensesStore, type ExpenseParticipantInput } from './expenses'
 import { useObjectPoolStore } from './objectPool'
 import { CommandQueuedError } from '@/stores/commandQueue'
 import { showingChange } from '@/test/fakeQueue'
@@ -36,6 +36,7 @@ vi.mock('@/stores/workspace', () => ({
 
 interface ExpenseBody {
   participants?: { id: string; user_id: string; factor: number }[]
+  seen_participants?: { id: string; user_id: string; factor: number }[]
 }
 
 function createDinner() {
@@ -280,6 +281,86 @@ describe('expenses store: updateExpense', () => {
     })
   })
 
+  describe('from an editor opened when others were on it', () => {
+    const person = (userId: string, factor = 1) => ({ userId, factor })
+    let body: ExpenseBody = {}
+
+    // The expense has user-1 and user-2 by now
+    async function choose(
+      participants: ExpenseParticipantInput[],
+      seenParticipants: ExpenseParticipantInput[]
+    ) {
+      enqueue = (args) => {
+        body = args[2] as ExpenseBody
+        return showingChange(args, async () => {
+          throw new CommandQueuedError()
+        })
+      }
+      await useExpensesStore().updateExpense('exp-1', {
+        participants,
+        seenParticipants,
+      })
+    }
+
+    it('[SYNC-G-503] keeps who was added since', async () => {
+      await choose([person('user-1'), person('user-3')], [person('user-1')])
+
+      expect(shownParticipants()).toEqual([
+        ['user-1', 1],
+        ['user-2', 1],
+        ['user-3', 1],
+      ])
+      expect(body.participants?.map(({ user_id }) => user_id)).toEqual([
+        'user-1',
+        'user-2',
+        'user-3',
+      ])
+    })
+
+    it('says which participants it changed, for the server to do the same', async () => {
+      await choose([person('user-1'), person('user-3')], [person('user-1')])
+
+      expect(body.seen_participants).toEqual([
+        { id: 'row-1', user_id: 'user-1', factor: 1 },
+        { id: 'row-2', user_id: 'user-2', factor: 1 },
+      ])
+    })
+
+    it('leaves out who was removed since', async () => {
+      const seen = [person('user-1'), person('user-2'), person('user-3')]
+
+      await choose([...seen, person('user-4')], seen)
+
+      expect(shownParticipants().map(([userId]) => userId)).toEqual([
+        'user-1',
+        'user-2',
+        'user-4',
+      ])
+    })
+
+    it('keeps a factor changed since, and removes who the user removed', async () => {
+      const seen = [person('user-1', 3), person('user-2')]
+
+      await choose([person('user-1', 3)], seen)
+
+      expect(shownParticipants()).toEqual([['user-1', 1]])
+    })
+
+    it("takes the user's list when it would leave no one, as that means everyone", async () => {
+      const seen = [person('user-1'), person('user-2'), person('user-3')]
+
+      await choose([person('user-3')], seen)
+
+      expect(shownParticipants()).toEqual([['user-3', 1]])
+    })
+
+    it("takes the user's list when everyone shared", async () => {
+      await choose([person('user-3')], [])
+
+      expect(shownParticipants()).toEqual([['user-3', 1]])
+    })
+  })
+
   it('leaves the participants alone when only something else changes', async () => {
     let args: unknown[] = []
     enqueue = async (given) => {
@@ -307,7 +388,7 @@ describe('expenses store: updateExpense', () => {
 
     await useExpensesStore().updateExpense('exp-1', { participants: [] })
 
-    expect(body).toEqual({ participants: [] })
+    expect(body).toEqual({ participants: [], seen_participants: [] })
     expect(pool.get('expense', 'exp-1')!.participantIds).toEqual([])
   })
 

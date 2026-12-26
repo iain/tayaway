@@ -13,11 +13,14 @@ module Expenses
       # @param participants [Array<Hash>, nil] each with a user_id, and optionally an id and a factor
       # @param participant_ids [Array<String>, nil] user ids, from before participants had factors
       # @param current [Array<ExpenseParticipant>] those the expense has, who may have left the workspace since
+      # @param seen [Array<Hash>, nil] those the user saw when they chose `participants`. Only what
+      #   differs is changed then, so what someone else changed meanwhile stays (SYNC-G-503).
       # @return [Success(Array<Hash>)] each with :id, :user_id and :factor; without an id or a
       #   factor given, those are nil
-      def validate(participants, participant_ids, workspace_id:, current: [])
+      def validate(participants, participant_ids, workspace_id:, current: [], seen: nil)
         Success()
           .bind { read(participants, participant_ids) }
+          .bind { |wanted| merge(wanted, seen, current) }
           .bind { |wanted| validate_people(wanted, workspace_id, current) }
           .bind { |wanted| validate_factors(wanted) }
           .bind { |wanted| validate_ids(wanted, current) }
@@ -50,6 +53,45 @@ module Expenses
         else
           Failure(ServiceError.validation("Each participant must be an object with user_id"))
         end
+      end
+
+      def merge(wanted, seen, current)
+        if seen.nil?
+          Success(wanted)
+        else
+          read(seen, nil).fmap { |seen_people| apply_changes(wanted, seen_people, current) }
+        end
+      end
+
+      # No participants means that everyone shares. There is no one to add to
+      # or remove from then, and removing the last one mustn't lead to it, so
+      # the user's list is taken as it is.
+      def apply_changes(wanted, seen, current)
+        merged = left_alone(wanted, seen, current) + chosen(wanted, seen)
+        if [wanted, seen, current, merged].any?(&:empty?)
+          wanted
+        else
+          merged
+        end
+      end
+
+      # Whom the user added or gave another factor
+      def chosen(wanted, seen)
+        wanted.reject { |person| factor_of(person[:user_id], seen) == person[:factor] }
+      end
+
+      def left_alone(wanted, seen, current)
+        touched = user_ids_of(chosen(wanted, seen)) + (user_ids_of(seen) - user_ids_of(wanted))
+        current.map { |row| { id: row.id.to_s, user_id: row.user_id.to_s, factor: row.factor } }
+               .reject { |person| touched.include?(person[:user_id]) }
+      end
+
+      def factor_of(user_id, people)
+        people.find { |person| person[:user_id] == user_id }&.fetch(:factor)
+      end
+
+      def user_ids_of(people)
+        people.map { |person| person[:user_id] }
       end
 
       def read_participant(participant)
