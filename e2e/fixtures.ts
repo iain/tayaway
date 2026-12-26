@@ -14,8 +14,9 @@ export type Impairment = {
   // Share of API requests that fail: half before reaching the server, half
   // after it answered, so the client never sees the response
   lossRate: number
-  // How often in a row the same request can fail. Without it a high lossRate
-  // sometimes outlasts any timeout, as the app waits longer after each failure
+  // How often in a row requests with the same method and path can fail.
+  // Without it a high lossRate sometimes outlasts any timeout, as the app waits
+  // longer after each failure
   maxLossesInARow?: number
   // Share of WebSocket messages after which that direction stalls for stallMs
   stallRate: number

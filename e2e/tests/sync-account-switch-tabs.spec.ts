@@ -119,6 +119,8 @@ test.describe('an account change in one tab', () => {
       const secondStartsAgain = second.waitForEvent('framenavigated', {
         timeout: PAGE_LOAD_TIMEOUT,
       })
+      // Awaited below; a step failing before that has to report itself
+      secondStartsAgain.catch(() => {})
       await context.addCookies([
         {
           name: 'session_token',
