@@ -77,39 +77,45 @@ function candidateLabel(attendance: HydratedAttendance): string {
     : attendance.attendee.name
 }
 
-async function handleReassign(attendance: HydratedAttendance) {
+const changedNote = computed(() => {
+  const trimmed = note.value.trim()
+  if (trimmed === (props.assignment.note ?? '')) {
+    return {}
+  } else {
+    return { note: trimmed || null }
+  }
+})
+
+// Each of these closes the popover, so a changed note goes along
+async function save(
+  changes: Parameters<typeof choreRostersStore.updateAssignment>[2]
+) {
   await choreRostersStore.updateAssignment(
     props.rosterId,
     props.assignment.id,
-    {
-      attendanceId: attendance.id,
-      userId: attendance.attendee.member?.userId ?? null,
-    }
+    { ...changes, ...changedNote.value },
+    props.assignment
   )
   emit('close')
+}
+
+async function handleReassign(attendance: HydratedAttendance) {
+  await save({
+    attendanceId: attendance.id,
+    userId: attendance.attendee.member?.userId ?? null,
+  })
 }
 
 async function handleSaveNote() {
-  const trimmed = note.value.trim()
-  if (trimmed === (props.assignment.note ?? '')) {
+  if ('note' in changedNote.value) {
+    await save({})
+  } else {
     emit('close')
-    return
   }
-  await choreRostersStore.updateAssignment(
-    props.rosterId,
-    props.assignment.id,
-    { note: trimmed || null }
-  )
-  emit('close')
 }
 
 async function handleTogglePin() {
-  await choreRostersStore.updateAssignment(
-    props.rosterId,
-    props.assignment.id,
-    { pinned: !props.assignment.pinned }
-  )
-  emit('close')
+  await save({ pinned: !props.assignment.pinned })
 }
 
 async function handleRemove() {

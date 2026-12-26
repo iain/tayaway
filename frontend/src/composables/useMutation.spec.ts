@@ -441,6 +441,27 @@ describe('useMutation', () => {
       expect(() => structuredClone(enqueueMock.mock.calls[0]![3])).not.toThrow()
     })
 
+    it('[SYNC-G-408] records the values the user saw when those are no longer the current ones', async () => {
+      enqueueMock.mockRejectedValueOnce(new CommandQueuedError())
+      const opened = makeEvent({ name: 'Original' })
+      useObjectPoolStore().importObjects([makeEvent({ name: 'Newer' })], {
+        scope: Scope.workspace('test'),
+      })
+
+      await useMutation().update(
+        'fail',
+        'event',
+        'evt-1',
+        { name: 'Renamed' },
+        (q) => q.enqueue('PUT', '/api/events/evt-1', { name: 'Renamed' }),
+        { seen: opened }
+      )
+
+      expect(enqueueMock.mock.calls[0]![3]).toMatchObject({
+        base: { name: 'Original' },
+      })
+    })
+
     it('[SYNC-G-101] stores the overlay with the command, so the queue can show it again', async () => {
       enqueueMock.mockRejectedValueOnce(new CommandQueuedError())
       const pool = useObjectPoolStore()

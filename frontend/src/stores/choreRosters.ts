@@ -182,7 +182,8 @@ export const useChoreRostersStore = defineStore('choreRosters', () => {
       attendanceId?: string
       // Mirror of the attendance's member, for showing it at once
       userId?: string | null
-    }
+    },
+    seen?: PoolChoreAssignment
   ) {
     const apiChanges: Record<string, unknown> = {}
     // null clears the note; the server reads a blank string as "clear".
@@ -202,7 +203,8 @@ export const useChoreRostersStore = defineStore('choreRosters', () => {
           'PUT',
           `/chore-rosters/${rosterId}/assignments/${assignmentId}`,
           apiChanges
-        )
+        ),
+      { seen }
     )
   }
 

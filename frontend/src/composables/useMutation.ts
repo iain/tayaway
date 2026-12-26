@@ -136,6 +136,8 @@ export function useMutation() {
    * having looked at them (a done repeating task drops its rule), or that
    * mean nothing to them (a list of ids): they stay out of the Sync-Base,
    * so replacing a partner's value there isn't reported as overwriting it.
+   * `seen` is the object as the user saw it, for an editor that keeps showing
+   * the values it was opened with.
    */
   async function update<T>(
     errorMessage: string,
@@ -146,10 +148,11 @@ export function useMutation() {
     {
       also = [],
       unseen = [],
-    }: { also?: OptimisticRef[]; unseen?: string[] } = {}
+      seen,
+    }: { also?: OptimisticRef[]; unseen?: string[]; seen?: object } = {}
   ): Promise<MutationResult<T>> {
     const pool = useObjectPoolStore()
-    const base = baseValues(pool.get(objectType, objectId), changes)
+    const base = baseValues(seen ?? pool.get(objectType, objectId), changes)
     for (const key of unseen) {
       delete base[key]
     }
