@@ -60,7 +60,7 @@ test(
 )
 
 test(
-  "someone is told when their chore note is replaced by one that was being typed already",
+  'someone is told when their chore note is replaced by one that was being typed already',
   { tag: ['@SYNC-G-408', '@SYNC-G-504'] },
   async ({ twoClients }) => {
     test.slow()
