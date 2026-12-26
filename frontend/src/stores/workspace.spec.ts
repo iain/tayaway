@@ -17,7 +17,7 @@ const openWorkspaceMock = vi.fn()
 vi.mock('./websocket', () => ({
   useWebSocketStore: () => ({
     openWorkspace: openWorkspaceMock,
-    hasCachedData: false,
+    appShown: false,
   }),
 }))
 

@@ -2908,9 +2908,9 @@ describe('useWebSocketStore — state reset after ticket failure', () => {
   })
 })
 
-// ---- connectionFailed tests ------------------------------------------------
+// ---- appShown after a failed connection ----------------------------
 
-describe('useWebSocketStore — connectionFailed', () => {
+describe('useWebSocketStore — showing the app when it cannot connect', () => {
   beforeEach(() => {
     installWebSocketMock()
     startFreshPinia()
@@ -2924,19 +2924,19 @@ describe('useWebSocketStore — connectionFailed', () => {
     vi.resetModules()
   })
 
-  it('sets connectionFailed when ticket fetch throws a network error', async () => {
+  it('shows the app when ticket fetch throws a network error', async () => {
     const { rawApi } = await import('@/api/client')
     vi.mocked(rawApi.post).mockRejectedValueOnce(new Error('Network error'))
 
     const { useWebSocketStore } = await import('./websocket')
     const store = useWebSocketStore()
 
-    expect(store.connectionFailed).toBe(false)
+    expect(store.appShown).toBe(false)
     await store.connect()
-    expect(store.connectionFailed).toBe(true)
+    expect(store.appShown).toBe(true)
   })
 
-  it('sets connectionFailed when ticket fetch is aborted (timeout)', async () => {
+  it('shows the app when ticket fetch is aborted (timeout)', async () => {
     const { rawApi } = await import('@/api/client')
     const abortError = new DOMException(
       'The operation was aborted.',
@@ -2947,12 +2947,12 @@ describe('useWebSocketStore — connectionFailed', () => {
     const { useWebSocketStore } = await import('./websocket')
     const store = useWebSocketStore()
 
-    expect(store.connectionFailed).toBe(false)
+    expect(store.appShown).toBe(false)
     await store.connect()
-    expect(store.connectionFailed).toBe(true)
+    expect(store.appShown).toBe(true)
   })
 
-  it('does not set connectionFailed on a 401 (session expired)', async () => {
+  it('does not show the app on a 401 (session expired)', async () => {
     const { rawApi } = await import('@/api/client')
     vi.mocked(rawApi.post).mockRejectedValueOnce({
       status: 401,
@@ -2963,44 +2963,31 @@ describe('useWebSocketStore — connectionFailed', () => {
     const store = useWebSocketStore()
 
     await store.connect()
-    expect(store.connectionFailed).toBe(false)
+    expect(store.appShown).toBe(false)
   })
 
-  it('does not set connectionFailed on a successful connection', async () => {
+  it('waits for the first sync after a successful connection', async () => {
     const { useWebSocketStore } = await import('./websocket')
     const store = useWebSocketStore()
 
     await store.connect()
-    expect(store.connectionFailed).toBe(false)
+    expect(store.appShown).toBe(false)
   })
 
-  it('resets connectionFailed on disconnect', async () => {
+  it('[SYNC-G-1013] keeps showing the app while it tries again, until the session ends', async () => {
     const { rawApi } = await import('@/api/client')
     vi.mocked(rawApi.post).mockRejectedValueOnce(new Error('Network error'))
-
     const { useWebSocketStore } = await import('./websocket')
     const store = useWebSocketStore()
+    await store.connect()
 
     await store.connect()
-    expect(store.connectionFailed).toBe(true)
-
+    expect(store.appShown).toBe(true)
     store.disconnect()
-    expect(store.connectionFailed).toBe(false)
-  })
+    expect(store.appShown).toBe(true)
 
-  it('resets connectionFailed when a subsequent connect succeeds', async () => {
-    const { rawApi } = await import('@/api/client')
-    vi.mocked(rawApi.post).mockRejectedValueOnce(new Error('Network error'))
-
-    const { useWebSocketStore } = await import('./websocket')
-    const store = useWebSocketStore()
-
-    await store.connect()
-    expect(store.connectionFailed).toBe(true)
-
-    // state is 'disconnected' after the failed attempt, so connect() can run again
-    await store.connect()
-    expect(store.connectionFailed).toBe(false)
+    store.$reset()
+    expect(store.appShown).toBe(false)
   })
 })
 
@@ -3431,7 +3418,7 @@ describe('useWebSocketStore — connection lifecycle', () => {
 
     await expect(store.connect()).resolves.toBeUndefined()
 
-    expect(store.connectionFailed).toBe(true)
+    expect(store.appShown).toBe(true)
   })
 
   it('[SYNC-G-1002] cancels a scheduled reconnect when asked to reconnect now', async () => {
@@ -3532,7 +3519,7 @@ describe('useWebSocketStore — connection lifecycle', () => {
     vi.spyOn(Math, 'random').mockReturnValue(0)
     vi.mocked(rawApi.post).mockRejectedValueOnce('offline')
     await store.connect()
-    expect(store.connectionFailed).toBe(true)
+    expect(store.appShown).toBe(true)
     await vi.advanceTimersByTimeAsync(500)
     expect(rawApi.post).toHaveBeenCalledTimes(2)
 
@@ -3594,7 +3581,6 @@ describe('useWebSocketStore — connection lifecycle', () => {
     const socket = await connected()
     const remove = vi.spyOn(window, 'removeEventListener')
     const removeDoc = vi.spyOn(document, 'removeEventListener')
-    store.hasCachedData = true
     await vi.advanceTimersByTimeAsync(10_000)
 
     store.disconnect()
@@ -3603,7 +3589,6 @@ describe('useWebSocketStore — connection lifecycle', () => {
     expect(socket.onclose).toBeNull()
     expect(store.state).toBe('disconnected')
     expect(store.hasSynced).toBe(false)
-    expect(store.hasCachedData).toBe(false)
     for (const name of ['online', 'offline']) {
       const listener = add.mock.calls.find(([n]) => n === name)![1]
       expect(remove).toHaveBeenCalledWith(name, listener)
@@ -3664,7 +3649,7 @@ describe('useWebSocketStore — connection lifecycle', () => {
     await vi.advanceTimersByTimeAsync(60_000)
 
     expect(rawApi.post).toHaveBeenCalledTimes(1)
-    expect(store.connectionFailed).toBe(false)
+    expect(store.appShown).toBe(false)
   })
 
   it('[SYNC-G-1002] stays disconnected when it disconnects as soon as it starts connecting', async () => {
@@ -3986,18 +3971,16 @@ describe('useWebSocketStore — while connected', () => {
     }
   )
 
-  it('has something to show during a switch once it has synced, until the session ends', async () => {
+  it('[SYNC-G-1013] shows the app from its first sync, also while another workspace loads', async () => {
     await connected()
     store.openWorkspace('ws-1')
-    expect(store.hasCachedData).toBe(false)
+    expect(store.appShown).toBe(false)
     receive(pull({}))
 
     store.openWorkspace('ws-2')
-    expect(store.hasSynced).toBe(false)
-    expect(store.hasCachedData).toBe(true)
 
-    store.$reset()
-    expect(store.hasCachedData).toBe(false)
+    expect(store.hasSynced).toBe(false)
+    expect(store.appShown).toBe(true)
   })
 
   it("is synced once the user's own data leaves them no workspace", async () => {
@@ -4035,7 +4018,7 @@ describe('useWebSocketStore — while connected', () => {
 
   it('starts out with nothing', () => {
     expect(store.caughtUpScopes).toEqual([])
-    expect(store.hasCachedData).toBe(false)
+    expect(store.appShown).toBe(false)
     expect(store.isComplete('workspace:ws-1')).toBe(false)
     expect(store.userId).toBeNull()
   })

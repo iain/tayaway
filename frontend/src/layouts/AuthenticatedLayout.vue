@@ -1,14 +1,7 @@
 <script setup lang="ts">
 import SyncStatusPanel from '@/components/sync/SyncStatusPanel.vue'
 import { useSignOut } from '@/composables/useSignOut'
-import {
-  computed,
-  onBeforeUnmount,
-  onMounted,
-  ref,
-  watch,
-  watchEffect,
-} from 'vue'
+import { computed, onBeforeUnmount, ref, watch, watchEffect } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useRouter, useRoute } from 'vue-router'
 import {
@@ -67,12 +60,7 @@ const workspaceStore = useWorkspaceStore()
 const commandQueueStore = useCommandQueueStore()
 const objectPoolStore = useObjectPoolStore()
 const { user } = storeToRefs(authStore)
-const {
-  state: wsState,
-  hasSynced,
-  hasCachedData,
-  connectionFailed,
-} = storeToRefs(wsStore)
+const { state: wsState, hasSynced, appShown } = storeToRefs(wsStore)
 const { pendingCount, isProcessing } = storeToRefs(commandQueueStore)
 
 const showConnectionBadge = computed(() => wsState.value !== 'authenticated')
@@ -82,15 +70,25 @@ const showConnectionBadge = computed(() => wsState.value !== 'authenticated')
 // server-side), fall through to the app shell — skeletons and the
 // connection badge communicate the state better than an eternal spinner.
 const LOADER_TIMEOUT_MS = 15_000
-const loaderTimedOut = ref(false)
-let loaderTimer: ReturnType<typeof setTimeout> | null = null
-onMounted(() => {
-  loaderTimer = setTimeout(() => {
-    loaderTimedOut.value = true
-  }, LOADER_TIMEOUT_MS)
-})
+let loaderTimer: ReturnType<typeof setTimeout> | undefined
+watch(
+  appShown,
+  (shown) => {
+    clearTimeout(loaderTimer)
+    if (!shown) {
+      loaderTimer = setTimeout(showAppAnyway, LOADER_TIMEOUT_MS)
+    }
+  },
+  { immediate: true }
+)
+// While signing out the loader stays, as there's no app to go back to
+function showAppAnyway(): void {
+  if (authStore.isAuthenticated) {
+    appShown.value = true
+  }
+}
 onBeforeUnmount(() => {
-  if (loaderTimer !== null) clearTimeout(loaderTimer)
+  clearTimeout(loaderTimer)
 })
 
 const failedCount = computed(() => commandQueueStore.rejections.length)
@@ -338,7 +336,7 @@ const { signOut: handleSignOut } = useSignOut()
 <template>
   <!-- Loading screen while waiting for initial sync -->
   <div
-    v-if="!hasSynced && !hasCachedData && !connectionFailed && !loaderTimedOut"
+    v-if="!appShown"
     class="bg-surface-page flex min-h-screen flex-col items-center justify-center"
   >
     <div class="text-center">

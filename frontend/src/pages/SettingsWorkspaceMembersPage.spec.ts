@@ -4,6 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useMembersStore } from '@/stores/members'
+import { useWebSocketStore } from '@/stores/websocket'
 import { useNotificationsStore } from '@/stores/notifications'
 import InviteMemberModal from '@/components/members/InviteMemberModal.vue'
 import {
@@ -51,6 +52,29 @@ describe('SettingsWorkspaceMembersPage', () => {
     // The pool only carries our own membership for a workspace we aren't
     // subscribed to, so the page has to ask for the rest.
     expect(fetchMembers).toHaveBeenCalledWith('ws-2')
+  })
+
+  it('asks again after the first sync, which drops what came before it', async () => {
+    const store = useMembersStore()
+    const fetchMembers = vi
+      .spyOn(store, 'fetchMembers')
+      .mockResolvedValue(undefined)
+    const fetchInvites = vi
+      .spyOn(store, 'fetchInvites')
+      .mockResolvedValue(undefined)
+    mount(SettingsWorkspaceMembersPage)
+    expect(fetchMembers).toHaveBeenCalledTimes(1)
+
+    const socket = useWebSocketStore()
+    socket.state = 'authenticated'
+    await flushPromises()
+    expect(fetchMembers).toHaveBeenCalledTimes(1)
+
+    socket.hasSynced = true
+    await flushPromises()
+
+    expect(fetchMembers).toHaveBeenCalledTimes(2)
+    expect(fetchInvites).toHaveBeenCalledTimes(2)
   })
 
   it('changes a role through the store', async () => {

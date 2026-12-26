@@ -19,7 +19,7 @@ import type { PendingUpdate, PoolObject } from '@/types/pool'
 // What poolPersistence asks of the socket store, kept in plain maps
 interface FakeSocketStore {
   hasSynced: boolean
-  hasCachedData: boolean
+  appShown: boolean
   syncedAt: Map<string, string>
   cursors: Map<string, string>
   getSyncedAt(workspaceId: string): string | undefined
@@ -34,7 +34,7 @@ interface FakeSocketStore {
 function fakeSocketStore(): FakeSocketStore {
   return {
     hasSynced: false,
-    hasCachedData: false,
+    appShown: false,
     syncedAt: new Map(),
     cursors: new Map(),
     getSyncedAt(id) {
@@ -160,7 +160,7 @@ describe('poolPersistence against IndexedDB', () => {
 
       expect(ws.cursors.get('workspace:ws-1')).toBe('new-cursor')
       expect(ws.syncedAt.get('ws-1')).toBe(NEW)
-      expect(ws.hasCachedData).toBe(false)
+      expect(ws.appShown).toBe(false)
       const pool = objectPool.useObjectPoolStore()
       expect(pool.getServer('taskList', makeTaskList().id)).toBeUndefined()
     })
@@ -231,7 +231,7 @@ describe('poolPersistence against IndexedDB', () => {
       expect(pool.getServer('event', 'e-1')).toEqual(event)
       expect(pool.getServer('taskList', 'tl-1')).toEqual(taskList)
       expect(pool.scopesOf('tl-1')).toEqual([WORKSPACE])
-      expect(ws.hasCachedData).toBe(true)
+      expect(ws.appShown).toBe(true)
       expect(ws.syncedAt.get('ws-1')).toBe(OLD)
       expect(ws.cursors).toEqual(
         new Map([
@@ -260,7 +260,7 @@ describe('poolPersistence against IndexedDB', () => {
 
       await poolPersistence.loadFromCache()
 
-      expect(ws.hasCachedData).toBe(true)
+      expect(ws.appShown).toBe(true)
       expect(ws.syncedAt.size).toBe(0)
       expect(ws.cursors.size).toBe(0)
     })
@@ -273,7 +273,7 @@ describe('poolPersistence against IndexedDB', () => {
 
       await poolPersistence.loadFromCache()
 
-      expect(ws.hasCachedData).toBe(false)
+      expect(ws.appShown).toBe(false)
       expect(ws.cursors.size).toBe(0)
       expect(ws.syncedAt.size).toBe(0)
     })
@@ -306,7 +306,7 @@ describe('poolPersistence against IndexedDB', () => {
       const pool = objectPool.useObjectPoolStore()
       expect(pool.getServer('member', 'm-personal')).toBeDefined()
       expect(pool.getServer('event', 'e-1')).toBeUndefined()
-      expect(ws.hasCachedData).toBe(false)
+      expect(ws.appShown).toBe(false)
       expect(ws.cursors.size).toBe(0)
     })
 
@@ -431,7 +431,7 @@ describe('poolPersistence against IndexedDB', () => {
       const pool = objectPool.useObjectPoolStore()
       expect(pool.hasPending('event', 'e-1')).toBe(true)
       expect(pool.getServer('member', 'm-personal')).toBeUndefined()
-      expect(ws.hasCachedData).toBe(false)
+      expect(ws.appShown).toBe(false)
     })
 
     it('[SYNC-G-201] shows a workspace cache however long ago it synced', async () => {
@@ -445,7 +445,7 @@ describe('poolPersistence against IndexedDB', () => {
 
       const pool = objectPool.useObjectPoolStore()
       expect(pool.getServer('event', 'e-1')).toBeDefined()
-      expect(ws.hasCachedData).toBe(true)
+      expect(ws.appShown).toBe(true)
       expect(
         await poolDb.loadObjectsByType(Scope.personal(), 'member')
       ).toEqual([personalMember])
@@ -457,7 +457,7 @@ describe('poolPersistence against IndexedDB', () => {
       })
 
       await expect(poolPersistence.loadFromCache()).resolves.toBeUndefined()
-      expect(ws.hasCachedData).toBe(false)
+      expect(ws.appShown).toBe(false)
     })
   })
 
