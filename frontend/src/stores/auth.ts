@@ -17,6 +17,7 @@ import {
 import { useMutation, type CommandEnqueuer } from '@/composables/useMutation'
 
 import { teardownSession, untilTornDown } from '@/api/teardownSession'
+import { sendWithoutUndo } from '@/api/afterUndo'
 import { finishClearing, leavePreviousAccount } from '@/api/accountSwitch'
 import {
   AnsweredElsewhereError,
@@ -780,6 +781,9 @@ export const useAuthStore = defineStore('auth', () => {
       }
     }
 
+    // A session or passkey the user just removed: only this session can
+    await sendWithoutUndo()
+
     // The session cookie is out of the app's reach, so only the server can
     // end the session. Until it has, the user stays signed in with
     // everything kept, or the next start would sign them straight back in.
@@ -984,7 +988,9 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   async function deletePasskey(id: string): Promise<void> {
-    await rawApi.delete<PasskeyDeleteResponse>(`/auth/passkeys/${id}`)
+    await rawApi.delete<PasskeyDeleteResponse>(`/auth/passkeys/${id}`, {
+      keepalive: true,
+    })
   }
 
   function $reset() {

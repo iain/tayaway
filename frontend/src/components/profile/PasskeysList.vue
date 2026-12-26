@@ -2,6 +2,7 @@
 import { ref, nextTick, onUnmounted, watch } from 'vue'
 import { PencilIcon, TrashIcon, ArrowPathIcon } from '@heroicons/vue/24/outline'
 import { useAuthStore } from '@/stores/auth'
+import { sendAfterUndo, sendWithoutUndo } from '@/api/afterUndo'
 import { useNotificationsStore } from '@/stores'
 import { useLocale } from '@/composables/useLocale'
 import { formatDateShort } from '@/utils/date'
@@ -156,10 +157,6 @@ function cancelEdit() {
 }
 
 // --- Delete with undo ---
-const pendingDeletes = ref<
-  Map<string, { passkey: Passkey; timer: ReturnType<typeof setTimeout> }>
->(new Map())
-
 function deletePasskey(id: string) {
   const passkey = passkeys.value.find((p) => p.id === id)
   if (!passkey) return
@@ -167,39 +164,27 @@ function deletePasskey(id: string) {
   passkeys.value = passkeys.value.filter((p) => p.id !== id)
   editingId.value = null
 
-  const timer = setTimeout(() => {
-    void executeDelete(id)
-  }, UNDO_DELAY_MS)
-
-  pendingDeletes.value.set(id, { passkey, timer })
+  const takeBack = sendAfterUndo(
+    () => authStore.deletePasskey(id),
+    UNDO_DELAY_MS
+  )
 
   notifications.showInfo('Passkey removed', {
     actionLabel: 'Undo',
     duration: UNDO_DELAY_MS,
-    action: () => undoDelete(id),
+    action: () => {
+      if (takeBack()) {
+        putBack(passkey)
+      }
+    },
   })
 }
 
-function undoDelete(id: string) {
-  const pending = pendingDeletes.value.get(id)
-  if (!pending) return
-
-  clearTimeout(pending.timer)
-  pendingDeletes.value.delete(id)
-
-  passkeys.value.push(pending.passkey)
+function putBack(passkey: Passkey) {
+  passkeys.value.push(passkey)
   passkeys.value.sort(
     (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
   )
-}
-
-async function executeDelete(id: string) {
-  pendingDeletes.value.delete(id)
-  try {
-    await authStore.deletePasskey(id)
-  } catch {
-    // Error notification handled by api client
-  }
 }
 
 function formatDate(iso: string): string {
@@ -217,12 +202,7 @@ watch(
   { immediate: true }
 )
 
-onUnmounted(() => {
-  for (const [id, { timer }] of pendingDeletes.value) {
-    clearTimeout(timer)
-    void executeDelete(id)
-  }
-})
+onUnmounted(() => void sendWithoutUndo())
 </script>
 
 <template>

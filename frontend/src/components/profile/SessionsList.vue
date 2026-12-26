@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onUnmounted, watch } from 'vue'
 import { rawApi } from '@/api/client'
+import { sendAfterUndo, sendWithoutUndo } from '@/api/afterUndo'
 import TimeAnchor from '@/components/common/TimeAnchor.vue'
 import type { Session, SessionsResponse } from '@/types'
 import { useNotificationsStore } from '@/stores'
@@ -14,6 +15,8 @@ import { useOnlineOnly } from '@/composables/useOnlineOnly'
 defineProps<{
   bare?: boolean
 }>()
+
+const UNDO_DELAY_MS = 4000
 
 const notifications = useNotificationsStore()
 // Revoking goes straight to the server (SYNC-G-706)
@@ -30,10 +33,6 @@ const revokingAll = ref(false)
 const hasGeolocation = computed(() =>
   sessions.value.some((s) => s.city || s.country)
 )
-
-const pendingRevokes = ref<
-  Map<string, { session: Session; timer: ReturnType<typeof setTimeout> }>
->(new Map())
 
 async function fetchSessions() {
   loading.value = true
@@ -54,48 +53,35 @@ function endSession(id: string) {
 
   sessions.value = sessions.value.filter((s) => s.id !== id)
 
-  const timer = setTimeout(() => {
-    void executeRevoke(id)
-  }, 4000)
-
-  pendingRevokes.value.set(id, { session, timer })
+  const takeBack = sendAfterUndo(() => revoke(id), UNDO_DELAY_MS)
 
   notifications.showInfo('Session revoked', {
     actionLabel: 'Undo',
-    duration: 4000,
-    action: () => undoRevoke(id),
+    duration: UNDO_DELAY_MS,
+    action: () => {
+      if (takeBack()) {
+        putBack(session)
+      }
+    },
   })
 }
 
-function undoRevoke(id: string) {
-  const pending = pendingRevokes.value.get(id)
-  if (!pending) return
-
-  clearTimeout(pending.timer)
-  pendingRevokes.value.delete(id)
-
-  sessions.value.push(pending.session)
+function putBack(session: Session) {
+  sessions.value.push(session)
   sessions.value.sort(
     (a, b) =>
       new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
   )
 }
 
-async function executeRevoke(id: string) {
-  pendingRevokes.value.delete(id)
-  try {
-    await rawApi.delete(`/auth/sessions/${id}`)
-  } catch {
-    // Error notification handled by api client
-  }
+async function revoke(id: string): Promise<void> {
+  await rawApi.delete(`/auth/sessions/${id}`, { keepalive: true })
 }
 
 async function endAllOtherSessions() {
-  // Cancel any pending individual revokes to avoid racing with the bulk delete
-  for (const [, { timer }] of pendingRevokes.value) clearTimeout(timer)
-  pendingRevokes.value.clear()
-
   revokingAll.value = true
+  // The ones revoked before go either way, also when this fails
+  await sendWithoutUndo()
   try {
     await rawApi.delete('/auth/sessions')
     sessions.value = sessions.value.filter((s) => s.current)
@@ -145,12 +131,7 @@ watch(
   { immediate: true }
 )
 
-onUnmounted(() => {
-  for (const [id, { timer }] of pendingRevokes.value) {
-    clearTimeout(timer)
-    void executeRevoke(id)
-  }
-})
+onUnmounted(() => void sendWithoutUndo())
 </script>
 
 <template>

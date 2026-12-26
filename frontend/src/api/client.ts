@@ -55,6 +55,8 @@ function parseRetryAfter(value: string | null): number | undefined {
 export interface MutationOptions {
   silent?: boolean
   signal?: AbortSignal
+  // Goes on when the page closes
+  keepalive?: boolean
   // Queued commands (doc/sync/protocol-redesign.md, section 3): the same
   // numbers on every resend, so the server recognises it (SYNC-G-107).
   syncMutation?: SyncMutationHeaders
@@ -203,6 +205,7 @@ class RawApiClient {
       headers,
       body: body ? JSON.stringify(body) : undefined,
       signal,
+      keepalive: options?.keepalive,
     })
 
     const queued = options?.syncMutation !== undefined
