@@ -63,3 +63,20 @@ function isFromServer(headers: Headers): boolean {
 export function statusOf(e: unknown): number | undefined {
   return (e as { status?: number } | null | undefined)?.status
 }
+
+const UPDATE_REQUIRED = 426
+const TOO_MANY_REQUESTS = 429
+
+// Whether the server turned the request itself down, so that trying again
+// won't help. Without that, nothing is known about what was asked for.
+export function wasRefused(e: unknown): boolean {
+  const status = statusOf(e) ?? 0
+  const aboutTheClient = [UPDATE_REQUIRED, TOO_MANY_REQUESTS].includes(status)
+  return status >= 400 && status < 500 && !aboutTheClient
+}
+
+// Whether the server may have done what was asked, though the request failed
+export function mayHaveWorked(e: unknown): boolean {
+  const status = statusOf(e)
+  return status === undefined || status >= 500
+}

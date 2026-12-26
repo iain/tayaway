@@ -1537,6 +1537,24 @@ describe('auth store – initialize() finding a sign-in made elsewhere', () => {
     expect(localStorage.getItem(LAST_USER_ID_KEY)).toBe('user-2')
   })
 
+  // The link works once, and the browser has the new session by then
+  it("doesn't send a login link again when only the user's details got lost", async () => {
+    meAnswers(signedOut())
+    const store = await startedStore()
+    vi.mocked(fetch).mockClear()
+    meAnswers(Response.json({}), Response.json({}, { status: 503 }))
+    await expect(store.verifyToken('tok')).rejects.toMatchObject({
+      status: 503,
+    })
+    meAnswers(me('user-1'))
+
+    await store.verifyToken('tok')
+
+    expect(store.user).toMatchObject({ id: 'user-1' })
+    const asked = vi.mocked(fetch).mock.calls.map(([url]) => url)
+    expect(asked).toEqual(['/api/auth/verify', '/api/auth/me', '/api/auth/me'])
+  })
+
   it('stays signed out here while someone else signs in on this page', async () => {
     meAnswers(me('user-1'))
     const store = await startedStore()
