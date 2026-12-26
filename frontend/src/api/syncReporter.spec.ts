@@ -5,6 +5,7 @@ vi.mock('@/api/client', () => ({
   rawApi: { post: (...a: unknown[]) => post(...a) },
 }))
 
+import { STORAGE_NAMES } from './storageNames'
 import { reportSyncEvent, flushSyncReports } from './syncReporter'
 
 describe('syncReporter', () => {
@@ -87,19 +88,10 @@ describe('syncReporter', () => {
     })
 
     it('sends each only once, as only one tab sends at a time', async () => {
-      let held = false
-      const request = async (
-        _name: string,
-        _options: { ifAvailable: true },
-        work: (lock: object | null) => Promise<void>
-      ) => {
-        if (held) {
-          await work(null)
-        } else {
-          held = true
-          await work({})
-          held = false
-        }
+      let last: Promise<unknown> = Promise.resolve()
+      const request = (_name: string, work: () => Promise<unknown>) => {
+        last = last.then(work)
+        return last
       }
       vi.stubGlobal('navigator', { locks: { request } })
 
@@ -108,7 +100,29 @@ describe('syncReporter', () => {
         flushSyncReports('client-1'),
       ])
 
-      expect(sentAttempts()).toHaveLength(50)
+      expect(sentAttempts()).toEqual([...Array(100).keys()])
+    })
+
+    it('goes on when the browser refuses the lock', async () => {
+      const request = () =>
+        Promise.reject(new DOMException('', 'SecurityError'))
+      vi.stubGlobal('navigator', { locks: { request } })
+
+      await expect(flushSyncReports('client-1')).resolves.toBeUndefined()
+    })
+
+    // As versions of the app before the ids stored them
+    it('[SYNC-G-1102] loses none that were stored without an id', async () => {
+      const stored = [...Array(100).keys()].map((attempts) => ({
+        kind: 'stuck',
+        details: { attempts },
+      }))
+      localStorage.setItem(STORAGE_NAMES.syncReportsKey, JSON.stringify(stored))
+
+      await flushSyncReports('client-1')
+      await flushSyncReports('client-1')
+
+      expect(sentAttempts()).toEqual([...Array(100).keys()])
     })
   })
 

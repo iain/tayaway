@@ -1,4 +1,5 @@
 import { rawApi } from '@/api/client'
+import { oneTabAtATime } from '@/api/oneTabAtATime'
 import { STORAGE_NAMES } from '@/api/storageNames'
 
 // Sync health reports for operators (SYNC-G-1102): codes and counts only,
@@ -26,9 +27,17 @@ const MAX_BACKLOG = 200
 // The server takes at most this many per call
 const BATCH = 50
 
+// Versions of the app before the ids stored them without
+function withId(stored: Partial<SyncReport>): SyncReport {
+  return { id: crypto.randomUUID(), ...stored } as SyncReport
+}
+
 function backlog(): SyncReport[] {
   try {
-    return JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '[]') as SyncReport[]
+    const stored = JSON.parse(
+      localStorage.getItem(STORAGE_KEY) ?? '[]'
+    ) as Partial<SyncReport>[]
+    return stored.map(withId)
   } catch {
     return []
   }
@@ -57,37 +66,30 @@ export function reportSyncEvent(
 export async function flushSyncReports(
   clientId: string | undefined
 ): Promise<void> {
-  if (navigator.locks) {
-    await navigator.locks.request(
-      STORAGE_NAMES.syncReportsLockName,
-      { ifAvailable: true },
-      async (lock) => {
-        if (lock) {
-          await sendBatch(clientId)
-        }
-      }
+  try {
+    await oneTabAtATime(STORAGE_NAMES.syncReportsLockName, () =>
+      sendBatch(clientId)
     )
-  } else {
-    await sendBatch(clientId)
+  } catch {
+    // Offline or refused: try again on the next flush
   }
 }
 
 async function sendBatch(clientId: string | undefined): Promise<void> {
-  const batch = backlog().slice(0, BATCH)
-  if (batch.length === 0) return
-  try {
-    await rawApi.post(
-      '/sync/reports',
-      {
-        clientId,
-        reports: batch.map(({ kind, details }) => ({ kind, details })),
-      },
-      { silent: true }
-    )
-    // By id, as the backlog can have changed meanwhile
-    const sent = new Set(batch.map(({ id }) => id))
-    save(backlog().filter(({ id }) => !sent.has(id)))
-  } catch {
-    // Offline or refused: try again on the next flush
-  }
+  const pending = backlog()
+  if (pending.length === 0) return
+  // With the ids they just got
+  save(pending)
+  const batch = pending.slice(0, BATCH)
+  await rawApi.post(
+    '/sync/reports',
+    {
+      clientId,
+      reports: batch.map(({ kind, details }) => ({ kind, details })),
+    },
+    { silent: true }
+  )
+  // By id, as the backlog can have changed meanwhile
+  const sent = new Set(batch.map(({ id }) => id))
+  save(backlog().filter(({ id }) => !sent.has(id)))
 }
