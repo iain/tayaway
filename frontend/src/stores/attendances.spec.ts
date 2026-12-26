@@ -18,6 +18,7 @@ let enqueueImpl: (
 
 const enqueueSpy = vi.fn()
 const queueOptionsSpy = vi.fn()
+const optimisticSpy = vi.fn()
 
 vi.mock('@/stores/commandQueue', async () => {
   const actual = await vi.importActual<typeof import('@/stores/commandQueue')>(
@@ -27,9 +28,10 @@ vi.mock('@/stores/commandQueue', async () => {
     ...actual,
     useCommandQueueStore: () => ({
       enqueue: (...args: [string, string, ...unknown[]]) => {
-        const [method, path, body, , options] = args
+        const [method, path, body, optimistic, options] = args
         enqueueSpy(method, path, body)
         queueOptionsSpy(options)
+        optimisticSpy(optimistic)
         return showingChange(args, () => enqueueImpl(method, path, body))
       },
     }),
@@ -48,6 +50,7 @@ describe('attendances store', () => {
     enqueueImpl = async () => okResponse({ objects: [] })
     enqueueSpy.mockClear()
     queueOptionsSpy.mockClear()
+    optimisticSpy.mockClear()
   })
 
   function seed(...objects: ObjectTypeMap[keyof ObjectTypeMap][]) {
@@ -305,6 +308,70 @@ describe('attendances store', () => {
         '/events/evt-1/attendances',
         expect.objectContaining({ id: 'att-7', guest_id: 'guest-7' })
       )
+    })
+  })
+
+  describe('[SYNC-G-408] an editor that stayed open', () => {
+    const seen = makeAttendance({
+      id: 'att-7',
+      eventId: 'evt-1',
+      userId: null,
+      guestId: 'guest-7',
+      hostUserId: 'user-2',
+      status: 'going',
+      days: ['2026-07-01', '2026-07-02'],
+    })
+    const save = (options: { days: string[] | null; hostUserId: string }) =>
+      useAttendancesStore().upsertGuestAttendance('evt-1', 'ws-1', {
+        guestId: 'guest-7',
+        seen,
+        ...options,
+      })
+    const sentBody = () => enqueueSpy.mock.calls[0]![2]
+
+    beforeEach(() => {
+      // Someone else moved the guest and changed their days since
+      seed(makeGuest({ id: 'guest-7', name: 'Nora' }), {
+        ...seen,
+        hostUserId: 'user-3',
+        days: ['2026-07-02'],
+      })
+      enqueueImpl = async () => okResponse({ objects: [] })
+    })
+
+    it('leaves the host alone when only the days changed', async () => {
+      await save({ days: ['2026-07-01'], hostUserId: 'user-2' })
+
+      expect(sentBody()).toMatchObject({ days: ['2026-07-01'] })
+      expect(sentBody()).not.toHaveProperty('host_user_id')
+      expect(sentBody()).not.toHaveProperty('keep_days')
+    })
+
+    it('leaves the days alone when only the host changed', async () => {
+      await save({
+        days: ['2026-07-02', '2026-07-01'],
+        hostUserId: 'user-4',
+      })
+
+      expect(sentBody()).toMatchObject({
+        host_user_id: 'user-4',
+        keep_days: true,
+      })
+    })
+
+    it('sends nothing when nothing changed', async () => {
+      await save({ days: seen.days, hostUserId: 'user-2' })
+
+      expect(enqueueSpy).not.toHaveBeenCalled()
+    })
+
+    it('says which values its user saw', async () => {
+      await save({ days: ['2026-07-01'], hostUserId: 'user-2' })
+
+      expect(optimisticSpy.mock.calls[0]![0].base).toEqual({
+        status: 'going',
+        days: seen.days,
+      })
     })
   })
 

@@ -16,6 +16,9 @@ module Attendances
   #             same transaction when the (client-generated) id is new, so a
   #             new-guest-plus-attendance flow is one idempotent command.
   #
+  # `keep_days` says the actor didn't change the days: someone who is going
+  # keeps the days they have, and `days` counts for anyone else.
+  #
   # Rows conflict on the partial unique indexes (one row per person per
   # event): re-upserting keeps the existing row's id and original filer, and
   # re-adding a removed guest flips their declined row back to going.
@@ -27,7 +30,7 @@ module Attendances
       # evilution:equivalent: re-evaluating the file in place keeps the first include
       include ::LengthValidation
 
-      def call(event_id:, membership:, attendance_id:, status:, user_id:, guest_id:, guest:, days:, host_user_id:)
+      def call(event_id:, membership:, attendance_id:, status:, user_id:, guest_id:, guest:, days:, host_user_id:, keep_days: false)
         resolved_id = if given?(attendance_id)
                         attendance_id
                       else
@@ -46,7 +49,7 @@ module Attendances
           # rows, so concurrent upserts must not interleave (SYNC-G-506)
           # evilution:equivalent: within one connection; the race spec kills it, but skips mutation runs
           DB.transaction do
-            checked_upsert(event_id, membership, resolved_id, status, user_id, guest_id, guest, days, host_user_id)
+            checked_upsert(event_id, membership, resolved_id, status, user_id, guest_id, guest, days, host_user_id, keep_days)
           end
         end
       end
@@ -54,7 +57,7 @@ module Attendances
       # evilution:equivalent: nothing outside calls these
       private
 
-      def checked_upsert(event_id, membership, resolved_id, status, user_id, guest_id, guest, days, host_user_id)
+      def checked_upsert(event_id, membership, resolved_id, status, user_id, guest_id, guest, days, host_user_id, keep_days)
         # evilution:equivalent: a chain starts from Success() by convention
         Success()
           .bind { validate_status(status) }
@@ -66,7 +69,7 @@ module Attendances
           .bind { |ctx| resolve_host(ctx, host_user_id, membership) }
           .bind { |ctx| validate_host_attending(ctx, status) }
           .bind { |ctx| validate_member_decline(ctx, status) }
-          .bind { |ctx| resolve_days(ctx, status, days) }
+          .bind { |ctx| resolve_days(ctx, status, days, keep_days) }
           .bind { |ctx| upsert_attendance(ctx, status, resolved_id, membership.user_id) }
       end
 
@@ -217,8 +220,11 @@ module Attendances
 
       # Days carry meaning only when going; otherwise they are stored NULL.
       # A full-coverage or empty day set normalizes to NULL ("whole event").
-      def resolve_days(ctx, status, days)
-        if status == "going"
+      def resolve_days(ctx, status, days, keep_days)
+        current = going_row(ctx) if keep_days
+        if status == "going" && current
+          Success({ **ctx, days: current[:days]&.map { |day| Date.iso8601(day) } })
+        elsif status == "going"
           case days
           in nil then Success({ **ctx, days: nil })
           in Array then parse_days(ctx, days)
@@ -227,6 +233,11 @@ module Attendances
         else
           Success({ **ctx, days: nil })
         end
+      end
+
+      def going_row(ctx)
+        person = ctx.fetch(:subject).slice(:user_id, :guest_id)
+        DB[:attendances].where(event_id: ctx.fetch(:event).id, status: "going", **person).first
       end
 
       def parse_days(ctx, days)

@@ -442,6 +442,32 @@ RSpec.describe Attendances::Upsert do
       expect(DB[:attendances].where(id: result.value![:attendance_id]).get(:days).to_a).to eq([(Date.today + 1).iso8601])
     end
 
+    # The sender didn't touch the days, which someone else can have changed
+    it "keeps the days a going guest has when asked to" do
+      set_event_dates
+      guest_row = TestFactories.guest(workspace: workspace)
+      theirs = [(Date.today + 2).iso8601]
+      upsert(guest_id: guest_row[:id], days: theirs)
+
+      upsert(guest_id: guest_row[:id], days: [(Date.today + 1).iso8601], keep_days: true)
+      expect(DB[:attendances].where(guest_id: guest_row[:id]).get(:days).to_a).to eq(theirs)
+
+      upsert(guest_id: guest_row[:id], days: nil)
+      upsert(guest_id: guest_row[:id], days: theirs, keep_days: true)
+      expect(DB[:attendances].where(guest_id: guest_row[:id]).get(:days)).to be_nil
+    end
+
+    it "takes the days given when the guest has none to keep" do
+      set_event_dates
+      guest_row = TestFactories.guest(workspace: workspace)
+      given = [(Date.today + 1).iso8601]
+      upsert(guest_id: guest_row[:id], status: "declined")
+
+      upsert(guest_id: guest_row[:id], days: given, keep_days: true)
+
+      expect(DB[:attendances].where(guest_id: guest_row[:id]).get(:days).to_a).to eq(given)
+    end
+
     it "blocks an inline guest, new or known, from going under a declined host" do
       set_event_dates
       known = TestFactories.guest(workspace: workspace)

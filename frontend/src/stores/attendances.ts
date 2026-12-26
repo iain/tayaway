@@ -27,6 +27,11 @@ export const useAttendancesStore = defineStore('attendances', () => {
     return [...days].sort()
   }
 
+  // No days means the whole event
+  function sameDays(a: string[] | null, b: string[] | null): boolean {
+    return JSON.stringify(a && [...a].sort()) === JSON.stringify(b)
+  }
+
   function findMemberRow(eventId: string, userId: string) {
     return useObjectPoolStore()
       .getAll('attendance')
@@ -55,34 +60,50 @@ export const useAttendancesStore = defineStore('attendances', () => {
    * already in the pool, optimistic temp create otherwise. The server keeps
    * the existing row's id on conflict, so a temp that raced one is dropped
    * when the response arrives (same as the rsvp path did).
+   *
+   * `seen` is the row as an editor that stayed open shows it. What its user
+   * left alone keeps the value it has by now, on the server too.
    */
   async function upsertRow(
     eventId: string,
     existing: PoolAttendance | undefined,
     temp: PoolAttendance,
     body: Record<string, unknown>,
-    extraTemps: PoolGuest[] = []
+    {
+      extraTemps = [],
+      seen,
+    }: { extraTemps?: PoolGuest[]; seen?: PoolAttendance } = {}
   ): Promise<{ attendanceId: string; queued: boolean }> {
     const pool = useObjectPoolStore()
 
     if (existing) {
+      const daysLeftAlone = seen !== undefined && sameDays(seen.days, temp.days)
+      const newHost = Boolean(body['host_user_id'])
+      if (daysLeftAlone && !newHost && seen.status === temp.status) {
+        return { attendanceId: existing.id, queued: false }
+      }
+      const changes: Partial<PoolAttendance> = { status: temp.status }
+      const sent: Record<string, unknown> = { ...body, id: existing.id }
+      if (newHost) changes.hostUserId = temp.hostUserId
+      if (daysLeftAlone) sent['keep_days'] = true
+      // Only someone who is going has days to keep
+      if (!daysLeftAlone || existing.status !== 'going') {
+        changes.days = temp.days
+      }
       const result = await update(
         'Failed to save attendance',
         'attendance',
         existing.id,
-        {
-          status: temp.status,
-          days: temp.days,
-          ...(body['host_user_id'] ? { hostUserId: temp.hostUserId } : {}),
-        },
+        changes,
         (commandQueue) =>
           commandQueue.enqueue<PoolApiResponse>(
             'POST',
             `/events/${eventId}/attendances`,
-            { ...body, id: existing.id },
+            sent,
             undefined,
             { contested: dependsOnOthers(temp) }
-          )
+          ),
+        { seen }
       )
       return { attendanceId: existing.id, queued: result.queued }
     } else {
@@ -120,7 +141,11 @@ export const useAttendancesStore = defineStore('attendances', () => {
   async function submitMemberAttendance(
     eventId: string,
     status: AttendanceStatus,
-    options: { days?: string[] | null; onBehalfOfUserId?: string } = {}
+    options: {
+      days?: string[] | null
+      onBehalfOfUserId?: string
+      seen?: PoolAttendance
+    } = {}
   ) {
     const actorUserId = useAuthStore().currentUserId!
     const userId = options.onBehalfOfUserId ?? actorUserId
@@ -142,7 +167,7 @@ export const useAttendancesStore = defineStore('attendances', () => {
       createdAt: now,
       updatedAt: now,
     }
-    return upsertRow(eventId, existing, temp, body)
+    return upsertRow(eventId, existing, temp, body, { seen: options.seen })
   }
 
   /**
@@ -159,6 +184,7 @@ export const useAttendancesStore = defineStore('attendances', () => {
       days?: string[] | null
       hostUserId?: string
       status?: AttendanceStatus
+      seen?: PoolAttendance
     }
   ) {
     const actorUserId = useAuthStore().currentUserId!
@@ -175,7 +201,9 @@ export const useAttendancesStore = defineStore('attendances', () => {
     const body: Record<string, unknown> = options.guestId
       ? { status, days, guest_id: options.guestId }
       : { status, days, guest: { id: guestId, name: options.name } }
-    if (options.hostUserId) body['host_user_id'] = options.hostUserId
+    if (options.hostUserId && options.hostUserId !== options.seen?.hostUserId) {
+      body['host_user_id'] = options.hostUserId
+    }
 
     const temp: PoolAttendance = {
       id: crypto.randomUUID(),
@@ -205,13 +233,10 @@ export const useAttendancesStore = defineStore('attendances', () => {
           updatedAt: now,
         }
 
-    return upsertRow(
-      eventId,
-      existing,
-      temp,
-      body,
-      tempGuest ? [tempGuest] : []
-    )
+    return upsertRow(eventId, existing, temp, body, {
+      extraTemps: tempGuest ? [tempGuest] : [],
+      seen: options.seen,
+    })
   }
 
   /** Removing a guest from an event is a decline — the row and the guest's
