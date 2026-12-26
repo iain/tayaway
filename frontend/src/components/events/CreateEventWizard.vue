@@ -345,7 +345,11 @@ const submitLabel = computed(() => {
         Do you already know the dates, or should members vote?
       </p>
 
-      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <div
+        class="grid grid-cols-1 gap-3 sm:grid-cols-2"
+        :class="{ 'opacity-50': form.saving }"
+        :inert="form.saving"
+      >
         <button
           type="button"
           class="border-line focus-visible:outline-focus cursor-pointer rounded-lg border p-4 text-left transition-colors hover:border-amber-300 hover:bg-amber-50 focus-visible:outline-2 focus-visible:outline-offset-2 dark:hover:border-amber-700 dark:hover:bg-amber-900/10"
@@ -401,7 +405,11 @@ const submitLabel = computed(() => {
         </IconButton>
       </div>
 
-      <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-8">
+      <div
+        class="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-8"
+        :class="{ 'opacity-50': form.saving }"
+        :inert="form.saving"
+      >
         <CalendarMonth
           :year="calYear"
           :month="calMonth"
@@ -451,7 +459,11 @@ const submitLabel = computed(() => {
         </IconButton>
       </div>
 
-      <div class="mx-auto max-w-xs">
+      <div
+        class="mx-auto max-w-xs"
+        :class="{ 'opacity-50': form.saving }"
+        :inert="form.saving"
+      >
         <CalendarMonth
           :year="calYear"
           :month="calMonth"

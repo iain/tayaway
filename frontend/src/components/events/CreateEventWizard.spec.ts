@@ -82,7 +82,12 @@ describe('CreateEventWizard', () => {
     const back = button(wizard, 'back')
     expect(back.attributes('disabled')).toBeDefined()
 
-    wizard.findComponent(CalendarMonth).vm.$emit('select', '2099-02-20')
+    const calendar = wizard.findComponent(CalendarMonth)
+    expect(calendar.element.closest('[inert="true"], [inert=""]')).not.toBe(
+      null
+    )
+
+    calendar.vm.$emit('select', '2099-02-20')
     finish()
     await flushPromises()
 

@@ -35,7 +35,7 @@ async function handleSubmit(data: EventFormData): Promise<void> {
       }
     },
     // Also in another workspace, as the form still holds this event
-    () => void router.push('/events')
+    () => router.push('/events')
   )
 }
 

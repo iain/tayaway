@@ -225,6 +225,20 @@ describe('leaving a page', () => {
     expect(router.currentRoute.value.path).toBe('/events/new')
   })
 
+  it('is still saving while the page after creating an event loads', async () => {
+    await open('/events/new')
+    let load = () => {}
+    router.beforeResolve(() => new Promise<void>((resolve) => (load = resolve)))
+
+    saves[0]!.save(Promise.resolve())
+    await flushPromises()
+    expect(app.getComponent(EventForm).props('loading')).toBe(true)
+
+    load()
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/events')
+  })
+
   it('leaves the other pages of an event it deleted', async () => {
     await open('/events/evt-1')
     let finish = () => {}

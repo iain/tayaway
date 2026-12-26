@@ -36,6 +36,21 @@ export function useSubmit(refusal: string): Submit {
 
   onUnmounted(reset)
 
+  // It exists by now, so this isn't a refusal: trying again would make a
+  // second one.
+  async function goOn(done: () => unknown): Promise<void> {
+    const before = timesReset
+    try {
+      await done()
+    } catch (failure) {
+      if (before === timesReset) {
+        error.value =
+          "It was created, but something went wrong after that. Don't create it again."
+      }
+      throw failure
+    }
+  }
+
   async function submit<R>(
     save: () => Promise<R>,
     done: (result: R, movedWorkspace: boolean) => unknown
@@ -46,12 +61,10 @@ export function useSubmit(refusal: string): Submit {
       saving.value = true
       error.value = null
       try {
-        // Only a failed save is a refusal. After that it exists, and trying
-        // again would make a second one.
         await save().then(
           async (result) => {
             if (before === timesReset) {
-              await done(result, hasLeft())
+              await goOn(() => done(result, hasLeft()))
             }
           },
           () => {
