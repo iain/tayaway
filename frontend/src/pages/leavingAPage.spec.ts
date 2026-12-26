@@ -225,6 +225,20 @@ describe('leaving a page', () => {
     expect(router.currentRoute.value.path).toBe('/events/new')
   })
 
+  it('is still saving while the page after creating an event loads', async () => {
+    await open('/events/new')
+    let load = () => {}
+    router.beforeResolve(() => new Promise<void>((resolve) => (load = resolve)))
+
+    saves[0]!.save(Promise.resolve())
+    await flushPromises()
+    expect(app.getComponent(EventForm).props('loading')).toBe(true)
+
+    load()
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/events')
+  })
+
   it('leaves the other pages of an event it deleted', async () => {
     await open('/events/evt-1')
     let finish = () => {}
@@ -320,6 +334,25 @@ describe('leaving a page', () => {
       expect(app.get<HTMLInputElement>('#name').element.value).toBe('Trip')
       expect(app.text()).toContain('Failed to create event')
       expect(app.text()).toContain('This event will be created in Beta.')
+    })
+
+    it('says where an event being created in steps will go', async () => {
+      await open('/')
+      await app.get('input').setValue('Trip')
+      expect(app.text()).not.toContain('will be created in')
+
+      await switchTo('ws-2')
+
+      expect(app.text()).toContain('This event will be created in Beta.')
+      expect(app.get<HTMLInputElement>('input').element.value).toBe('Trip')
+    })
+
+    it('says so when an event created in steps is refused', async () => {
+      await open('/')
+      void saves[1]!.save(Promise.reject(new Error('Refused')))
+      await flushPromises()
+
+      expect(app.text()).toContain('Failed to create event')
     })
 
     it('says where an event that was being filled in will go', async () => {

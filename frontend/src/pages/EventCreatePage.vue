@@ -1,66 +1,42 @@
 <script setup lang="ts">
-import { onUnmounted, ref, watch } from 'vue'
-import { storeToRefs } from 'pinia'
 import { useRouter } from 'vue-router'
 import { PlusCircleIcon } from '@heroicons/vue/24/outline'
 import EventForm, {
   type EventFormData,
 } from '@/components/events/EventForm.vue'
-import {
-  useEventsStore,
-  useNotificationsStore,
-  useWorkspaceStore,
-} from '@/stores'
+import NewEventWorkspaceNotice from '@/components/events/NewEventWorkspaceNotice.vue'
+import { useSubmit } from '@/composables/useSubmit'
+import { useEventsStore, useNotificationsStore } from '@/stores'
+import { useSyncStatusStore } from '@/stores/syncStatus'
 import AlertBox from '@/components/common/AlertBox.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import BaseCard from '@/components/common/BaseCard.vue'
 
 const router = useRouter()
 const eventsStore = useEventsStore()
-const { loading, error } = storeToRefs(eventsStore)
-const formError = ref<string | null>(null)
-
-// What was filled in goes along to the workspace you switch to
-const { currentWorkspace, currentWorkspaceId } =
-  storeToRefs(useWorkspaceStore())
-const switched = ref(false)
-watch(currentWorkspaceId, (_now, before) => {
-  if (before !== null) {
-    switched.value = true
-  }
-})
-
-let leftPage = false
-onUnmounted(() => {
-  leftPage = true
-})
-
-const submitting = ref(false)
+const form = useSubmit('Failed to create event')
 
 async function handleSubmit(data: EventFormData): Promise<void> {
-  formError.value = null
-  submitting.value = true
-  try {
-    const { queued } = await eventsStore.createEvent({
-      name: data.name,
-      description: data.description || undefined,
-      startDate: data.startDate || undefined,
-      endDate: data.endDate || undefined,
-      locationName: data.locationName || undefined,
-      latitude: data.latitude ?? undefined,
-      longitude: data.longitude ?? undefined,
-    })
-    if (queued) {
-      const notifications = useNotificationsStore()
-      notifications.showInfo('Event will be created when back online')
-    }
-    if (!leftPage) {
-      void router.push('/events')
-    }
-  } catch {
-    formError.value = error.value || 'Failed to create event'
-    submitting.value = false
-  }
+  await form.submit(
+    async () => {
+      const { queued } = await eventsStore.createEvent({
+        name: data.name,
+        description: data.description || undefined,
+        startDate: data.startDate || undefined,
+        endDate: data.endDate || undefined,
+        locationName: data.locationName || undefined,
+        latitude: data.latitude ?? undefined,
+        longitude: data.longitude ?? undefined,
+      })
+      if (queued && useSyncStatusStore().waitingForNetwork) {
+        useNotificationsStore().showInfo(
+          'Event will be created when back online'
+        )
+      }
+    },
+    // Also in another workspace, as the form still holds this event
+    () => router.push('/events')
+  )
 }
 
 function handleCancel(): void {
@@ -74,21 +50,13 @@ function handleCancel(): void {
 
     <BaseCard>
       <div class="px-4 py-5 sm:p-6">
-        <div v-if="formError" class="text-state-danger-ink mb-4">
-          {{ formError }}
-        </div>
+        <AlertBox v-if="form.error" class="mb-4">{{ form.error }}</AlertBox>
 
-        <AlertBox
-          v-if="switched && !submitting && currentWorkspace"
-          variant="warning"
-          class="mb-6"
-        >
-          This event will be created in {{ currentWorkspace.name }}.
-        </AlertBox>
+        <NewEventWorkspaceNotice :saving="form.saving" class="mb-6" />
 
         <EventForm
           submit-label="Create Event"
-          :loading="loading"
+          :loading="form.saving"
           @submit="handleSubmit"
           @cancel="handleCancel"
         />

@@ -241,9 +241,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   const { loading, error, create, update } = useMutation()
 
-  // Creates a workspace and moves into it. The server makes the caller its
-  // owner, so the membership comes back with the workspace and the new
-  // group is administrable straight away.
+  // The server makes the caller its owner, so the membership comes back with
+  // the workspace and the new group is administrable straight away. Moving
+  // into it is up to the caller, who knows whether the user is still waiting.
   async function createWorkspace(
     name: string,
     timezone: string,
@@ -275,10 +275,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       // Where the server files it: with the user's workspaces, and its own
       { scopes: [Scope.personal(), Scope.workspace(workspaceId)] }
     )
-
-    if (!result.queued) {
-      await switchWorkspace(workspaceId)
-    }
 
     return { workspaceId, queued: result.queued }
   }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Why an editor made with `useEditor` is still open after saving
+// Why a form made with `useEditor` or `useSubmit` is still open after saving
 defineProps<{ message: string | null }>()
 </script>
 

@@ -39,6 +39,7 @@ import { useTaskActions } from '@/composables/useTaskActions'
 import { useMinuteTicker } from '@/composables/useMinuteTicker'
 import { useTaskListPrefs } from '@/composables/useTaskListPrefs'
 import { useLeaving } from '@/composables/useLeaving'
+import { useSubmit } from '@/composables/useSubmit'
 import { useUndoDelete } from '@/composables/useUndoDelete'
 import { TEXT_LIMITS } from '@/constants/limits'
 import type { PoolTaskList, PoolTaskItem } from '@/types/pool'
@@ -322,8 +323,7 @@ watch(pendingNewList, (val) => {
   }
 })
 
-const isSubmitting = ref(false)
-const formError = ref<string | null>(null)
+const newListForm = useSubmit('Failed to create task list')
 
 // Local sorted list for drag-and-drop (synced from pool)
 const workspaceTaskLists = useWorkspaceTaskLists()
@@ -597,7 +597,7 @@ async function openNewListInput(): Promise<void> {
   if (planned.value) {
     await showView('lists')
   }
-  formError.value = null
+  newListForm.reset()
   newListName.value = ''
   showNewListInput.value = true
   await nextTick()
@@ -607,50 +607,38 @@ async function openNewListInput(): Promise<void> {
 function cancelNewList(): void {
   showNewListInput.value = false
   newListName.value = ''
-  formError.value = null
+  newListForm.reset()
 }
 
 // It would be created in the workspace you switch to
 watch(currentWorkspaceId, (_now, before) => {
   if (before !== null) {
     cancelNewList()
-    isSubmitting.value = false
   }
 })
 
 async function handleNewListSubmit(): Promise<void> {
   const name = newListName.value.trim()
-  if (!name || isSubmitting.value) return
-
-  formError.value = null
-  isSubmitting.value = true
-  const hasLeft = watchForLeaving()
-
-  try {
-    const { listId, queued } = await taskListsStore.createTaskList(name)
-    if (!hasLeft()) {
-      cancelNewList()
-    }
-    const waiting = useSyncStatusStore().waitingForNetwork
-    if (queued && waiting) {
-      useNotificationsStore().showInfo(
-        'Task list will be created when back online'
-      )
-    }
-    // Focus the new list's item input so the user can immediately add items
-    await nextTick()
-    if (!hasLeft()) {
-      cardRefs.value[listId]?.focusInput()
-    }
-  } catch {
-    if (!hasLeft()) {
-      formError.value = 'Failed to create task list'
-    }
-  } finally {
-    if (!hasLeft()) {
-      isSubmitting.value = false
-    }
+  if (name) {
+    await newListForm.submit(() => createList(name), startFilling)
   }
+}
+
+async function createList(name: string): Promise<string> {
+  const { listId, queued } = await taskListsStore.createTaskList(name)
+  if (queued && useSyncStatusStore().waitingForNetwork) {
+    useNotificationsStore().showInfo(
+      'Task list will be created when back online'
+    )
+  }
+  return listId
+}
+
+// Focus the new list's item input so the user can immediately add items
+async function startFilling(listId: string): Promise<void> {
+  cancelNewList()
+  await nextTick()
+  cardRefs.value[listId]?.focusInput()
 }
 
 function handleNewListBlur(): void {
@@ -712,8 +700,8 @@ const collectionReady = useCollectionReady('taskList')
       </button>
     </div>
 
-    <AlertBox v-if="formError" class="mb-4">
-      {{ formError }}
+    <AlertBox v-if="newListForm.error" class="mb-4">
+      {{ newListForm.error }}
     </AlertBox>
 
     <!-- Inline new list input -->
@@ -731,7 +719,7 @@ const collectionReady = useCollectionReady('taskList')
           data-testid="new-list-name-input"
           :maxlength="TEXT_LIMITS.name"
           class="bg-surface-sunken text-ink outline-line placeholder:text-ink-placeholder focus:outline-focus min-w-0 flex-1 rounded-md px-3 py-2 text-base font-semibold outline-1 -outline-offset-1 placeholder:font-normal focus:outline-2 focus:outline-offset-2"
-          :disabled="isSubmitting"
+          :disabled="newListForm.saving"
           @keyup.escape="cancelNewList"
           @blur="handleNewListBlur"
         />
@@ -740,7 +728,7 @@ const collectionReady = useCollectionReady('taskList')
           size="sm"
           data-testid="submit-button"
           :disabled="!newListName.trim()"
-          :loading="isSubmitting"
+          :loading="newListForm.saving"
           loading-label="Creating..."
         >
           Create

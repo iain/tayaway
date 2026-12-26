@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { useCollectionReady } from '@/composables/useCollectionReady'
 import { ref } from 'vue'
-import { storeToRefs } from 'pinia'
 import { useRouter } from 'vue-router'
 import {
   ArchiveBoxIcon,
@@ -12,7 +11,6 @@ import {
   PlusIcon,
 } from '@heroicons/vue/24/outline'
 import { formatDateRange } from '@/utils/date'
-import { useEventsStore } from '@/stores'
 import { useEventsList } from '@/composables/useEventsList'
 import CreateEventWizard from '@/components/events/CreateEventWizard.vue'
 import EventListItem from '@/components/events/EventListItem.vue'
@@ -23,8 +21,6 @@ import DateRangeDisplay from '@/components/common/DateRangeDisplay.vue'
 import AppButton from '@/components/common/AppButton.vue'
 
 const router = useRouter()
-const eventsStore = useEventsStore()
-const { error } = storeToRefs(eventsStore)
 
 const showWizard = ref(false)
 
@@ -73,12 +69,8 @@ const collectionReady = useCollectionReady('event')
       </AppButton>
     </PageHeader>
 
-    <div v-if="error" class="text-state-danger-ink">
-      {{ error }}
-    </div>
-
     <p
-      v-else-if="!hasEvents && !collectionReady"
+      v-if="!hasEvents && !collectionReady"
       class="text-ink-muted text-sm"
       data-testid="events-loading"
     >
