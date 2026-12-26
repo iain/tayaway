@@ -83,14 +83,20 @@ export const useAttendancesStore = defineStore('attendances', () => {
   ): Promise<{ attendanceId: string; queued: boolean }> {
     const pool = useObjectPoolStore()
 
-    const keepDays = leftDaysAlone(seen, temp)
+    const daysLeftAlone = leftDaysAlone(seen, temp)
     const newHost = Boolean(body['host_user_id'])
 
     // Someone whose answer was cleared meanwhile still has to be confirmed
-    if (existing && existing.status !== 'pending' && keepDays && !newHost) {
+    if (
+      existing &&
+      existing.status !== 'pending' &&
+      daysLeftAlone &&
+      !newHost
+    ) {
       return { attendanceId: existing.id, queued: false }
     } else if (existing) {
       const changes: Partial<PoolAttendance> = { status: temp.status }
+      const keepDays = daysLeftAlone || body['keep_days'] === true
       const sent: Record<string, unknown> = { ...body, id: existing.id }
       if (newHost) {
         changes.hostUserId = temp.hostUserId
@@ -148,7 +154,8 @@ export const useAttendancesStore = defineStore('attendances', () => {
 
   /**
    * Create or update a member's attendance. `days` is the explicit day set
-   * (ISO YYYY-MM-DD); null/empty/omitted means the whole event.
+   * (ISO YYYY-MM-DD); null or empty means the whole event. Left out, someone
+   * who is going already keeps their days, and others get the whole event.
    */
   async function submitMemberAttendance(
     eventId: string,
@@ -161,10 +168,16 @@ export const useAttendancesStore = defineStore('attendances', () => {
   ) {
     const actorUserId = useAuthStore().currentUserId!
     const userId = options.onBehalfOfUserId ?? actorUserId
-    const days = sortedDays(status, options.days)
-
-    const body = { status, user_id: userId, days }
     const existing = findMemberRow(eventId, userId)
+
+    let days = sortedDays(status, options.days)
+    const body: Record<string, unknown> = { status, user_id: userId }
+    if (status === 'going' && options.days === undefined) {
+      // The days shown count when the server has none to keep
+      days = sortedDays(status, existing?.days)
+      body['keep_days'] = true
+    }
+    body['days'] = days
     const now = new Date().toISOString()
     const temp: PoolAttendance = {
       id: crypto.randomUUID(),
