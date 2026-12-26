@@ -9,6 +9,7 @@ import DefinitionRow from '@/components/common/DefinitionRow.vue'
 import AppButton from '@/components/common/AppButton.vue'
 import IconButton from '@/components/common/IconButton.vue'
 import TextButton from '@/components/common/TextButton.vue'
+import EditorError from '@/components/form/EditorError.vue'
 import { useEditor } from '@/composables/useEditor'
 import { formatIban, normalizeIban, validateIban } from '@/utils/iban'
 
@@ -155,13 +156,7 @@ async function saveHolderName(): Promise<void> {
               >
                 {{ ibanError }}
               </p>
-              <p
-                v-if="ibanEditor.error"
-                role="alert"
-                class="text-state-danger-ink mt-1 text-sm"
-              >
-                {{ ibanEditor.error }}
-              </p>
+              <EditorError :message="ibanEditor.error" />
             </div>
           </template>
         </DefinitionRow>
@@ -227,13 +222,7 @@ async function saveHolderName(): Promise<void> {
                   <XCircleIcon class="size-5" />
                 </IconButton>
               </form>
-              <p
-                v-if="holderNameEditor.error"
-                role="alert"
-                class="text-state-danger-ink mt-1 text-sm"
-              >
-                {{ holderNameEditor.error }}
-              </p>
+              <EditorError :message="holderNameEditor.error" />
             </div>
           </template>
         </DefinitionRow>

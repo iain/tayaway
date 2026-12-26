@@ -29,6 +29,8 @@ export interface Editor<T extends Fields<T>> {
   readonly error: string | null
   open: () => void
   cancel: () => void
+  /** Whether there is something to save. */
+  isChanged: () => boolean
   /** Saves what the user changed. */
   save: () => Promise<void>
   /** Saves these values, such as an empty one for a button that clears. */
@@ -74,6 +76,10 @@ export function useEditor<T extends Fields<T>>({
     return changedFields(seen, tidy({ ...draft.value }), groups)
   }
 
+  function isChanged(): boolean {
+    return Object.keys(changes()).length > 0
+  }
+
   // A save shows its own change before the answer, so that one doesn't count
   watch(values, () => {
     if (!saving.value) {
@@ -95,9 +101,8 @@ export function useEditor<T extends Fields<T>>({
   }
 
   async function save(): Promise<void> {
-    const changed = changes()
-    if (Object.keys(changed).length > 0) {
-      await send(changed)
+    if (isOpen.value && isChanged()) {
+      await send(changes())
     } else if (!saving.value) {
       isOpen.value = false
     }
@@ -135,6 +140,7 @@ export function useEditor<T extends Fields<T>>({
     error,
     open,
     cancel,
+    isChanged,
     save,
     send,
   }) as Editor<T>

@@ -292,4 +292,26 @@ describe('useEditor', () => {
     await edit.save()
     expect(save).toHaveBeenCalledExactlyOnceWith({ name: 'Oslo' }, place)
   })
+
+  it('says whether its user changed anything', async () => {
+    const edit = editor()
+    edit.open()
+    live.value = { ...place, name: 'Rome' }
+    await nextTick()
+    expect(edit.isChanged()).toBe(false)
+
+    edit.draft.name = 'Oslo'
+    expect(edit.isChanged()).toBe(true)
+  })
+
+  it('sends nothing once it is closed', async () => {
+    const edit = editor()
+    edit.open()
+    edit.draft.name = 'Rome'
+    edit.cancel()
+
+    await edit.save()
+
+    expect(save).not.toHaveBeenCalled()
+  })
 })

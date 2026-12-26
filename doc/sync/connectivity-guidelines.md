@@ -162,6 +162,8 @@ While a form is open, someone else can change what it edits, and a save can take
 - Pass on both `changes` and `seen` to a store that takes them, so whoever's value is replaced is told (`SYNC-G-408`)
 - Put fields that only make sense together in one of its `groups`, such as a place and its coordinates
 - Set `isSearch` for a field that is picked by searching, such as a place or time zone
+- Show its `error` with `EditorError`
+- Close it and say so when what it edits is removed, if the form would otherwise stay open
 
 **Don't:**
 

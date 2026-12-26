@@ -11,6 +11,7 @@ import EmptyState from '@/components/common/EmptyState.vue'
 import TimezoneSelect from '@/components/form/TimezoneSelect.vue'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useObjectPoolStore } from '@/stores/objectPool'
+import EditorError from '@/components/form/EditorError.vue'
 import { useEditor } from '@/composables/useEditor'
 import { formatZoneName } from '@/utils/timezone'
 import { TEXT_LIMITS } from '@/constants/limits'
@@ -161,13 +162,7 @@ async function toggleArea(area: WorkspaceArea, on: boolean): Promise<void> {
                   Cancel
                 </TextButton>
               </form>
-              <p
-                v-if="nameEditor.error"
-                role="alert"
-                class="text-state-danger-ink mt-1 text-sm"
-              >
-                {{ nameEditor.error }}
-              </p>
+              <EditorError :message="nameEditor.error" />
             </div>
           </template>
         </DefinitionRow>
@@ -219,13 +214,7 @@ async function toggleArea(area: WorkspaceArea, on: boolean): Promise<void> {
                   Cancel
                 </TextButton>
               </div>
-              <p
-                v-if="timezoneEditor.error"
-                role="alert"
-                class="text-state-danger-ink mt-1 text-sm"
-              >
-                {{ timezoneEditor.error }}
-              </p>
+              <EditorError :message="timezoneEditor.error" />
             </form>
           </template>
         </DefinitionRow>
