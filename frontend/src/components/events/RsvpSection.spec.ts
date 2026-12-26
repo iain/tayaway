@@ -339,6 +339,24 @@ describe('RsvpSection on-behalf actions', () => {
   })
 })
 
+describe('RsvpSection own answer', () => {
+  it('keeps the chosen days when someone who is attending presses it again', async () => {
+    const wrapper = mountSection([mkAttendance({ days: ['2026-07-02'] })])
+
+    await wrapper.find('[data-testid="rsvp-attend"]').trigger('click')
+
+    expect(submitMemberAttendanceSpy).not.toHaveBeenCalled()
+  })
+
+  it('attends the whole event for someone who declined', async () => {
+    const wrapper = mountSection([mkAttendance({ status: 'declined' })])
+
+    await wrapper.find('[data-testid="rsvp-attend"]').trigger('click')
+
+    expect(submitMemberAttendanceSpy).toHaveBeenCalledWith('event-1', 'going')
+  })
+})
+
 describe('RsvpSection guests', () => {
   it('lists a going guest with their host and days', () => {
     const wrapper = mountSection([

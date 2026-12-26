@@ -133,6 +133,8 @@ function userHostsGoingGuests(userId: string): boolean {
 }
 
 async function handleAttend(): Promise<void> {
+  // It would replace the days they chose with the whole event
+  if (currentUserAttendance.value?.status === 'going') return
   try {
     await attendancesStore.submitMemberAttendance(props.event.id, 'going')
   } catch {
