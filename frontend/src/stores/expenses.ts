@@ -33,6 +33,43 @@ function newParticipant(
   }
 }
 
+function factorByUserId(people: ExpenseParticipantInput[]) {
+  return new Map(people.map(({ userId, factor }) => [userId, factor]))
+}
+
+// Makes the changes the user made to the participants they saw in those
+// there are now, as the server does. No participants means that everyone
+// shares, so there is no one to add to or remove from then.
+function mergeParticipants(
+  wanted: ExpenseParticipantInput[],
+  seen: ExpenseParticipantInput[],
+  current: ExpenseParticipantInput[]
+): ExpenseParticipantInput[] {
+  const before = factorByUserId(seen)
+  const after = factorByUserId(wanted)
+  const now = factorByUserId(current)
+  const merged = new Map(now)
+
+  for (const [userId, factor] of after) {
+    const added = !before.has(userId)
+    const reweighted = now.has(userId) && before.get(userId) !== factor
+    if (added || reweighted) {
+      merged.set(userId, factor)
+    }
+  }
+  for (const userId of before.keys()) {
+    if (!after.has(userId)) {
+      merged.delete(userId)
+    }
+  }
+
+  if ([before, after, now, merged].every(({ size }) => size > 0)) {
+    return [...merged].map(([userId, factor]) => ({ userId, factor }))
+  } else {
+    return wanted
+  }
+}
+
 function participantsForApi(participants: PoolExpenseParticipant[]) {
   return participants.map(({ id, userId, factor }) => ({
     id,
@@ -109,13 +146,15 @@ export const useExpensesStore = defineStore('expenses', () => {
   // is on it already keeps their row and place.
   function changedParticipants(
     expenseId: string,
-    inputs: ExpenseParticipantInput[]
+    chosen: ExpenseParticipantInput[],
+    seen?: ExpenseParticipantInput[]
   ) {
     const pool = useObjectPoolStore()
     const currentIds = pool.get('expense', expenseId)?.participantIds ?? []
     const shown = currentIds
       .map((id) => pool.get('expenseParticipant', id))
       .filter((row) => row !== undefined)
+    const inputs = mergeParticipants(chosen, seen ?? shown, shown)
     const wanted: PoolExpenseParticipant[] = []
     const refs: OptimisticRef[] = []
 
@@ -142,7 +181,7 @@ export const useExpensesStore = defineStore('expenses', () => {
     }
 
     const otherPeople = idsOf(wanted).join() !== currentIds.join()
-    return { wanted, refs, otherPeople }
+    return { shown, wanted, refs, otherPeople }
   }
 
   async function updateExpense(
@@ -152,14 +191,14 @@ export const useExpensesStore = defineStore('expenses', () => {
       amount?: number
       startDate?: string
       endDate?: string
-      // Only when the user changed them: they replace those there are, also
-      // what a partner changed meanwhile
+      // Only when the user changed them, with those they saw
       participants?: ExpenseParticipantInput[]
+      seenParticipants?: ExpenseParticipantInput[]
     },
     // The expense as the user saw it
     seen = useObjectPoolStore().get('expense', id)
   ) {
-    const { participants, ...fields } = data
+    const { participants, seenParticipants, ...fields } = data
     // Only what the user changed, so what a partner changed in the other
     // fields survives (SYNC-G-502)
     const poolChanges: Partial<PoolExpense> = changedFields(seen, fields, [
@@ -175,11 +214,14 @@ export const useExpensesStore = defineStore('expenses', () => {
 
       let also: OptimisticRef[] = []
       if (participants !== undefined) {
-        const { wanted, refs, otherPeople } = changedParticipants(
+        const { shown, wanted, refs, otherPeople } = changedParticipants(
           id,
-          participants
+          participants,
+          seenParticipants
         )
         apiChanges.participants = participantsForApi(wanted)
+        // What a partner changes before this arrives stays too (SYNC-G-503)
+        apiChanges.seen_participants = participantsForApi(shown)
         if (otherPeople) {
           poolChanges.participantIds = idsOf(wanted)
         }

@@ -5,7 +5,10 @@ import FormActions from '@/components/form/FormActions.vue'
 import WizardStepDetails from '@/components/expenses/WizardStepDetails.vue'
 import WizardStepDate from '@/components/expenses/WizardStepDate.vue'
 import WizardStepPeople from '@/components/expenses/WizardStepPeople.vue'
-import { useExpensesStore } from '@/stores/expenses'
+import {
+  useExpensesStore,
+  type ExpenseParticipantInput,
+} from '@/stores/expenses'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useAuthStore } from '@/stores/auth'
 import { localIsoDate } from '@/utils/date'
@@ -101,6 +104,7 @@ const peopleChoice = computed(() =>
   ])
 )
 const openedWith = ref('')
+const openedWithParticipants = ref<ExpenseParticipantInput[]>([])
 const changedParticipants = computed(() => {
   if (peopleChoice.value !== openedWith.value) {
     return participants.value
@@ -204,6 +208,7 @@ watch(
           factorByUserId.value = {}
         }
         openedWith.value = peopleChoice.value
+        openedWithParticipants.value = participants.value
       } else {
         description.value = ''
         amount.value = ''
@@ -307,6 +312,7 @@ async function handleSubmit(): Promise<void> {
           startDate: startDate.value,
           endDate: endDate.value,
           participants: changedParticipants.value,
+          seenParticipants: openedWithParticipants.value,
         },
         props.expense
       )

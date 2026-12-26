@@ -100,6 +100,9 @@ class App
         participants_param = r.params["participants"]
         participants = participants_param.is_a?(Array) ? participants_param : nil
 
+        seen_param = r.params["seen_participants"]
+        seen_participants = seen_param if seen_param.is_a?(Array)
+
         result = Expenses::Update.call(
           expense_id: expense.id,
           membership: current_membership,
@@ -109,7 +112,8 @@ class App
           start_date: r.params["start_date"]&.strip,
           end_date: r.params["end_date"]&.strip,
           participant_ids: participant_ids,
-          participants: participants
+          participants: participants,
+          seen_participants: seen_participants
         )
         handle_result(result)
       end

@@ -13,11 +13,15 @@ module Expenses
       # @param participants [Array<Hash>, nil] each with a user_id, and optionally an id and a factor
       # @param participant_ids [Array<String>, nil] user ids, from before participants had factors
       # @param current [Array<ExpenseParticipant>] those the expense has, who may have left the workspace since
+      # @param seen [Array<Hash>, nil] those the user saw when they chose `participants`. Only what
+      #   differs is changed then, so what someone else changed meanwhile stays (SYNC-G-503).
       # @return [Success(Array<Hash>)] each with :id, :user_id and :factor; without an id or a
       #   factor given, those are nil
-      def validate(participants, participant_ids, workspace_id:, current: [])
+      def validate(participants, participant_ids, workspace_id:, current: [], seen: nil)
         Success()
           .bind { read(participants, participant_ids) }
+          .bind { |wanted| merge(wanted, seen, current) }
+          .bind { |wanted| validate_count(wanted) }
           .bind { |wanted| validate_people(wanted, workspace_id, current) }
           .bind { |wanted| validate_factors(wanted) }
           .bind { |wanted| validate_ids(wanted, current) }
@@ -41,15 +45,43 @@ module Expenses
       def read(participants, participant_ids)
         given = participants || participant_ids || []
 
-        if given.length > ValidationLimits::PARTICIPANT_MAX
-          Failure(ServiceError.validation("Too many participants (maximum #{ValidationLimits::PARTICIPANT_MAX})"))
-        elsif participants.nil?
+        if participants.nil?
           Success(given.map { |user_id| { id: nil, user_id: user_id.to_s.downcase, factor: nil } })
         elsif given.all?(Hash)
           Success(given.map { |participant| read_participant(participant.transform_keys(&:to_sym)) })
         else
           Failure(ServiceError.validation("Each participant must be an object with user_id"))
         end
+      end
+
+      def merge(wanted, seen, current)
+        if seen.nil?
+          Success(wanted)
+        else
+          read(seen, nil).fmap { |seen_people| apply_changes(wanted, seen_people, current) }
+        end
+      end
+
+      # No participants means that everyone shares. There is no one to add to
+      # or remove from then, and removing the last one mustn't lead to it, so
+      # the user's list is taken as it is.
+      def apply_changes(wanted, seen, current)
+        merged = merged_people(wanted, seen, current)
+        if [wanted, seen, current, merged].all?(&:any?)
+          merged
+        else
+          wanted
+        end
+      end
+
+      def merged_people(wanted, seen, current)
+        rows = current.map { |row| { id: row.id.to_s, user_id: row.user_id.to_s, factor: row.factor } }
+        before, after, now = [seen, wanted, rows].map { |people| people.to_h { |person| [person[:user_id], person] } }
+
+        added = after.except(*before.keys)
+        reweighted = after.slice(*(before.keys & now.keys))
+                          .reject { |user_id, person| person[:factor] == before[user_id][:factor] }
+        now.merge(added, reweighted).except(*(before.keys - after.keys)).values
       end
 
       def read_participant(participant)
@@ -63,6 +95,14 @@ module Expenses
       # What isn't a number becomes 0, which is no valid factor
       def read_factor(factor)
         Float(factor, exception: false) || 0.0
+      end
+
+      def validate_count(wanted)
+        if wanted.length > ValidationLimits::PARTICIPANT_MAX
+          Failure(ServiceError.validation("Too many participants (maximum #{ValidationLimits::PARTICIPANT_MAX})"))
+        else
+          Success(wanted)
+        end
       end
 
       def validate_people(wanted, workspace_id, current)
