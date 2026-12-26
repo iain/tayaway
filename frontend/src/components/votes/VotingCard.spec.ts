@@ -96,4 +96,43 @@ describe('VotingCard', () => {
 
     expect(submitVote).toHaveBeenCalledWith('evt-1', 'dr-1', 'no', undefined)
   })
+
+  describe('when votes change elsewhere', () => {
+    function open(comment: string) {
+      const wrapper = mount(VotingCard, {
+        props: {
+          dateRange: makeDateRange({ votes: [makeVote(comment)] }),
+          eventId: 'evt-1',
+          currentUserId: 'user-1',
+        },
+      })
+      const change = (own: string) =>
+        wrapper.setProps({
+          dateRange: makeDateRange({
+            votes: [
+              makeVote(own),
+              { ...makeVote(''), id: 'vote-2', userId: 'user-2' },
+            ],
+          }),
+        })
+      return { wrapper, change }
+    }
+
+    it('keeps a comment being typed when someone else votes', async () => {
+      const { wrapper, change } = open('Old')
+      await wrapper.get('textarea').setValue('Halfway')
+
+      await change('Old')
+
+      expect(wrapper.get('textarea').element.value).toBe('Halfway')
+    })
+
+    it('drops a comment its user cleared on another device', async () => {
+      const { wrapper, change } = open('Old')
+
+      await change('')
+
+      expect(wrapper.get('textarea').element.value).toBe('')
+    })
+  })
 })

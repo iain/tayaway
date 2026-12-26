@@ -1,5 +1,5 @@
-import { describe, it, expect, beforeEach } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { useAuthStore } from '@/stores/auth'
 import { formatDateDisplay } from '@/utils/date'
@@ -19,6 +19,10 @@ function signIn(birthday: string | null = null): void {
     ibanHolderName: null,
     timezone: null,
   }
+}
+
+function saveButton(page: VueWrapper) {
+  return page.findAll('button').find((button) => button.text() === 'Save')
 }
 
 describe('SettingsProfilePage', () => {
@@ -41,5 +45,45 @@ describe('SettingsProfilePage', () => {
     expect(page.find('[data-testid="birthday-preview"]').text()).toBe(
       formatDateDisplay('1990-08-02')
     )
+  })
+
+  // An editor keeps the values it was opened with
+  it.each([
+    ['contact', { phoneNumber: '+31 6 1' }, { phoneNumber: '+31 6 2' }],
+    [
+      'address',
+      { locationName: 'Texel', latitude: 53.1, longitude: 4.8 },
+      { locationName: 'Ameland', latitude: 53.4, longitude: 5.7 },
+    ],
+  ])(
+    'leaves a %s changed on another device when saving without a change',
+    async (field, before, after) => {
+      signIn()
+      const auth = useAuthStore()
+      const save = vi.spyOn(auth, 'updateProfile').mockResolvedValue()
+      auth.account = { ...auth.account!, ...before }
+      const page = mount(SettingsProfilePage, { attachTo: document.body })
+
+      await page.get(`[data-testid="edit-${field}-button"]`).trigger('click')
+      auth.account = { ...auth.account!, ...after }
+      await saveButton(page)!.trigger('click')
+      await flushPromises()
+
+      expect(save).not.toHaveBeenCalled()
+      expect(saveButton(page)).toBeUndefined()
+      page.unmount()
+    }
+  )
+
+  it('saves a changed field', async () => {
+    signIn()
+    const save = vi.spyOn(useAuthStore(), 'updateProfile').mockResolvedValue()
+    const page = mount(SettingsProfilePage)
+
+    await page.get('[data-testid="edit-contact-button"]').trigger('click')
+    await page.get('input[type="tel"]').setValue('+31 6 1')
+    await page.get('form').trigger('submit')
+
+    expect(save).toHaveBeenCalledExactlyOnceWith({ phoneNumber: '+31 6 1' })
   })
 })

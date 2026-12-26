@@ -46,13 +46,21 @@ const currentUserVote = computed(() => {
   )
 })
 
-// Initialize comment from existing vote and keep section open if comment exists
+// The comment follows the vote, unless its user is changing it, and its
+// section stays open while there is one
+let savedComment = ''
 watch(
   currentUserVote,
   (vote) => {
-    if (vote?.comment) {
-      comment.value = vote.comment
-      showCommentInput.value = true
+    if (vote) {
+      const current = vote.comment ?? ''
+      if (comment.value === savedComment) {
+        comment.value = current
+      }
+      savedComment = current
+      if (current) {
+        showCommentInput.value = true
+      }
     }
   },
   { immediate: true }

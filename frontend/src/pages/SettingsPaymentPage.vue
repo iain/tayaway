@@ -22,6 +22,8 @@ const saveErrors = ref(new Map<PaymentField, string>())
 
 const editIban = ref('')
 const editHolderName = ref('')
+// The name the editor was opened with
+let openedHolderName = ''
 
 const ibanInputRef = useTemplateRef<HTMLInputElement>('ibanInputRef')
 const holderNameInputRef =
@@ -44,7 +46,8 @@ async function openIbanEditor(): Promise<void> {
 
 async function openHolderNameEditor(): Promise<void> {
   if (editingFields.value.has('holderName')) return
-  editHolderName.value = user.value?.ibanHolderName ?? ''
+  openedHolderName = user.value?.ibanHolderName ?? ''
+  editHolderName.value = openedHolderName
   saveErrors.value.delete('holderName')
   editingFields.value.add('holderName')
   await nextTick()
@@ -111,7 +114,13 @@ function removeIban(): Promise<void> {
 
 function saveHolderName(): Promise<void> {
   if (!canSaveHolderName.value) return Promise.resolve()
-  return persist('holderName', { ibanHolderName: editHolderName.value.trim() })
+  const ibanHolderName = editHolderName.value.trim()
+  if (ibanHolderName === openedHolderName) {
+    cancelEdit('holderName')
+    return Promise.resolve()
+  } else {
+    return persist('holderName', { ibanHolderName })
+  }
 }
 
 function removeHolderName(): Promise<void> {
