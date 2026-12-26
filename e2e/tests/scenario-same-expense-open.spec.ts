@@ -18,7 +18,7 @@ test(
     const row = page.getByTestId('expense-row')
     await expect(row).toContainText('50.00', { timeout: pageLoadTimeout() })
     await row.getByRole('button', { name: 'Edit expense' }).click()
-    await expect(page.getByTestId('expense-amount-input')).toHaveValue('50')
+    await expect(page.getByTestId('expense-amount-input')).toHaveValue('50.00')
 
     expect((await alice.api.put(expenseUrl, { data: { amount: 80 } })).ok()).toBe(true)
     await expect(row).toContainText('80.00', { timeout: 30_000 })

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatAmount } from './format'
+import { formatAmount, parseAmount } from './format'
 
 describe('formatAmount', () => {
   describe('default locale (en-US)', () => {
@@ -36,5 +36,39 @@ describe('formatAmount', () => {
       expect(formatted.indexOf('€')).toBeGreaterThan(formatted.indexOf('42'))
       expect(formatted).toContain('42,50')
     })
+  })
+})
+
+describe('parseAmount', () => {
+  it.each([
+    ['12', 12],
+    ['12.5', 12.5],
+    ['12,50', 12.5],
+    [' 12,50 ', 12.5],
+    ['12,', 12],
+    [',50', 0.5],
+    ['0', 0],
+    ['1.234', 1234],
+    ['1,234', 1234],
+    ['1.234,50', 1234.5],
+    ['1,234.50', 1234.5],
+    ['1.234.567,89', 1234567.89],
+    ['1 234,50', 1234.5],
+  ])('reads %s', (text, amount) => {
+    expect(parseAmount(text)).toBe(amount)
+  })
+
+  it.each([
+    '',
+    '.',
+    'abc',
+    '-5',
+    '12 euro',
+    '12 50',
+    '0.125',
+    '1.2345',
+    '1,234.567',
+  ])("doesn't guess what %s means", (text) => {
+    expect(parseAmount(text)).toBeNull()
   })
 })
