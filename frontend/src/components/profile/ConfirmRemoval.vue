@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { onUnmounted, ref, watch } from 'vue'
 import BaseModal from '@/components/common/BaseModal.vue'
 import AlertBox from '@/components/common/AlertBox.vue'
 import AppButton from '@/components/common/AppButton.vue'
 import TextButton from '@/components/common/TextButton.vue'
 import { deletesSomethingGone } from '@/api/deletesSomethingGone'
 import { statusOf } from '@/api/networkError'
+import { useNotificationsStore } from '@/stores/notifications'
 
 /**
  * Asks before removing a way into the account, and only calls it removed
@@ -41,6 +42,12 @@ watch(
   }
 )
 
+// Going Back leaves the page, dialog and all
+let left = false
+onUnmounted(() => {
+  left = true
+})
+
 async function confirm(): Promise<void> {
   if (removing.value) return
   removing.value = true
@@ -51,6 +58,10 @@ async function confirm(): Promise<void> {
   } catch (e) {
     if (deletesSomethingGone('DELETE', statusOf(e))) {
       emit('removed')
+    } else if (left) {
+      useNotificationsStore().showError(
+        `“${props.title}” may not have worked. Check your login settings.`
+      )
     } else {
       failed.value = true
     }

@@ -118,6 +118,25 @@ describe('SessionsList', () => {
     expect(shownSessions(list)).not.toContain('Android')
   })
 
+  it('still says that revoking failed once you have left the page', async () => {
+    let fail = () => {}
+    remove.mockReturnValue(
+      new Promise((_resolve, reject) => {
+        fail = () => reject(new TypeError('Failed to fetch'))
+      })
+    )
+    const list = await mountAndRevoke()
+    await press(list, 'Revoke session')
+
+    list.unmount()
+    fail()
+    await flushPromises()
+
+    expect(useNotificationsStore().notifications).toMatchObject([
+      { type: 'error' },
+    ])
+  })
+
   it("can't revoke while offline", async () => {
     const list = await mountAndRevoke()
     window.dispatchEvent(new Event('offline'))

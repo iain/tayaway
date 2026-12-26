@@ -103,20 +103,21 @@ async function savePasskeyName() {
 }
 
 async function closeRegisterModal() {
+  const unnamed = pendingPasskey.value
+  pendingPasskey.value = null
+  registerOpen.value = false
   // Canceling deletes the passkey — name is mandatory
-  if (pendingPasskey.value) {
+  if (unnamed) {
     try {
-      await authStore.deletePasskey(pendingPasskey.value.id)
+      await authStore.deletePasskey(unnamed.id)
     } catch {
       // It still signs you in, so it can't go unseen
-      passkeys.value.unshift(pendingPasskey.value)
+      passkeys.value.unshift(unnamed)
       notifications.showError(
         "The new passkey couldn't be deleted, so it's in your list."
       )
     }
-    pendingPasskey.value = null
   }
-  registerOpen.value = false
 }
 
 // --- Inline rename ---

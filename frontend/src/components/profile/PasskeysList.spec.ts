@@ -164,6 +164,24 @@ describe('PasskeysList', () => {
       expect(wrapper.find('ul').findAll('li')).toHaveLength(1)
     })
 
+    it('deletes it once when Cancel is pressed twice', async () => {
+      mockRegisterPasskey.mockResolvedValue({ ...fakePasskey, id: 'pk-new' })
+      mockDeletePasskey
+        .mockReset()
+        .mockResolvedValueOnce(undefined)
+        .mockRejectedValue({ status: 404 })
+      const wrapper = await mountAndLoad()
+      await openModalAndContinue(wrapper)
+
+      const cancel = wrapper.find('[data-role="cancel"]')
+      void cancel.trigger('click')
+      void cancel.trigger('click')
+      await flushPromises()
+
+      expect(mockDeletePasskey).toHaveBeenCalledOnce()
+      expect(wrapper.find('ul').findAll('li')).toHaveLength(1)
+    })
+
     it('lists the passkey when it could not be deleted, as it still signs you in', async () => {
       mockRegisterPasskey.mockResolvedValue({
         ...fakePasskey,
