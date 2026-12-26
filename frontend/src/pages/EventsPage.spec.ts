@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import { useEventActions } from '@/composables/useEventActions'
 import { useCommandQueueStore } from '@/stores/commandQueue'
 import { useEventsStore, useWorkspaceStore } from '@/stores'
 import { useObjectPoolStore } from '@/stores/objectPool'
@@ -48,21 +49,23 @@ it('goes on showing the events when a change to one is refused', async () => {
   expect(page.find('[data-testid="events-list"]').exists()).toBe(true)
 })
 
-describe('an address that asks for a new event', () => {
+describe('asked for a new event from elsewhere', () => {
   const wizardIsOpen = () => page.getComponent(CreateEventWizard).props('open')
 
   it('opens the wizard, once', async () => {
     page.unmount()
-    await openAt('/events?new')
+    useEventActions().triggerNewEvent()
 
+    await openAt('/events')
     expect(wizardIsOpen()).toBe(true)
-    expect(router.currentRoute.value.fullPath).toBe('/events')
+
+    page.unmount()
+    await openAt('/events')
+    expect(wizardIsOpen()).toBe(false)
   })
 
   it('opens the wizard on the page you are on', async () => {
-    expect(wizardIsOpen()).toBe(false)
-
-    await router.push('/events?new')
+    useEventActions().triggerNewEvent()
     await flushPromises()
 
     expect(wizardIsOpen()).toBe(true)

@@ -48,6 +48,7 @@ import {
   useWorkspaceStore,
 } from '@/stores'
 import { useDarkMode } from '@/composables/useDarkMode'
+import { useEventActions } from '@/composables/useEventActions'
 import { useTaskActions } from '@/composables/useTaskActions'
 import { useCommandPalette } from '@/composables/useCommandPalette'
 
@@ -98,6 +99,7 @@ const themeCommand = computed(
       system: { name: 'Switch to automatic theme', icon: ComputerDesktopIcon },
     })[nextPreference.value]
 )
+const { triggerNewEvent } = useEventActions()
 const { triggerNewList } = useTaskActions()
 const { isOpen: open, contextGroups } = useCommandPalette()
 
@@ -177,7 +179,12 @@ const allQuickActions = computed<NavAction[]>(() => [
     id: 'new-event',
     name: 'New event',
     icon: PlusIcon,
-    href: '/events?new',
+    run: async () => {
+      if (router.currentRoute.value.path !== '/events') {
+        await router.push('/events')
+      }
+      triggerNewEvent()
+    },
   },
   {
     type: 'action',

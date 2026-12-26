@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useCollectionReady } from '@/composables/useCollectionReady'
 import { ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRouter } from 'vue-router'
 import {
   ArchiveBoxIcon,
   BoltIcon,
@@ -11,6 +11,7 @@ import {
   PlusIcon,
 } from '@heroicons/vue/24/outline'
 import { formatDateRange } from '@/utils/date'
+import { useEventActions } from '@/composables/useEventActions'
 import { useEventsList } from '@/composables/useEventsList'
 import CreateEventWizard from '@/components/events/CreateEventWizard.vue'
 import EventListItem from '@/components/events/EventListItem.vue'
@@ -20,18 +21,17 @@ import EmptyState from '@/components/common/EmptyState.vue'
 import DateRangeDisplay from '@/components/common/DateRangeDisplay.vue'
 import AppButton from '@/components/common/AppButton.vue'
 
-const route = useRoute()
 const router = useRouter()
 
+const { pendingNewEvent, resetNewEvent } = useEventActions()
 const showWizard = ref(false)
 
-// The address says it once, so going back or reloading doesn't open it again
 watch(
-  () => route.query.new,
+  pendingNewEvent,
   (asked) => {
-    if (asked !== undefined) {
+    if (asked) {
+      resetNewEvent()
       showWizard.value = true
-      void router.replace('/events')
     }
   },
   { immediate: true }

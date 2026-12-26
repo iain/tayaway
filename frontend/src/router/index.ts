@@ -1,3 +1,4 @@
+import { useEventActions } from '@/composables/useEventActions'
 import { createRouter, createWebHistory } from 'vue-router'
 import type { RouteLocationNormalized, RouteLocationRaw } from 'vue-router'
 import { useAuthStore } from '@/stores'
@@ -108,7 +109,10 @@ const router = createRouter({
         },
         {
           path: 'events/new',
-          redirect: '/events?new',
+          redirect: (to) => {
+            useEventActions().triggerNewEvent()
+            return { path: '/events', query: to.query }
+          },
         },
         {
           path: 'events/:id',

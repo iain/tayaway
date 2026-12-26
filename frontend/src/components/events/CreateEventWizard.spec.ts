@@ -14,6 +14,8 @@ const push = vi.fn()
 vi.mock('vue-router', () => ({ useRouter: () => ({ push }) }))
 
 const DEADLINE = '2099-01-15'
+// Today can be picked, so there has to be some of the day left
+const END_OF_DEADLINE = new Date(2099, 0, 15, 23, 59).toISOString()
 const EVENT_ID = '00000000-0000-4000-8000-000000000001'
 
 describe('CreateEventWizard', () => {
@@ -62,7 +64,7 @@ describe('CreateEventWizard', () => {
   it('opens the poll of a new event', async () => {
     const { wizard, createPoll } = await createWithPoll({ queued: false })
 
-    expect(createPoll).toHaveBeenCalledWith(EVENT_ID, DEADLINE, 'ws-1')
+    expect(createPoll).toHaveBeenCalledWith(EVENT_ID, END_OF_DEADLINE, 'ws-1')
     expect(push).toHaveBeenCalledWith(
       `/events/${EVENT_ID}/planning/date-ranges`
     )
@@ -72,7 +74,7 @@ describe('CreateEventWizard', () => {
   it('creates the poll too when the event waits to be sent', async () => {
     const { wizard, createPoll } = await createWithPoll({ queued: true })
 
-    expect(createPoll).toHaveBeenCalledWith(EVENT_ID, DEADLINE, 'ws-1')
+    expect(createPoll).toHaveBeenCalledWith(EVENT_ID, END_OF_DEADLINE, 'ws-1')
     expect(push).not.toHaveBeenCalled()
     expect(wizard.emitted('close')).toHaveLength(1)
   })
@@ -95,7 +97,7 @@ describe('CreateEventWizard', () => {
     finish()
     await flushPromises()
 
-    expect(createPoll).toHaveBeenCalledWith(EVENT_ID, DEADLINE, 'ws-1')
+    expect(createPoll).toHaveBeenCalledWith(EVENT_ID, END_OF_DEADLINE, 'ws-1')
   })
   it('opens no poll when you go back and skip the dates', async () => {
     const wizard = await wizardWithPoll()

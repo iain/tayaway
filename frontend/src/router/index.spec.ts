@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import type { RouteLocationRaw } from 'vue-router'
+import { useEventActions } from '@/composables/useEventActions'
 import router, {
   authGuard,
   isChunkLoadError,
@@ -188,8 +190,15 @@ describe('routes', () => {
   })
 })
 
-it('still opens an old address for a new event', () => {
-  const route = router.resolve('/events/new')
+it('still starts a new event at the old address, in the workspace it names', () => {
+  const old = router.resolve('/events/new?workspace=ws-2')
+  const redirect = old.matched.at(-1)!.redirect as (
+    to: typeof old
+  ) => RouteLocationRaw
 
-  expect(route.matched.at(-1)!.redirect).toBe('/events?new')
+  expect(redirect(old)).toEqual({
+    path: '/events',
+    query: { workspace: 'ws-2' },
+  })
+  expect(useEventActions().pendingNewEvent.value).toBe(true)
 })
