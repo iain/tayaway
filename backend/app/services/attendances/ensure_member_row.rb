@@ -2,8 +2,8 @@
 
 module Attendances
   # Find-or-create the member attendance row behind a presence-side write —
-  # chore assignments arriving with a legacy `user_id` parameter need an
-  # attendance to reference (doc/attendances.md, containment contract). An
+  # chore assignments arriving with a `user_id` need an attendance to
+  # reference (doc/attendances.md, containment contract). An
   # existing row is returned untouched — never bumped to going; a missing one
   # is created as `pending` ("on the roster, hasn't answered"), the same
   # shape the phase-8 backfill synthesizes.

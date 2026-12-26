@@ -2,9 +2,9 @@
 
 module ChoreRosters
   # Service to update a chore assignment (note, pinned, or the holder). A
-  # reassign arrives as an attendance_id, or as a legacy user_id (stale
-  # clients and queued offline commands) resolved to the member's attendance
-  # row; both columns are kept in step either way.
+  # reassign arrives as an attendance_id, or as a user_id (stale clients, and
+  # members whose answer was still queued on the client) resolved to the
+  # member's attendance row; both columns are kept in step either way.
   module UpdateAssignment
     class << self
       include LengthValidation
@@ -59,6 +59,7 @@ module ChoreRosters
           Success()
             .bind { find_event(roster_id) }
             .bind { |event| find_holder(event, user_id, attendance_id, membership) }
+            .bind { |attendance| not_yet_assigned(assignment, attendance) }
             .fmap { |attendance| { assignment: assignment, attendance: attendance } }
         end
       end
@@ -77,6 +78,12 @@ module ChoreRosters
         else
           Attendances::EnsureMemberRow.call(event: event, user_id: user_id, created_by_user_id: membership.user_id)
         end
+      end
+
+      def not_yet_assigned(assignment, attendance)
+        NotYetAssigned
+          .check(chore_id: assignment.chore_id, date: assignment.date, attendance: attendance, except_id: assignment.id)
+          .fmap { attendance }
       end
 
       def validate_attendance_on_event(attendance, event)

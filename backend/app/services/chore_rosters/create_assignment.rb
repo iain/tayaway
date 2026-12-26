@@ -2,9 +2,9 @@
 
 module ChoreRosters
   # Service to pin an assignment (always pinned=true). The assignee arrives
-  # as an attendance_id, or as a legacy user_id (stale clients and queued
-  # offline commands) that is resolved to the member's attendance row —
-  # synthesizing a pending one when they haven't answered yet.
+  # as an attendance_id, or as a user_id (stale clients, and members whose
+  # answer was still queued on the client) that is resolved to the member's
+  # attendance row — synthesizing a pending one when they haven't answered yet.
   module CreateAssignment
     class << self
       include LengthValidation
@@ -25,6 +25,7 @@ module ChoreRosters
             .bind { |valid| validate_chore_belongs(valid, roster_id) }
             .bind { |valid| validate_date_in_range(valid, roster_id) }
             .bind { |valid| resolve_attendance(valid, roster_id, membership) }
+            .bind { |valid| NotYetAssigned.check(**valid.slice(:chore_id, :date, :attendance)).fmap { valid } }
             .bind { |valid| ClientId.unused(ChoreAssignment, new_id).fmap { valid } }
             .bind { |valid| create_assignment(valid, workspace_id, note, new_id, membership) }
         end
