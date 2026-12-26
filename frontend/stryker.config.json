@@ -29,6 +29,7 @@
     "src/stores/objectPool.ts",
     "src/stores/syncStatus.ts",
     "src/stores/websocket.ts",
+    "src/stores/scopeStates.ts",
     "src/utils/changedFields.ts",
     "src/utils/once.ts",
     "src/utils/plainCopy.ts"

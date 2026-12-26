@@ -4002,7 +4002,9 @@ describe('useWebSocketStore — while connected', () => {
 
     receive(pull({ scope: 'workspace:ws-1', to: 'c2' }))
     receive(pull({ scope: 'user:u1', to: 'c3' }))
-    expect(store.caughtUpScopes).toEqual(['workspace:ws-1', 'personal'])
+    expect(new Set(store.caughtUpScopes)).toEqual(
+      new Set(['workspace:ws-1', 'personal'])
+    )
 
     receive({ type: 'authenticated', userId: 'u1', workspaceIds: ['ws-1'] })
     expect(store.caughtUpScopes).toEqual([])

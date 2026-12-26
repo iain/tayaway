@@ -30,7 +30,7 @@ Counted from the code when Sync Engine v2 launched.
 | -------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
 | `commandQueue.ts`, `commandDb.ts`: queue, mutation numbers, rejections                                                     | The per-type stores (`events.ts`, `votes.ts`, and so on) and every component                              |
 | `objectPool.ts`, `poolDb.ts`, `poolPersistence.ts`, `processPoolResponse.ts`: pool, merge, IndexedDB cache                 | The parent-to-child table in `objectPool.ts` (`event` has `datePoll`, `attendance`, `expense`, and so on) |
-| `websocket.ts`, `startSync.ts`, `client.ts`: connection, pull, retry                                                       | `intents.ts` registrations (`datePoll.addDateRange`)                                                      |
+| `websocket.ts`, `scopeStates.ts`, `startSync.ts`, `client.ts`: connection, pull, retry                                     | `intents.ts` registrations (`datePoll.addDateRange`)                                                      |
 | `tabCoordinator.ts`, `syncStatus.ts`, `syncReporter.ts`, `storageHealth.ts`, `accountSwitch.ts`, `checksum.ts`, `scope.ts` | Imports of `useWorkspaceStore` and `useNotificationsStore` from inside the engine's stores                |
 
 ## The seams to cut

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import { ref } from 'vue'
 import { rawApi } from '@/api/client'
 import { Scope } from '@/api/scope'
 import { makeEvent, makeWorkspace } from '@/test/factories'
@@ -23,11 +24,14 @@ function serverHasEventIn(workspaceId: string): void {
   })
 }
 
+// Stands in for the store's own, which only sync messages change
+const caughtUpScopes = ref<Scope[]>([])
+
 function connect(): void {
   const socket = useWebSocketStore()
   socket.state = 'authenticated'
   socket.hasSynced = true
-  socket.caughtUpScopes = [
+  caughtUpScopes.value = [
     Scope.workspace(useWorkspaceStore().currentWorkspaceId!),
   ]
 }
@@ -42,6 +46,8 @@ describe('eventLink store', () => {
     get.mockReset()
     const workspaces = useWorkspaceStore()
     const socket = useWebSocketStore()
+    caughtUpScopes.value = []
+    Object.assign(socket, { caughtUpScopes })
     workspaces.currentWorkspaceId = 'ws-1'
     useObjectPoolStore().importObjects(
       ['ws-1', 'ws-2', 'ws-3'].map((id) => makeWorkspace({ id })),
@@ -133,7 +139,7 @@ describe('eventLink store', () => {
     expect(switchWorkspace).not.toHaveBeenCalled()
     expect(link.isFinding('evt-1')).toBe(true)
 
-    socket.caughtUpScopes = [Scope.workspace('ws-1')]
+    caughtUpScopes.value = [Scope.workspace('ws-1')]
     await flushPromises()
     expect(switchWorkspace).toHaveBeenCalledWith('ws-2')
   })
