@@ -13,7 +13,6 @@ module Settlements
           Success()
             .bind { Event.find_result(event_id) }
             .bind { |event| EventPolicy.enforce(:create_settlement, event, membership: membership) }
-            .bind { |event| check_event_dates(event) }
             .bind { |event| settle(event, membership, workspace_id) }
         end
       end
@@ -39,7 +38,14 @@ module Settlements
           # Event-level lock serializes concurrent settlement attempts for the
           # same event. Without it, two callers who both observe an empty chain
           # could each insert a root settlement and fork the chain.
-          DB[:events].where(id: event.id).for_update.first
+          # Whatever the event had before, such as its dates, can have changed
+          # while waiting for the lock.
+          locked = Event.lock_result(event.id).bind { |current| check_event_dates(current) }
+          if locked.failure?
+            failure = locked
+            raise Sequel::Rollback
+          end
+          event = locked.value!
 
           tip = Settlement.tip_for_event(event.id)
           if tip && Settlement.successor?(tip.id)

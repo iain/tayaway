@@ -15,13 +15,14 @@ RSpec.describe Settlements::Delete do
   end
 
   # -- test helper used across examples
-  def create_settlement(user_row: creator, with_expense: false, with_transfer: false)
+  def create_settlement(user_row: creator, with_expense: false, with_transfer: false, previous_settlement_id: nil)
     settlement_id = SecureRandom.uuid
     now = Time.now
     DB[:settlements].insert(
       id: settlement_id,
       event_id: event[:id],
       user_id: user_row[:id],
+      previous_settlement_id: previous_settlement_id,
       created_at: now,
       updated_at: now
     )
@@ -106,6 +107,35 @@ RSpec.describe Settlements::Delete do
 
     expect(result.success?).to be true
     expect(DB[:settlements].where(id: settlement_id).count).to eq(0)
+  end
+
+  it "[SYNC-G-506] leaves everything alone when someone else deleted it at the same moment", :committed do
+    # Its threads outlive a mutant that timed out and stall the run
+    skip "not under mutation testing" if ENV.key?("MUTATION_RUN")
+    earlier_id = create_settlement(with_transfer: true)
+    settlement_id = create_settlement(previous_settlement_id: earlier_id)
+    transfers = DB[:settlement_transfers].where(settlement_id: earlier_id)
+    transfers.update(superseded_at: Time.now)
+    given = { settlement_id: settlement_id, membership: membership_for(event_owner), workspace_id: workspace[:id] }
+    result = nil
+    race = SyncInterleaving.new(
+      first: lambda { |writer|
+        DB.transaction do
+          described_class.call(**given)
+          # As a settlement that follows the earlier one does
+          transfers.update(superseded_at: Time.now)
+          writer.pause
+        end
+      },
+      second: ->(_writer) { result = described_class.call(**given) }
+    )
+
+    race.advance(:first)
+    race.advance(:second)
+    race.finish
+
+    expect(transfers.get(:superseded_at)).not_to be_nil
+    expect(result.failure.http_status).to eq(410).or eq(404)
   end
 
   it "unlocks expenses (clears settlement_id) when deleting" do
