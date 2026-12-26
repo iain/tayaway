@@ -39,7 +39,9 @@ test(
     await bob.goOnline()
     await expect.poll(() => sent, { timeout: 30_000 }).toBeGreaterThan(0)
     await phone.reload()
-    await phone.unrouteAll({ behavior: 'ignoreErrors' })
+    // Waits for the handlers still running: a route let go of halfway is
+    // handled a second time by the impairment
+    await phone.unrouteAll({ behavior: 'wait' })
 
     const everything = ['Lamp', 'Pegs', 'Rope', 'Stove', 'Tent']
     await expect.poll(() => itemsOnServer(alice.api, workspaceId), { timeout: 30_000 }).toEqual(everything)

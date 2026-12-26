@@ -141,7 +141,7 @@ async function outcomeOf(
       await reset(client, user, after)
     }
   }
-  await client.transport.deliverAll()
+  await client.untilSent()
   expect(client.app.commandQueue.pendingCount).toBe(0)
 
   const indexOf = (text: string) =>

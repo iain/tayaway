@@ -1,4 +1,4 @@
-import { test, expect, APIRequestContext } from '@playwright/test'
+import { test, expect, type APIRequestContext, type Page } from '@playwright/test'
 import {
   PAGE_LOAD_TIMEOUT,
   getTestSession,
@@ -11,6 +11,12 @@ import {
 
 const TEST_EMAIL = 'e2e-tasks-keyboard@example.com'
 const TEST_NAME = 'E2E Tasks Keyboard User'
+
+// The task goes a moment before Undo is there to take it back
+async function undoWithKeyboard(page: Page): Promise<void> {
+  await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeVisible()
+  await page.keyboard.press('Control+z')
+}
 
 test.describe('Task Keyboard Navigation', () => {
   let sessionToken: string
@@ -377,7 +383,7 @@ test.describe('Task Keyboard Navigation', () => {
     await expect(card.getByText('Alpha')).toBeHidden()
     await expect(rows.filter({ hasText: 'Beta' }).getByTestId('task-item-open')).toBeFocused()
 
-    await page.keyboard.press('Control+z')
+    await undoWithKeyboard(page)
     await expect(card.getByText('Alpha')).toBeVisible()
     // Back where the delete was made
     await expect(sheet.getByLabel('Title')).toHaveValue('Alpha')
@@ -422,7 +428,7 @@ test.describe('Task Keyboard Navigation', () => {
     await page.keyboard.press('Backspace')
     await expect(card.getByText('Alpha')).toBeHidden()
 
-    await page.keyboard.press('Control+z')
+    await undoWithKeyboard(page)
     const alpha = rows.filter({ hasText: 'Alpha' })
     await expect(alpha.getByTestId('task-item-open')).toBeFocused()
     await expect(alpha).toHaveAttribute('data-highlighted', 'true')

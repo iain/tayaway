@@ -14,6 +14,10 @@ export type Impairment = {
   // Share of API requests that fail: half before reaching the server, half
   // after it answered, so the client never sees the response
   lossRate: number
+  // How often in a row requests with the same method and path can fail.
+  // Without it a high lossRate sometimes outlasts any timeout, as the app waits
+  // longer after each failure
+  maxLossesInARow?: number
   // Share of WebSocket messages after which that direction stalls for stallMs
   stallRate: number
   stallMs: number
@@ -66,6 +70,11 @@ function delayedChannel(profile: Impairment, random: () => number): (send: () =>
   }
 }
 
+// By path: the dev server's source modules live under /src/api/ too
+export function isApiRequest(url: URL): boolean {
+  return url.pathname.startsWith('/api/')
+}
+
 export async function impair(context: BrowserContext, profile: Impairment, seed: number): Promise<void> {
   const random = generator(seed)
   // route.fetch() sends from outside the browser, past the context's
@@ -76,18 +85,24 @@ export async function impair(context: BrowserContext, profile: Impairment, seed:
     offline = value
     await setOffline(value)
   }
-  // By path: the dev server's source modules live under /src/api/ too
-  await context.route((url) => url.pathname.startsWith('/api/'), async (route: Route) => {
+  const maxLosses = profile.maxLossesInARow ?? Infinity
+  const lossesInARow = new Map<string, number>()
+  await context.route(isApiRequest, async (route: Route) => {
     await sleep(profile.latencyMs + random() * profile.jitterMs)
     const roll = random()
+    const request = `${route.request().method()} ${new URL(route.request().url()).pathname}`
+    const losses = lossesInARow.get(request) ?? 0
+    const lost = roll < profile.lossRate && losses < maxLosses
     if (offline) {
       await route.abort('internetdisconnected')
-    } else if (roll < profile.lossRate / 2) {
-      await route.abort('failed')
-    } else if (roll < profile.lossRate) {
-      await route.fetch().catch(() => undefined)
+    } else if (lost) {
+      lossesInARow.set(request, losses + 1)
+      if (roll >= profile.lossRate / 2) {
+        await route.fetch().catch(() => undefined)
+      }
       await route.abort('failed')
     } else {
+      lossesInARow.delete(request)
       await route.fallback()
     }
   })

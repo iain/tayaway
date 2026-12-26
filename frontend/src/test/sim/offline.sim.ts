@@ -110,8 +110,9 @@ async function checkAbsence({
   } else {
     await client.crash()
   }
-  await client.transport.deliverAll()
+  await client.untilCaughtUp(workspaceId)
 
+  await client.untilSent()
   expect(client.app.commandQueue.pendingCount).toBe(0)
   expect(client.app.commandQueue.rejections).toEqual([])
   const server = await scopeState(client.user, scope)

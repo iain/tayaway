@@ -12,14 +12,14 @@ import * as fc from 'fast-check'
 import { Scope } from '@/api/scope'
 import type { PoolTaskList } from '@/types/pool'
 import { SimClient } from './client'
-import { byKey, picked, taskListsOf, simRun } from './helpers'
+import { byKey, picked, POOL_CACHE, taskListsOf, simRun } from './helpers'
 import { debug } from './transport'
 import { api, scopeState, signUp } from './server'
 import type { SimUser } from './server'
 import { hideAndShow } from './setup'
 
-const POOL_CACHE = 'tayaway-pool-cache'
 const SIM = simRun(20_000)
+
 type Event =
   | { kind: 'deliver'; pick: number }
   | { kind: 'replay'; pick: number }
@@ -357,11 +357,12 @@ async function settleNetwork(client: SimClient): Promise<void> {
 
 // The user comes back to the app once the network has settled, with any
 // crash still armed disarmed, so it can't strike in the middle of the checks
-async function comeBack(client: SimClient): Promise<void> {
+async function comeBack(client: SimClient, workspaceId: string): Promise<void> {
   await settleNetwork(client)
   client.disarm()
   hideAndShow()
   await settleNetwork(client)
+  await client.untilCaughtUp(workspaceId)
 }
 
 async function expectServerState(
@@ -396,7 +397,7 @@ describe('generated reads against the real server', () => {
 
           // Coming back to the app catches up on whatever was lost
           debug('phase: catch up')
-          await comeBack(client)
+          await comeBack(client, workspaceId)
           expectForward(client, scope, history, held)
           await expectServerState(client, user, scope)
 
@@ -438,7 +439,7 @@ describe('generated reads against the real server', () => {
             }
 
             debug('phase: check')
-            await comeBack(client)
+            await comeBack(client, workspaceId)
             client.run(() => client.app.websocket.verifyWorkspace())
             await settleNetwork(client)
             await expectServerState(client, user, scope)

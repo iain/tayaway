@@ -10,6 +10,7 @@ import type { PoolTaskList } from '@/types/pool'
 import type { StoredCommand } from '@/api/commandDb'
 import { SimClient } from './client'
 import {
+  POOL_CACHE,
   bodyOf,
   byKey,
   idDrawnBy,
@@ -34,7 +35,6 @@ import { hideAndShow } from './setup'
 
 // A run taking longer has hung; fast-check counts that as a failure
 const SIM = simRun(20_000)
-const POOL_CACHE = 'tayaway-pool-cache'
 
 // What the network and the app's own triggers do, which may happen at once
 type Event =
@@ -544,16 +544,19 @@ async function checkHistory(steps: Step[]): Promise<void> {
   // server state holds.
   debug('phase: catch up')
   await client.crash({ blockWrites: true })
+  await client.untilCaughtUp(workspaceId)
   const caughtUp = byKey(client.localState())
   debug('phase: load everything')
   await client.crash({ blockWrites: true, forget: [POOL_CACHE] })
+  await client.untilCaughtUp(workspaceId)
   expect(byKey(client.localState())).toEqual(caughtUp)
 
   // SYNC-G-101, SYNC-G-301: once the network heals, every accepted edit is
   // on the server, and the client holds what the server holds
   debug('phase: heal')
   await client.crash()
-  await client.transport.deliverAll()
+  await client.untilCaughtUp(workspaceId)
+  await client.untilSent()
   expect(client.app.commandQueue.pendingCount).toBe(0)
   // SYNC-G-114: every edit was valid, whatever its size or encoding. Only
   // a rename of a list deleted elsewhere may be refused; a delete of one

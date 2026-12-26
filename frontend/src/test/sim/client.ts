@@ -18,11 +18,15 @@ import { endDevice, hideAndShow, startDevice, within } from './setup'
 import type { Device } from './setup'
 import type { SimUser } from './server'
 import type { PoolObject } from '@/types/pool'
+import { Scope } from '@/api/scope'
 import type { StoredCommand } from '@/api/commandDb'
 import { Browser } from './browser'
 
 const COMMAND_QUEUE = 'tayaway-command-queue'
 const SYNC_REPORTS = 'tayaway_sync_reports'
+// A start needs two answers in a row, the greeting and the pull's, and the
+// transport waits up to 3 s for each
+const CATCH_UP_LIMIT_MS = 8_000
 
 // What a crash that struck mid-step left behind: what the user saw at that
 // moment, and the commands the disk held
@@ -197,6 +201,45 @@ export class SimClient {
     if (settle) {
       await this.transport.deliverAll()
     }
+  }
+
+  // Delivers everything until the app has the personal scope and the
+  // workspace up to date. The network going quiet doesn't tell: under load
+  // the server's answer can come after that
+  async untilCaughtUp(
+    workspaceId: string,
+    { limitMs = CATCH_UP_LIMIT_MS } = {}
+  ): Promise<void> {
+    const behind = () =>
+      [Scope.personal(), Scope.workspace(workspaceId)].filter(
+        (scope) => !this.app.websocket.caughtUpScopes.includes(scope)
+      )
+    // The app keeps what it caught up on until its next connection is greeted
+    const connected = () => this.app.websocket.state === 'authenticated'
+    const caughtUp = () => connected() && behind().length === 0
+    await this.deliverUntil(caughtUp, limitMs)
+    if (!caughtUp()) {
+      throw new Error(
+        `The app did not catch up in ${limitMs} ms: ${this.app.websocket.state}, behind on [${behind().join(', ')}]`
+      )
+    }
+  }
+
+  // Delivers everything until the queue is empty. The app starts sending by
+  // itself, which can be after it caught up
+  async untilSent(): Promise<void> {
+    const sent = () => this.app.commandQueue.pendingCount === 0
+    await this.deliverUntil(sent, CATCH_UP_LIMIT_MS)
+  }
+
+  private async deliverUntil(
+    done: () => boolean,
+    limitMs: number
+  ): Promise<void> {
+    const giveUpAt = Date.now() + limitMs
+    do {
+      await this.transport.deliverAll()
+    } while (!done() && Date.now() < giveUpAt)
   }
 
   // Runs code as this start of the app, as a user's tap does

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Scope } from '@/api/scope'
 import { SimClient } from './client'
+import { POOL_CACHE } from './helpers'
 import { scopeState, signUp } from './server'
 
 function ids(objects: { objectType: string; id: string }[]): string[] {
@@ -128,6 +129,30 @@ describe('the sync simulation harness', () => {
       .map((delivery) => delivery.label)
       .filter((label) => !label.startsWith('socket '))
     expect(responses).toEqual(['GET /api/auth/me'])
+  })
+
+  it('knows when the app has loaded everything', async () => {
+    const { user, workspaceId } = await signUp()
+    const client = await SimClient.start(user)
+    await client.crash({ forget: [POOL_CACHE], settle: false })
+    expect(client.app.websocket.caughtUpScopes).toEqual([])
+
+    await client.untilCaughtUp(workspaceId)
+
+    expect(client.app.websocket.caughtUpScopes).toContain(
+      Scope.workspace(workspaceId)
+    )
+  })
+
+  it('says so when the app never finishes loading', async () => {
+    const { user, workspaceId } = await signUp()
+    const client = await SimClient.start(user)
+    await client.crash({ settle: false })
+    client.transport.kill()
+
+    await expect(
+      client.untilCaughtUp(workspaceId, { limitMs: 100 })
+    ).rejects.toThrow('did not catch up')
   })
 
   // Waiting for them would slow down every later step of the history, until
