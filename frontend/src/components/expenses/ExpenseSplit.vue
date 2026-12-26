@@ -189,7 +189,15 @@ const rows = computed((): SplitRow[] => {
     rowByUser.set(billingUserId, acc)
   }
 
-  return [...rowByUser].map(([userId, { days, ownShare, guests }]) => {
+  // Who paid or shares an expense counts, also when they aren't going
+  const payerIds = expenses.map((e) => e.userId).filter((id) => id !== null)
+  for (const userId of [...payerIds, ...participantShareByUser.keys()]) {
+    if (!rowByUser.has(userId)) {
+      rowByUser.set(userId, { days: 0, ownShare: 0, guests: [] })
+    }
+  }
+
+  const allRows = [...rowByUser].map(([userId, { days, ownShare, guests }]) => {
     const member = pool.findBy('member', 'userId', userId)
     const share = ownShare + (participantShareByUser.get(userId) ?? 0)
     const groupShare = share + guests.reduce((s, g) => s + g.share, 0)
@@ -206,6 +214,14 @@ const rows = computed((): SplitRow[] => {
       balance: groupShare - paid,
     }
   })
+  // A reverted expense leaves nothing to show for who isn't going
+  return allRows.filter(
+    (row) =>
+      row.days > 0 ||
+      row.guests.length > 0 ||
+      Math.abs(row.paid) > 0.005 ||
+      Math.abs(row.share) > 0.005
+  )
 })
 
 // Head-days across everyone, member or guest — the denominator the

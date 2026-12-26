@@ -380,6 +380,55 @@ describe('ExpenseSplit', () => {
     })
   })
 
+  it("shows who paid or shares an expense, also when they aren't going", () => {
+    mockMembers = [
+      mkMember({ id: 'm-1', userId: 'user-1', name: 'Alice' }),
+      mkMember({ id: 'm-2', userId: 'user-2', name: 'Bob' }),
+      mkMember({ id: 'm-3', userId: 'user-3', name: 'Carol' }),
+    ]
+    mockAttendances = [
+      mkAttendance({ id: 'a-1', userId: 'user-1', status: 'pending' }),
+      mkAttendance({ id: 'a-2', userId: 'user-2' }),
+    ]
+    mockParticipants = [{ id: 'p-3', userId: 'user-3', factor: 1 }]
+    mockExpenses = [
+      mkExpense({ id: 'hotel', userId: 'user-1', amount: 60 }),
+      mkExpense({
+        id: 'present',
+        userId: 'user-1',
+        amount: 15,
+        participantIds: ['p-3'],
+      }),
+    ]
+
+    const rows = mountSplit(mkEvent(), 75)
+      .findAll('tbody tr')
+      .map((row) => row.text())
+
+    expect(rows).toHaveLength(3)
+    expect(rows.find((row) => row.includes('Alice'))).toContain(
+      'is owed €75.00'
+    )
+    expect(rows.find((row) => row.includes('Bob'))).toContain('owes €60.00')
+    expect(rows.find((row) => row.includes('Carol'))).toContain('owes €15.00')
+  })
+
+  it("has no row for someone who isn't going once their expense was reverted", () => {
+    mockMembers = [mkMember({ userId: 'user-2', name: 'Bob' })]
+    mockAttendances = [mkAttendance({ userId: 'user-2' })]
+    mockExpenses = [
+      mkExpense({ id: 'hotel', userId: 'user-1', amount: 60 }),
+      mkExpense({
+        id: 'revert',
+        userId: 'user-1',
+        amount: -60,
+        revertsExpenseId: 'hotel',
+      }),
+    ]
+
+    expect(mountSplit(mkEvent(), 0).findAll('tbody tr')).toHaveLength(1)
+  })
+
   it('leaves out an expense nobody shares, and says so', () => {
     const event = mkEvent()
     mockMembers = [mkMember({ userId: 'user-1', name: 'Alice' })]
