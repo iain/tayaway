@@ -413,6 +413,15 @@ function startRename(): void {
   nameEditor.open()
 }
 
+function handleRenameEnter(event: KeyboardEvent): void {
+  // Enter can also accept what an input method suggests
+  if (!event.isComposing) {
+    // The input is gone by the time the page looks for shortcuts
+    event.stopPropagation()
+    void saveName()
+  }
+}
+
 async function saveName(): Promise<void> {
   if (nameEditor.draft.name.trim()) {
     await nameEditor.save()
@@ -490,7 +499,7 @@ defineExpose({
             data-testid="rename-list-input"
             :maxlength="TEXT_LIMITS.name"
             class="bg-surface-sunken text-ink outline-line focus:outline-focus block w-full rounded-md px-2 py-1.5 text-base font-semibold outline-1 -outline-offset-1 focus:outline-2 focus:outline-offset-2"
-            @keydown.enter="saveName"
+            @keydown.enter="handleRenameEnter"
             @keyup.escape="nameEditor.cancel()"
             @blur="saveName"
           />

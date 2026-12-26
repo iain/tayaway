@@ -274,6 +274,26 @@ describe('[SYNC-G-408] an editor that was open while someone else saved', () => 
       )
     })
 
+    it('goes on when Enter only accepts what an input method suggests', async () => {
+      const input = page!.get('[data-testid="rename-list-input"]')
+      await input.trigger('keydown', { key: 'Enter', isComposing: true })
+
+      expect(page!.find('[data-testid="rename-list-input"]').exists()).toBe(
+        true
+      )
+    })
+
+    it('keeps the Enter that saves from the shortcuts of the page', async () => {
+      const shortcut = vi.fn()
+      window.addEventListener('keydown', shortcut)
+      await page!
+        .get('[data-testid="rename-list-input"]')
+        .trigger('keydown.enter')
+      window.removeEventListener('keydown', shortcut)
+
+      expect(shortcut).not.toHaveBeenCalled()
+    })
+
     it('can be renamed again while the last name is still being saved', async () => {
       enqueue.mockReturnValue(new Promise(() => {}))
       await page!.get('[data-testid="rename-list-input"]').setValue('Mien')

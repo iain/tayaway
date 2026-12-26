@@ -133,7 +133,7 @@ function update(changes: UpdateEventRequest, seen: UpdateEventRequest) {
   return eventsStore.updateEvent(eventId.value, changes, seen)
 }
 
-// Each field is edited and saved on its own
+// Each field is edited and saved on its own, and several can be open at once
 const nameEditor = useEditor({
   values: () => ({ name: event.value?.name ?? '' }),
   tidy: ({ name }) => ({ name: name.trim() }),
@@ -164,13 +164,17 @@ const locationEditor = useEditor({
   }),
   groups: [['locationName', 'latitude', 'longitude']],
   isSearch: true,
-  save: ({ locationName, latitude, longitude }, seen) => {
+  save: async ({ locationName, latitude, longitude }, seen) => {
     const place = { locationName: locationName || null, latitude, longitude }
     if (latitude === seen.latitude && longitude === seen.longitude) {
-      return update(place, seen)
+      await update(place, seen)
     } else {
       // Another place moves the zone with it, when it has one
-      return update({ ...place, timezone: zoneOf(latitude, longitude) }, seen)
+      await update({ ...place, timezone: zoneOf(latitude, longitude) }, seen)
+      if (!timezoneEditor.isChanged()) {
+        // It shows the zone from before
+        timezoneEditor.cancel()
+      }
     }
   },
   focus: () => locationInput.value?.focus(),
@@ -262,17 +266,6 @@ const dateSelectionText = computed(() => {
 const canSaveDates = computed(
   () => !!datesEditor.draft.startDate && !!datesEditor.draft.endDate
 )
-
-// A place brings its own time zone, so they aren't edited at the same time
-function openLocation(): void {
-  timezoneEditor.cancel()
-  locationEditor.open()
-}
-
-function openTimezone(): void {
-  locationEditor.cancel()
-  timezoneEditor.open()
-}
 
 function openDates(): void {
   if (hasExpenses.value) {
@@ -598,7 +591,7 @@ function handleDownloadIcs(): void {
           label="Edit location"
           data-testid="edit-location-button"
           class="-my-2 shrink-0 sm:my-0"
-          @click="openLocation"
+          @click="locationEditor.open()"
         >
           <PencilIcon class="size-4" />
         </IconButton>
@@ -646,7 +639,7 @@ function handleDownloadIcs(): void {
           label="Edit time zone"
           data-testid="edit-timezone-button"
           class="-my-2 shrink-0 sm:my-0"
-          @click="openTimezone"
+          @click="timezoneEditor.open()"
         >
           <PencilIcon class="size-4" />
         </IconButton>
