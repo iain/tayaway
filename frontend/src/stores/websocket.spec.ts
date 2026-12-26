@@ -9,7 +9,7 @@ import {
   onTestFinished,
 } from 'vitest'
 import { createPinia, getStores, setActivePinia, type Pinia } from 'pinia'
-import { useObjectPoolStore } from './objectPool'
+import { useObjectPoolStore, type PoolChange } from './objectPool'
 import {
   makeEvent,
   makeAttendance,
@@ -813,6 +813,52 @@ describe('useWebSocketStore — pulling scopes', () => {
     expect(pool.getAll('event').map((event) => event.id)).toEqual([
       'not-yet-processed',
     ])
+  })
+
+  // As when someone else responded for this user, and the server kept theirs
+  it('[SYNC-G-304] drops a queued create that a later message includes under another id', async () => {
+    const { offPoolChange, onPoolChange, useObjectPoolStore } =
+      await import('./objectPool')
+    const pool = useObjectPoolStore()
+    const scope = Scope.workspace('ws-1')
+    await store.connect()
+    authenticate()
+    receive(syncMessage({ to: 'c1' }))
+    for (const [id, mutationId] of [
+      ['stored-as-another', 3],
+      ['stored', 4],
+      ['not-yet-processed', 5],
+    ] as const) {
+      pool.set(makeEvent({ id, workspaceId: 'ws-1' }), { scope, isTemp: true })
+      pool.markTempSent(id, mutationId)
+    }
+    const removed: string[] = []
+    const noteRemoval = (change: PoolChange) => {
+      if (change.type === 'remove') removed.push(change.id)
+    }
+    onPoolChange(noteRemoval)
+
+    receive(
+      syncMessage({
+        from: 'c1',
+        to: 'c2',
+        reset: false,
+        confirmedMutations: [3, 4],
+        objects: ['another', 'stored'].map((id) =>
+          makeEvent({ id, workspaceId: 'ws-1' })
+        ),
+      })
+    )
+    offPoolChange(noteRemoval)
+
+    expect(
+      pool
+        .getAll('event')
+        .map((event) => event.id)
+        .sort()
+    ).toEqual(['another', 'not-yet-processed', 'stored'])
+    // From the cache too
+    expect(removed).toEqual(['stored-as-another'])
   })
 
   it('[SYNC-G-304] waits for the whole of a split first load before taking a queued create for deleted', async () => {

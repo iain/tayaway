@@ -971,10 +971,13 @@ export const useWebSocketStore = defineStore('websocket', () => {
       })
     }
 
-    // A whole load, its last part included, says how far it includes this
-    // client's mutations
+    // A split first load says it for all of its parts at the last one
     if (message.complete !== false) {
-      pool.forgetProcessedCreates(scope, message.confirmedUpTo ?? 0)
+      pool.forgetProcessedCreates(
+        scope,
+        message.confirmedUpTo ?? 0,
+        message.confirmedMutations
+      )
     }
     if (wsId) {
       hasSynced.value = true
