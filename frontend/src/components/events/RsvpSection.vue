@@ -10,6 +10,7 @@ import {
 } from '@heroicons/vue/24/outline'
 import { useAttendancesStore } from '@/stores/attendances'
 import { useGuestsStore } from '@/stores/guests'
+import { useNotificationsStore } from '@/stores/notifications'
 import RsvpActionsMenu from '@/components/events/RsvpActionsMenu.vue'
 import type { PoolGuest } from '@/types/pool'
 import { useObjectPoolStore } from '@/stores/objectPool'
@@ -35,6 +36,7 @@ const props = defineProps<{
 
 const attendancesStore = useAttendancesStore()
 const guestsStore = useGuestsStore()
+const notifications = useNotificationsStore()
 const pool = useObjectPoolStore()
 const { formatDateDisplay } = useCalendar()
 
@@ -338,14 +340,74 @@ interface GuestModalState {
   days: Set<string>
 }
 const guestModal = ref<GuestModalState | null>(null)
+const savingGuest = ref(false)
 
 // The days chosen so far are for the old dates, and every answer is cleared
-watch([() => props.event.startDate, () => props.event.endDate], () => {
-  showDayPicker.value = false
-  if (guestModal.value?.seen) {
-    guestModal.value = null
+watch(
+  [() => props.event.startDate, () => props.event.endDate],
+  (_dates, [oldStart, oldEnd]) => {
+    showDayPicker.value = false
+    if (guestModal.value?.seen) {
+      guestModal.value = null
+    } else if (guestModal.value) {
+      const oldDays = oldStart && oldEnd ? enumerateDates(oldStart, oldEnd) : []
+      guestModal.value = {
+        ...guestModal.value,
+        days: daysAfterDateChange(guestModal.value.days, oldDays),
+      }
+      navigateToEventStart()
+    }
   }
-})
+)
+
+function daysAfterDateChange(
+  chosen: Set<string>,
+  oldDays: string[]
+): Set<string> {
+  const remaining = eventDays.value.filter((day) => chosen.has(day))
+  const wasWholeEvent = chosen.size === oldDays.length
+  if (wasWholeEvent || remaining.length === 0) {
+    return new Set(eventDays.value)
+  } else {
+    return new Set(remaining)
+  }
+}
+
+// Saving the days of someone who declined or was removed since would put them
+// back on the event
+watch(
+  () => props.event.attendances,
+  () => {
+    const member = dayPickerSeen.value
+    if (showDayPicker.value && member && isOffEvent(member)) {
+      showDayPicker.value = false
+      notifications.showInfo(
+        dayPickerUserId.value == null
+          ? 'You are no longer attending.'
+          : `${memberName(dayPickerUserId.value)} is no longer attending.`
+      )
+    }
+
+    const modal = guestModal.value
+    if (modal?.seen && isOffEvent(modal.seen)) {
+      guestModal.value = null
+      notifications.showInfo(`${modal.name} is no longer attending.`)
+    } else if (modal && !modal.seen && !savingGuest.value) {
+      // Saving would replace the days someone else gave them
+      if (modal.guestId && activeGuestIds.value.has(modal.guestId)) {
+        guestModal.value = { ...modal, guestId: null, name: '' }
+        notifications.showInfo(`${modal.name} is already on this event.`)
+      }
+    }
+  }
+)
+
+function isOffEvent(seen: HydratedAttendance): boolean {
+  const current = props.event.attendances.find(
+    (a) => a.userId === seen.userId && a.guestId === seen.guestId
+  )
+  return current === undefined || current.status === 'declined'
+}
 
 // Hosts to offer: every workspace member, with decliners kept visible but
 // unpickable — the server refuses a going guest under an absent host.
@@ -393,24 +455,30 @@ const hostSelectLabel = computed(() =>
     : 'Whose guest are they?'
 )
 
+const activeGuestIds = computed(
+  () =>
+    new Set(
+      guestRows.value
+        .filter((a) => a.status !== 'declined')
+        .map((a) => a.guestId)
+    )
+)
+
 // Existing guests to offer before creating a new one: the workspace's
 // guests minus anyone already on this event (going, or pending in the No
 // Response list where they're re-confirmed instead). Placeholders stay
 // hidden until renamed (doc/attendances.md).
-const pickableGuests = computed(() => {
-  const activeGuestIds = new Set(
-    guestRows.value.filter((a) => a.status !== 'declined').map((a) => a.guestId)
-  )
-  return pool
+const pickableGuests = computed(() =>
+  pool
     .getAll('guest')
     .filter(
       (g) =>
         g.workspaceId === props.event.workspaceId &&
         !g.placeholder &&
-        !activeGuestIds.has(g.id)
+        !activeGuestIds.value.has(g.id)
     )
     .sort((a, b) => a.name.localeCompare(b.name))
-})
+)
 
 function openAddGuest(): void {
   // A declined actor can't host — leave the host unpicked so they must
@@ -477,6 +545,7 @@ async function handleSaveGuest(): Promise<void> {
   if (!modal || !canSaveGuest.value) return
   const sorted = [...modal.days].sort()
   const days = sorted.length === eventDays.value.length ? null : sorted
+  savingGuest.value = true
   try {
     await attendancesStore.upsertGuestAttendance(
       props.event.id,
@@ -493,6 +562,8 @@ async function handleSaveGuest(): Promise<void> {
     guestModal.value = null
   } catch {
     // Error handled by store
+  } finally {
+    savingGuest.value = false
   }
 }
 
@@ -775,7 +846,9 @@ function guestOfLabel(attendance: HydratedAttendance): string {
             </IconButton>
           </div>
 
+          <!-- Remounted with other dates, as a range can't start on an old day -->
           <CalendarMonth
+            :key="`${event.startDate} ${event.endDate}`"
             :year="calYear"
             :month="calMonth"
             :selected-start="null"
