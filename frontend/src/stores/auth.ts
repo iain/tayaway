@@ -25,6 +25,7 @@ import {
   statusOf,
   wasAnsweredElsewhere,
 } from '@/api/networkError'
+import { waitBetweenAttempts, type AttemptWait } from '@/api/connectionWait'
 import { poolPersistence } from '@/api/poolPersistence'
 import { restartAtHome, restartPage } from '@/api/restartPage'
 import { storageClosed } from '@/api/storageClosed'
@@ -354,6 +355,15 @@ export const useAuthStore = defineStore('auth', () => {
   // Each time it waits longer for the answer, or a slow connection would never
   // get one.
   async function askUntilAnswered(): Promise<MeAnswer> {
+    const attempts = waitBetweenAttempts()
+    try {
+      return await askAgainAfter(attempts.wait)
+    } finally {
+      attempts.stop()
+    }
+  }
+
+  async function askAgainAfter(wait: AttemptWait['wait']): Promise<MeAnswer> {
     let delayMs = FIRST_RETRY_MS
     let limitMs = FIRST_ANSWER_LIMIT_MS
     let ownerWhenAsked = storageOwner()
@@ -363,8 +373,12 @@ export const useAuthStore = defineStore('auth', () => {
       answer.kind === 'intercepted' ||
       (answer.kind === 'user' && storageOwner() !== ownerWhenAsked)
     ) {
-      await new Promise((resolve) => setTimeout(resolve, delayMs))
-      delayMs = Math.min(delayMs * 2, LONGEST_RETRY_MS)
+      const connectionIsBack = await wait(delayMs)
+      if (connectionIsBack) {
+        delayMs = FIRST_RETRY_MS
+      } else {
+        delayMs = Math.min(delayMs * 2, LONGEST_RETRY_MS)
+      }
       limitMs = Math.min(limitMs * 2, LONGEST_ANSWER_LIMIT_MS)
       ownerWhenAsked = storageOwner()
       answer = await fetchMe(limitMs)

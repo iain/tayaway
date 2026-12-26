@@ -1571,6 +1571,29 @@ describe('auth store – initialize() finding a sign-in made elsewhere', () => {
     expect(mockStopPersisting).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ['without a cached user', () => {}],
+    ['with a cached user', () => seedCache()],
+  ])(
+    'asks again at once when the browser comes online, %s',
+    async (_who, cache) => {
+      vi.useFakeTimers()
+      localStorage.setItem(LAST_USER_ID_KEY, 'user-1')
+      cache()
+      vi.mocked(fetch).mockRejectedValue(new TypeError('Failed to fetch'))
+      const { useAuthStore } = await import('./auth')
+      const store = useAuthStore()
+      void store.initialize()
+      await vi.advanceTimersByTimeAsync(40_000) // by now it waits 30 s
+
+      vi.mocked(fetch).mockResolvedValue(me('user-1'))
+      window.dispatchEvent(new Event('online'))
+      await vi.advanceTimersByTimeAsync(0)
+
+      expect(store.account?.name).toBe('user-1')
+    }
+  )
+
   // Signing out leaves the storage nobody's, or being cleared while another
   // tab is still at it. An expired session keeps it for its user.
   it.each([

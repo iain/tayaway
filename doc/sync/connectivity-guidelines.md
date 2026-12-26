@@ -28,7 +28,7 @@ The router, layout, and page components must render from cache before any networ
 
 ### 2. Every Fetch Must Have a Timeout
 
-All HTTP requests must have a timeout. The API client (`api/client.ts`) gives every request 15 seconds, so going through it is enough. The session check (`/api/auth/me`) and the WebSocket ticket bypass it and use 5 seconds.
+All HTTP requests must have a timeout. The API client (`api/client.ts`) gives every request 15 seconds, so going through it is enough. The session check (`/api/auth/me`) and the WebSocket ticket bypass it and use 5 seconds. The session check waits longer before each retry, and asks at once when the browser comes online or the socket connects (`api/connectionWait.ts`).
 
 **Do:** use `api` or `rawApi`, or for a bare `fetch()`:
 
