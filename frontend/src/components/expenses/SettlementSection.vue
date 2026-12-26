@@ -597,7 +597,7 @@ async function handlePaidClick(
         data-testid="unshared-expenses"
       >
         <p class="font-medium">Nobody attends on the days of:</p>
-        <ul class="my-2 list-disc space-y-1 pl-5">
+        <ul class="my-2 list-disc space-y-1 pl-5 break-words">
           <li v-for="expense in previewUnsharedExpenses" :key="expense.id">
             {{ expense.description }},
             {{ formatDateRange(expense.startDate, expense.endDate, locale) }}

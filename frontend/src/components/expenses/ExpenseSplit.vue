@@ -2,7 +2,10 @@
 import { computed } from 'vue'
 import { CalculatorIcon } from '@heroicons/vue/24/outline'
 import { useObjectPoolStore } from '@/stores/objectPool'
+import { useLocale } from '@/composables/useLocale'
+import { formatDateRange } from '@/utils/date'
 import { attendanceDates } from '@/utils/event'
+import { unsharedExpenses } from '@/utils/settlement'
 import LedgerAmount from '@/components/common/LedgerAmount.vue'
 import SectionHeading from '@/components/common/SectionHeading.vue'
 import BaseCard from '@/components/common/BaseCard.vue'
@@ -14,6 +17,7 @@ const props = defineProps<{
 }>()
 
 const pool = useObjectPoolStore()
+const { locale } = useLocale()
 
 /** A named guest itemized under their host's row, carrying their own
  *  fair-share slice. It is billed to the host — Paid and Balance stay on
@@ -37,15 +41,45 @@ interface SplitRow {
   balance: number
 }
 
+const eventExpenses = computed(() =>
+  pool
+    .getAll('expense')
+    .filter((e) => e.eventId === props.event.id)
+    .sort(
+      (a, b) =>
+        a.startDate.localeCompare(b.startDate) || a.id.localeCompare(b.id)
+    )
+)
+
+// Counting these would show whoever paid as owed money that nobody owes
+const notInSplit = computed(() => {
+  if (!props.event.startDate || !props.event.endDate) return []
+  return unsharedExpenses(
+    eventExpenses.value,
+    props.event.attendances.map((a) => ({
+      status: a.status,
+      days: a.days,
+      billingUserId: a.attendee.billingUserId,
+    })),
+    props.event.startDate,
+    props.event.endDate,
+    (id) => pool.get('expenseParticipant', id)
+  )
+})
+
+const splitTotal = computed(() =>
+  notInSplit.value.reduce((sum, e) => sum - e.amount, props.total)
+)
+
 const rows = computed((): SplitRow[] => {
   if (!props.event.startDate || !props.event.endDate) return []
 
   const going = props.event.attendances.filter((a) => a.status === 'going')
   if (going.length === 0) return []
 
-  const expenses = pool
-    .getAll('expense')
-    .filter((e) => e.eventId === props.event.id)
+  const expenses = eventExpenses.value.filter(
+    (e) => !notInSplit.value.includes(e)
+  )
 
   // Per-expense splitting. Head-day slices accrue per attendance so each
   // person — guest or member — shows their own slice; explicit-participant
@@ -294,15 +328,29 @@ function formatDays(days: number): string {
               {{ formatDays(totalDays) }}
             </td>
             <td class="text-ink-muted pt-2 pr-4 pb-3 text-right">
-              <LedgerAmount :amount="total" />
+              <LedgerAmount :amount="splitTotal" />
             </td>
             <td class="hidden pt-2 pr-4 pb-3 text-right sm:table-cell">
-              <LedgerAmount :amount="total" />
+              <LedgerAmount :amount="splitTotal" />
             </td>
             <td class="pt-2 pr-4 pb-3"></td>
           </tr>
         </tfoot>
       </table>
     </BaseCard>
+
+    <div
+      v-if="rows.length > 0 && notInSplit.length > 0"
+      class="text-ink-muted mt-2 text-sm"
+      data-testid="not-in-split"
+    >
+      <p>Not included, because nobody attends on the days of:</p>
+      <ul class="mt-1 list-disc space-y-1 pl-5 break-words">
+        <li v-for="expense in notInSplit" :key="expense.id">
+          {{ expense.description }},
+          {{ formatDateRange(expense.startDate, expense.endDate, locale) }}
+        </li>
+      </ul>
+    </div>
   </div>
 </template>

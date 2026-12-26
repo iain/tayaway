@@ -380,6 +380,31 @@ describe('ExpenseSplit', () => {
     })
   })
 
+  it('leaves out an expense nobody shares, and says so', () => {
+    const event = mkEvent()
+    mockMembers = [mkMember({ userId: 'user-1', name: 'Alice' })]
+    mockAttendances = [mkAttendance({ userId: 'user-1' })]
+    mockExpenses = [
+      mkExpense({ id: 'hotel', userId: 'user-1', amount: 60 }),
+      mkExpense({
+        id: 'lunch',
+        userId: 'user-1',
+        description: 'Lunch',
+        amount: 25,
+        startDate: '2030-01-01',
+        endDate: '2030-01-01',
+      }),
+    ]
+
+    const wrapper = mountSplit(event, 85)
+
+    expect(wrapper.get('tbody').text()).toContain('even')
+    expect(wrapper.get('tfoot').text()).toContain('60.00')
+    const note = wrapper.get('[data-testid="not-in-split"]').text()
+    expect(note).toContain('Lunch')
+    expect(note).toContain('2030')
+  })
+
   describe('specific-people', () => {
     it('weights specific-people shares by participant factor', () => {
       mockMembers = [
