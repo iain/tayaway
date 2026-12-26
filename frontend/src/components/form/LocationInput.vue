@@ -43,8 +43,11 @@ let abortController: AbortController | null = null
 
 watch(
   () => props.modelValue,
-  (v) => {
-    query.value = v
+  (now, before) => {
+    const isSearching = query.value !== before
+    if (!isSearching) {
+      query.value = now
+    }
   }
 )
 
@@ -203,7 +206,8 @@ defineExpose({
         v-if="query"
         type="button"
         aria-label="Clear"
-        class="text-ink-muted hover:text-ink absolute inset-y-0 right-0 flex items-center pr-3"
+        :disabled="disabled"
+        class="text-ink-muted hover:text-ink absolute inset-y-0 right-0 flex items-center pr-3 disabled:cursor-not-allowed disabled:opacity-50"
         @click="clear"
       >
         <XMarkIcon class="size-4" />

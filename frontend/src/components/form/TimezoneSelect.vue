@@ -136,6 +136,16 @@ function displayValue(value: unknown): string {
   return formatZoneName(zone)
 }
 
+// The combobox replaces the text in the field whenever this one changes, so
+// it stays the same while the list is open: the user may be typing a search
+let textWhenClosed = ''
+function fieldText(value: unknown, isOpen: boolean): string {
+  if (!isOpen) {
+    textWhenClosed = displayValue(value)
+  }
+  return textWhenClosed
+}
+
 function onSelect(value: unknown): void {
   query.value = ''
   emit('update:modelValue', String(value ?? ''))
@@ -162,6 +172,7 @@ defineExpose({ focus })
 <template>
   <div>
     <Combobox
+      v-slot="{ open }"
       :model-value="modelValue"
       :disabled="disabled"
       as="div"
@@ -182,7 +193,7 @@ defineExpose({ focus })
           :id="id"
           ref="inputRef"
           class="bg-surface-sunken text-ink outline-line placeholder:text-ink-placeholder focus:outline-focus col-start-1 row-start-1 w-full rounded-md py-1.5 pr-8 pl-3 text-base outline-1 -outline-offset-1 focus:outline-2 focus:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm/6"
-          :display-value="displayValue"
+          :display-value="(value: unknown) => fieldText(value, open)"
           placeholder="Search for a city or region"
           autocomplete="off"
           @change="query = ($event.target as HTMLInputElement).value"
