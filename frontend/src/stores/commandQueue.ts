@@ -507,7 +507,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       awaitConfirmation(id, response, options, optimistic)
       if (isProfileChange(command)) {
         handleAnswer('acceptance', () => {
-          const answer = response.data as PoolApiResponse | null
+          const answer = response.data as Partial<PoolApiResponse> | null
           const change = acceptedProfile(command, answer)
           tabs.post({ type: 'accepted', change })
           emitProfileChangeAccepted(change)

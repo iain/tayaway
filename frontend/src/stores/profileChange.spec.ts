@@ -179,6 +179,28 @@ describe("the user's own details", () => {
     expect(auth.user?.iban).toBe(NEW_IBAN_SHOWN)
   })
 
+  // The server forgets its answer after a while, and says only that it had
+  // the change before
+  it('asks for them again after an empty answer to a repeat', async () => {
+    await auth.updateProfile({ name: 'Alicia' })
+    vi.mocked(fetch).mockImplementation(async () =>
+      Response.json({ ...ME, name: 'Changed since' })
+    )
+
+    put.mockResolvedValueOnce(okResponse({}))
+    await sendQueue()
+
+    expect(posted).toContainEqual({
+      type: 'accepted',
+      change: {
+        userId: 'user-1',
+        fields: { name: 'Alicia' },
+        mayBeOutdated: true,
+      },
+    })
+    await vi.waitFor(() => expect(auth.user?.name).toBe('Changed since'))
+  })
+
   it('shows a waiting change on top of what the server says when the app starts', async () => {
     await auth.updateProfile({ iban: NEW_IBAN, name: 'Alicia' })
     close()

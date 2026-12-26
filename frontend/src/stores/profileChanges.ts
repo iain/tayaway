@@ -12,6 +12,9 @@ export interface AcceptedProfile {
   fields: ProfileFields
   // Of the member in the server's answer, when it had one
   memberChangedAt?: string
+  // The answer was empty: the server had the change before, and no longer
+  // knows what it answered then
+  mayBeOutdated?: true
 }
 
 const PATH_PREFIX = '/users/'
@@ -75,19 +78,23 @@ export function memberFields(sent: ProfileFields): Partial<PoolMember> {
 // repeat is the first one, and those can have changed since.
 export function acceptedProfile(
   { path, body }: SentChange,
-  answer: PoolApiResponse | null
+  answer: Partial<PoolApiResponse> | null
 ): AcceptedProfile {
   const userId = path.slice(PATH_PREFIX.length)
   const sent = savedFields(body as ProfileFields)
-  const member = answer?.objects.find(
+  const member = answer?.objects?.find(
     (object) => object.objectType === 'member' && object.userId === userId
   )
   const stored = Object.entries(member ?? {}).filter(([field]) => field in sent)
-  return {
+  const accepted: AcceptedProfile = {
     userId,
     fields: { ...sent, ...Object.fromEntries(stored) },
     memberChangedAt: member?.updatedAt,
   }
+  if (answer && !answer.objects) {
+    accepted.mayBeOutdated = true
+  }
+  return accepted
 }
 
 export function withAcceptedProfiles(
