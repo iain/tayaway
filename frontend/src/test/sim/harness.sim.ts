@@ -130,6 +130,30 @@ describe('the sync simulation harness', () => {
     expect(responses).toEqual(['GET /api/auth/me'])
   })
 
+  it('knows when the app has loaded everything', async () => {
+    const { user, workspaceId } = await signUp()
+    const client = await SimClient.start(user)
+    await client.crash({ forget: ['tayaway-pool-cache'], settle: false })
+    expect(client.app.websocket.caughtUpScopes).toEqual([])
+
+    await client.untilCaughtUp(workspaceId)
+
+    expect(client.app.websocket.caughtUpScopes).toContain(
+      Scope.workspace(workspaceId)
+    )
+  })
+
+  it('says so when the app never finishes loading', async () => {
+    const { user, workspaceId } = await signUp()
+    const client = await SimClient.start(user)
+    await client.crash({ settle: false })
+    client.transport.kill()
+
+    await expect(
+      client.untilCaughtUp(workspaceId, { limitMs: 100 })
+    ).rejects.toThrow('did not catch up')
+  })
+
   // Waiting for them would slow down every later step of the history, until
   // it takes longer than a run may
   it('does not wait for the answer to a pull on a lost connection', async () => {

@@ -18,11 +18,13 @@ import { endDevice, hideAndShow, startDevice, within } from './setup'
 import type { Device } from './setup'
 import type { SimUser } from './server'
 import type { PoolObject } from '@/types/pool'
+import { Scope } from '@/api/scope'
 import type { StoredCommand } from '@/api/commandDb'
 import { Browser } from './browser'
 
 const COMMAND_QUEUE = 'tayaway-command-queue'
 const SYNC_REPORTS = 'tayaway_sync_reports'
+const CATCH_UP_LIMIT_MS = 20_000
 
 // What a crash that struck mid-step left behind: what the user saw at that
 // moment, and the commands the disk held
@@ -195,6 +197,29 @@ export class SimClient {
     }
     await starting
     if (settle) {
+      await this.transport.deliverAll()
+    }
+  }
+
+  // Delivers everything until the app has the personal scope and the
+  // workspace up to date. The network going quiet doesn't tell: under load
+  // the server's answer can come after that
+  async untilCaughtUp(
+    workspaceId: string,
+    { limitMs = CATCH_UP_LIMIT_MS } = {}
+  ): Promise<void> {
+    const giveUpAt = Date.now() + limitMs
+    const behind = () =>
+      [Scope.personal(), Scope.workspace(workspaceId)].filter(
+        (scope) => !this.app.websocket.caughtUpScopes.includes(scope)
+      )
+    await this.transport.deliverAll()
+    while (behind().length > 0) {
+      if (Date.now() >= giveUpAt) {
+        throw new Error(
+          `The app did not catch up in ${limitMs} ms: ${behind().join(', ')}`
+        )
+      }
       await this.transport.deliverAll()
     }
   }
