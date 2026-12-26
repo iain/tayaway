@@ -200,6 +200,31 @@ describe('leaving a page', () => {
     }
   )
 
+  it.each(['/events/new', '/events/new/'])(
+    'goes on after creating an event at %s',
+    async (address) => {
+      await open(address)
+
+      saves[0]!.save(Promise.resolve())
+      await flushPromises()
+
+      expect(router.currentRoute.value.path).toBe('/events')
+    }
+  )
+
+  it('keeps the next event you are filling in when an earlier one is saved', async () => {
+    await open('/events/new')
+    let finish = () => {}
+    void saves[0]!.save(new Promise((resolve) => (finish = resolve)))
+    await router.push('/profile')
+    await router.push('/events/new')
+
+    finish()
+    await flushPromises()
+
+    expect(router.currentRoute.value.path).toBe('/events/new')
+  })
+
   it('leaves the other pages of an event it deleted', async () => {
     await open('/events/evt-1')
     let finish = () => {}

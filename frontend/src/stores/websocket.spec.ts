@@ -3986,6 +3986,20 @@ describe('useWebSocketStore — while connected', () => {
     }
   )
 
+  it('has something to show during a switch once it has synced, until the session ends', async () => {
+    await connected()
+    store.openWorkspace('ws-1')
+    expect(store.hasCachedData).toBe(false)
+    receive(pull({}))
+
+    store.openWorkspace('ws-2')
+    expect(store.hasSynced).toBe(false)
+    expect(store.hasCachedData).toBe(true)
+
+    store.$reset()
+    expect(store.hasCachedData).toBe(false)
+  })
+
   it("is synced once the user's own data leaves them no workspace", async () => {
     await connected()
     await viewing(null)

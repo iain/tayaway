@@ -2,6 +2,7 @@ import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import { enableAutoUnmount, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { useObjectPoolStore } from '@/stores/objectPool'
+import { useWebSocketStore } from '@/stores/websocket'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { makeEvent, seedPool } from '@/test/factories'
 import { useFocusedEvent } from '@/composables/useFocusedEvent'
@@ -40,6 +41,15 @@ describe('ChoresPage', () => {
     pool = useObjectPoolStore()
     useWorkspaceStore().currentWorkspaceId = 'ws-1'
     useFocusedEvent().resetFocus()
+    vi.spyOn(useWebSocketStore(), 'isComplete').mockReturnValue(true)
+  })
+
+  it('shows the empty state to someone in no workspace', () => {
+    vi.spyOn(useWebSocketStore(), 'isComplete').mockReturnValue(false)
+    useWorkspaceStore().currentWorkspaceId = null
+    useWebSocketStore().hasSynced = true
+
+    expect(mountPage().text()).toContain('No active event')
   })
 
   // /chores is a legacy entry point — it kept its own copy of the roster back

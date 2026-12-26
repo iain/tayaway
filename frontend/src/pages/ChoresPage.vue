@@ -4,6 +4,8 @@ import { useRouter } from 'vue-router'
 import { ClipboardDocumentListIcon } from '@heroicons/vue/24/outline'
 import AppButton from '@/components/common/AppButton.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
+import { useCollectionReady } from '@/composables/useCollectionReady'
+import { useNoWorkspace } from '@/composables/useNoWorkspace'
 import { useFocusedEvent } from '@/composables/useFocusedEvent'
 
 // Chores live on the focused event's own tab. This URL survives for bookmarks
@@ -13,6 +15,8 @@ import { useFocusedEvent } from '@/composables/useFocusedEvent'
 // to yet, and this picks it up the moment one arrives.
 const router = useRouter()
 const { focusedEvent } = useFocusedEvent()
+const collectionReady = useCollectionReady('event')
+const noWorkspace = useNoWorkspace()
 
 watchEffect(() => {
   const event = focusedEvent.value
@@ -21,8 +25,14 @@ watchEffect(() => {
 </script>
 
 <template>
+  <p
+    v-if="!focusedEvent && !collectionReady && !noWorkspace"
+    class="text-ink-muted text-sm"
+  >
+    Loading…
+  </p>
   <EmptyState
-    v-if="!focusedEvent"
+    v-else-if="!focusedEvent"
     :icon="ClipboardDocumentListIcon"
     :heading-level="2"
     heading="No active event"

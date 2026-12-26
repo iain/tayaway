@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { onUnmounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
-import { useRoute, useRouter } from 'vue-router'
+import { useRouter } from 'vue-router'
 import { PlusCircleIcon } from '@heroicons/vue/24/outline'
 import EventForm, {
   type EventFormData,
@@ -15,7 +15,6 @@ import AlertBox from '@/components/common/AlertBox.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import BaseCard from '@/components/common/BaseCard.vue'
 
-const route = useRoute()
 const router = useRouter()
 const eventsStore = useEventsStore()
 const { loading, error } = storeToRefs(eventsStore)
@@ -25,12 +24,18 @@ const formError = ref<string | null>(null)
 const { currentWorkspace, currentWorkspaceId } =
   storeToRefs(useWorkspaceStore())
 const switched = ref(false)
-const submitting = ref(false)
 watch(currentWorkspaceId, (_now, before) => {
   if (before !== null) {
     switched.value = true
   }
 })
+
+let leftPage = false
+onUnmounted(() => {
+  leftPage = true
+})
+
+const submitting = ref(false)
 
 async function handleSubmit(data: EventFormData): Promise<void> {
   formError.value = null
@@ -49,7 +54,7 @@ async function handleSubmit(data: EventFormData): Promise<void> {
       const notifications = useNotificationsStore()
       notifications.showInfo('Event will be created when back online')
     }
-    if (route.path === '/events/new') {
+    if (!leftPage) {
       void router.push('/events')
     }
   } catch {
