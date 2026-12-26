@@ -227,6 +227,22 @@ describe('expenses store: updateExpense', () => {
       ])
     })
 
+    it('[SYNC-G-404] takes the list the server will when it did not have who was on it', async () => {
+      useObjectPoolStore().importObjects([
+        makeExpense({
+          participantIds: ['unknown'],
+          updatedAt: '2026-05-01T00:00:00Z',
+        }),
+      ])
+      await useExpensesStore().updateExpense('exp-1', {
+        participants: [{ userId: 'user-3', factor: 1 }],
+      })
+
+      receive(['user-4'])
+
+      expect(shownParticipants().map(([userId]) => userId)).toEqual(['user-3'])
+    })
+
     // No one on it means that everyone shares, as at the server
     it("shows the user's list when a partner lets everyone share", async () => {
       await useExpensesStore().updateExpense('exp-1', changes)

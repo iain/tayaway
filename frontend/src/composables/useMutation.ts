@@ -138,9 +138,9 @@ export function useMutation() {
    * `also` is what else the same command does (making the next occurrence
    * of a repeating task once it's done): shown, stored and rolled back with
    * the update. `unseen` names fields the change sets without the user
-   * having looked at them (a done repeating task drops its rule), or that
-   * mean nothing to them (a list of ids): they stay out of the Sync-Base,
-   * so replacing a partner's value there isn't reported as overwriting it.
+   * having looked at them (a done repeating task drops its rule): they stay
+   * out of the Sync-Base, so replacing a partner's value there isn't reported
+   * as overwriting it.
    * `seen` holds the values the user had in front of them, at least of the
    * changed fields, for an editor where those can differ from the current ones.
    */

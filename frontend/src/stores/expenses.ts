@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { nowIso } from '@/utils/date'
 import { changedFields } from '@/utils/changedFields'
+import { peopleOn } from '@/utils/expenseParticipants'
 import { useMutation } from '@/composables/useMutation'
 import { useAuthStore } from './auth'
 import { useObjectPoolStore } from './objectPool'
@@ -151,9 +152,9 @@ export const useExpensesStore = defineStore('expenses', () => {
   ) {
     const pool = useObjectPoolStore()
     const currentIds = pool.get('expense', expenseId)?.participantIds ?? []
-    const shown = currentIds
-      .map((id) => pool.get('expenseParticipant', id))
-      .filter((row) => row !== undefined)
+    const shown = peopleOn(currentIds, (id) =>
+      pool.get('expenseParticipant', id)
+    )
     const inputs = mergeParticipants(chosen, seen ?? shown, shown)
     const wanted: PoolExpenseParticipant[] = []
     const refs: OptimisticRef[] = []
@@ -188,12 +189,13 @@ export const useExpensesStore = defineStore('expenses', () => {
       // Recomputed against the latest expense, so who a partner adds meanwhile
       // shows too (SYNC-G-404). Not to or from everyone, which replaces the
       // list, as at the server.
-      if (wantedIds.length > 0 && currentIds.length > 0) {
+      const shownIds = idsOf(shown)
+      if (wantedIds.length > 0 && shownIds.length > 0) {
         overlay.intent = {
           name: 'expense.changeParticipants',
           args: {
-            added: wantedIds.filter((id) => !currentIds.includes(id)),
-            removed: currentIds.filter((id) => !wantedIds.includes(id)),
+            added: wantedIds.filter((id) => !shownIds.includes(id)),
+            removed: shownIds.filter((id) => !wantedIds.includes(id)),
           },
         }
       }

@@ -15,6 +15,7 @@ import { localIsoDate } from '@/utils/date'
 import { attendanceDates } from '@/utils/event'
 import { parseAmount } from '@/utils/format'
 import type { PoolEvent, PoolExpense } from '@/types/pool'
+import { peopleOn } from '@/utils/expenseParticipants'
 
 const props = defineProps<{
   open: boolean
@@ -195,9 +196,9 @@ watch(
         const participantIds = props.expense.participantIds ?? []
         if (participantIds.length > 0) {
           everyone.value = false
-          const rows = participantIds
-            .map((pid) => pool.get('expenseParticipant', pid))
-            .filter((p): p is NonNullable<typeof p> => p !== undefined)
+          const rows = peopleOn(participantIds, (id) =>
+            pool.get('expenseParticipant', id)
+          )
           selectedUserIds.value = rows.map((p) => p.userId)
           factorByUserId.value = Object.fromEntries(
             rows.map((p) => [p.userId, p.factor ?? 1])

@@ -1,4 +1,5 @@
 import { attendanceDates } from '@/utils/event'
+import { peopleOn } from '@/utils/expenseParticipants'
 
 export interface PreviewTransfer {
   fromUserId: string
@@ -64,9 +65,7 @@ function splitExpenses<T extends ExpenseLike>(
   )
 
   function weightsOf(expense: T): { userId: string; weight: number }[] {
-    const participants = (expense.participantIds ?? [])
-      .map((id) => resolveParticipant(id))
-      .filter((participant) => participant !== undefined)
+    const participants = peopleOn(expense.participantIds, resolveParticipant)
     if (participants.length > 0) {
       return participants.map(({ userId, factor }) => ({
         userId,
