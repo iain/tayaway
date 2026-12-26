@@ -64,6 +64,32 @@ RSpec.describe Expenses::Delete do
     expect(result.failure.reason).to eq("settled")
   end
 
+  it "[SYNC-G-506] refuses an expense that is being settled at the same moment", :committed do
+    DB[:events].where(id: event[:id]).update(start_date: Date.new(2026, 1, 1), end_date: Date.new(2026, 1, 1))
+    TestFactories.attendance(event: event, user: user)
+    expense_id = create_expense
+    membership = membership_for(user)
+    delete_result = nil
+    race = SyncInterleaving.new(
+      settle: lambda { |writer|
+        DB.transaction do
+          Settlements::Create.call(event_id: event[:id], membership: membership, workspace_id: workspace[:id])
+          writer.pause
+        end
+      },
+      delete: lambda { |_writer|
+        delete_result = described_class.call(expense_id: expense_id, membership: membership, workspace_id: workspace[:id])
+      }
+    )
+
+    race.advance(:settle)
+    race.advance(:delete)
+    race.finish
+
+    expect(DB[:expenses].where(id: expense_id).get(:settlement_id)).not_to be_nil
+    expect(delete_result.failure.reason).to eq("settled")
+  end
+
   it "lets another workspace member delete an expense on the owner's behalf" do
     expense_id = create_expense
 
