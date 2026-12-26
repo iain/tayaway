@@ -38,6 +38,7 @@ import { sortTaskLists } from '@/components/tasks/sortTaskLists'
 import { useTaskActions } from '@/composables/useTaskActions'
 import { useMinuteTicker } from '@/composables/useMinuteTicker'
 import { useTaskListPrefs } from '@/composables/useTaskListPrefs'
+import { useStillOpen } from '@/composables/useStillOpen'
 import { useUndoDelete } from '@/composables/useUndoDelete'
 import { TEXT_LIMITS } from '@/constants/limits'
 import type { PoolTaskList, PoolTaskItem } from '@/types/pool'
@@ -239,10 +240,7 @@ const { undoableDelete } = useUndoDelete()
 // Undo takes you back to where the delete was made, the row or its sheet,
 // as long as you're still there: not once you've gone to another page or
 // workspace
-let leftPage = false
-onUnmounted(() => {
-  leftPage = true
-})
+const stillOpen = useStillOpen()
 
 function deleteTask(item: PoolTaskItem, backToIt: () => void): void {
   const workspaceId = currentWorkspaceId.value
@@ -252,7 +250,7 @@ function deleteTask(item: PoolTaskItem, backToIt: () => void): void {
     message: 'Task deleted',
     apiPath: `/task-lists/${item.taskListId}/items/${item.id}`,
     onUndone: () => {
-      if (!leftPage && currentWorkspaceId.value === workspaceId) {
+      if (stillOpen() && currentWorkspaceId.value === workspaceId) {
         backToIt()
       }
     },
@@ -611,17 +609,27 @@ function cancelNewList(): void {
   newListName.value = ''
 }
 
+// It would be created in the workspace you switch to
+watch(currentWorkspaceId, (_now, before) => {
+  if (before !== null) {
+    cancelNewList()
+    formError.value = null
+  }
+})
+
 async function handleNewListSubmit(): Promise<void> {
   const name = newListName.value.trim()
   if (!name || isSubmitting.value) return
 
   formError.value = null
   isSubmitting.value = true
+  const workspaceId = currentWorkspaceId.value
 
   try {
     const { listId, queued } = await taskListsStore.createTaskList(name)
-    newListName.value = ''
-    showNewListInput.value = false
+    if (currentWorkspaceId.value === workspaceId) {
+      cancelNewList()
+    }
     const waiting = useSyncStatusStore().waitingForNetwork
     if (queued && waiting) {
       useNotificationsStore().showInfo(
@@ -632,7 +640,9 @@ async function handleNewListSubmit(): Promise<void> {
     await nextTick()
     cardRefs.value[listId]?.focusInput()
   } catch {
-    formError.value = 'Failed to create task list'
+    if (currentWorkspaceId.value === workspaceId) {
+      formError.value = 'Failed to create task list'
+    }
   } finally {
     isSubmitting.value = false
   }

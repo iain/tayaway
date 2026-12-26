@@ -23,6 +23,7 @@ import {
   useNotificationsStore,
   useWorkspaceStore,
 } from '@/stores'
+import { useStillOpen } from '@/composables/useStillOpen'
 import { useCalendar } from '@/composables/useCalendar'
 import { localIsoDate } from '@/utils/date'
 import { timezoneForCoordinates, effectiveEventZone } from '@/utils/geoTimezone'
@@ -36,6 +37,7 @@ const emit = defineEmits<{
 }>()
 
 const router = useRouter()
+const stillOpen = useStillOpen()
 const eventsStore = useEventsStore()
 const datePollsStore = useDatePollsStore()
 const workspaceStore = useWorkspaceStore()
@@ -252,10 +254,12 @@ async function handleSubmit(): Promise<void> {
     emit('close')
     if (queued) {
       useNotificationsStore().showInfo('Event will be created when back online')
-    } else if (hasPoll) {
-      void router.push(`/events/${eventId}/planning/date-ranges`)
-    } else {
-      void router.push(`/events/${eventId}`)
+    } else if (stillOpen()) {
+      if (hasPoll) {
+        void router.push(`/events/${eventId}/planning/date-ranges`)
+      } else {
+        void router.push(`/events/${eventId}`)
+      }
     }
   } catch {
     // Error handled by store
