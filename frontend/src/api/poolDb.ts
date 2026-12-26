@@ -140,13 +140,16 @@ function deleteCache(): Promise<void> {
 
 async function openCurrentCache(): Promise<IDBPDatabase<PoolCacheDB>> {
   const cache = await openCache()
-  try {
-    // A damaged one can open and still not be readable
-    await cache.get('meta', STORED_META_PREFIX)
-  } catch (error) {
-    // Else a new cache can't replace it
+  // A damaged one can open and still not be readable
+  const tx = cache.transaction('meta')
+  const reading = tx.store.get(STORED_META_PREFIX)
+  const results = await Promise.allSettled([reading, tx.done])
+  const failed = results.find((result) => result.status === 'rejected')
+  if (failed) {
+    // Else a new cache can't replace it. Only once the transaction ended, as
+    // the connection stays open until then.
     cache.close()
-    throw error
+    throw failed.reason
   }
   return cache
 }
