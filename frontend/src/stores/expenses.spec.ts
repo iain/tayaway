@@ -227,6 +227,24 @@ describe('expenses store: updateExpense', () => {
       ])
     })
 
+    it('removes someone a partner added too', async () => {
+      const person = (userId: string) => ({ userId, factor: 1 })
+      const store = useExpensesStore()
+      await store.updateExpense('exp-1', {
+        participants: ['user-1', 'user-2', 'user-3'].map(person),
+      })
+      receive(['user-1', 'user-2', 'user-3'])
+
+      await store.updateExpense('exp-1', {
+        participants: ['user-1', 'user-2'].map(person),
+      })
+
+      expect(shownParticipants().map(([userId]) => userId)).toEqual([
+        'user-1',
+        'user-2',
+      ])
+    })
+
     it('[SYNC-G-404] takes the list the server will when it did not have who was on it', async () => {
       useObjectPoolStore().importObjects([
         makeExpense({

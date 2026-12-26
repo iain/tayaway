@@ -189,13 +189,16 @@ export const useExpensesStore = defineStore('expenses', () => {
       // Recomputed against the latest expense, so who a partner adds meanwhile
       // shows too (SYNC-G-404). Not to or from everyone, which replaces the
       // list, as at the server.
-      const shownIds = idsOf(shown)
-      if (wantedIds.length > 0 && shownIds.length > 0) {
+      if (wantedIds.length > 0 && shown.length > 0) {
+        // Of someone two people added, both rows
+        const knownIds = currentIds.filter((id) =>
+          pool.get('expenseParticipant', id)
+        )
         overlay.intent = {
           name: 'expense.changeParticipants',
           args: {
-            added: wantedIds.filter((id) => !shownIds.includes(id)),
-            removed: shownIds.filter((id) => !wantedIds.includes(id)),
+            added: wantedIds.filter((id) => !knownIds.includes(id)),
+            removed: knownIds.filter((id) => !wantedIds.includes(id)),
           },
         }
       }
