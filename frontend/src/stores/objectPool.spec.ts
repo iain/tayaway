@@ -2,7 +2,7 @@ import { Scope } from '@/api/scope'
 import type { ObjectType } from '@/types/pool'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { computed, watchEffect } from 'vue'
+import { computed, isReactive, reactive, watchEffect } from 'vue'
 import {
   useObjectPoolStore,
   onPoolChange,
@@ -1732,6 +1732,48 @@ describe('objectPool store', () => {
       pool.cascadeRemove('event', 'evt-1')
 
       expect(pool.getAll('attendance')).toHaveLength(0)
+    })
+  })
+
+  describe('reactivity', () => {
+    const scope = Scope.workspace('test')
+
+    // Vue would track every field of every object, on top of the versions
+    it.each([
+      ['as it came', makeTaskItem()],
+      ['also when a component handed it over', reactive(makeTaskItem())],
+    ])('hands out plain objects, %s', (_how, item) => {
+      const pool = useObjectPoolStore()
+      pool.importObjects([item], { scope })
+
+      expect(isReactive(pool.get('taskItem', 'item-1'))).toBe(false)
+      expect(isReactive(pool.getAll('taskItem')[0])).toBe(false)
+      expect(isReactive(pool.getServer('taskItem', 'item-1'))).toBe(false)
+    })
+
+    it("follows the server's copy of an object", () => {
+      const pool = useObjectPoolStore()
+      const title = computed(() => pool.getServer('event', 'evt-1')?.name)
+      expect(title.value).toBeUndefined()
+
+      pool.importObjects([makeEvent({ name: 'A' })], { scope })
+      expect(title.value).toBe('A')
+
+      pool.remove('event', 'evt-1')
+      expect(title.value).toBeUndefined()
+    })
+
+    it('follows whether an object has pending changes', () => {
+      const pool = useObjectPoolStore()
+      pool.importObjects([makeEvent()], { scope })
+      const pending = computed(() => pool.hasPending('event', 'evt-1'))
+      expect(pending.value).toBe(false)
+
+      const id = pool.addPending('event', 'evt-1', { name: 'B' })
+      expect(pending.value).toBe(true)
+
+      pool.removePending(id)
+      expect(pending.value).toBe(false)
     })
   })
 

@@ -282,8 +282,9 @@ export type ReadTransform = <T extends ObjectType>(
 
 // Stryker disable next-line StringLiteral: the id only names the store in devtools
 export const useObjectPoolStore = defineStore('objectPool', () => {
-  // Storage: Map<ObjectType, Map<id, object>>
-  const objects = ref(createEmptyStorage())
+  // Storage: Map<ObjectType, Map<id, object>>. Plain, like the pending updates
+  // below: what depends on them follows the versions (see bumpVersion).
+  const objects = createEmptyStorage()
 
   // Reverse index for O(1) cascade lookups: childType:foreignKey → parentId → Set<childId>
   const cascadeIndex = createEmptyReverseIndex()
@@ -310,7 +311,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
   }
 
   // Pending optimistic updates: Map<"type:id", PendingUpdate[]>
-  const pendingUpdates = ref(new Map<string, PendingUpdate[]>())
+  const pendingUpdates = new Map<string, PendingUpdate[]>()
 
   // Reverse index: pendingId → pendingKey for O(1) lookup in removePending
   const pendingIdToKey = new Map<string, string>()
@@ -546,12 +547,13 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     return Scope.workspace(wsId)
   }
 
-  // Stores an object in place of the copy there was, and indexes its parents
+  // Stores an object in place of the copy there was, and indexes its parents.
+  // Unwrapped, as one from a component can be reactive.
   function put(typeMap: Map<string, PoolObject>, obj: PoolObject): void {
     const existing = typeMap.get(obj.id)
     if (existing) reverseIndexRemove(cascadeIndex, existing)
     reverseIndexAdd(cascadeIndex, obj)
-    typeMap.set(obj.id, obj)
+    typeMap.set(obj.id, toRaw(obj))
   }
 
   // The server sent a copy of it. Returns whether that shows it again.
@@ -588,7 +590,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
       importedByScope.set(scope, bucket)
     }
     for (const obj of poolObjects) {
-      const typeMap = objects.value.get(obj.objectType)
+      const typeMap = objects.get(obj.objectType)
       if (!typeMap) continue
 
       const scope = explicitScope ?? deriveScope(obj)
@@ -624,7 +626,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
       } else if (isNewInScope) {
         changedTypes.add(obj.objectType)
         // Known already, but not stored under this scope
-        fileUnder(scope, toRaw(existing))
+        fileUnder(scope, existing)
       } else if (isShownAgain) {
         changedTypes.add(obj.objectType)
       }
@@ -648,7 +650,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     // Access per-type version to establish scoped reactivity dependency
     void typeVersions.value.get(type)
 
-    const typeMap = objects.value.get(type)
+    const typeMap = objects.get(type)
     if (!typeMap) return undefined
 
     const server = typeMap.get(id) as ObjectTypeMap[T] | undefined
@@ -663,7 +665,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     type: T,
     server: ObjectTypeMap[T]
   ): ObjectTypeMap[T] {
-    const pending = pendingUpdates.value.get(`${type}:${server.id}`)
+    const pending = pendingUpdates.get(`${type}:${server.id}`)
     if (pending) {
       const merged = pending.reduce(
         (acc, update) => ({ ...acc, ...changesOf(update, acc) }),
@@ -675,15 +677,13 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     }
   }
 
-  // Get raw server object without pending updates, a deleted one too.
-  // Returns a plain (non-reactive) object so it can be safely stored in IndexedDB.
+  // Get raw server object without pending updates, a deleted one too
   function getServer<T extends ObjectType>(
     type: T,
     id: string
   ): ObjectTypeMap[T] | undefined {
-    const typeMap = objects.value.get(type)
-    const obj = typeMap?.get(id)
-    return obj ? (toRaw(obj) as ObjectTypeMap[T]) : undefined
+    void typeVersions.value.get(type)
+    return objects.get(type)?.get(id) as ObjectTypeMap[T] | undefined
   }
 
   // Get all objects of a type
@@ -702,7 +702,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
       return cached.result as ObjectTypeMap[T][]
     }
 
-    const typeMap = objects.value.get(type)
+    const typeMap = objects.get(type)
     if (!typeMap) return []
 
     const result = Array.from(typeMap.values())
@@ -748,8 +748,8 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
       ...(intent ? { intent } : {}),
     }
 
-    const existing = pendingUpdates.value.get(pendingKey) || []
-    pendingUpdates.value.set(pendingKey, [...existing, update as PendingUpdate])
+    const existing = pendingUpdates.get(pendingKey) || []
+    pendingUpdates.set(pendingKey, [...existing, update as PendingUpdate])
     pendingIdToKey.set(pendingId, pendingKey)
     bumpVersion(objectType)
 
@@ -768,12 +768,12 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
 
     pendingIdToKey.delete(pendingId)
 
-    const updates = pendingUpdates.value.get(key)!
+    const updates = pendingUpdates.get(key)!
     const filtered = updates.filter((u) => u.id !== pendingId)
     if (filtered.length === 0) {
-      pendingUpdates.value.delete(key)
+      pendingUpdates.delete(key)
     } else {
-      pendingUpdates.value.set(key, filtered)
+      pendingUpdates.set(key, filtered)
     }
 
     bumpVersion(key.split(':')[0] as ObjectType)
@@ -806,7 +806,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     const ids = scopeToIds.get(scope)
     const found: PoolObject[] = []
     if (!ids) return found
-    for (const typeMap of objects.value.values()) {
+    for (const typeMap of objects.values()) {
       for (const [id, object] of typeMap) {
         if (ids.has(id) && !tempObjectIds.has(id)) found.push(object)
       }
@@ -817,9 +817,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
   // Local changes the server hasn't confirmed yet, which make local
   // server state differ from the server's on purpose
   function hasUnconfirmedWork(): boolean {
-    return (
-      pendingUpdates.value.size > 0 || tempObjectIds.size > 0 || hidden.size > 0
-    )
+    return pendingUpdates.size > 0 || tempObjectIds.size > 0 || hidden.size > 0
   }
 
   // An optimistic create the server hasn't confirmed yet
@@ -828,7 +826,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
   }
 
   function isKnownType(objectType: string): boolean {
-    return objects.value.has(objectType as ObjectType)
+    return objects.has(objectType as ObjectType)
   }
 
   // Drops every pending update not in `keep` (see commandQueue.initialize)
@@ -846,8 +844,9 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
 
   // Check if an object has pending updates
   function hasPending(objectType: ObjectType, objectId: string): boolean {
+    void typeVersions.value.get(objectType)
     // A key is removed with its last update
-    return pendingUpdates.value.has(`${objectType}:${objectId}`)
+    return pendingUpdates.has(`${objectType}:${objectId}`)
   }
 
   // Files an object that isn't in the pool under each of these scopes
@@ -873,7 +872,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     object: ObjectTypeMap[T],
     opts?: { scope?: Scope; isTemp?: boolean }
   ): void {
-    const typeMap = objects.value.get(object.objectType)
+    const typeMap = objects.get(object.objectType)
     if (!typeMap) return
     put(typeMap, object)
     if (opts?.isTemp) tempObjectIds.set(object.id, null)
@@ -941,7 +940,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
   // temp mark, and returns the scopes it was in
   function forget(objectType: ObjectType, objectId: string): Scope[] {
     const scopes = scopesOf(objectId)
-    const typeMap = objects.value.get(objectType)
+    const typeMap = objects.get(objectType)
     const existing = typeMap?.get(objectId)
     if (existing) {
       reverseIndexRemove(cascadeIndex, existing)
@@ -991,11 +990,9 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
 
     function collect(type: ObjectType, id: string): void {
       collected.add(id)
-      const obj = objects.value.get(type)!.get(id)
+      const obj = objects.get(type)!.get(id)
       if (obj) {
-        // Unwrapped, since the queue stores the entries in IndexedDB, which
-        // can't clone a reactive proxy
-        found.push({ object: toRaw(obj), scopes: scopesOf(id) })
+        found.push({ object: obj, scopes: scopesOf(id) })
       }
       for (const rule of CASCADE_RULES[type] ?? []) {
         const childIds = reverseIndexChildren(
@@ -1092,12 +1089,12 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     // Only objects in the pool are filed under a scope
     const existing = findAnywhere(id)!
     reverseIndexRemove(cascadeIndex, existing)
-    objects.value.get(existing.objectType)!.delete(id)
+    objects.get(existing.objectType)!.delete(id)
     return existing.objectType
   }
 
   function findAnywhere(id: string): PoolObject | undefined {
-    for (const typeMap of objects.value.values()) {
+    for (const typeMap of objects.values()) {
       const found = typeMap.get(id)
       if (found) return found
     }
@@ -1106,10 +1103,10 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
 
   function clearPendingFor(type: ObjectType, id: string): void {
     const key = `${type}:${id}`
-    const updates = pendingUpdates.value.get(key)
+    const updates = pendingUpdates.get(key)
     if (!updates) return
     for (const u of updates) pendingIdToKey.delete(u.id)
-    pendingUpdates.value.delete(key)
+    pendingUpdates.delete(key)
   }
 
   // Replace one scope's objects with the server's authoritative set.
@@ -1175,7 +1172,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     // Scope membership is recorded either way: the object is in this scope
     // per the server.
     function insertFromPayload(obj: PoolObject): void {
-      const typeMap = objects.value.get(obj.objectType)
+      const typeMap = objects.get(obj.objectType)
       if (!typeMap) return
       const isShownAgain = serverIds.has(obj.id) && sentWhileHidden(obj.id)
       const existing = typeMap.get(obj.id)
@@ -1217,8 +1214,10 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
 
   // Reset the store
   function $reset(): void {
-    objects.value = createEmptyStorage()
-    pendingUpdates.value = new Map()
+    for (const typeMap of objects.values()) {
+      typeMap.clear()
+    }
+    pendingUpdates.clear()
     pendingIdToKey.clear()
     tempObjectIds.clear()
     objectScopes.clear()
@@ -1233,8 +1232,6 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
 
   return {
     // State
-    objects,
-    pendingUpdates,
     typeVersions,
     corrections,
 
