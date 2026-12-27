@@ -28,13 +28,7 @@ module Notifications
           payload = kind_class.respond_to?(:push_payload) ? kind_class.push_payload(**data) : kind_class.in_app_payload(**data)
           subscriptions = PushSubscription.for_user(user_id)
           subscriptions.each do |subscription|
-            DeliveryJob.perform_later(
-              endpoint: subscription.endpoint,
-              p256dh_key: subscription.p256dh_key,
-              auth_key: subscription.auth_key,
-              vapid_public_key: subscription.vapid_public_key,
-              payload: JSON.generate(payload)
-            )
+            DeliveryJob.perform_later(**subscription.delivery_args, payload: JSON.generate(payload))
           end
         end
 

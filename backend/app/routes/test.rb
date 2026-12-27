@@ -193,13 +193,7 @@ class App
 
         begin
           PushSubscription.for_user(user.id).each do |sub|
-            Notifications::Channels::Push.deliver_now(
-              endpoint: sub.endpoint,
-              p256dh_key: sub.p256dh_key,
-              auth_key: sub.auth_key,
-              vapid_public_key: sub.vapid_public_key,
-              payload: payload
-            )
+            Notifications::Channels::Push.deliver_now(**sub.delivery_args, payload: payload)
           end
           { ok: true }
         rescue StandardError => e

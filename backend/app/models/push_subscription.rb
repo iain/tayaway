@@ -73,4 +73,9 @@ class PushSubscription < Data.define(:id, :user_id, :endpoint, :p256dh_key, :aut
       )
     end
   end
+
+  # What it takes to send to it
+  def delivery_args
+    to_h.slice(:endpoint, :p256dh_key, :auth_key, :vapid_public_key)
+  end
 end

@@ -64,13 +64,7 @@ module Notifications
       end
 
       def deliver_to_one(sub, payload)
-        Notifications::Channels::Push.send_message(
-          endpoint: sub.endpoint,
-          p256dh_key: sub.p256dh_key,
-          auth_key: sub.auth_key,
-          vapid_public_key: sub.vapid_public_key,
-          payload: payload
-        )
+        Notifications::Channels::Push.send_message(**sub.delivery_args, payload: payload)
       end
 
       def failure_message(total, last_error)
