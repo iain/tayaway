@@ -36,13 +36,17 @@ module Notifications
 
       def fetch_subscriptions(user_id, endpoint)
         subs = PushSubscription.for_user(user_id)
-        subs = subs.select { |sub| sub.endpoint == endpoint } if endpoint
+        if endpoint
+          subs = subs.select { |sub| sub.endpoint == endpoint }
+          missing = "Push isn't on for this device. Enable it and try again."
+        else
+          missing = "No push devices registered for this account."
+        end
+
         if subs.any?
           Success(subs)
-        elsif endpoint
-          Failure(ServiceError.validation("Push isn't on for this device. Enable it and try again."))
         else
-          Failure(ServiceError.validation("No push devices registered for this account."))
+          Failure(ServiceError.validation(missing))
         end
       end
 
@@ -66,7 +70,7 @@ module Notifications
         if delivered.positive?
           Success({ devices: delivered })
         else
-          Failure(ServiceError.validation(failure_message(subscriptions.length, last_error)))
+          Failure(ServiceError.validation(failure_message(last_error)))
         end
       end
 
@@ -74,13 +78,11 @@ module Notifications
         Notifications::Channels::Push.send_message(**sub.delivery_args, payload: payload)
       end
 
-      def failure_message(total, last_error)
+      def failure_message(last_error)
         if last_error
           "Push delivery failed: #{last_error}"
-        elsif total.positive?
-          "Your push subscription was expired and has been cleaned up. Re-enable push and try again."
         else
-          "No push devices registered for this account."
+          "Your push subscription was expired and has been cleaned up. Re-enable push and try again."
         end
       end
     end
