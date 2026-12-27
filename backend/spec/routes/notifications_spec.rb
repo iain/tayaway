@@ -122,6 +122,20 @@ RSpec.describe "Notifications inbox endpoints" do
       end
     end
 
+    it "tells whether the browser's subscription is registered for this user" do
+      mine = "https://push.example.com/mine?a=1&b=2"
+      other = "https://push.example.com/other"
+      PushSubscription.upsert(user_id: user[:id], endpoint: mine, p256dh_key: "p", auth_key: "a")
+      PushSubscription.upsert(user_id: TestFactories.user[:id], endpoint: other, p256dh_key: "p", auth_key: "a")
+
+      registered = [mine, other, nil].map do |endpoint|
+        get "/api/notifications/push-config", { endpoint: endpoint }.compact, auth_cookie
+        JSON.parse(last_response.body)["registered"]
+      end
+
+      expect(registered).to eq([true, false, false])
+    end
+
     it "returns an empty key when VAPID isn't configured" do
       APP_CONFIG.with(vapid_public_key: nil) do
         get "/api/notifications/push-config", {}, auth_cookie
@@ -151,42 +165,22 @@ RSpec.describe "Notifications inbox endpoints" do
       expect(row[:endpoint]).to eq("https://push.example.com/abc")
     end
 
+    it "removes the subscriptions it replaces" do
+      PushSubscription.upsert(user_id: user[:id], endpoint: "https://push.example.com/old", p256dh_key: "p", auth_key: "a")
+
+      post "/api/notifications/push-subscriptions",
+           JSON.parse(subscription_body).merge(replaces: ["https://push.example.com/old"]).to_json,
+           auth_headers.merge("CONTENT_TYPE" => "application/json")
+
+      expect(DB[:push_subscriptions].select_map(:endpoint)).to eq(["https://push.example.com/abc"])
+    end
+
     it "rejects an empty endpoint" do
       post "/api/notifications/push-subscriptions",
            { endpoint: "" }.to_json,
            auth_headers.merge("CONTENT_TYPE" => "application/json")
 
       expect(last_response.status).to eq(400)
-    end
-  end
-
-  describe "PUT /api/notifications/push-subscriptions" do
-    let(:body) do
-      {
-        replaces: "https://push.example.com/old",
-        endpoint: "https://push.example.com/new",
-        p256dhKey: "p256dh-test",
-        authKey: "auth-test"
-      }.to_json
-    end
-
-    def replace
-      put "/api/notifications/push-subscriptions", body, auth_headers.merge("CONTENT_TYPE" => "application/json")
-    end
-
-    it "replaces the user's subscription" do
-      PushSubscription.upsert(user_id: user[:id], endpoint: "https://push.example.com/old", p256dh_key: "p", auth_key: "a")
-
-      replace
-
-      expect(last_response.status).to eq(200)
-      expect(DB[:push_subscriptions].select_map(:endpoint)).to eq(["https://push.example.com/new"])
-    end
-
-    it "answers 404 when the user has no subscription to replace" do
-      replace
-
-      expect(last_response.status).to eq(404)
     end
   end
 

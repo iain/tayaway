@@ -293,7 +293,7 @@ test.describe('Push notifications opt-in', () => {
     const replaced = page.waitForResponse(
       (response) =>
         response.url().endsWith('/api/notifications/push-subscriptions') &&
-        response.request().method() === 'PUT'
+        response.request().method() === 'POST'
     )
     await page.goto('/settings/notifications', { timeout: PAGE_LOAD_TIMEOUT })
     expect((await replaced).ok()).toBe(true)

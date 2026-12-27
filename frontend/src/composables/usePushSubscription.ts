@@ -1,6 +1,7 @@
 import { ref } from 'vue'
 import {
-  isPushOn,
+  checkPush,
+  pushOn,
   supportsPush,
   turnPushOff,
   turnPushOn,
@@ -11,7 +12,8 @@ import {
  * granted Notification permission, so the typical flow is: prompt →
  * subscribe → POST credentials to the backend. The composable surfaces
  * the round-trip as one `subscribe()` call plus reactive state for
- * UIs to render permission banners.
+ * UIs to render permission banners. `subscribed` is null until `check()`,
+ * or a change, has told whether push is on.
  */
 export function usePushSubscription() {
   const supported = ref(supportsPush())
@@ -56,7 +58,8 @@ export function usePushSubscription() {
     permission,
     subscribing,
     error,
-    isSubscribed: isPushOn,
+    subscribed: pushOn,
+    check: checkPush,
     subscribe,
     unsubscribe: turnPushOff,
   }

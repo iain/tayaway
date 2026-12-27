@@ -82,6 +82,14 @@ describe('teardownSession', () => {
     expect(localStorage.getItem(LAST_USER_ID_KEY)).toBe(BEING_CLEARED)
   })
 
+  it('keeps the push subscription the server has yet to hear about', async () => {
+    localStorage.setItem(STORAGE_NAMES.pushUnregisteredKey, '{}')
+
+    await teardownSession({ keepQueue: true })
+
+    expect(localStorage.getItem(STORAGE_NAMES.pushUnregisteredKey)).toBe('{}')
+  })
+
   it('keeps no owner when there was none', async () => {
     await teardownSession({ keepQueue: true })
 

@@ -1,14 +1,21 @@
+import { ref } from 'vue'
 import { rawApi } from '@/api/client'
-import { wasRefused } from '@/api/networkError'
+import { STORAGE_NAMES } from '@/api/storageNames'
+import { useAuthStore } from '@/stores/auth'
 
-interface PushConfigResponse {
+interface PushConfig {
   vapidPublicKey: string
+  // Whether the server has this browser's subscription, for this user
+  registered: boolean
 }
 
-// The endpoint the server still has, from when the app starts replacing its
-// subscription until the server has the new one
-const REPLACING_KEY = 'tayaway:push:replacing'
-const LOCK_NAME = 'tayaway-push-subscription'
+// Push that a user wants here, from before the browser's subscription is
+// changed until the server has the new one
+interface Unregistered {
+  userId: string
+  // The endpoints this browser had before, for the server to forget
+  replaces: string[]
+}
 
 export function supportsPush(): boolean {
   return (
@@ -19,13 +26,54 @@ export function supportsPush(): boolean {
   )
 }
 
-// Off while a new subscription isn't known to the server: nothing arrives
-export async function isPushOn(): Promise<boolean> {
+// Whether push reaches the current user here; null until that's known
+export const pushOn = ref<boolean | null>(null)
+
+/**
+ * Finds out whether push is on, and repairs it where that's possible without
+ * asking. A subscription only works with the VAPID key it was made with, so
+ * once the server has another key, it's replaced. What fails is tried again
+ * at the next check.
+ *
+ * A subscription stays in the browser when its user signs out. Whoever signs
+ * in next never asked for push, so the server says whose it is first.
+ */
+export async function checkPush(): Promise<void> {
   if (supportsPush()) {
-    return oneAtATime(async () => {
-      const subscription = await currentSubscription()
-      return subscription !== null && replacing() === null
-    })
+    try {
+      pushOn.value = await oneAtATime(findOutAndRepair)
+    } catch (error) {
+      pushOn.value = false
+      console.warn('Could not renew the push subscription:', error)
+    }
+  } else {
+    pushOn.value = false
+  }
+}
+
+async function findOutAndRepair(): Promise<boolean> {
+  const subscription = await currentSubscription()
+  const unregistered = unregisteredHere()
+  if (!subscription && !unregistered) {
+    return false
+  }
+  let config: PushConfig
+  try {
+    config = await pushConfig(subscription?.endpoint)
+  } catch {
+    // Offline, say: what this browser knows has to do
+    return subscription !== null && !unregistered
+  }
+
+  const wanted = config.registered || unregistered !== null
+  const current =
+    subscription !== null && !isForAnotherKey(subscription, config)
+  if (config.registered && current) {
+    setUnregistered(null)
+    return true
+  } else if (wanted && Notification.permission === 'granted') {
+    await register(config, current)
+    return true
   } else {
     return false
   }
@@ -33,18 +81,8 @@ export async function isPushOn(): Promise<boolean> {
 
 export async function turnPushOn(): Promise<void> {
   await oneAtATime(async () => {
-    const publicKey = await vapidPublicKey()
-    const existing = await currentSubscription()
-    if (existing) {
-      await existing.unsubscribe()
-    }
-    const subscription = await subscribeWith(publicKey)
-    await rawApi.post(
-      '/notifications/push-subscriptions',
-      credentials(subscription),
-      { silent: true }
-    )
-    setReplacing(null)
+    await register(await pushConfig(), false)
+    pushOn.value = true
   })
 }
 
@@ -58,71 +96,44 @@ export async function turnPushOff(): Promise<void> {
       )
       await subscription.unsubscribe()
     }
-    setReplacing(null)
+    setUnregistered(null)
+    pushOn.value = false
   })
 }
 
-/**
- * A subscription only works with the VAPID key it was made with. Once the
- * server has another key, this replaces it, without asking: the user already
- * gave permission. What fails is tried again at the next start.
- */
-export async function renewPushSubscription(): Promise<void> {
-  if (!supportsPush() || Notification.permission !== 'granted') return
-  try {
-    const subscription = await currentSubscription()
-    if (subscription || replacing() !== null) {
-      const publicKey = await vapidPublicKey()
-      if (replacing() !== null || isForAnotherKey(subscription, publicKey)) {
-        await oneAtATime(() => replaceSubscription(publicKey))
-      }
-    }
-  } catch (error) {
-    console.warn('Could not renew the push subscription:', error)
-  }
-}
-
-async function replaceSubscription(publicKey: string): Promise<void> {
+// Subscribes with the server's key, unless what the browser has can stay, and
+// tells the server
+async function register(config: PushConfig, keep: boolean): Promise<void> {
   let subscription = await currentSubscription()
-  if (subscription && isForAnotherKey(subscription, publicKey)) {
-    setReplacing(replacing() ?? subscription.endpoint)
+  const replaces = new Set(unregisteredHere()?.replaces)
+  if (subscription) {
+    replaces.add(subscription.endpoint)
+  }
+  setUnregistered({
+    userId: useAuthStore().currentUserId!,
+    replaces: [...replaces],
+  })
+  if (subscription && !keep) {
     await subscription.unsubscribe()
     subscription = null
   }
-  const replaces = replacing()
-  // Otherwise another tab was first
-  if (replaces !== null) {
-    subscription ??= await subscribeWith(publicKey)
-    await registerInPlaceOf(replaces, subscription)
-    setReplacing(null)
-  }
-}
-
-async function registerInPlaceOf(
-  replaces: string,
-  subscription: PushSubscription
-): Promise<void> {
-  try {
-    await rawApi.put(
-      '/notifications/push-subscriptions',
-      { replaces, ...credentials(subscription) },
-      { silent: true }
-    )
-  } catch (error) {
-    // Not this user's: whoever was signed in before turned push on here
-    if (wasRefused(error)) {
-      await subscription.unsubscribe()
-    } else {
-      throw error
-    }
-  }
+  subscription ??= await subscribeWith(config.vapidPublicKey)
+  await rawApi.post(
+    '/notifications/push-subscriptions',
+    { ...credentials(subscription), replaces: [...replaces] },
+    { silent: true }
+  )
+  setUnregistered(null)
 }
 
 // Tabs share the subscription, so only one changes it at a time
 async function oneAtATime<T>(work: () => Promise<T>): Promise<T> {
   // Every browser the build targets has Web Locks; see tabCoordinator.ts
   if (navigator.locks) {
-    return navigator.locks.request(LOCK_NAME, work) as Promise<T>
+    return navigator.locks.request(
+      STORAGE_NAMES.pushLockName,
+      work
+    ) as Promise<T>
   } else {
     return work()
   }
@@ -141,27 +152,29 @@ async function subscribeWith(publicKey: string): Promise<PushSubscription> {
   })
 }
 
-async function vapidPublicKey(): Promise<string> {
-  const { data } = await rawApi.get<PushConfigResponse>(
-    '/notifications/push-config',
+async function pushConfig(endpoint = ''): Promise<PushConfig> {
+  const { data } = await rawApi.get<PushConfig>(
+    `/notifications/push-config?endpoint=${encodeURIComponent(endpoint)}`,
     { silent: true }
   )
   if (!data.vapidPublicKey) {
     throw new Error('Push notifications are not configured on the server.')
   }
-  return data.vapidPublicKey
+  return data
 }
 
 function isForAnotherKey(
-  subscription: PushSubscription | null,
-  publicKey: string
+  subscription: PushSubscription,
+  config: PushConfig
 ): boolean {
-  const key = subscription?.options.applicationServerKey
+  const key = subscription.options.applicationServerKey
   if (key) {
-    const current = arrayBufferToBase64(urlBase64ToBuffer(publicKey))
+    const current = arrayBufferToBase64(
+      urlBase64ToBuffer(config.vapidPublicKey)
+    )
     return arrayBufferToBase64(key) !== current
   } else {
-    // Nothing to compare
+    // Not every browser has to tell
     return false
   }
 }
@@ -179,15 +192,25 @@ function credentials(subscription: PushSubscription) {
   }
 }
 
-function replacing(): string | null {
-  return localStorage.getItem(REPLACING_KEY)
+// Another user's is theirs to finish
+function unregisteredHere(): Unregistered | null {
+  const stored = localStorage.getItem(STORAGE_NAMES.pushUnregisteredKey)
+  const unregistered = stored && (JSON.parse(stored) as Unregistered)
+  if (unregistered && unregistered.userId === useAuthStore().currentUserId) {
+    return unregistered
+  } else {
+    return null
+  }
 }
 
-function setReplacing(endpoint: string | null): void {
-  if (endpoint === null) {
-    localStorage.removeItem(REPLACING_KEY)
+function setUnregistered(unregistered: Unregistered | null): void {
+  if (unregistered) {
+    localStorage.setItem(
+      STORAGE_NAMES.pushUnregisteredKey,
+      JSON.stringify(unregistered)
+    )
   } else {
-    localStorage.setItem(REPLACING_KEY, endpoint)
+    localStorage.removeItem(STORAGE_NAMES.pushUnregisteredKey)
   }
 }
 

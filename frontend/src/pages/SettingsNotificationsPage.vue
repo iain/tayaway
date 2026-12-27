@@ -115,7 +115,7 @@ const saving = ref(new Set<string>())
 const sendingTest = ref(false)
 
 const push = usePushSubscription()
-const pushSubscribed = ref(false)
+const pushSubscribed = push.subscribed
 
 // Preferences live on the server only: offline the page says so instead of
 // failing, and loads them once back online (SYNC-G-706)
@@ -181,13 +181,8 @@ async function load(): Promise<void> {
   }
 }
 
-async function refreshPushState(): Promise<void> {
-  pushSubscribed.value = await push.isSubscribed()
-}
-
 async function enablePush(): Promise<void> {
   const ok = await push.subscribe()
-  pushSubscribed.value = ok
   if (!ok && push.error.value) {
     useNotificationsStore().showError(push.error.value)
   }
@@ -195,7 +190,6 @@ async function enablePush(): Promise<void> {
 
 async function disablePush(): Promise<void> {
   await push.unsubscribe()
-  pushSubscribed.value = false
 }
 
 async function sendTestPush(): Promise<void> {
@@ -252,6 +246,9 @@ async function flipChip(
   // If turning push on without a device subscription, walk the user through
   // the subscribe flow first. Without this, the preference is stored but
   // no push ever arrives.
+  if (channel === 'push' && target && pushSubscribed.value === null) {
+    await push.check()
+  }
   if (
     channel === 'push' &&
     target === true &&
@@ -259,7 +256,6 @@ async function flipChip(
     !pushSubscribed.value
   ) {
     const ok = await push.subscribe()
-    pushSubscribed.value = ok
     if (!ok) {
       if (push.error.value) {
         useNotificationsStore().showError(push.error.value)
@@ -310,7 +306,7 @@ async function flipChip(
 }
 
 onMounted(() => {
-  void refreshPushState()
+  void push.check()
 })
 
 watch(
@@ -369,6 +365,7 @@ watch(
               size="sm"
               :disabled="
                 push.subscribing.value ||
+                pushSubscribed === null ||
                 push.permission.value === 'denied' ||
                 !pushOnline.available.value
               "

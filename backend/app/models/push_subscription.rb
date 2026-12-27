@@ -39,8 +39,8 @@ class PushSubscription < Data.define(:id, :user_id, :endpoint, :p256dh_key, :aut
         )
     end
 
-    def registered?(user_id:, endpoints:)
-      !DB[:push_subscriptions].where(user_id: user_id, endpoint: endpoints).empty?
+    def registered?(user_id:, endpoint:)
+      !DB[:push_subscriptions].where(user_id: user_id, endpoint: endpoint).empty?
     end
 
     def delete_by_endpoint(user_id:, endpoint:)

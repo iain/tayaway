@@ -1,21 +1,33 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
 import { rawApi } from '@/api/client'
-import { isPushOn, renewPushSubscription } from '@/api/pushSubscription'
+import {
+  checkPush,
+  pushOn,
+  turnPushOff,
+  turnPushOn,
+} from '@/api/pushSubscription'
+import { useAuthStore } from '@/stores/auth'
 
-vi.mock('@/api/client', () => ({
-  rawApi: { get: vi.fn(), put: vi.fn(), post: vi.fn(), delete: vi.fn() },
+vi.mock('@/api/client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/api/client')>()),
+  rawApi: { get: vi.fn(), post: vi.fn(), delete: vi.fn() },
 }))
 
 const OLD_KEY = 'AAAA'
 const NEW_KEY = 'BBBB'
+const OLD = 'https://push.example/old'
 
 function bytes(key: string): ArrayBuffer {
   return Uint8Array.from(atob(key), (char) => char.charCodeAt(0)).buffer
 }
 
-describe('renewPushSubscription', () => {
+describe('push subscription', () => {
   // What the browser has, as its push manager would hand it out
   let current: PushSubscription | null
+  let serverKey: string
+  // Whose endpoint each is, as the server has them
+  let registered: Map<string, string>
   const subscribe = vi.fn()
 
   function subscription(
@@ -33,11 +45,27 @@ describe('renewPushSubscription', () => {
     } as unknown as PushSubscription
   }
 
+  function signIn(id: string): void {
+    useAuthStore().account = { id } as never
+  }
+
+  function me(): string {
+    return useAuthStore().currentUserId!
+  }
+
   beforeEach(() => {
+    setActivePinia(createPinia())
     localStorage.clear()
-    current = subscription('https://push.example/old', OLD_KEY)
+    signIn('user-1')
+    pushOn.value = null
+    serverKey = NEW_KEY
+    registered = new Map([[OLD, 'user-1']])
+    current = subscription(OLD, OLD_KEY)
+
+    let made = 0
     subscribe.mockReset().mockImplementation(async () => {
-      current = subscription('https://push.example/new', NEW_KEY)
+      made += 1
+      current = subscription(`https://push.example/new-${made}`, serverKey)
       return current
     })
     const pushManager = { getSubscription: async () => current, subscribe }
@@ -46,120 +74,178 @@ describe('renewPushSubscription', () => {
     })
     vi.stubGlobal('PushManager', class {})
     vi.stubGlobal('Notification', { permission: 'granted' })
+
     vi.mocked(rawApi.get)
       .mockReset()
-      .mockResolvedValue({ data: { vapidPublicKey: NEW_KEY } } as never)
-    vi.mocked(rawApi.put)
+      .mockImplementation(async (path) => {
+        const endpoint = new URL(path, 'https://x').searchParams.get('endpoint')
+        return {
+          data: {
+            vapidPublicKey: serverKey,
+            registered: registered.get(endpoint!) === me(),
+          },
+        } as never
+      })
+    vi.mocked(rawApi.post)
       .mockReset()
-      .mockResolvedValue({ data: { ok: true } } as never)
+      .mockImplementation(async (_path, body) => {
+        const { endpoint, replaces } = body as {
+          endpoint: string
+          replaces: string[]
+        }
+        replaces.forEach((replaced) => registered.delete(replaced))
+        registered.set(endpoint, me())
+        return { data: { ok: true } } as never
+      })
+    vi.mocked(rawApi.delete)
+      .mockReset()
+      .mockResolvedValue({} as never)
   })
 
   afterEach(() => {
     vi.unstubAllGlobals()
   })
 
-  function expectReplaced(): void {
-    expect(rawApi.put).toHaveBeenLastCalledWith(
-      '/notifications/push-subscriptions',
-      {
-        replaces: 'https://push.example/old',
-        endpoint: 'https://push.example/new',
-        p256dhKey: 'CCCC',
-        authKey: 'CCCC',
-      },
-      { silent: true }
-    )
+  function offline(): Error {
+    return new TypeError('Failed to fetch')
   }
 
   it('replaces a subscription made for another key', async () => {
-    await renewPushSubscription()
+    await checkPush()
 
     expect(subscribe).toHaveBeenCalledWith({
       userVisibleOnly: true,
       applicationServerKey: bytes(NEW_KEY),
     })
-    expectReplaced()
-    expect(await isPushOn()).toBe(true)
+    expect([...registered]).toEqual([['https://push.example/new-1', 'user-1']])
+    expect(pushOn.value).toBe(true)
   })
 
-  it('leaves one made for the current key', async () => {
-    current = subscription('https://push.example/new', NEW_KEY)
+  it('leaves one that works', async () => {
+    serverKey = OLD_KEY
 
-    await renewPushSubscription()
+    await checkPush()
 
     expect(subscribe).not.toHaveBeenCalled()
-    expect(rawApi.put).not.toHaveBeenCalled()
+    expect(rawApi.post).not.toHaveBeenCalled()
+    expect(pushOn.value).toBe(true)
   })
 
   it('leaves one whose key the browser doesn’t tell', async () => {
-    current = subscription('https://push.example/old', null)
+    current = subscription(OLD, null)
 
-    await renewPushSubscription()
+    await checkPush()
 
     expect(subscribe).not.toHaveBeenCalled()
+    expect(pushOn.value).toBe(true)
+  })
+
+  it('leaves the one of whoever was signed in before, and says push is off', async () => {
+    signIn('user-2')
+
+    await checkPush()
+
+    expect(current?.endpoint).toBe(OLD)
+    expect(subscribe).not.toHaveBeenCalled()
+    expect(pushOn.value).toBe(false)
   })
 
   it('asks nothing of the server when push is off', async () => {
     current = null
 
-    await renewPushSubscription()
+    await checkPush()
 
     expect(rawApi.get).not.toHaveBeenCalled()
-    expect(subscribe).not.toHaveBeenCalled()
+    expect(pushOn.value).toBe(false)
   })
 
-  it('does nothing without permission', async () => {
-    vi.stubGlobal('Notification', { permission: 'default' })
+  it('goes by what the browser has when the server can’t be reached', async () => {
+    vi.mocked(rawApi.get).mockRejectedValue(offline())
 
-    await renewPushSubscription()
+    await checkPush()
 
     expect(subscribe).not.toHaveBeenCalled()
+    expect(pushOn.value).toBe(true)
   })
 
-  it('leaves the subscription when the current key can’t be fetched', async () => {
-    vi.mocked(rawApi.get).mockRejectedValue(new TypeError('Failed to fetch'))
-
-    await renewPushSubscription()
-
-    expect(await isPushOn()).toBe(true)
-    expect(subscribe).not.toHaveBeenCalled()
-  })
-
-  it('shows push as off when the browser refuses, and tries again at the next start', async () => {
+  it('says push is off when the browser refuses, and tries again at the next check', async () => {
     subscribe.mockRejectedValueOnce(new Error('NotAllowedError'))
-    await renewPushSubscription()
-    expect(await isPushOn()).toBe(false)
+    await checkPush()
+    expect(pushOn.value).toBe(false)
 
-    await renewPushSubscription()
+    await checkPush()
 
-    expectReplaced()
-    expect(await isPushOn()).toBe(true)
+    expect([...registered.keys()]).toEqual(['https://push.example/new-1'])
+    expect(pushOn.value).toBe(true)
   })
 
-  it('tells the server at the next start when it couldn’t be reached', async () => {
-    vi.mocked(rawApi.put).mockRejectedValueOnce(
-      new TypeError('Failed to fetch')
-    )
-    await renewPushSubscription()
-    expect(await isPushOn()).toBe(false)
+  it.each([
+    ['couldn’t be reached', offline()],
+    ['ended the session', Object.assign(new Error('No'), { status: 401 })],
+  ])(
+    'registers at the next check when the server %s',
+    async (_reason, error) => {
+      vi.mocked(rawApi.post).mockRejectedValueOnce(error)
+      await checkPush()
+      expect(pushOn.value).toBe(false)
 
-    await renewPushSubscription()
+      await checkPush()
 
-    expect(subscribe).toHaveBeenCalledTimes(1)
-    expect(rawApi.put).toHaveBeenCalledTimes(2)
-    expectReplaced()
-    expect(await isPushOn()).toBe(true)
+      expect(subscribe).toHaveBeenCalledTimes(1)
+      expect([...registered.keys()]).toEqual(['https://push.example/new-1'])
+      expect(pushOn.value).toBe(true)
+    }
+  )
+
+  it('replaces them all when the key changes again before the server heard', async () => {
+    vi.mocked(rawApi.post).mockRejectedValueOnce(offline())
+    await checkPush()
+    registered.set('https://push.example/new-1', 'user-1')
+    serverKey = 'DDDD'
+
+    await checkPush()
+
+    expect([...registered.keys()]).toEqual(['https://push.example/new-2'])
   })
 
-  it('turns push off when the server refuses, as for one another user turned on', async () => {
-    vi.mocked(rawApi.put).mockRejectedValue(
-      Object.assign(new Error('Not found'), { status: 404 })
-    )
+  it('doesn’t finish for another user what the one before wanted', async () => {
+    vi.mocked(rawApi.post).mockRejectedValueOnce(offline())
+    await checkPush()
+    signIn('user-2')
 
-    await renewPushSubscription()
+    await checkPush()
 
-    expect(current).toBeNull()
-    await renewPushSubscription()
+    expect(rawApi.post).toHaveBeenCalledTimes(1)
+    expect(pushOn.value).toBe(false)
+  })
+
+  it('turns push on with a new subscription', async () => {
+    await turnPushOn()
+
+    expect([...registered.keys()]).toEqual(['https://push.example/new-1'])
+    expect(pushOn.value).toBe(true)
+  })
+
+  it('finishes turning push on at the next check', async () => {
+    current = null
+    vi.mocked(rawApi.post).mockRejectedValueOnce(offline())
+    await expect(turnPushOn()).rejects.toThrow('Failed to fetch')
+
+    await checkPush()
+
     expect(subscribe).toHaveBeenCalledTimes(1)
+    expect(pushOn.value).toBe(true)
+  })
+
+  it('stays off once turned off', async () => {
+    await turnPushOff()
+    await checkPush()
+
+    expect(rawApi.delete).toHaveBeenCalledWith(
+      `/notifications/push-subscriptions?endpoint=${encodeURIComponent(OLD)}`,
+      { silent: true }
+    )
+    expect(subscribe).not.toHaveBeenCalled()
+    expect(pushOn.value).toBe(false)
   })
 })
