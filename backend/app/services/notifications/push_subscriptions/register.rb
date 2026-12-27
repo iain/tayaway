@@ -25,7 +25,7 @@ module Notifications
           elsif PushServices.endpoint?(endpoint.to_s)
             Success()
           else
-            Failure(ServiceError.validation("endpoint isn't at a known push service"))
+            Failure(ServiceError.validation("This browser's push service isn't supported."))
           end
         end
 

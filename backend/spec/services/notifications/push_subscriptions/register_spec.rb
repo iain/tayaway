@@ -75,7 +75,8 @@ RSpec.describe Notifications::PushSubscriptions::Register do
       "https://localhost/abc",
       "https://web.push.apple.com/a b",
       "web.push.apple.com/abc",
-      "mailto:web@push.apple.com"
+      "mailto:web@push.apple.com",
+      "mailto:bad"
     ].each do |endpoint|
       it "rejects #{endpoint}, as no browser's push service gives it out" do
         result = register(endpoint)

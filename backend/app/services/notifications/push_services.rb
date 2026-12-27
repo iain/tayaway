@@ -19,26 +19,28 @@ module Notifications
     class << self
       def endpoint?(url)
         uri = URI.parse(url)
-        if !uri.is_a?(URI::HTTPS) || uri.userinfo
-          false
-        elsif e2e_server?(uri.host)
-          true
+        if uri.is_a?(URI::HTTPS) && uri.userinfo.nil?
+          known_service?(uri) || e2e_server?(uri)
         else
-          uri.port == uri.default_port && known?(uri.host.to_s.downcase)
+          false
         end
-      rescue URI::InvalidURIError
+      rescue URI::Error
         false
       end
 
       private
 
-      def known?(host)
+      def known_service?(uri)
+        uri.port == uri.default_port && known_host?(uri.host.to_s.downcase)
+      end
+
+      def known_host?(host)
         HOSTS.include?(host) || DOMAINS.any? { |domain| host.end_with?(".#{domain}") }
       end
 
       # The e2e tests bring their own push service
-      def e2e_server?(host)
-        APP_CONFIG.e2e? && host == "localhost"
+      def e2e_server?(uri)
+        APP_CONFIG.e2e? && uri.host == "localhost"
       end
     end
   end
