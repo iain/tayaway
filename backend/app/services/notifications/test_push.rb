@@ -1,7 +1,9 @@
 # frozen_string_literal: true
 
 module Notifications
-  # Fires a synthetic push to every subscription the user has registered.
+  # Fires a synthetic push to the device that asks for it, by the endpoint of
+  # its subscription. An older client doesn't send that, and gets one on every
+  # device of the user.
   # Delivery is synchronous so any failure (expired subscription, push
   # service rejected the request, VAPID misconfigured) surfaces in the
   # response — the whole point of the test button is to tell the user
@@ -15,10 +17,10 @@ module Notifications
     }.freeze
 
     class << self
-      def call(user_id:)
+      def call(user_id:, endpoint: nil)
         Success()
           .bind { ensure_configured }
-          .bind { fetch_subscriptions(user_id) }
+          .bind { fetch_subscriptions(user_id, endpoint) }
           .bind { |subs| dispatch(subs) }
       end
 
@@ -32,12 +34,15 @@ module Notifications
         end
       end
 
-      def fetch_subscriptions(user_id)
+      def fetch_subscriptions(user_id, endpoint)
         subs = PushSubscription.for_user(user_id)
-        if subs.empty?
-          Failure(ServiceError.validation("No push devices registered for this account."))
-        else
+        subs = subs.select { |sub| sub.endpoint == endpoint } if endpoint
+        if subs.any?
           Success(subs)
+        elsif endpoint
+          Failure(ServiceError.validation("Push isn't on for this device. Enable it and try again."))
+        else
+          Failure(ServiceError.validation("No push devices registered for this account."))
         end
       end
 
@@ -52,6 +57,8 @@ module Notifications
           # The browser revoked this subscription; clean it up so the
           # next test doesn't keep tripping over a dead row.
           PushSubscription.delete_endpoint(sub.endpoint)
+        rescue WebPush::ResponseError => e
+          last_error = "#{e.host} answered with status #{e.response.code}."
         rescue StandardError => e
           last_error = "#{e.class}: #{e.message}"
         end

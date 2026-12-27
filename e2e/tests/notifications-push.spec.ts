@@ -255,6 +255,13 @@ test.describe('Push notifications opt-in', () => {
     // aes128gcm content-encoding is what web-push 3.x uses by default.
     expect(delivery.headers['content-encoding']).toBe('aes128gcm')
     expect(delivery.body.length).toBeGreaterThan(0)
+
+    // 4. The user's own test goes to this device
+    captured.length = 0
+    await page.getByRole('button', { name: 'Send a test' }).click()
+
+    await expect(page.getByText('Test push sent.')).toBeVisible()
+    expect(captured).toHaveLength(1)
   })
 
   test('renews a subscription made for an earlier VAPID key when the app opens', async ({

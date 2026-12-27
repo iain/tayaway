@@ -4,6 +4,7 @@ import {
   checkPush,
   pushOn,
   supportsPush,
+  testPush,
   turnPushOff,
   turnPushOn,
 } from '@/api/pushSubscription'
@@ -55,6 +56,18 @@ export function usePushSubscription() {
     }
   }
 
+  async function sendTest(): Promise<boolean> {
+    error.value = null
+    try {
+      await testPush()
+      return true
+    } catch (e) {
+      const { message } = e as Error | ApiError
+      error.value = message || "Couldn't send a test push."
+      return false
+    }
+  }
+
   return {
     supported,
     permission,
@@ -64,5 +77,6 @@ export function usePushSubscription() {
     check: checkPush,
     subscribe,
     unsubscribe: turnPushOff,
+    sendTest,
   }
 }

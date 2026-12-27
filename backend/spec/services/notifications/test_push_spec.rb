@@ -49,6 +49,42 @@ RSpec.describe Notifications::TestPush do
       expect(WebPush).to have_received(:payload_send).twice
     end
 
+    context "with the endpoint of the device that asks" do
+      let(:laptop) { "https://push.example/laptop" }
+      let(:phone) { "https://push.example/phone" }
+
+      before do
+        [laptop, phone].each do |endpoint|
+          PushSubscription.upsert(user_id: user[:id], endpoint: endpoint, p256dh_key: "p", auth_key: "a")
+        end
+      end
+
+      it "sends to that device only" do
+        result = described_class.call(user_id: user[:id], endpoint: phone)
+
+        expect(result.value!).to eq(devices: 1)
+        expect(WebPush).to have_received(:payload_send).once
+        expect(WebPush).to have_received(:payload_send).with(hash_including(endpoint: phone))
+      end
+
+      it "fails when its push is refused, though another device's works" do
+        refusal = instance_double(Net::HTTPResponse, code: "403", body: "<html>")
+        allow(WebPush).to receive(:payload_send).with(hash_including(endpoint: phone))
+                                                .and_raise(WebPush::Unauthorized.new(refusal, "push.example"))
+
+        result = described_class.call(user_id: user[:id], endpoint: phone)
+
+        expect(result.failure.message).to eq("Push delivery failed: push.example answered with status 403.")
+      end
+
+      it "fails when the server doesn't have it" do
+        result = described_class.call(user_id: user[:id], endpoint: "https://push.example/unknown")
+
+        expect(result.failure.message).to include("isn't on for this device")
+        expect(WebPush).not_to have_received(:payload_send)
+      end
+    end
+
     it "reaches a subscription made for the previous key pair" do
       PushSubscription.upsert(
         user_id: user[:id],

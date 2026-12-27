@@ -6,6 +6,7 @@ import { countSignIn } from '@/api/signIns'
 import {
   checkPush,
   pushOn,
+  testPush,
   turnPushOff,
   turnPushOn,
 } from '@/api/pushSubscription'
@@ -310,6 +311,32 @@ describe('push subscription', () => {
       { silent: true }
     )
     expect(subscribe).not.toHaveBeenCalled()
+    expect(pushOn.value).toBe(false)
+  })
+
+  it('tests the push of this device', async () => {
+    vi.mocked(rawApi.post).mockResolvedValueOnce({} as never)
+
+    await testPush()
+
+    expect(rawApi.post).toHaveBeenCalledExactlyOnceWith(
+      '/notifications/push-subscriptions/test',
+      { endpoint: OLD },
+      { silent: true }
+    )
+  })
+
+  it('finds out whether push is still on when the test fails', async () => {
+    pushOn.value = true
+    vi.mocked(rawApi.post).mockImplementationOnce(async () => {
+      registered.delete(OLD)
+      throw { message: 'It was expired.', status: 400 }
+    })
+
+    await expect(testPush()).rejects.toMatchObject({
+      message: 'It was expired.',
+    })
+
     expect(pushOn.value).toBe(false)
   })
 })

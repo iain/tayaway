@@ -88,10 +88,10 @@ class App
       end
 
       # POST /api/notifications/push-subscriptions/test - fire a synthetic
-      # push to every registered subscription so the user can verify their
-      # setup before relying on it.
+      # push to the subscription with this endpoint, so the user can verify
+      # their setup before relying on it.
       r.post "test" do
-        result = Notifications::TestPush.call(user_id: user.id)
+        result = Notifications::TestPush.call(user_id: user.id, endpoint: r.params["endpoint"])
         handle_result(result)
       end
     end

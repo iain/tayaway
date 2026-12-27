@@ -184,6 +184,27 @@ RSpec.describe "Notifications inbox endpoints" do
     end
   end
 
+  describe "POST /api/notifications/push-subscriptions/test" do
+    around do |example|
+      APP_CONFIG.with(vapid_public_key: "stub-public", vapid_private_key: "stub-private") { example.run }
+    end
+
+    it "sends to the device that asks" do
+      allow(WebPush).to receive(:payload_send)
+      %w[laptop phone].each do |device|
+        PushSubscription.upsert(user_id: user[:id], endpoint: "https://push.example/#{device}", p256dh_key: "p", auth_key: "a")
+      end
+
+      post "/api/notifications/push-subscriptions/test",
+           { endpoint: "https://push.example/phone" }.to_json,
+           auth_headers.merge("CONTENT_TYPE" => "application/json")
+
+      expect(last_response.status).to eq(200)
+      expect(WebPush).to have_received(:payload_send).once
+      expect(WebPush).to have_received(:payload_send).with(hash_including(endpoint: "https://push.example/phone"))
+    end
+  end
+
   describe "PUT /api/notifications/read-all" do
     it "marks every unread notification read" do
       insert_notification

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { turnPushOn } from '@/api/pushSubscription'
+import { testPush, turnPushOn } from '@/api/pushSubscription'
 import { usePushSubscription } from './usePushSubscription'
 
 vi.mock('@/api/pushSubscription', async () => {
@@ -8,6 +8,7 @@ vi.mock('@/api/pushSubscription', async () => {
     checkPush: vi.fn(),
     pushOn: ref(null),
     supportsPush: () => true,
+    testPush: vi.fn(),
     turnPushOff: vi.fn(),
     turnPushOn: vi.fn(),
   }
@@ -32,5 +33,18 @@ describe('usePushSubscription', () => {
     expect(await subscribe()).toBe(false)
 
     expect(error.value).toBe('Not supported.')
+  })
+
+  it('tells why the test push failed', async () => {
+    vi.stubGlobal('Notification', { permission: 'granted' })
+    vi.mocked(testPush).mockRejectedValueOnce({
+      message: 'It was expired.',
+      status: 400,
+    })
+    const { sendTest, error } = usePushSubscription()
+
+    expect(await sendTest()).toBe(false)
+
+    expect(error.value).toBe('It was expired.')
   })
 })
