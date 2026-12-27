@@ -24,9 +24,8 @@ interface FakeSocketStore {
   cursors: Map<string, string>
   getSyncedAt(workspaceId: string): string | undefined
   restoreSyncTimestamp(workspaceId: string, at: string): void
-  serverScopeOf(scope: Scope): string
-  getCursor(serverScope: string): string | undefined
-  restoreCursor(serverScope: string, cursor: string | null): void
+  getCursor(scope: Scope): string | undefined
+  restoreCursor(scope: Scope, cursor: string | null): void
   arrived: Set<Scope>
   hasArrived(scope: Scope): boolean
 }
@@ -43,19 +42,11 @@ function fakeSocketStore(): FakeSocketStore {
     restoreSyncTimestamp(id, at) {
       this.syncedAt.set(id, at)
     },
-    serverScopeOf(scope) {
-      const wsId = Scope.workspaceId(scope)
-      if (wsId) {
-        return `workspace:${wsId}`
-      } else {
-        return 'user:u-1'
-      }
+    getCursor(scope) {
+      return this.cursors.get(scope)
     },
-    getCursor(serverScope) {
-      return this.cursors.get(serverScope)
-    },
-    restoreCursor(serverScope, cursor) {
-      if (cursor !== null) this.cursors.set(serverScope, cursor)
+    restoreCursor(scope, cursor) {
+      if (cursor !== null) this.cursors.set(scope, cursor)
     },
     arrived: new Set(),
     hasArrived(scope) {
@@ -155,7 +146,7 @@ describe('poolPersistence against IndexedDB', () => {
         WORKSPACE,
         [makeMember(), makeDatePoll({ id: 'dp-1' }), makeTaskList()],
         OLD,
-        { serverScope: 'workspace:ws-1', cursor: 'old-cursor' }
+        'old-cursor'
       )
       objectPool.onPoolChange((change) => {
         if (change.type === 'import' && change.objects[0]?.id === 'dp-1') {
@@ -181,18 +172,18 @@ describe('poolPersistence against IndexedDB', () => {
         Scope.personal(),
         [makeMember({ id: 'm-gone' })],
         undefined,
-        { serverScope: 'user:u-1', cursor: 'old-cursor' }
+        'old-cursor'
       )
       await poolDb.replaceScope(WORKSPACE, [makeEvent()])
       ws.arrived.add(Scope.personal())
-      ws.cursors.set('user:u-1', 'new-cursor')
+      ws.cursors.set('personal', 'new-cursor')
 
       await poolPersistence.loadFromCache()
 
       const pool = objectPool.useObjectPoolStore()
       expect(pool.getServer('member', 'm-gone')).toBeUndefined()
       expect(pool.getServer('event', 'evt-1')).toBeDefined()
-      expect(ws.cursors.get('user:u-1')).toBe('new-cursor')
+      expect(ws.cursors.get('personal')).toBe('new-cursor')
     })
 
     async function seed() {
@@ -202,14 +193,13 @@ describe('poolPersistence against IndexedDB', () => {
       })
       const event = makeEvent({ id: 'e-1' })
       const taskList = makeTaskList({ id: 'tl-1' })
-      await poolDb.replaceScope(Scope.personal(), [personalMember], undefined, {
-        serverScope: 'user:u-1',
-        cursor: 'personal-cursor',
-      })
-      await poolDb.replaceScope(WORKSPACE, [event, taskList], OLD, {
-        serverScope: 'workspace:ws-1',
-        cursor: 'ws-cursor',
-      })
+      await poolDb.replaceScope(
+        Scope.personal(),
+        [personalMember],
+        undefined,
+        'personal-cursor'
+      )
+      await poolDb.replaceScope(WORKSPACE, [event, taskList], OLD, 'ws-cursor')
       return { personalMember, event, taskList }
     }
 
@@ -228,7 +218,7 @@ describe('poolPersistence against IndexedDB', () => {
       expect(ws.syncedAt.get('ws-1')).toBe(OLD)
       expect(ws.cursors).toEqual(
         new Map([
-          ['user:u-1', 'personal-cursor'],
+          ['personal', 'personal-cursor'],
           ['workspace:ws-1', 'ws-cursor'],
         ])
       )
@@ -236,10 +226,7 @@ describe('poolPersistence against IndexedDB', () => {
 
     it('restores the workspace cursor when the personal scope has none', async () => {
       await poolDb.replaceScope(Scope.personal(), [makeMember({ id: 'm-1' })])
-      await poolDb.replaceScope(WORKSPACE, [makeEvent()], OLD, {
-        serverScope: 'workspace:ws-1',
-        cursor: 'ws-cursor',
-      })
+      await poolDb.replaceScope(WORKSPACE, [makeEvent()], OLD, 'ws-cursor')
 
       await poolPersistence.loadFromCache()
 
@@ -259,10 +246,7 @@ describe('poolPersistence against IndexedDB', () => {
     })
 
     it('claims no cached data and restores no cursors when the cache holds no objects', async () => {
-      await poolDb.replaceScope(WORKSPACE, [], OLD, {
-        serverScope: 'workspace:ws-1',
-        cursor: 'ws-cursor',
-      })
+      await poolDb.replaceScope(WORKSPACE, [], OLD, 'ws-cursor')
 
       await poolPersistence.loadFromCache()
 
@@ -532,7 +516,7 @@ describe('poolPersistence against IndexedDB', () => {
       return objectPool.useObjectPoolStore()
     }
 
-    function applied(scope: string) {
+    function applied(scope: Scope) {
       syncEvents.emitSyncApplied({
         scope,
         confirmedMutations: [],
@@ -543,7 +527,7 @@ describe('poolPersistence against IndexedDB', () => {
     it('writes imported and set objects under their scopes, then their sync state', async () => {
       ws.syncedAt.set('ws-1', OLD)
       ws.cursors.set('workspace:ws-1', 'ws-cursor')
-      ws.cursors.set('user:u-1', 'personal-cursor')
+      ws.cursors.set('personal', 'personal-cursor')
       poolPersistence.startPersisting()
       const event = makeEvent({ id: 'e-1' })
       const member = makeMember({ id: 'm-1' })
@@ -562,11 +546,8 @@ describe('poolPersistence against IndexedDB', () => {
       expect(meta.syncedAt).toEqual(new Map([[WORKSPACE, OLD]]))
       expect(meta.cursors).toEqual(
         new Map([
-          [WORKSPACE, { serverScope: 'workspace:ws-1', cursor: 'ws-cursor' }],
-          [
-            Scope.personal(),
-            { serverScope: 'user:u-1', cursor: 'personal-cursor' },
-          ],
+          [WORKSPACE, 'ws-cursor'],
+          [Scope.personal(), 'personal-cursor'],
         ])
       )
     })
@@ -578,7 +559,7 @@ describe('poolPersistence against IndexedDB', () => {
           {
             scope: WORKSPACE,
             syncedAt: OLD,
-            cursor: { serverScope: 'workspace:ws-1', cursor: 'ws-cursor' },
+            cursor: 'ws-cursor',
           },
         ]
       )
@@ -589,10 +570,7 @@ describe('poolPersistence against IndexedDB', () => {
 
       const meta = await poolDb.loadMeta()
       expect(meta.syncedAt.get(WORKSPACE)).toBe(OLD)
-      expect(meta.cursors.get(WORKSPACE)).toEqual({
-        serverScope: 'workspace:ws-1',
-        cursor: 'ws-cursor',
-      })
+      expect(meta.cursors.get(WORKSPACE)).toEqual('ws-cursor')
     })
 
     it("persists each scope's cursor even when another scope written with it has none", async () => {
@@ -606,9 +584,7 @@ describe('poolPersistence against IndexedDB', () => {
       await settle()
 
       expect((await poolDb.loadMeta()).cursors).toEqual(
-        new Map([
-          [WORKSPACE, { serverScope: 'workspace:ws-1', cursor: 'ws-cursor' }],
-        ])
+        new Map([[WORKSPACE, 'ws-cursor']])
       )
     })
 
@@ -765,12 +741,12 @@ describe('poolPersistence against IndexedDB', () => {
       ws.syncedAt.set('ws-1', NEW)
       ws.cursors.set('workspace:ws-1', 'new-cursor')
 
-      applied('workspace:ws-1')
+      applied(Scope.workspace('ws-1'))
       await settle()
 
       const meta = await poolDb.loadMeta()
       expect(meta.syncedAt.get(WORKSPACE)).toBe(NEW)
-      expect(meta.cursors.get(WORKSPACE)?.cursor).toBe('new-cursor')
+      expect(meta.cursors.get(WORKSPACE)).toBe('new-cursor')
     })
 
     it('does not write back what came from the cache', async () => {
@@ -801,14 +777,11 @@ describe('poolPersistence against IndexedDB', () => {
       '[SYNC-G-316] keeps the stored cursor behind after %s that failed, until the cache is loaded or replaced',
       async (_name, change) => {
         vi.spyOn(console, 'warn').mockImplementation(() => {})
-        await poolDb.replaceScope(WORKSPACE, [], OLD, {
-          serverScope: 'workspace:ws-1',
-          cursor: 'c1',
-        })
+        await poolDb.replaceScope(WORKSPACE, [], OLD, 'c1')
         poolPersistence.startPersisting()
         const unclonable = { ...makeEvent({ id: 'e-bad' }), oops: () => {} }
         async function storedCursor() {
-          return (await poolDb.loadMeta()).cursors.get(WORKSPACE)?.cursor
+          return (await poolDb.loadMeta()).cursors.get(WORKSPACE)
         }
 
         ws.cursors.set('workspace:ws-1', 'c2')
@@ -824,7 +797,7 @@ describe('poolPersistence against IndexedDB', () => {
           scope: WORKSPACE,
           fromCache: true,
         })
-        applied('workspace:ws-1')
+        applied(Scope.workspace('ws-1'))
         await settle()
         expect(await storedCursor()).toBe('c3')
       }
@@ -843,11 +816,11 @@ describe('poolPersistence against IndexedDB', () => {
       pool().replaceScope(WORKSPACE, [makeEvent()])
       await settle()
       ws.cursors.set('workspace:ws-1', 'c3')
-      applied('workspace:ws-1')
+      applied(Scope.workspace('ws-1'))
       await settle()
 
       const meta = await poolDb.loadMeta()
-      expect(meta.cursors.get(WORKSPACE)?.cursor).toBe('c3')
+      expect(meta.cursors.get(WORKSPACE)).toBe('c3')
     })
 
     it('[SYNC-G-701] leaves nothing of a workspace lost while it was being written', async () => {
@@ -877,7 +850,7 @@ describe('poolPersistence against IndexedDB', () => {
 
       expect(await poolDb.loadObjectsByType(WORKSPACE, 'event')).toHaveLength(1)
       const meta = await poolDb.loadMeta()
-      expect(meta.cursors.get(WORKSPACE)?.cursor).toBe('c1')
+      expect(meta.cursors.get(WORKSPACE)).toBe('c1')
     })
 
     it('replaces a scope with its sync times and cursor, dropping what was buffered for it', async () => {
@@ -907,10 +880,7 @@ describe('poolPersistence against IndexedDB', () => {
       expect(await poolDb.loadObjectsByType(WORKSPACE, 'member')).toEqual([])
       const meta = await poolDb.loadMeta()
       expect(meta.syncedAt.get(WORKSPACE)).toBe(OLD)
-      expect(meta.cursors.get(WORKSPACE)).toEqual({
-        serverScope: 'workspace:ws-1',
-        cursor: 'ws-cursor',
-      })
+      expect(meta.cursors.get(WORKSPACE)).toEqual('ws-cursor')
     })
 
     it("drops a removal buffered before a replace that brings the object back, but not other scopes' removals", async () => {
@@ -1051,12 +1021,12 @@ describe('poolPersistence against IndexedDB', () => {
     it('drops the writes that wait for their turn when it is stopped', async () => {
       poolPersistence.startPersisting()
       ws.cursors.set('workspace:ws-1', 'c1')
-      applied('workspace:ws-1')
+      applied(Scope.workspace('ws-1'))
       pool().replaceScope(WORKSPACE, [makeEvent({ id: 'e-1' })])
       pool().replaceScope(Scope.workspace('ws-2'), [makeEvent({ id: 'e-2' })])
 
       poolPersistence.stopPersisting()
-      applied('workspace:ws-1')
+      applied(Scope.workspace('ws-1'))
       poolPersistence.startPersisting()
       await settle()
       pool().clearScope(Scope.workspace('ws-3'))
@@ -1090,14 +1060,11 @@ describe('poolPersistence against IndexedDB', () => {
       pool().clearScope(Scope.workspace('ws-2'))
 
       ws.cursors.delete('workspace:ws-1')
-      syncEvents.emitCursorDropped('workspace:ws-1')
+      syncEvents.emitCursorDropped(Scope.workspace('ws-1'))
       await settle()
 
       const meta = await poolDb.loadMeta()
-      expect(meta.cursors.get(WORKSPACE)).toEqual({
-        serverScope: 'workspace:ws-1',
-        cursor: null,
-      })
+      expect(meta.cursors.get(WORKSPACE)).toEqual(null)
       expect(await poolDb.loadObjectsByType(WORKSPACE, 'event')).toHaveLength(1)
     })
 
@@ -1105,7 +1072,7 @@ describe('poolPersistence against IndexedDB', () => {
       poolPersistence.startPersisting()
       pool().replaceScope(WORKSPACE, [makeEvent()])
 
-      syncEvents.emitCursorDropped('workspace:ws-1')
+      syncEvents.emitCursorDropped(Scope.workspace('ws-1'))
       await settle()
 
       const meta = await poolDb.loadMeta()

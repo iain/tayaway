@@ -68,7 +68,7 @@ describe('processPoolResponse', () => {
     expect(pool.get('member', 'mem-3')).toBeUndefined()
   })
 
-  it('[SYNC-G-303] files nothing under a scope whose stream has overtaken the response, by the name the server gave it', () => {
+  it('[SYNC-G-303] files nothing under a scope whose stream has overtaken the response', () => {
     const pool = useObjectPoolStore()
     const workspace = makeWorkspace({ id: 'ws-new' })
     const event = makeEvent({ id: 'evt-1', workspaceId: 'ws-1' })
@@ -79,7 +79,7 @@ describe('processPoolResponse', () => {
         objectScopes: { 'ws-new': ['user:u-1', 'workspace:ws-new'] },
       },
       Scope.workspace('ws-1'),
-      (scope) => scope === 'user:u-1' || scope === 'workspace:ws-1'
+      (scope) => scope === Scope.personal() || scope === Scope.workspace('ws-1')
     )
 
     expect(pool.scopesOf('ws-new')).toEqual([Scope.workspace('ws-new')])

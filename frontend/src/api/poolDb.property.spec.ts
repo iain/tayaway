@@ -17,7 +17,7 @@ interface Model {
   // Scopes with a stored copy, which changes are added to
   stored: Set<Scope>
   objects: Map<string, PoolObject>
-  cursors: Map<Scope, poolDb.StoredCursor>
+  cursors: Map<Scope, string | null>
   syncedAt: Map<Scope, string>
 }
 
@@ -47,10 +47,7 @@ const objectArb = fc.record({
 }) as fc.Arbitrary<PoolObject>
 const scopeArb = fc.constantFrom(...SCOPES)
 const cursorArb = fc.option(
-  fc.record({
-    serverScope: fc.constant('s'),
-    cursor: fc.string({ minLength: 1, maxLength: 4 }),
-  }),
+  fc.option(fc.string({ minLength: 1, maxLength: 4 }), { nil: null }),
   { nil: undefined }
 )
 const timeArb = fc.option(fc.constantFrom('t1', 't2', 't3'), { nil: undefined })
@@ -135,7 +132,7 @@ const commands = [
           dropScope(model, scope)
           objects.forEach((o) => model.objects.set(keyOf(scope, o), o))
           if (syncedAt) model.syncedAt.set(scope, syncedAt)
-          if (cursor) {
+          if (cursor !== undefined) {
             model.cursors.set(scope, cursor)
           } else {
             model.cursors.delete(scope)
@@ -181,14 +178,10 @@ const commands = [
         `cursor(${scope}, ${cursor})`,
         (model) => {
           if (model.stored.has(scope)) {
-            model.cursors.set(scope, { serverScope: 's', cursor })
+            model.cursors.set(scope, cursor)
           }
         },
-        () =>
-          poolDb.writeObjects(
-            [],
-            [{ scope, cursor: { serverScope: 's', cursor } }]
-          )
+        () => poolDb.writeObjects([], [{ scope, cursor }])
       )
     ),
 ]

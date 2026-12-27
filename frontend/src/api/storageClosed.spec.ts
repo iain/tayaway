@@ -109,7 +109,7 @@ describe('storageClosed', () => {
       const scope = Scope.personal()
       await writeObjects(
         [{ kind: 'put', scope, object: makeEvent() }],
-        [{ scope, cursor: { serverScope: 'user:1', cursor: 'c-1' } }]
+        [{ scope, cursor: 'c-1' }]
       )
 
       expect(await cachedEvents()).toEqual([])

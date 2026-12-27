@@ -77,7 +77,6 @@ vi.mock('@/stores/websocket', () => ({
     appShown: false,
     restoreSyncTimestamp: vi.fn(),
     getSyncedAt: vi.fn(() => undefined),
-    serverScopeOf: vi.fn(() => null),
     getCursor: vi.fn(() => undefined),
     restoreCursor: vi.fn(),
     hasArrived: vi.fn(() => false),
@@ -386,7 +385,7 @@ describe('poolPersistence — multi-workspace scope routing', () => {
       appShown: false,
       restoreSyncTimestamp: vi.fn(),
       getSyncedAt: vi.fn(() => undefined),
-      serverScopeOf: vi.fn(() => null),
+      getCursor: vi.fn(() => undefined),
     } as unknown as ReturnType<typeof useWebSocketStore>)
     poolPersistence.startPersisting()
   })
@@ -453,7 +452,7 @@ describe('poolPersistence — multi-workspace scope routing', () => {
       appShown: false,
       restoreSyncTimestamp: vi.fn(),
       getSyncedAt: vi.fn(() => '2026-07-12T10:00:00.000Z'),
-      serverScopeOf: vi.fn(() => null),
+      getCursor: vi.fn(() => undefined),
     } as unknown as ReturnType<typeof useWebSocketStore>)
 
     capturedHandler!({
@@ -494,7 +493,6 @@ describe('poolPersistence — multi-workspace scope routing', () => {
       hasSynced: false,
       appShown: false,
       getSyncedAt: vi.fn(() => undefined),
-      serverScopeOf: vi.fn(() => 'user:u1'),
       getCursor: vi.fn(() => 'cursor-7'),
     } as unknown as ReturnType<typeof useWebSocketStore>)
 
@@ -523,7 +521,7 @@ describe('poolPersistence — multi-workspace scope routing', () => {
         {
           scope: Scope.personal(),
           syncedAt: undefined,
-          cursor: { serverScope: 'user:u1', cursor: 'cursor-7' },
+          cursor: 'cursor-7',
         },
       ]
     )
@@ -537,7 +535,6 @@ describe('poolPersistence — multi-workspace scope routing', () => {
       hasSynced: false,
       appShown: false,
       getSyncedAt: vi.fn(() => undefined),
-      serverScopeOf: vi.fn(() => 'user:u1'),
       getCursor: vi.fn(() => cursor),
     } as unknown as ReturnType<typeof useWebSocketStore>)
     vi.mocked(poolDb.writeObjects).mockImplementationOnce(async () => {
@@ -567,7 +564,7 @@ describe('poolPersistence — multi-workspace scope routing', () => {
         {
           scope: Scope.personal(),
           syncedAt: undefined,
-          cursor: { serverScope: 'user:u1', cursor: 'cursor-7' },
+          cursor: 'cursor-7',
         },
       ]
     )
@@ -724,7 +721,6 @@ describe('poolPersistence — progressive cache loading', () => {
       appShown: false,
       restoreSyncTimestamp: vi.fn(),
       getSyncedAt: vi.fn(() => undefined),
-      serverScopeOf: vi.fn(() => null),
       restoreCursor: vi.fn(),
       hasArrived: vi.fn(() => false),
     } as unknown as ReturnType<typeof useWebSocketStore>)
@@ -927,15 +923,9 @@ describe('poolPersistence — progressive cache loading', () => {
     vi.mocked(poolDb.loadMeta).mockResolvedValue({
       syncedAt: new Map(),
       cursors: new Map([
-        [Scope.personal(), { serverScope: 'user:u1', cursor: 'c-user' }],
-        [
-          Scope.workspace('ws-1'),
-          { serverScope: 'workspace:ws-1', cursor: 'c-ws' },
-        ],
-        [
-          Scope.workspace('ws-9'),
-          { serverScope: 'workspace:ws-9', cursor: 'c-other' },
-        ],
+        [Scope.personal(), 'c-user'],
+        [Scope.workspace('ws-1'), 'c-ws'],
+        [Scope.workspace('ws-9'), 'c-other'],
       ]),
     })
     vi.mocked(poolDb.loadObjectsByType).mockResolvedValue([
@@ -951,7 +941,10 @@ describe('poolPersistence — progressive cache loading', () => {
     await vi.runAllTimersAsync()
     await loadPromise
 
-    expect(wsStore.restoreCursor).toHaveBeenCalledWith('user:u1', 'c-user')
+    expect(wsStore.restoreCursor).toHaveBeenCalledWith(
+      Scope.personal(),
+      'c-user'
+    )
     expect(wsStore.restoreCursor).toHaveBeenCalledWith('workspace:ws-1', 'c-ws')
     expect(wsStore.restoreCursor).not.toHaveBeenCalledWith(
       'workspace:ws-9',
@@ -998,7 +991,6 @@ describe("poolPersistence — once the storage is another user's", () => {
     )
     vi.mocked(useWebSocketStore).mockReturnValue({
       getSyncedAt: () => '2026-01-01T00:00:00Z',
-      serverScopeOf: () => 'workspace:ws-1',
       getCursor: () => 'c1',
     } as unknown as ReturnType<typeof useWebSocketStore>)
     vi.mocked(onPoolChange).mockImplementation((handler) => {
@@ -1062,7 +1054,7 @@ describe("poolPersistence — once the storage is another user's", () => {
       {
         scope: Scope.workspace('ws-1'),
         syncedAt: '2026-01-01T00:00:00Z',
-        cursor: { serverScope: 'workspace:ws-1', cursor: 'c1' },
+        cursor: 'c1',
       },
     ])
   })

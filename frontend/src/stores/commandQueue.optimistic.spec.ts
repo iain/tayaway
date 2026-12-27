@@ -293,7 +293,7 @@ describe('what the queue shows of its changes', () => {
     // The server's checksum can still include it
     expect(pool.hasUnconfirmedWork()).toBe(true)
     emitSyncApplied({
-      scope: 'workspace:ws-1',
+      scope: Scope.workspace('ws-1'),
       reset: false,
       confirmedMutations: [1],
     })
@@ -498,7 +498,7 @@ describe('what the queue shows of its changes', () => {
 
     function confirm(): void {
       emitSyncApplied({
-        scope: 'workspace:ws-1',
+        scope: Scope.workspace('ws-1'),
         reset: false,
         confirmedMutations: [1],
       })
@@ -576,7 +576,7 @@ describe('what the queue shows of its changes', () => {
 
       await useCommandQueueStore().enqueue('POST', '/x', {}, changes()[2])
       emitSyncApplied({
-        scope: 'user:me',
+        scope: Scope.personal(),
         reset: false,
         confirmedMutations: [1],
       })
@@ -691,7 +691,7 @@ describe('what the queue shows of its changes', () => {
         deleted: [{ objectType: 'taskList', id: 'list-gone' }],
       })
       emitSyncApplied({
-        scope: 'workspace:ws-1',
+        scope: Scope.workspace('ws-1'),
         reset: false,
         confirmedMutations: [1],
       })
@@ -812,7 +812,7 @@ describe('what the queue shows of its changes', () => {
 
     await queue.processQueue()
     emitSyncApplied({
-      scope: 'workspace:ws-1',
+      scope: Scope.workspace('ws-1'),
       reset: false,
       confirmedMutations: [1],
     })

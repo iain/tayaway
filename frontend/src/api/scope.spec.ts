@@ -26,6 +26,28 @@ describe('Scope', () => {
     })
   })
 
+  describe("the server's names", () => {
+    it.each([
+      ['workspace:abc', Scope.workspace('abc')],
+      ['user:me', Scope.personal()],
+    ])('translates %s, and back', (named, scope) => {
+      expect(Scope.fromServer(named, 'me')).toBe(scope)
+      expect(Scope.toServer(scope, 'me')).toBe(named)
+    })
+
+    it.each([
+      ["another user's", 'user:other'],
+      ['one the server never uses', 'personal'],
+      ['an unknown kind', 'hadron:abc'],
+    ])('has none for %s', (_what, named) => {
+      expect(Scope.fromServer(named, 'me')).toBeNull()
+    })
+
+    it('has no personal scope before the user is known', () => {
+      expect(Scope.fromServer('user:me', null)).toBeNull()
+    })
+  })
+
   describe('parse', () => {
     it('round-trips a workspace scope', () => {
       const s = Scope.workspace('abc')

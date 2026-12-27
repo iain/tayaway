@@ -154,10 +154,7 @@ describe('poolDb', () => {
 
   describe('with another tab', () => {
     const ws = Scope.workspace('ws-1')
-    const cursorAt = (cursor: string) => ({
-      serverScope: 'workspace:ws-1',
-      cursor,
-    })
+    const cursorAt = (cursor: string) => cursor
     let otherTab: typeof poolDb
 
     beforeEach(async () => {
@@ -205,7 +202,7 @@ describe('poolDb', () => {
     })
 
     it('[SYNC-G-316] lets a whole copy with changes of two tabs load again, whichever tab writes', async () => {
-      const toLoadAgain = { serverScope: 'workspace:ws-1', cursor: null }
+      const toLoadAgain = null
       await poolDb.replaceScope(ws, [], 'c1', cursorAt('c1'))
       await otherTab.replaceScope(ws, [], 'c2', cursorAt('c2'))
 
@@ -288,10 +285,7 @@ describe('poolDb', () => {
     // longer describes what the scope holds
     it('drops the stored cursor when a replace brings none', async () => {
       const ws = Scope.workspace('ws-1')
-      await poolDb.replaceScope(ws, [], 't1', {
-        serverScope: 'workspace:ws-1',
-        cursor: 'c1',
-      })
+      await poolDb.replaceScope(ws, [], 't1', 'c1')
 
       await poolDb.replaceScope(ws, [])
 
@@ -312,10 +306,7 @@ describe('poolDb', () => {
   describe('clearScope', () => {
     it('[SYNC-G-701] leaves no row of a lost scope', async () => {
       const lost = Scope.workspace('ws-1')
-      await poolDb.replaceScope(lost, [makeEvent()], 't1', {
-        serverScope: 'workspace:ws-1',
-        cursor: 'c1',
-      })
+      await poolDb.replaceScope(lost, [makeEvent()], 't1', 'c1')
       await poolDb.replaceScope(Scope.workspace('ws-2'), [], 't1')
 
       await poolDb.clearScope(lost)
@@ -340,7 +331,6 @@ describe('poolDb', () => {
         { key: 'syncedAt:workspace:ws-1', syncedAt: 't1' },
         {
           key: 'cursor:workspace:ws-1',
-          serverScope: 'workspace:ws-1',
           cursor: 'c1',
         },
       ])
@@ -349,9 +339,7 @@ describe('poolDb', () => {
       const ws1 = Scope.workspace('ws-1')
       expect(await poolDb.loadMeta()).toEqual({
         syncedAt: new Map([[ws1, 't1']]),
-        cursors: new Map([
-          [ws1, { serverScope: 'workspace:ws-1', cursor: 'c1' }],
-        ]),
+        cursors: new Map([[ws1, 'c1']]),
       })
     })
 
@@ -361,9 +349,8 @@ describe('poolDb', () => {
       await putRows(db, 'meta', [
         { key: 'syncedAt:bogus', syncedAt: 't' },
         { key: 'syncedAt:workspace:ws-1' },
-        { key: 'cursor:bogus', serverScope: 's', cursor: 'c' },
-        { key: 'cursor:workspace:ws-1', serverScope: 's' },
-        { key: 'cursor:workspace:ws-2', cursor: 'c' },
+        { key: 'cursor:bogus', cursor: 'c' },
+        { key: 'cursor:workspace:ws-1' },
         { key: 'something-else', syncedAt: 't' },
       ])
       db.close()

@@ -1,4 +1,5 @@
 import { openDB } from 'idb'
+import { Scope } from '@/api/scope'
 import { addRejection, clearAll, type StoredCommand } from '@/api/commandDb'
 import { useCommandQueueStore } from '@/stores/commandQueue'
 import { useObjectPoolStore } from '@/stores/objectPool'
@@ -22,8 +23,9 @@ export async function loadDiagnostics(
   }
 
   const socket = useWebSocketStore()
-  for (const [scope, cursor] of Object.entries(snapshot.cursors)) {
-    socket.restoreCursor(scope, cursor)
+  for (const [name, cursor] of Object.entries(snapshot.cursors)) {
+    const scope = Scope.parse(name)
+    if (scope) socket.restoreCursor(scope, cursor)
   }
   socket.syncProblems = snapshot.problems
   socket.connectionHistory = snapshot.connectionHistory

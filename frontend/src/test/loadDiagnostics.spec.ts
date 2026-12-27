@@ -75,10 +75,10 @@ describe('[SYNC-G-806] loading a diagnostic snapshot into a test harness', () =>
       rejectedAt: 5,
     })
     const socket = useWebSocketStore()
-    socket.restoreCursor('workspace:ws-1', 'cursor-1')
+    socket.restoreCursor(Scope.workspace('ws-1'), 'cursor-1')
     socket.syncProblems = [
       {
-        scope: 'workspace:ws-1',
+        scope: Scope.workspace('ws-1'),
         objectType: 'hologram',
         id: 'h-1',
         error: 'unknown object type',
@@ -149,7 +149,7 @@ describe('[SYNC-G-806] loading a diagnostic snapshot into a test harness', () =>
       ),
       problems: fc.array(
         fc.record({
-          scope: idArb.map((id) => `workspace:${id}`),
+          scope: idArb.map(Scope.workspace),
           objectType: fc.constantFrom('event', 'hologram'),
           id: idArb,
           error: fc.constant('apply failed'),

@@ -17,17 +17,10 @@ interface StoredObject {
 interface MetaEntry {
   key: string
   syncedAt?: string
-  // Pull cursor (protocol 3) and the server scope it belongs to
+  // Stored with a whole copy of the scope, not with a first part of it. Null
+  // when the copy can't be brought up to date, and has to load again.
   cursor?: string | null
-  serverScope?: string
   copyId?: string
-}
-
-// Stored with a whole copy of the scope, not with a first part of it
-export interface StoredCursor {
-  serverScope: string
-  // null when the copy can't be brought up to date, and has to load again
-  cursor: string | null
 }
 
 interface PoolCacheDB {
@@ -93,7 +86,9 @@ interface PoolCacheDB {
 // part can have a cursor.
 // Bumped to 37 when a closed cache came to be opened again; its shape is the
 // same.
-const CACHE_VERSION = 37
+// Bumped to 38 when a cursor was no longer stored with the server's name of its
+// scope: tabs with an older build ignore one without it.
+const CACHE_VERSION = 38
 
 const OPEN_LIMIT_MS = 10_000
 const SYNCED_AT_META_PREFIX = 'syncedAt:'
@@ -299,7 +294,8 @@ function stored(scope: Scope, object: PoolObject): StoredObject {
 export interface SyncState {
   scope: Scope
   syncedAt?: string
-  cursor?: StoredCursor
+  // As it is in the meta entry
+  cursor?: string | null
 }
 
 // In order: an object removed and brought back before a flush must end up
@@ -355,8 +351,8 @@ export async function writeObjects(
     if (syncedAt) {
       void meta.put({ key: `${SYNCED_AT_META_PREFIX}${scope}`, syncedAt })
     }
-    if (cursor) {
-      void meta.put({ key: `${CURSOR_META_PREFIX}${scope}`, ...cursor })
+    if (cursor !== undefined) {
+      void meta.put({ key: `${CURSOR_META_PREFIX}${scope}`, cursor })
     }
   }
   await tx.done
@@ -371,7 +367,7 @@ export async function replaceScope(
   scope: Scope,
   objects: PoolObject[],
   syncedAt?: string,
-  pullCursor?: StoredCursor
+  cursor?: string | null
 ): Promise<void> {
   const db = await getDb()
   const tx = db.transaction(['objects', 'meta'], 'readwrite')
@@ -396,10 +392,10 @@ export async function replaceScope(
   // A replace without a cursor (a first load's first part) leaves none: an
   // older one no longer describes what is stored
   // Stryker disable next-line ConditionalExpression: a cursor row without a cursor reads as none
-  if (pullCursor) {
+  if (cursor !== undefined) {
     void tx.objectStore('meta').put({
       key: `${CURSOR_META_PREFIX}${scope}`,
-      ...pullCursor,
+      cursor,
     })
   } else {
     void tx.objectStore('meta').delete(`${CURSOR_META_PREFIX}${scope}`)
@@ -437,25 +433,21 @@ export async function clearScope(scope: Scope): Promise<void> {
  */
 export async function loadMeta(): Promise<{
   syncedAt: Map<Scope, string>
-  cursors: Map<Scope, StoredCursor>
+  cursors: Map<Scope, string | null>
 }> {
   const db = await getDb()
   const tx = db.transaction('meta', 'readonly')
   const all = await tx.store.getAll()
   const syncedAt = new Map<Scope, string>()
-  const cursors = new Map<Scope, StoredCursor>()
+  const cursors = new Map<Scope, string | null>()
   for (const entry of all) {
     if (
       entry.key.startsWith(CURSOR_META_PREFIX) &&
-      entry.cursor !== undefined &&
-      entry.serverScope
+      entry.cursor !== undefined
     ) {
       const scope = Scope.parse(entry.key.slice(CURSOR_META_PREFIX.length))
       if (scope) {
-        cursors.set(scope, {
-          serverScope: entry.serverScope,
-          cursor: entry.cursor,
-        })
+        cursors.set(scope, entry.cursor)
       }
     } else if (entry.key.startsWith(SYNCED_AT_META_PREFIX) && entry.syncedAt) {
       const scope = Scope.parse(entry.key.slice(SYNCED_AT_META_PREFIX.length))

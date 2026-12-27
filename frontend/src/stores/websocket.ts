@@ -25,6 +25,7 @@ type ConnectionState = 'disconnected' | 'connecting' | 'authenticated'
 // (doc/sync/protocol-redesign.md, section 2). Cursors are opaque.
 interface PullMessage {
   type: 'sync'
+  // As the server names it (see Scope.fromServer)
   scope: string
   from: string | null
   to: string | null
@@ -93,7 +94,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
   // Server changes this client couldn't apply (SYNC-G-317), for
   // diagnostics; while any remain, local state may be out of date
   const syncProblems = ref<
-    { scope: string; objectType: string; id: string; error: string }[]
+    { scope: Scope; objectType: string; id: string; error: string }[]
   >([])
   const possiblyStale = computed(() => syncProblems.value.length > 0)
   // Who last changed each object, and when this client learned of it
@@ -140,13 +141,6 @@ export const useWebSocketStore = defineStore('websocket', () => {
   const VERIFY_INTERVAL_MS = 6 * 60 * 60 * 1000
   let lastVerifyAt = 0
 
-  // A start that is still reading the cache asks this before it adds a scope:
-  // then the server was first, and what the cache holds is older
-  function hasArrived(scope: Scope): boolean {
-    const serverScope = serverScopeOf(scope)
-    return serverScope !== null && scopes.hasArrived(serverScope)
-  }
-
   // A stuck IndexedDB must not keep a workspace from loading: after this
   // long it comes from the server, whole
   const CACHE_LOAD_LIMIT_MS = 5_000
@@ -156,8 +150,8 @@ export const useWebSocketStore = defineStore('websocket', () => {
   // them, and pulls wait for it: an answer that came before the objects
   // could not remove those deleted meanwhile (SYNC-G-303).
   async function loadThenPull(workspaceId: string): Promise<void> {
-    const serverScope = `workspace:${workspaceId}`
-    const load = scopes.startCacheLoad(serverScope)
+    const scope = Scope.workspace(workspaceId)
+    const load = scopes.startCacheLoad(scope)
     let limit: ReturnType<typeof setTimeout> | undefined
     await Promise.race([
       loadWorkspaceFromCache(workspaceId, load),
@@ -167,11 +161,11 @@ export const useWebSocketStore = defineStore('websocket', () => {
     ])
     clearTimeout(limit)
     // Not when the user left it meanwhile, or left it and came back
-    if (scopes.find(serverScope)?.cacheLoad === load) {
+    if (scopes.find(scope)?.cacheLoad === load) {
       load.holdsPulls = false
-      pull(serverScope, load.verify)
+      pull(scope, load.verify)
       for (const requestId of load.requestIds) {
-        pull(serverScope, false, requestId)
+        pull(scope, false, requestId)
       }
     }
   }
@@ -198,12 +192,11 @@ export const useWebSocketStore = defineStore('websocket', () => {
       if (stored.syncedAt) {
         restoreSyncTimestamp(workspaceId, stored.syncedAt)
       }
-      if (stored.cursor) {
-        const { serverScope, cursor } = stored.cursor
+      if (stored.cursor !== undefined) {
         if (load.needsWhole) {
-          restoreCursor(serverScope, null)
+          restoreCursor(scope, null)
         } else {
-          restoreCursor(serverScope, cursor)
+          restoreCursor(scope, stored.cursor)
         }
       }
     }
@@ -220,8 +213,8 @@ export const useWebSocketStore = defineStore('websocket', () => {
   }
 
   // Ends a scope's load from the cache: the server's state is newer
-  function overtakeCacheLoad(serverScope: string): void {
-    const load = scopes.find(serverScope)?.cacheLoad
+  function overtakeCacheLoad(scope: Scope): void {
+    const load = scopes.find(scope)?.cacheLoad
     if (load) {
       load.overtaken = true
     }
@@ -229,19 +222,19 @@ export const useWebSocketStore = defineStore('websocket', () => {
 
   // The workspace is no longer in memory, and neither is what was known of
   // the copy that was
-  function leaveScope(serverScope: string): void {
-    const state = scopes.find(serverScope)
+  function leaveScope(scope: Scope): void {
+    const state = scopes.find(scope)
     if (state?.isFollowed) {
-      send({ type: 'unfollow', scope: serverScope })
+      send({ type: 'unfollow', scope: Scope.toServer(scope, userId.value) })
     }
     if (state?.cacheLoad) {
       state.cacheLoad.overtaken = true
       state.cacheLoad.requestIds.forEach(caughtUpWith)
     }
-    scopes.forget(serverScope)
+    scopes.forget(scope)
   }
 
-  function pull(scope: string, verify = false, requestId?: string): void {
+  function pull(scope: Scope, verify = false, requestId?: string): void {
     const load = scopes.find(scope)?.cacheLoad
     if (load?.holdsPulls) {
       load.verify ||= verify
@@ -251,12 +244,12 @@ export const useWebSocketStore = defineStore('websocket', () => {
     }
   }
 
-  function sendPull(scope: string, verify: boolean, requestId?: string): void {
+  function sendPull(scope: Scope, verify: boolean, requestId?: string): void {
     const cursor = scopes.find(scope)?.cursor ?? null
     scopes.update(scope, { isFollowed: true })
     const message: Record<string, unknown> = {
       type: 'pull',
-      scope,
+      scope: Scope.toServer(scope, userId.value),
       cursor,
     }
     if (clientId) message.clientId = clientId
@@ -267,7 +260,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
       message.firstLoad = true
       // What the user opened comes first (SYNC-S-016)
       const focus = deepLinkedEventId()
-      if (focus && scope.startsWith('workspace:')) message.focusEventId = focus
+      if (focus && Scope.workspaceId(scope)) message.focusEventId = focus
     }
     send(message)
   }
@@ -278,7 +271,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
   // Resolves once this client has caught up with the server as it was
   // when asked, for example before saying a deep link's object doesn't
   // exist (SYNC-G-1009). Without a connection there is nothing to wait for.
-  function catchUp(scope: string): Promise<void> {
+  function catchUp(scope: Scope): Promise<void> {
     if (state.value !== 'authenticated') return Promise.resolve()
     return new Promise((resolve) => {
       const requestId = crypto.randomUUID()
@@ -300,19 +293,14 @@ export const useWebSocketStore = defineStore('websocket', () => {
     return match ? match[1]! : null
   }
 
-  function holdsNothingFor(serverScope: string): boolean {
-    const scope = Scope.fromServer(serverScope) ?? Scope.personal()
+  function holdsNothingFor(scope: Scope): boolean {
     return useObjectPoolStore().serverObjectsIn(scope).length === 0
   }
 
   // Compares the server's checksum with this client's copy of the scope,
   // and resets the scope when they differ. Skipped while local work is
   // unconfirmed, since local state then differs on purpose.
-  async function verifyChecksum(
-    serverScope: string,
-    scope: Scope,
-    checksum: string
-  ): Promise<void> {
+  async function verifyChecksum(scope: Scope, checksum: string): Promise<void> {
     const pool = useObjectPoolStore()
     if (pool.hasUnconfirmedWork()) return
     const local = await checksumOf(verifiedObjectsIn(scope))
@@ -320,12 +308,14 @@ export const useWebSocketStore = defineStore('websocket', () => {
       // Stryker disable next-line CallExpression: logging only
       console.warn(
         // Stryker disable next-line StringLiteral: log text
-        `[WebSocket] ${serverScope} differs from the server; resetting it`
+        `[WebSocket] ${scope} differs from the server; resetting it`
       )
-      reportSyncEvent('divergence', { scopeKind: serverScope.split(':')[0]! })
-      dropCursor(serverScope)
+      reportSyncEvent('divergence', {
+        scopeKind: Scope.toServer(scope, userId.value).split(':')[0]!,
+      })
+      dropCursor(scope)
       // The user may have left the workspace meanwhile
-      if (follows(serverScope)) pull(serverScope)
+      if (follows(scope)) pull(scope)
     }
   }
 
@@ -351,15 +341,15 @@ export const useWebSocketStore = defineStore('websocket', () => {
     }
   }
 
-  function follows(scope: string): boolean {
+  function follows(scope: Scope): boolean {
     return followedScopes().includes(scope)
   }
 
-  function followedScopes(): string[] {
-    const scopes: string[] = []
-    if (userId.value) scopes.push(`user:${userId.value}`)
+  function followedScopes(): Scope[] {
+    const scopes: Scope[] = []
+    if (userId.value) scopes.push(Scope.personal())
     const wsId = useWorkspaceStore().currentWorkspaceId
-    if (wsId) scopes.push(`workspace:${wsId}`)
+    if (wsId) scopes.push(Scope.workspace(wsId))
     return scopes
   }
 
@@ -375,7 +365,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
   // Checks the current workspace against the server now
   function verifyWorkspace(): void {
     const wsId = useWorkspaceStore().currentWorkspaceId
-    if (wsId) pull(`workspace:${wsId}`, true)
+    if (wsId) pull(Scope.workspace(wsId), true)
   }
 
   function pullFollowedScopes(): void {
@@ -386,32 +376,23 @@ export const useWebSocketStore = defineStore('websocket', () => {
     }
   }
 
-  // The server scope behind a pool scope, or null for the personal scope
-  // before the user is known.
-  function serverScopeOf(poolScope: Scope): string | null {
-    const wsId = Scope.workspaceId(poolScope)
-    if (wsId) return `workspace:${wsId}`
-    if (userId.value) return `user:${userId.value}`
-    return null
-  }
-
-  function getCursor(scope: string): string | undefined {
+  function getCursor(scope: Scope): string | undefined {
     return scopes.find(scope)?.cursor ?? undefined
   }
 
   // So the next pull brings the scope whole, also when the user leaves the
   // workspace or the app before its answer
-  function dropCursor(serverScope: string): void {
-    const state = scopes.find(serverScope)
+  function dropCursor(scope: Scope): void {
+    const state = scopes.find(scope)
     if (state) {
       state.cursor = null
       if (state.cacheLoad) state.cacheLoad.needsWhole = true
     }
-    emitCursorDropped(serverScope)
+    emitCursorDropped(scope)
   }
 
   // With the cached data it describes; null when that has to load again
-  function restoreCursor(scope: string, cursor: string | null): void {
+  function restoreCursor(scope: Scope, cursor: string | null): void {
     scopes.update(scope, { isLoaded: true, cursor })
   }
 
@@ -448,11 +429,11 @@ export const useWebSocketStore = defineStore('websocket', () => {
   let pingSentAt: number | null = null
 
   function getSyncedAt(workspaceId: string): string | undefined {
-    return scopes.find(`workspace:${workspaceId}`)?.syncedAt ?? undefined
+    return scopes.find(Scope.workspace(workspaceId))?.syncedAt ?? undefined
   }
 
   function restoreSyncTimestamp(workspaceId: string, syncedAt: string): void {
-    scopes.update(`workspace:${workspaceId}`, { syncedAt })
+    scopes.update(Scope.workspace(workspaceId), { syncedAt })
   }
 
   async function getWebSocketUrl(): Promise<string> {
@@ -606,11 +587,12 @@ export const useWebSocketStore = defineStore('websocket', () => {
       // Stryker disable next-line StringLiteral,CallExpression: logging only
       console.error('[WebSocket] Failed to handle a message', error)
       reportSyncEvent('unhandled', { messageType: message.type })
-      if (message.type === 'sync') {
+      const scope = scopeOf(message)
+      if (scope && message.type === 'sync') {
         syncProblems.value = [
           ...syncProblems.value,
           {
-            scope: message.scope,
+            scope,
             objectType: 'message',
             id: '',
             error: String(error),
@@ -620,16 +602,24 @@ export const useWebSocketStore = defineStore('websocket', () => {
     }
   }
 
+  function scopeOf(message: ServerMessage): Scope | null {
+    if (message.type === 'sync' || message.type === 'sync_error') {
+      return Scope.fromServer(message.scope ?? '', userId.value)
+    } else {
+      return null
+    }
+  }
+
   function dispatch(message: ServerMessage): void {
     switch (message.type) {
       case 'authenticated':
         authenticateAs(message)
         break
       case 'sync':
-        handlePull(message)
+        handlePull(message, scopeOf(message))
         break
       case 'sync_error':
-        handleSyncError(message)
+        handleSyncError(scopeOf(message))
         break
       case 'pong':
         handlePong(message)
@@ -647,11 +637,9 @@ export const useWebSocketStore = defineStore('websocket', () => {
   }
 
   // For a workspace, a refusal means access was lost
-  function handleSyncError(message: SyncErrorMessage): void {
+  function handleSyncError(scope: Scope | null): void {
     // Stryker disable next-line CallExpression,StringLiteral: logging only
-    console.warn('[WebSocket] Sync refused:', message.scope)
-    // Stryker disable next-line StringLiteral: an unknown scope names no workspace
-    const scope = Scope.fromServer(message.scope ?? '')
+    console.warn('[WebSocket] Sync refused:', scope)
     const id = scope && Scope.workspaceId(scope)
     if (id) {
       const name = useObjectPoolStore().get('workspace', id)?.name
@@ -776,27 +764,26 @@ export const useWebSocketStore = defineStore('websocket', () => {
   // Applies a protocol 3 message only if it follows on from the cursor
   // this client holds (SYNC-G-312): anything else was overtaken or missed
   // one, so pull again from the cursor. A reset replaces the scope.
-  function handlePull(message: PullMessage): void {
+  function handlePull(message: PullMessage, scope: Scope | null): void {
     lastSyncMessageAt = Date.now()
     // On its way when the user left that workspace
-    if (message.scope.startsWith('workspace:') && !follows(message.scope)) {
+    if (scope === null || !follows(scope)) {
       if (message.requestId) {
         caughtUpWith(message.requestId)
       }
       return
     }
-    const state = scopes.find(message.scope)
+    const state = scopes.find(scope)
     const held = state?.cursor ?? null
     // The second part of a first load follows on from its first, and from
     // no cursor; without that first part, half the scope would be missing
     const isLostPart = message.from === null && !state?.firstPart
     if (!message.reset && (message.from !== held || isLostPart)) {
-      pull(message.scope, false, message.requestId)
+      pull(scope, false, message.requestId)
       return
     }
 
-    overtakeCacheLoad(message.scope)
-    const scope = Scope.fromServer(message.scope) ?? Scope.personal()
+    overtakeCacheLoad(scope)
     const wsId = Scope.workspaceId(scope)
 
     // Advance before applying, since persistence reads the cursor when the
@@ -804,10 +791,10 @@ export const useWebSocketStore = defineStore('websocket', () => {
     // replaces whatever the one held described, so its second part (from
     // no cursor) follows on from it.
     if (message.to !== null || message.reset) {
-      scopes.update(message.scope, { cursor: message.to })
+      scopes.update(scope, { cursor: message.to })
     }
     if (message.complete === false) {
-      scopes.update(message.scope, {
+      scopes.update(scope, {
         syncedAt: message.syncedAt,
         firstPart: {
           // Stryker disable next-line ArrayDeclaration: no collection has that name
@@ -816,7 +803,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
         },
       })
     } else {
-      scopes.update(message.scope, {
+      scopes.update(scope, {
         syncedAt: message.syncedAt,
         isLoaded: true,
         isCaughtUp: true,
@@ -850,7 +837,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     // reset of it applies cleanly.
     const pool = useObjectPoolStore()
     if (message.reset) {
-      clearProblems(message.scope)
+      clearProblems(scope)
     }
     overwrites.value += message.objects.filter(
       (o) =>
@@ -860,14 +847,14 @@ export const useWebSocketStore = defineStore('websocket', () => {
     ).length
     const known = message.objects.filter((o) => {
       if (pool.isKnownType(o.objectType)) return true
-      recordProblem(message.scope, o, 'unknown object type')
+      recordProblem(scope, o, 'unknown object type')
       // Stryker disable next-line BooleanLiteral: the pool skips types it doesn't know
       return false
     })
     if (message.reset) {
-      applyTolerantly(message.scope, scope, { kind: 'replace', objects: known })
+      applyTolerantly(scope, { kind: 'replace', objects: known })
     } else {
-      applyTolerantly(message.scope, scope, {
+      applyTolerantly(scope, {
         kind: 'merge',
         objects: known,
         deleted: message.deleted,
@@ -891,7 +878,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
       markSynced()
     }
     if (message.checksum) {
-      void verifyChecksum(message.scope, scope, message.checksum)
+      void verifyChecksum(scope, message.checksum)
     }
     if (message.changedBy) {
       const at = Date.now()
@@ -908,7 +895,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     // A first load confirms once it has all arrived
     if (message.complete !== false) {
       emitSyncApplied({
-        scope: message.scope,
+        scope,
         confirmedMutations: message.confirmedMutations ?? [],
         reset: message.reset,
         confirmedUpTo: message.confirmedUpTo,
@@ -920,9 +907,10 @@ export const useWebSocketStore = defineStore('websocket', () => {
   // memory and storage, and the user is told why, including when it was
   // their own change (SYNC-S-028)
   function loseAccess(workspaceId: string, name: string, byMe: boolean): void {
-    useObjectPoolStore().forgetScope(Scope.workspace(workspaceId))
-    leaveScope(`workspace:${workspaceId}`)
-    clearProblems(`workspace:${workspaceId}`)
+    const scope = Scope.workspace(workspaceId)
+    useObjectPoolStore().forgetScope(scope)
+    leaveScope(scope)
+    clearProblems(scope)
     // Leaving the workspace in view also gets its next pull refused
     const workspaces = useWorkspaceStore()
     if (workspaces.markLost(workspaceId)) {
@@ -945,7 +933,6 @@ export const useWebSocketStore = defineStore('websocket', () => {
   // Applies a message in one step; if that throws, object by object, so
   // one bad change can't block the others.
   function applyTolerantly(
-    serverScope: string,
     scope: Scope,
     update:
       | { kind: 'replace'; objects: PoolObject[] }
@@ -965,7 +952,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
           pool.applyUpdate(scope, { kind: 'merge', objects: [object] })
           return true
         } catch (e) {
-          recordProblem(serverScope, object, String(e))
+          recordProblem(scope, object, String(e))
           return false
         }
       })
@@ -978,7 +965,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
   }
 
   function recordProblem(
-    scope: string,
+    scope: Scope,
     object: { objectType: string; id: string },
     error: string
   ): void {
@@ -999,14 +986,14 @@ export const useWebSocketStore = defineStore('websocket', () => {
     appShown.value = true
   }
 
-  function clearProblems(scope: string): void {
+  function clearProblems(scope: Scope): void {
     syncProblems.value = syncProblems.value.filter((p) => p.scope !== scope)
   }
 
   // The user moved to a workspace: stops following any other
   function openWorkspace(workspaceId: string): void {
     hasSynced.value = false
-    const next = `workspace:${workspaceId}`
+    const next = Scope.workspace(workspaceId)
     leaveOtherWorkspaces(next)
     if (scopes.find(next)?.cacheLoad || scopes.hasArrived(next)) {
       // Never left, so it is in memory or on its way there
@@ -1016,7 +1003,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     }
   }
 
-  function leaveOtherWorkspaces(current: string | null): void {
+  function leaveOtherWorkspaces(current: Scope | null): void {
     for (const scope of scopes.workspaceScopes()) {
       if (scope !== current) {
         leaveScope(scope)
@@ -1221,7 +1208,9 @@ export const useWebSocketStore = defineStore('websocket', () => {
     reconnect,
     disconnect,
     openWorkspace,
-    hasArrived,
+    // A start that is still reading the cache asks this before it adds a
+    // scope: then the server was first, and what the cache holds is older
+    hasArrived: scopes.hasArrived,
     getSyncedAt,
     restoreSyncTimestamp,
     syncProblems,
@@ -1237,11 +1226,10 @@ export const useWebSocketStore = defineStore('websocket', () => {
     getCursor,
     cursorEntries: scopes.cursorEntries,
     restoreCursor,
-    serverScopeOf,
     getClientId,
     setClientId,
     follows,
-    pullScope: (scope: string) => pull(scope),
+    pullScope: (scope: Scope) => pull(scope),
     verifyWorkspace,
     rebuildFromServer,
     isComplete: scopes.isComplete,

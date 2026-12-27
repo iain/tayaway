@@ -36,7 +36,7 @@ export function processPoolResponse(
   data: unknown,
   scope?: Scope,
   // Stryker disable next-line ArrowFunction: undefined is as falsy as false
-  overtaken: (serverScope: string) => boolean = () => false
+  overtaken: (scope: Scope) => boolean = () => false
 ): void {
   if (!data || typeof data !== 'object') return
 
@@ -53,8 +53,8 @@ export function processPoolResponse(
     for (const object of objects) {
       const scopes = placed.get(object.id)
       if (scopes) {
-        for (const { scope, named } of scopes) {
-          if (!overtaken(named)) {
+        for (const scope of scopes) {
+          if (!overtaken(scope)) {
             pool.importObjects([object], { scope })
           }
         }
@@ -91,29 +91,18 @@ function defaultScope(): Scope | null {
   return wsId ? Scope.workspace(wsId) : null
 }
 
-// A scope an object goes in, and the server's name for it
-type PlacedIn = { scope: Scope; named: string }
-
 // Where a mutation's response says the server changed each object it
 // returns (SYNC-G-315), by object id. An object changed only in another
 // member's own scope, which this user's streams never bring, goes nowhere
-function objectScopesOf(data: object): Map<string, PlacedIn[]> {
+function objectScopesOf(data: object): Map<string, Scope[]> {
   const userId = useAuthStore().currentUserId
-  const placed = new Map<string, PlacedIn[]>()
-  const named = (data as { objectScopes?: Record<string, string[]> })
-    .objectScopes
-  for (const [id, rawScopes] of Object.entries(named ?? {})) {
-    const scopes: PlacedIn[] = []
-    let elsewhere = false
-    for (const raw of rawScopes) {
-      const scope = Scope.fromServer(raw)
-      if (scope === Scope.personal() && raw !== `user:${userId}`) {
-        elsewhere = true
-      } else if (scope) {
-        scopes.push({ scope, named: raw })
-      }
-    }
-    if (scopes.length > 0 || elsewhere) {
+  const { objectScopes } = data as { objectScopes?: Record<string, string[]> }
+  const placed = new Map<string, Scope[]>()
+  for (const [id, names] of Object.entries(objectScopes ?? {})) {
+    const scopes = names
+      .map((named) => Scope.fromServer(named, userId))
+      .filter((scope) => scope !== null)
+    if (scopes.length > 0 || names.some(Scope.isUsersOwn)) {
       placed.set(id, scopes)
     }
   }

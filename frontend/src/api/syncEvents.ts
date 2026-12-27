@@ -3,10 +3,11 @@
 // (SYNC-G-403), which cursors are no longer to be used, for the cache, and
 // which profile changes the server accepted, for what isn't in the pool. A
 // module of its own keeps them from importing each other.
+import type { Scope } from '@/api/scope'
 import type { AcceptedProfile } from '@/stores/profileChanges'
 
 export interface SyncApplied {
-  scope: string
+  scope: Scope
   // The listening client's mutations the message includes
   confirmedMutations: number[]
   // Whether it replaced the whole scope
@@ -26,7 +27,7 @@ export function onSyncApplied(listener: Listener): () => void {
 
 // A scope has to load whole again: its stored cursor would skip that, once
 // the app starts or the workspace opens from the cache
-type CursorListener = (serverScope: string) => void
+type CursorListener = (scope: Scope) => void
 
 const cursorListeners = new Set<CursorListener>()
 
@@ -35,9 +36,9 @@ export function onCursorDropped(listener: CursorListener): () => void {
   return () => cursorListeners.delete(listener)
 }
 
-export function emitCursorDropped(serverScope: string): void {
+export function emitCursorDropped(scope: Scope): void {
   for (const listener of cursorListeners) {
-    listener(serverScope)
+    listener(scope)
   }
 }
 

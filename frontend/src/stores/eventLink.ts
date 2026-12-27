@@ -184,8 +184,8 @@ export const useEventLinkStore = defineStore('eventLink', () => {
   // Once its workspace has loaded, the event is there or was made since
   watch(arrivedLink, async (link) => {
     if (link !== null) {
-      if (!has(link.eventId)) {
-        await socket.catchUp(`workspace:${link.workspaceId}`)
+      if (link.workspaceId !== null && !has(link.eventId)) {
+        await socket.catchUp(Scope.workspace(link.workspaceId))
       }
       // The user may have opened another link meanwhile
       if (current.value === link) {

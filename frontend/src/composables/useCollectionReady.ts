@@ -1,4 +1,5 @@
 import { computed, toValue, type ComputedRef, type MaybeRefOrGetter } from 'vue'
+import { Scope } from '@/api/scope'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useWebSocketStore } from '@/stores/websocket'
 import { useWorkspaceStore } from '@/stores/workspace'
@@ -16,12 +17,15 @@ export function useCollectionReady(
   const pool = useObjectPoolStore()
   return computed(() => {
     if (eventId === undefined) {
-      const scope = `workspace:${workspaces.currentWorkspaceId}`
-      return socket.isComplete(scope, objectType)
+      const workspaceId = workspaces.currentWorkspaceId
+      return (
+        workspaceId !== null &&
+        socket.isComplete(Scope.workspace(workspaceId), objectType)
+      )
     } else {
       const event = pool.get('event', toValue(eventId))
       if (event) {
-        const scope = `workspace:${event.workspaceId}`
+        const scope = Scope.workspace(event.workspaceId)
         return (
           socket.isComplete(scope, objectType) ||
           socket.isEventComplete(scope, event.id)
