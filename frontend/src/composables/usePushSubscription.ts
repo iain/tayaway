@@ -1,4 +1,5 @@
 import { ref } from 'vue'
+import type { ApiError } from '@/api/client'
 import {
   checkPush,
   pushOn,
@@ -45,8 +46,9 @@ export function usePushSubscription() {
       await turnPushOn()
       return true
     } catch (e) {
-      error.value =
-        e instanceof Error ? e.message : 'Could not enable push notifications.'
+      // The browser throws an Error, the API client an ApiError
+      const { message } = e as Error | ApiError
+      error.value = message || 'Could not enable push notifications.'
       return false
     } finally {
       subscribing.value = false
