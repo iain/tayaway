@@ -121,6 +121,22 @@ export async function turnPushOff(): Promise<void> {
   })
 }
 
+// Has the server send a push to this device. When that fails, the server may
+// have found out that the subscription doesn't work any more.
+export async function testPush(): Promise<void> {
+  const subscription = await currentSubscription()
+  try {
+    await rawApi.post(
+      '/notifications/push-subscriptions/test',
+      { endpoint: subscription?.endpoint ?? '' },
+      { silent: true }
+    )
+  } catch (error) {
+    void checkPush()
+    throw error
+  }
+}
+
 // Subscribes with the server's key, unless what the browser has can stay, and
 // tells the server
 async function register(

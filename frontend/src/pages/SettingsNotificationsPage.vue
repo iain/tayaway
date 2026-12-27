@@ -196,22 +196,13 @@ async function sendTestPush(): Promise<void> {
   if (sendingTest.value) return
   sendingTest.value = true
   const toast = useNotificationsStore()
-  try {
-    await rawApi.post(
-      '/notifications/push-subscriptions/test',
-      {},
-      { silent: true }
-    )
+  const sent = await push.sendTest()
+  if (sent) {
     toast.showInfo('Test push sent. It should arrive in a moment.')
-  } catch (err) {
-    const message =
-      err instanceof Error && err.message
-        ? err.message
-        : "Couldn't send a test push."
-    toast.showError(message)
-  } finally {
-    sendingTest.value = false
+  } else if (push.error.value) {
+    toast.showError(push.error.value)
   }
+  sendingTest.value = false
 }
 
 function denyHelpHint(): string {
