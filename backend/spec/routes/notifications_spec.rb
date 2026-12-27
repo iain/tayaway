@@ -123,8 +123,8 @@ RSpec.describe "Notifications inbox endpoints" do
     end
 
     it "tells whether the browser's subscription is registered for this user" do
-      mine = "https://push.example.com/mine?a=1&b=2"
-      other = "https://push.example.com/other"
+      mine = "https://web.push.apple.com/mine?a=1&b=2"
+      other = "https://web.push.apple.com/other"
       PushSubscription.upsert(user_id: user[:id], endpoint: mine, p256dh_key: "p", auth_key: "a")
       PushSubscription.upsert(user_id: TestFactories.user[:id], endpoint: other, p256dh_key: "p", auth_key: "a")
 
@@ -149,7 +149,7 @@ RSpec.describe "Notifications inbox endpoints" do
   describe "POST /api/notifications/push-subscriptions" do
     let(:subscription_body) do
       {
-        endpoint: "https://push.example.com/abc",
+        endpoint: "https://web.push.apple.com/abc",
         p256dhKey: "p256dh-test",
         authKey: "auth-test"
       }.to_json
@@ -162,17 +162,17 @@ RSpec.describe "Notifications inbox endpoints" do
 
       expect(last_response.status).to eq(200)
       row = DB[:push_subscriptions].where(user_id: user[:id]).first
-      expect(row[:endpoint]).to eq("https://push.example.com/abc")
+      expect(row[:endpoint]).to eq("https://web.push.apple.com/abc")
     end
 
     it "removes the subscriptions it replaces" do
-      PushSubscription.upsert(user_id: user[:id], endpoint: "https://push.example.com/old", p256dh_key: "p", auth_key: "a")
+      PushSubscription.upsert(user_id: user[:id], endpoint: "https://web.push.apple.com/old", p256dh_key: "p", auth_key: "a")
 
       post "/api/notifications/push-subscriptions",
-           JSON.parse(subscription_body).merge(replaces: ["https://push.example.com/old"]).to_json,
+           JSON.parse(subscription_body).merge(replaces: ["https://web.push.apple.com/old"]).to_json,
            auth_headers.merge("CONTENT_TYPE" => "application/json")
 
-      expect(DB[:push_subscriptions].select_map(:endpoint)).to eq(["https://push.example.com/abc"])
+      expect(DB[:push_subscriptions].select_map(:endpoint)).to eq(["https://web.push.apple.com/abc"])
     end
 
     it "rejects an empty endpoint" do
