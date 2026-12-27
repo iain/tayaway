@@ -1,7 +1,11 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { useRetryRejection, isSuperseded } from './useRetryRejection'
-import { useCommandQueueStore, CommandQueuedError } from '@/stores/commandQueue'
+import {
+  ChangeNotStoredError,
+  CommandQueuedError,
+  useCommandQueueStore,
+} from '@/stores/commandQueue'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useNotificationsStore } from '@/stores/notifications'
 import { makeTaskItem, seedPool } from '@/test/factories'
@@ -138,6 +142,18 @@ describe('useRetryRejection', () => {
     expect(showError).toHaveBeenCalledWith(
       'Couldn’t try again: this device couldn’t save the change.'
     )
+  })
+
+  it('leaves it to the general message when the queue can’t store the retry', async () => {
+    const queue = useCommandQueueStore()
+    vi.spyOn(queue, 'enqueue').mockRejectedValue(
+      new ChangeNotStoredError(new Error('Disk full'))
+    )
+    const showError = vi.spyOn(useNotificationsStore(), 'showError')
+
+    await useRetryRejection().retry(stored(rejectedAssign()))
+
+    expect(showError).toHaveBeenCalledTimes(1)
   })
 
   it('does nothing with a rejection put away meanwhile, in another tab', async () => {

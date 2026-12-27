@@ -1,5 +1,8 @@
 import { useMutation } from '@/composables/useMutation'
-import { useCommandQueueStore } from '@/stores/commandQueue'
+import {
+  ChangeNotStoredError,
+  useCommandQueueStore,
+} from '@/stores/commandQueue'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useNotificationsStore } from '@/stores/notifications'
 import { nowIso } from '@/utils/date'
@@ -55,10 +58,11 @@ export function useRetryRejection() {
             }
           )
       )
-    } catch {
+    } catch (error) {
       // Turned down again, the queue keeps the new rejection, which says
-      // why. Not stored, this one stays.
-      if (!stored) couldNotStore()
+      // why. Not stored, this one stays, and useMutation has said so.
+      const said = error instanceof ChangeNotStoredError
+      if (!stored && !said) couldNotStore()
     }
   }
 

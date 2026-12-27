@@ -6,6 +6,11 @@ import { useWorkspaceStore } from '@/stores/workspace'
 import { useMembersStore } from '@/stores/members'
 import { useWebSocketStore } from '@/stores/websocket'
 import { useNotificationsStore } from '@/stores/notifications'
+import { queueClosed } from '@/api/storageClosed'
+import {
+  ChangeNotStoredError,
+  useCommandQueueStore,
+} from '@/stores/commandQueue'
 import InviteMemberModal from '@/components/members/InviteMemberModal.vue'
 import {
   makeMember,
@@ -176,4 +181,42 @@ describe('SettingsWorkspaceMembersPage', () => {
       expect(showInfo).toHaveBeenCalledWith(`Reminder ${outcome}`)
     })
   })
+
+  it.each(['Send reminder', 'Cancel invitation'])(
+    'leaves it to the general message when this device can’t store “%s”',
+    async (label) => {
+      const store = useMembersStore()
+      const notStored = new ChangeNotStoredError(new Error('Disk full'))
+      vi.spyOn(store, 'fetchMembers').mockResolvedValue(undefined)
+      vi.spyOn(store, 'fetchInvites').mockResolvedValue(undefined)
+      vi.spyOn(useCommandQueueStore(), 'enqueue').mockRejectedValue(notStored)
+      const showError = vi.spyOn(useNotificationsStore(), 'showError')
+      seedPool(
+        pool,
+        makeWorkspace({ id: 'ws-2' }),
+        makeWorkspaceInvite({
+          id: 'invite-1',
+          workspaceId: 'ws-2',
+          createdAt: '2020-01-01T00:00:00Z',
+          expiresAt: '2099-01-01T00:00:00Z',
+          permissions: {
+            remind: { allowed: true },
+            cancel: { allowed: true },
+          },
+        })
+      )
+
+      const page = mount(SettingsWorkspaceMembersPage)
+      await flushPromises()
+      // There's no IndexedDB here, and a closed queue has its own dialog
+      queueClosed.value = false
+      await page
+        .findAll('button')
+        .find((button) => button.text() === label)!
+        .trigger('click')
+      await flushPromises()
+
+      expect(showError).toHaveBeenCalledTimes(1)
+    }
+  )
 })

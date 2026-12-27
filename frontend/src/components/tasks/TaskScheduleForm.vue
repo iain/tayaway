@@ -429,6 +429,7 @@ function saveSchedule(changes: DueChanges): void {
 async function send(changes: DueChanges, before: PoolTaskItem): Promise<void> {
   if (!(await props.save(changes, before))) {
     // Back to what the task has, as nothing else shows it wasn't saved
+    seen.value = before
     fromTask()
   }
 }
