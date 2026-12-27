@@ -132,7 +132,7 @@ export async function testPush(): Promise<void> {
       { silent: true }
     )
   } catch (error) {
-    await checkPush()
+    void checkPush()
     throw error
   }
 }

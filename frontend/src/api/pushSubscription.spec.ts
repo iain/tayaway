@@ -337,6 +337,13 @@ describe('push subscription', () => {
       message: 'It was expired.',
     })
 
-    expect(pushOn.value).toBe(false)
+    await vi.waitFor(() => expect(pushOn.value).toBe(false))
+  })
+
+  it('tells that the test failed without waiting for that', async () => {
+    vi.mocked(rawApi.post).mockRejectedValueOnce(offline())
+    vi.mocked(rawApi.get).mockReturnValueOnce(new Promise(() => {}))
+
+    await expect(testPush()).rejects.toThrow('Failed to fetch')
   })
 })

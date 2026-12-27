@@ -111,6 +111,7 @@ function installPushManagerStub(
 
     const fakeSubscription = {
       endpoint: ${JSON.stringify(endpoint)},
+      options: { applicationServerKey: null },
       getKey: (name) => (name === 'p256dh' ? p256dhKey.buffer : authKey.buffer),
       unsubscribe: () => Promise.resolve(true),
       toJSON: () => ({ endpoint: ${JSON.stringify(endpoint)} }),

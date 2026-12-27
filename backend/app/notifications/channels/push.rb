@@ -46,13 +46,14 @@ module Notifications
         end
 
         # `vapid_public_key` is the key the subscription was made for
-        def send_message(endpoint:, p256dh_key:, auth_key:, vapid_public_key:, payload:)
+        def send_message(endpoint:, p256dh_key:, auth_key:, vapid_public_key:, payload:, **timeouts)
           WebPush.payload_send(
             message: payload,
             endpoint: endpoint,
             p256dh: p256dh_key,
             auth: auth_key,
-            vapid: { subject: APP_CONFIG.vapid_subject, **key_pair_for(vapid_public_key) }
+            vapid: { subject: APP_CONFIG.vapid_subject, **key_pair_for(vapid_public_key) },
+            **timeouts
           )
         end
 

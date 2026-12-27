@@ -16,6 +16,10 @@ module Notifications
       href: "/settings/notifications"
     }.freeze
 
+    # In seconds. Together less than the client waits for an answer (see
+    # `DEFAULT_TIMEOUT_MS` in the frontend's API client).
+    TIMEOUTS = { open_timeout: 4, ssl_timeout: 4, read_timeout: 6 }.freeze
+
     class << self
       def call(user_id:, endpoint: nil)
         Success()
@@ -38,7 +42,7 @@ module Notifications
         subs = PushSubscription.for_user(user_id)
         if endpoint
           subs = subs.select { |sub| sub.endpoint == endpoint }
-          missing = "Push isn't on for this device. Enable it and try again."
+          missing = "This device wasn't registered for push. Check that push is on and try again."
         else
           missing = "No push devices registered for this account."
         end
@@ -62,7 +66,10 @@ module Notifications
           # next test doesn't keep tripping over a dead row.
           PushSubscription.delete_endpoint(sub.endpoint)
         rescue WebPush::ResponseError => e
+          APP_LOGGER.warn { "[TestPush] Refused by #{e.message}" }
           last_error = "#{e.host} answered with status #{e.response.code}."
+        rescue Timeout::Error
+          last_error = "the push service didn't answer in time."
         rescue StandardError => e
           last_error = "#{e.class}: #{e.message}"
         end
@@ -75,7 +82,7 @@ module Notifications
       end
 
       def deliver_to_one(sub, payload)
-        Notifications::Channels::Push.send_message(**sub.delivery_args, payload: payload)
+        Notifications::Channels::Push.send_message(**sub.delivery_args, payload: payload, **TIMEOUTS)
       end
 
       def failure_message(last_error)
