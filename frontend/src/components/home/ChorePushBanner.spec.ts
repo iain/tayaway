@@ -23,7 +23,8 @@ const push = {
   permission: ref<NotificationPermission | 'unsupported'>('default'),
   subscribing: ref(false),
   error: ref<string | null>(null),
-  isSubscribed: vi.fn<() => Promise<boolean>>(),
+  subscribed: ref<boolean | null>(null),
+  check: vi.fn(),
   subscribe: vi.fn<() => Promise<boolean>>(),
   unsubscribe: vi.fn(),
 }
@@ -46,7 +47,7 @@ describe('ChorePushBanner', () => {
     push.permission.value = 'default'
     push.subscribing.value = false
     push.error.value = null
-    push.isSubscribed.mockResolvedValue(false)
+    push.subscribed.value = false
     push.subscribe.mockResolvedValue(true)
   })
 
@@ -71,15 +72,21 @@ describe('ChorePushBanner', () => {
   })
 
   it('stays hidden when push is already on, blocked, or unsupported', async () => {
-    push.isSubscribed.mockResolvedValue(true)
+    push.subscribed.value = true
     expect((await mountBanner()).find(BANNER).exists()).toBe(false)
 
-    push.isSubscribed.mockResolvedValue(false)
+    push.subscribed.value = false
     push.permission.value = 'denied'
     expect((await mountBanner()).find(BANNER).exists()).toBe(false)
 
     push.permission.value = 'default'
     push.supported.value = false
+    expect((await mountBanner()).find(BANNER).exists()).toBe(false)
+  })
+
+  it('stays hidden until it is known whether push is on', async () => {
+    push.subscribed.value = null
+
     expect((await mountBanner()).find(BANNER).exists()).toBe(false)
   })
 

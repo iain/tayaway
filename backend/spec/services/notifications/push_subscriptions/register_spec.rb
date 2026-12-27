@@ -33,6 +33,22 @@ RSpec.describe Notifications::PushSubscriptions::Register do
       end
     end
 
+    it "removes the user's own subscriptions it replaces, and keeps the one it registers" do
+      other = TestFactories.user
+      PushSubscription.upsert(user_id: user[:id], endpoint: "https://push.example.com/old", p256dh_key: "p", auth_key: "a")
+      PushSubscription.upsert(user_id: other[:id], endpoint: "https://push.example.com/other", p256dh_key: "p", auth_key: "a")
+
+      described_class.call(
+        user_id: user[:id],
+        endpoint: "https://push.example.com/new",
+        p256dh_key: "p", auth_key: "a",
+        replaces: %w[https://push.example.com/old https://push.example.com/other https://push.example.com/new]
+      )
+
+      expect(DB[:push_subscriptions].where(user_id: user[:id]).select_map(:endpoint)).to eq(["https://push.example.com/new"])
+      expect(DB[:push_subscriptions].where(user_id: other[:id]).count).to eq(1)
+    end
+
     it "rejects an empty endpoint" do
       result = described_class.call(
         user_id: user[:id],

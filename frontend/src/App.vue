@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted } from 'vue'
+import { onMounted, onUnmounted, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { RouterView } from 'vue-router'
 import { useAuthStore } from '@/stores'
 import { watchForAccountChange } from '@/api/accountWatch'
+import { checkPush, pushOn } from '@/api/pushSubscription'
 import { startSync } from '@/api/startSync'
 import { queueClosed } from '@/api/storageClosed'
 import { updateRequired } from '@/api/updateRequired'
@@ -16,6 +17,18 @@ const authStore = useAuthStore()
 const { initialized } = storeToRefs(authStore)
 
 onUnmounted(watchForAccountChange())
+
+// At each start and each sign-in
+watch(
+  () => authStore.currentUserId,
+  (userId) => {
+    pushOn.value = null
+    if (userId) {
+      void checkPush()
+    }
+  },
+  { immediate: true }
+)
 
 onMounted(async () => {
   await authStore.initialize()

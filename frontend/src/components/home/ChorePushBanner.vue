@@ -29,19 +29,17 @@ function loadDismissed(): boolean {
 
 const dismissed = ref(loadDismissed())
 
-// null = subscription state not checked yet; the nudge stays hidden until the
-// check resolves so already-subscribed devices never see it flash.
-const deviceSubscribed = ref<boolean | null>(null)
-
-onMounted(async () => {
-  deviceSubscribed.value = await push.isSubscribed()
+onMounted(() => {
+  void push.check()
 })
 
+// Hidden until the check resolves, so already-subscribed devices never see it
+// flash
 const visible = computed(
   () =>
     push.supported.value &&
     push.permission.value !== 'denied' &&
-    deviceSubscribed.value === false &&
+    push.subscribed.value === false &&
     !dismissed.value
 )
 

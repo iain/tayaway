@@ -71,7 +71,8 @@ class App
             endpoint: r.params["endpoint"],
             p256dh_key: r.params["p256dhKey"],
             auth_key: r.params["authKey"],
-            user_agent: r.env["HTTP_USER_AGENT"]
+            user_agent: r.env["HTTP_USER_AGENT"],
+            replaces: r.params["replaces"]
           )
           handle_result(result)
         end
@@ -97,9 +98,13 @@ class App
 
     r.on "push-config" do
       r.is do
-        # GET /api/notifications/push-config - VAPID public key for the browser
+        # GET /api/notifications/push-config - VAPID public key for the browser,
+        # and whether the subscription it has is registered for this user
         r.get do
-          { vapidPublicKey: APP_CONFIG.vapid_public_key.to_s }
+          {
+            vapidPublicKey: APP_CONFIG.vapid_public_key.to_s,
+            registered: PushSubscription.registered?(user_id: user.id, endpoint: r.params["endpoint"].to_s)
+          }
         end
       end
     end

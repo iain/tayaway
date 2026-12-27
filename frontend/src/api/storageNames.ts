@@ -24,6 +24,9 @@ export const STORAGE_NAMES = {
   // lost it, and none could open it since
   queueFailedKey: `${APP}_queue_failed`,
   lastViewedKey: `${APP}_last_viewed`,
+  // A push subscription the server doesn't have yet, and for whom
+  pushUnregisteredKey: `${APP}_push_unregistered`,
+  pushLockName: `${APP}-push-subscription`,
 } as const
 
 // The owner while the storage is being cleared. The other tabs stop writing to

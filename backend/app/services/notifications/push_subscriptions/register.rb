@@ -6,13 +6,15 @@ module Notifications
     # signed-in user. The `endpoint` URL the browser hands back is the
     # natural unique key (one subscription per service worker), so the
     # underlying upsert refreshes the row when the same browser re-
-    # subscribes — same endpoint, possibly new keys.
+    # subscribes — same endpoint, possibly new keys. `replaces` lists the
+    # endpoints the browser had before, which stopped working.
     module Register
       class << self
-        def call(user_id:, endpoint:, p256dh_key:, auth_key:, user_agent: nil)
+        def call(user_id:, endpoint:, p256dh_key:, auth_key:, user_agent: nil, replaces: nil)
           Success()
             .bind { validate(endpoint) }
             .bind { store(user_id, endpoint, p256dh_key, auth_key, user_agent) }
+            .bind { |stored| remove_replaced(user_id, Array(replaces).map(&:to_s) - [endpoint.to_s], stored) }
         end
 
         private
@@ -34,6 +36,11 @@ module Notifications
             user_agent: user_agent
           )
           Success({ ok: true, vapidPublicKey: APP_CONFIG.vapid_public_key.to_s })
+        end
+
+        def remove_replaced(user_id, endpoints, stored)
+          PushSubscription.delete_by_endpoint(user_id: user_id, endpoint: endpoints)
+          Success(stored)
         end
       end
     end

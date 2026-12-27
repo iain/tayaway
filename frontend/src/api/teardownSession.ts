@@ -113,9 +113,14 @@ function storedKeys(): string[] {
 
 function clearLocalStorage(options: TeardownOptions): void {
   if (options.keepQueue) {
-    // Never without whose it is: another tab would take that for a sign-out
+    // The queue never without whose it is: another tab would take that for a
+    // sign-out
+    const kept: string[] = [
+      STORAGE_NAMES.queueOwnerKey,
+      STORAGE_NAMES.pushUnregisteredKey,
+    ]
     for (const key of storedKeys()) {
-      if (key !== STORAGE_NAMES.queueOwnerKey) {
+      if (!kept.includes(key)) {
         localStorage.removeItem(key)
       }
     }

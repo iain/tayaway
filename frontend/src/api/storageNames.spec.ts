@@ -20,6 +20,8 @@ describe('storage names', () => {
       cacheFailedKey: 'tayaway_cache_failed',
       queueFailedKey: 'tayaway_queue_failed',
       lastViewedKey: 'tayaway_last_viewed',
+      pushUnregisteredKey: 'tayaway_push_unregistered',
+      pushLockName: 'tayaway-push-subscription',
     })
   })
 })

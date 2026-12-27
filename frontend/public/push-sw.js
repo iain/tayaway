@@ -2,7 +2,7 @@
 // Service worker fragment imported into the generated PWA worker via
 // `workbox.importScripts`. Handles incoming push events and click
 // follow-through. The page-side subscription flow lives in
-// frontend/src/composables/usePushSubscription.ts; together they
+// frontend/src/api/pushSubscription.ts; together they
 // cover the round-trip from the Web Push payload to a focused browser
 // tab.
 self.addEventListener('push', (event) => {

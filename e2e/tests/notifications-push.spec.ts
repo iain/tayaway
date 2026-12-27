@@ -86,10 +86,12 @@ function generateBrowserKeys(): { p256dhBase64: string; authBase64: string } {
 // Stubs `navigator.serviceWorker.ready` and the push manager so the page
 // can complete a subscribe round-trip without contacting a real push
 // service, and pins `Notification.permission === 'granted'` so the
-// composable doesn't disable the Enable button on construction.
+// composable doesn't disable the Enable button on construction. With an
+// `earlierEndpoint` it starts with a subscription made for another VAPID key.
 function installPushManagerStub(
   endpoint: string,
-  keys: { p256dhBase64: string; authBase64: string }
+  keys: { p256dhBase64: string; authBase64: string },
+  earlierEndpoint: string | null = null
 ): string {
   return `
     Object.defineProperty(window.Notification, 'permission', {
@@ -114,7 +116,19 @@ function installPushManagerStub(
       toJSON: () => ({ endpoint: ${JSON.stringify(endpoint)} }),
     }
 
+    const earlierEndpoint = ${JSON.stringify(earlierEndpoint)}
     let currentSubscription = null
+    if (earlierEndpoint) {
+      currentSubscription = {
+        ...fakeSubscription,
+        endpoint: earlierEndpoint,
+        options: { applicationServerKey: new Uint8Array([1, 2, 3]).buffer },
+        unsubscribe: () => {
+          currentSubscription = null
+          return Promise.resolve(true)
+        },
+      }
+    }
     const fakeRegistration = {
       pushManager: {
         getSubscription: () => Promise.resolve(currentSubscription),
@@ -241,5 +255,59 @@ test.describe('Push notifications opt-in', () => {
     // aes128gcm content-encoding is what web-push 3.x uses by default.
     expect(delivery.headers['content-encoding']).toBe('aes128gcm')
     expect(delivery.body.length).toBeGreaterThan(0)
+  })
+
+  test('renews a subscription made for an earlier VAPID key when the app opens', async ({
+    page,
+    context,
+    playwright,
+  }) => {
+    const renewingContext = await newApiContext(playwright)
+    const session = await getTestSession(
+      renewingContext,
+      'e2e-push-renewal@example.com',
+      'E2E Push Renewal User'
+    )
+    const headers = { Cookie: `session_token=${session.token}` }
+    const pushServerUrl = `https://localhost:${pushPort}/push`
+    const suffix = Math.random().toString(36).slice(2)
+    const earlier = `${pushServerUrl}/earlier-${suffix}`
+    const renewed = `${pushServerUrl}/renewed-${suffix}`
+    const keys = generateBrowserKeys()
+    const registered = await renewingContext.post(
+      `${API_BASE}/api/notifications/push-subscriptions`,
+      {
+        headers,
+        data: {
+          endpoint: earlier,
+          p256dhKey: keys.p256dhBase64,
+          authKey: keys.authBase64,
+        },
+      }
+    )
+    expect(registered.ok()).toBe(true)
+
+    await context.grantPermissions(['notifications'])
+    await page.addInitScript(installPushManagerStub(renewed, keys, earlier))
+    await setupAuthenticatedPage(page, session.token)
+    const replaced = page.waitForResponse(
+      (response) =>
+        response.url().endsWith('/api/notifications/push-subscriptions') &&
+        response.request().method() === 'POST'
+    )
+    await page.goto('/settings/notifications', { timeout: PAGE_LOAD_TIMEOUT })
+    expect((await replaced).ok()).toBe(true)
+
+    captured.length = 0
+    const triggered = await renewingContext.post(
+      `${API_BASE}/api/test/dispatch-test-push`,
+      { headers }
+    )
+    expect(triggered.ok()).toBe(true)
+
+    await expect
+      .poll(() => captured.map((request) => request.url), { timeout: 5_000 })
+      .toEqual([new URL(renewed).pathname])
+    await renewingContext.dispose()
   })
 })
