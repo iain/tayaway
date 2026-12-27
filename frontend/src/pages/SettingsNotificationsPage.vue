@@ -246,7 +246,14 @@ async function flipChip(
   // If turning push on without a device subscription, walk the user through
   // the subscribe flow first. Without this, the preference is stored but
   // no push ever arrives.
-  if (channel === 'push' && target && pushSubscribed.value === null) {
+  if (
+    channel === 'push' &&
+    target &&
+    pushSubscribed.value === null &&
+    // Otherwise it's off, and waiting would use up the click that asking for
+    // permission needs
+    push.permission.value === 'granted'
+  ) {
     await push.check()
   }
   if (

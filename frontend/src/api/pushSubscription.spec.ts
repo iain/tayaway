@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
+import { flushPromises } from '@vue/test-utils'
 import { rawApi } from '@/api/client'
+import { countSignIn } from '@/api/signIns'
 import {
   checkPush,
   pushOn,
@@ -70,7 +72,10 @@ describe('push subscription', () => {
     })
     const pushManager = { getSubscription: async () => current, subscribe }
     vi.stubGlobal('navigator', {
-      serviceWorker: { ready: Promise.resolve({ pushManager }) },
+      serviceWorker: {
+        ready: Promise.resolve({ pushManager }),
+        getRegistration: async () => ({ pushManager, active: {} }),
+      },
     })
     vi.stubGlobal('PushManager', class {})
     vi.stubGlobal('Notification', { permission: 'granted' })
@@ -140,13 +145,72 @@ describe('push subscription', () => {
     expect(pushOn.value).toBe(true)
   })
 
-  it('leaves the one of whoever was signed in before, and says push is off', async () => {
+  it('stops the push of whoever was signed in before', async () => {
     signIn('user-2')
+
+    await checkPush()
+
+    expect(current).toBeNull()
+    expect(subscribe).not.toHaveBeenCalled()
+    expect(pushOn.value).toBe(false)
+  })
+
+  it('leaves the subscription when an older server doesn’t say whose it is', async () => {
+    vi.mocked(rawApi.get).mockResolvedValue({
+      data: { vapidPublicKey: NEW_KEY },
+    } as never)
 
     await checkPush()
 
     expect(current?.endpoint).toBe(OLD)
     expect(subscribe).not.toHaveBeenCalled()
+    expect(pushOn.value).toBe(true)
+  })
+
+  it('changes nothing once someone else has signed in', async () => {
+    let answer!: (response: never) => void
+    vi.mocked(rawApi.get).mockReturnValueOnce(
+      new Promise((resolve) => {
+        answer = resolve
+      })
+    )
+    const checked = checkPush()
+    await flushPromises()
+
+    countSignIn()
+    signIn('user-2')
+    answer({
+      data: { vapidPublicKey: NEW_KEY, registered: true },
+    } as never)
+    await checked
+
+    expect(current?.endpoint).toBe(OLD)
+    expect(rawApi.post).not.toHaveBeenCalled()
+    expect(pushOn.value).toBeNull()
+  })
+
+  it('doesn’t register for someone else who signed in while subscribing', async () => {
+    subscribe.mockImplementationOnce(async () => {
+      countSignIn()
+      signIn('user-2')
+      return subscription('https://push.example/new-1', NEW_KEY)
+    })
+
+    await checkPush()
+
+    expect(rawApi.post).not.toHaveBeenCalled()
+  })
+
+  it('is off without a service worker, without waiting for one', async () => {
+    vi.stubGlobal('navigator', {
+      serviceWorker: {
+        ready: new Promise(() => {}),
+        getRegistration: async () => undefined,
+      },
+    })
+
+    await checkPush()
+
     expect(pushOn.value).toBe(false)
   })
 

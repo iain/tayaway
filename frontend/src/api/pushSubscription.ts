@@ -1,12 +1,14 @@
 import { ref } from 'vue'
 import { rawApi } from '@/api/client'
+import { EarlierSessionError, watchForSessionChange } from '@/api/signIns'
 import { STORAGE_NAMES } from '@/api/storageNames'
 import { useAuthStore } from '@/stores/auth'
 
 interface PushConfig {
   vapidPublicKey: string
-  // Whether the server has this browser's subscription, for this user
-  registered: boolean
+  // Whether the server has this browser's subscription, for this user. An older
+  // server doesn't say.
+  registered?: boolean
 }
 
 // Push that a user wants here, from before the browser's subscription is
@@ -36,35 +38,47 @@ export const pushOn = ref<boolean | null>(null)
  * at the next check.
  *
  * A subscription stays in the browser when its user signs out. Whoever signs
- * in next never asked for push, so the server says whose it is first.
+ * in next never asked for push, so the server says whose it is first, and
+ * another user's goes.
  */
 export async function checkPush(): Promise<void> {
+  const userChangedSince = watchForUserChange()
+  let on = false
   if (supportsPush()) {
     try {
-      pushOn.value = await oneAtATime(findOutAndRepair)
+      on = await oneAtATime(() => findOutAndRepair(userChangedSince))
     } catch (error) {
-      pushOn.value = false
       console.warn('Could not renew the push subscription:', error)
     }
-  } else {
-    pushOn.value = false
+  }
+  if (!userChangedSince()) {
+    pushOn.value = on
   }
 }
 
-async function findOutAndRepair(): Promise<boolean> {
+async function findOutAndRepair(
+  userChangedSince: () => boolean
+): Promise<boolean> {
   const subscription = await currentSubscription()
   const unregistered = unregisteredHere()
   if (!subscription && !unregistered) {
     return false
   }
-  let config: PushConfig
+  let config: PushConfig | null
   try {
     config = await pushConfig(subscription?.endpoint)
   } catch {
-    // Offline, say: what this browser knows has to do
-    return subscription !== null && !unregistered
+    // Offline, say
+    config = null
   }
 
+  if (userChangedSince()) {
+    return false
+  }
+  if (config?.registered === undefined) {
+    // What this browser knows has to do
+    return subscription !== null && !unregistered
+  }
   const wanted = config.registered || unregistered !== null
   const current =
     subscription !== null && !isForAnotherKey(subscription, config)
@@ -72,16 +86,22 @@ async function findOutAndRepair(): Promise<boolean> {
     setUnregistered(null)
     return true
   } else if (wanted && Notification.permission === 'granted') {
-    await register(config, current)
+    await register(config, current, userChangedSince)
     return true
   } else {
+    if (!wanted) {
+      await subscription?.unsubscribe()
+    }
     return false
   }
 }
 
 export async function turnPushOn(): Promise<void> {
+  const userChangedSince = watchForUserChange()
+  // Before taking the turn of the other tabs, as it may never come
+  await navigator.serviceWorker.ready
   await oneAtATime(async () => {
-    await register(await pushConfig(), false)
+    await register(await pushConfig(), false, userChangedSince)
     pushOn.value = true
   })
 }
@@ -103,12 +123,17 @@ export async function turnPushOff(): Promise<void> {
 
 // Subscribes with the server's key, unless what the browser has can stay, and
 // tells the server
-async function register(config: PushConfig, keep: boolean): Promise<void> {
+async function register(
+  config: PushConfig,
+  keep: boolean,
+  userChangedSince: () => boolean
+): Promise<void> {
   let subscription = await currentSubscription()
   const replaces = new Set(unregisteredHere()?.replaces)
   if (subscription) {
     replaces.add(subscription.endpoint)
   }
+  stopIf(userChangedSince())
   setUnregistered({
     userId: useAuthStore().currentUserId!,
     replaces: [...replaces],
@@ -118,12 +143,27 @@ async function register(config: PushConfig, keep: boolean): Promise<void> {
     subscription = null
   }
   subscription ??= await subscribeWith(config.vapidPublicKey)
+  stopIf(userChangedSince())
   await rawApi.post(
     '/notifications/push-subscriptions',
     { ...credentials(subscription), replaces: [...replaces] },
     { silent: true }
   )
   setUnregistered(null)
+}
+
+function watchForUserChange(): () => boolean {
+  const authStore = useAuthStore()
+  const userId = authStore.currentUserId
+  const sessionChangedSince = watchForSessionChange()
+  return () => sessionChangedSince() || authStore.currentUserId !== userId
+}
+
+// The request would sign up whoever is signed in by now
+function stopIf(userChanged: boolean): void {
+  if (userChanged) {
+    throw new EarlierSessionError()
+  }
 }
 
 // Tabs share the subscription, so only one changes it at a time
@@ -140,8 +180,10 @@ async function oneAtATime<T>(work: () => Promise<T>): Promise<T> {
 }
 
 async function currentSubscription(): Promise<PushSubscription | null> {
-  const registration = await navigator.serviceWorker.ready
-  return registration.pushManager.getSubscription()
+  // Without waiting for `ready`: it never comes when the service worker
+  // can't be installed
+  const registration = await navigator.serviceWorker.getRegistration()
+  return (await registration?.pushManager.getSubscription()) ?? null
 }
 
 async function subscribeWith(publicKey: string): Promise<PushSubscription> {
