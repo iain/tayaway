@@ -22,8 +22,10 @@ module Notifications
         def validate(endpoint)
           if endpoint.to_s.empty?
             Failure(ServiceError.validation("endpoint is required"))
-          else
+          elsif PushServices.endpoint?(endpoint.to_s)
             Success()
+          else
+            Failure(ServiceError.validation("This browser's push service isn't supported."))
           end
         end
 

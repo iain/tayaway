@@ -35,51 +35,51 @@ RSpec.describe Notifications::Channels::Push do
   end
 
   it "sends with the key pair each subscription was made for, while the previous pair is kept" do
-    APP_CONFIG.with(earlier_keys) { subscribe("https://push.example/earlier") }
+    APP_CONFIG.with(earlier_keys) { subscribe("https://web.push.apple.com/earlier") }
 
     APP_CONFIG.with(current_keys.merge(previous_keys)) do
-      subscribe("https://push.example/current")
+      subscribe("https://web.push.apple.com/current")
       deliver
     end
 
     expect(pairs_used).to eq(
-      "https://push.example/earlier" => %w[earlier-public earlier-private],
-      "https://push.example/current" => %w[current-public current-private]
+      "https://web.push.apple.com/earlier" => %w[earlier-public earlier-private],
+      "https://web.push.apple.com/current" => %w[current-public current-private]
     )
   end
 
   it "counts a subscription without a known key as made for the previous pair" do
-    PushSubscription.upsert(user_id: user[:id], endpoint: "https://push.example/unknown", p256dh_key: "p", auth_key: "a")
+    PushSubscription.upsert(user_id: user[:id], endpoint: "https://web.push.apple.com/unknown", p256dh_key: "p", auth_key: "a")
 
     APP_CONFIG.with(current_keys.merge(previous_keys)) { deliver }
 
-    expect(pairs_used).to eq("https://push.example/unknown" => %w[earlier-public earlier-private])
+    expect(pairs_used).to eq("https://web.push.apple.com/unknown" => %w[earlier-public earlier-private])
   end
 
   it "sends with the current pair when there is no previous one" do
-    PushSubscription.upsert(user_id: user[:id], endpoint: "https://push.example/unknown", p256dh_key: "p", auth_key: "a")
+    PushSubscription.upsert(user_id: user[:id], endpoint: "https://web.push.apple.com/unknown", p256dh_key: "p", auth_key: "a")
 
     APP_CONFIG.with(current_keys) { deliver }
 
-    expect(pairs_used).to eq("https://push.example/unknown" => %w[current-public current-private])
+    expect(pairs_used).to eq("https://web.push.apple.com/unknown" => %w[current-public current-private])
   end
 
   it "uses the current pair once a browser registers its subscription again" do
-    APP_CONFIG.with(earlier_keys) { subscribe("https://push.example/same") }
+    APP_CONFIG.with(earlier_keys) { subscribe("https://web.push.apple.com/same") }
 
     APP_CONFIG.with(current_keys.merge(previous_keys)) do
-      subscribe("https://push.example/same")
+      subscribe("https://web.push.apple.com/same")
       deliver
     end
 
-    expect(pairs_used).to eq("https://push.example/same" => %w[current-public current-private])
+    expect(pairs_used).to eq("https://web.push.apple.com/same" => %w[current-public current-private])
   end
 
   it "still runs a job queued before it was given the key" do
     APP_CONFIG.with(current_keys) do
-      described_class::DeliveryJob.run({ "endpoint" => "https://push.example/a", "p256dh_key" => "p", "auth_key" => "a", "payload" => "{}" })
+      described_class::DeliveryJob.run({ "endpoint" => "https://web.push.apple.com/a", "p256dh_key" => "p", "auth_key" => "a", "payload" => "{}" })
     end
 
-    expect(pairs_used).to eq("https://push.example/a" => %w[current-public current-private])
+    expect(pairs_used).to eq("https://web.push.apple.com/a" => %w[current-public current-private])
   end
 end
