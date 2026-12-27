@@ -17,7 +17,7 @@ import { CrashPoints } from './crashPoints'
 import { endDevice, hideAndShow, startDevice, within } from './setup'
 import type { Device } from './setup'
 import type { SimUser } from './server'
-import type { PoolObject } from '@/types/pool'
+import { OBJECT_TYPES, type PoolObject } from '@/types/pool'
 import { Scope } from '@/api/scope'
 import type { StoredCommand } from '@/api/commandDb'
 import { Browser } from './browser'
@@ -351,6 +351,6 @@ export class SimClient {
   // What the user sees: every object with its pending changes applied
   localState(): PoolObject[] {
     const pool = this.app.pool
-    return [...pool.objects.keys()].flatMap((type) => pool.getAll(type))
+    return OBJECT_TYPES.flatMap((type) => pool.getAll(type))
   }
 }

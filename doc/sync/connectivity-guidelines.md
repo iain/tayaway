@@ -59,15 +59,16 @@ for (const item of items) {
 
 - `for (const cmd of commands) { await execute(cmd) }` without yielding
 - Break one sync message's objects into chunks across tasks: the app would show part of a server transaction (SYNC-G-307). Large loads come as several messages instead (the first load's parts)
-- Bump type versions (`bumpVersion`) inside a loop: collect the changed types and bump once at the end
+- Write to the pool in a loop outside `change` in `stores/objectPool.ts`: every write then updates the page on its own
 
 ### 4. Batch Reactivity Updates
 
-`bumpVersion`, which memoized lists over the pool depend on, must run once per logical operation, not once per object.
+Computed values over the pool depend on a version per object type. That version must go up once per logical operation, not once per object.
 
 **Do:**
 
-- Collect all changes, then call `bumpVersion(...changedTypes)` once with the set of changed types
+- Wrap the writes of one operation in `change`. The writes record their types, and each type gets one new version when the outermost `change` ends, also after an error
+- Call `markChanged` in any new function that writes to one of the pool's maps itself
 
 **Don't:**
 

@@ -549,8 +549,7 @@ describe('useMutation', () => {
         id: 'evt-1',
         name: 'Doomed',
       })
-      // The ref is persisted into IndexedDB, which structured-clones it —
-      // Vue reactive proxies are not cloneable, so the entries must be raw.
+      // The ref is persisted into IndexedDB, which structured-clones it.
       expect(() => structuredClone(ref)).not.toThrow()
     })
   })

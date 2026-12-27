@@ -2,7 +2,7 @@ import { Scope } from '@/api/scope'
 import type { ObjectType } from '@/types/pool'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { computed, watchEffect } from 'vue'
+import { computed, isReactive, reactive, watchEffect } from 'vue'
 import {
   useObjectPoolStore,
   onPoolChange,
@@ -1380,7 +1380,7 @@ describe('objectPool store', () => {
 
       pool.cascadeRemove('event', 'evt-1')
 
-      // Each affected type version should increment by exactly 1 (one bumpVersion call)
+      // Each affected type version should increment by exactly 1 (one change)
       expect(pool.getVersion('datePoll')).toBe(pollVersionBefore + 1)
       expect(pool.getVersion('dateRange')).toBe(dateRangeVersionBefore + 1)
       expect(pool.getVersion('vote')).toBe(voteVersionBefore + 1)
@@ -1732,6 +1732,134 @@ describe('objectPool store', () => {
       pool.cascadeRemove('event', 'evt-1')
 
       expect(pool.getAll('attendance')).toHaveLength(0)
+    })
+  })
+
+  describe('reactivity', () => {
+    const scope = Scope.workspace('test')
+
+    // Vue would track every field of every object, on top of the versions
+    it.each([
+      ['as it came', makeTaskItem()],
+      ['also when a component handed it over', reactive(makeTaskItem())],
+    ])('hands out plain objects, %s', (_how, item) => {
+      const pool = useObjectPoolStore()
+      pool.importObjects([item], { scope })
+
+      expect(isReactive(pool.get('taskItem', 'item-1'))).toBe(false)
+      expect(isReactive(pool.getAll('taskItem')[0])).toBe(false)
+      expect(isReactive(pool.getServer('taskItem', 'item-1'))).toBe(false)
+    })
+
+    it("follows the server's copy of an object", () => {
+      const pool = useObjectPoolStore()
+      const title = computed(() => pool.getServer('event', 'evt-1')?.name)
+      expect(title.value).toBeUndefined()
+
+      pool.importObjects([makeEvent({ name: 'A' })], { scope })
+      expect(title.value).toBe('A')
+
+      pool.remove('event', 'evt-1')
+      expect(title.value).toBeUndefined()
+    })
+
+    // An object without a time makes the pool fail on it
+    const broken = makeEvent({ id: 'evt-2', updatedAt: null as never })
+
+    it('shows what applied of a batch that failed halfway', () => {
+      const pool = useObjectPoolStore()
+      pool.importObjects([makeEvent({ id: 'evt-2' })], { scope })
+      const names = computed(() => pool.getAll('event').map((e) => e.id))
+      expect(names.value).toEqual(['evt-2'])
+
+      expect(() =>
+        pool.importObjects([makeEvent(), broken], { scope })
+      ).toThrow()
+
+      expect(names.value).toEqual(['evt-2', 'evt-1'])
+    })
+
+    it('stops showing what a replace dropped before it failed', () => {
+      const pool = useObjectPoolStore()
+      pool.importObjects([makeEvent({ id: 'evt-2' })], {
+        scope: Scope.personal(),
+      })
+      pool.importObjects([makeEvent({ id: 'evt-2' }), makeVote()], { scope })
+      const votes = computed(() => pool.getAll('vote').length)
+      expect(votes.value).toBe(1)
+
+      expect(() => pool.replaceScope(scope, [broken])).toThrow()
+
+      expect(votes.value).toBe(0)
+    })
+
+    it('[SYNC-G-307] shows a message in one step, with all it deletes', () => {
+      const pool = useObjectPoolStore()
+      pool.importObjects(
+        [makeEvent({ id: 'evt-1' }), makeEvent({ id: 'evt-2' })],
+        { scope }
+      )
+      const seen: string[][] = []
+      watchEffect(
+        () => {
+          seen.push(pool.getAll('event').map((e) => e.id))
+        },
+        { flush: 'sync' }
+      )
+
+      pool.applyUpdate(scope, {
+        kind: 'merge',
+        objects: [makeEvent({ id: 'evt-3' })],
+        deleted: [
+          { objectType: 'event', id: 'evt-1' },
+          { objectType: 'event', id: 'evt-2' },
+        ],
+      })
+
+      expect(seen).toEqual([['evt-1', 'evt-2'], ['evt-3']])
+    })
+
+    it('stops following an object once its deletion is accepted', () => {
+      const pool = useObjectPoolStore()
+      pool.importObjects([makeEvent()], { scope })
+      const removed = pool.cascadeOf('event', 'evt-1')
+      pool.hide([makeEvent()])
+      const held = computed(() => pool.getServer('event', 'evt-1')?.id)
+      expect(held.value).toBe('evt-1')
+
+      pool.acceptDeletion(removed)
+
+      expect(held.value).toBeUndefined()
+    })
+
+    it('tells listeners of plain objects, which IndexedDB can store', () => {
+      const pool = useObjectPoolStore()
+      const told: unknown[] = []
+      const listen = (change: PoolChange) => {
+        if (change.type === 'import') told.push(...change.objects)
+        if (change.type === 'set') told.push(change.object)
+      }
+      onPoolChange(listen)
+
+      pool.importObjects([reactive(makeEvent())], { scope })
+      pool.set(reactive(makeTaskItem()), { scope })
+      offPoolChange(listen)
+
+      expect(told).toHaveLength(2)
+      expect(told.some(isReactive)).toBe(false)
+    })
+
+    it('follows whether an object has pending changes', () => {
+      const pool = useObjectPoolStore()
+      pool.importObjects([makeEvent()], { scope })
+      const pending = computed(() => pool.hasPending('event', 'evt-1'))
+      expect(pending.value).toBe(false)
+
+      const id = pool.addPending('event', 'evt-1', { name: 'B' })
+      expect(pending.value).toBe(true)
+
+      pool.removePending(id)
+      expect(pending.value).toBe(false)
     })
   })
 
