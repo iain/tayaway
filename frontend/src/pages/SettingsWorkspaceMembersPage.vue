@@ -9,6 +9,7 @@ import {
   ArrowPathIcon,
 } from '@heroicons/vue/24/outline'
 import { useMembersStore, useNotificationsStore } from '@/stores'
+import { ChangeNotStoredError } from '@/stores/commandQueue'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useWebSocketStore } from '@/stores/websocket'
 import InviteMemberModal from '@/components/members/InviteMemberModal.vue'
@@ -129,9 +130,12 @@ async function handleCancelInvite(id: string): Promise<void> {
   cancellingInviteId.value = id
   try {
     await membersStore.cancelInvite(id, workspaceId.value)
-  } catch {
-    const notifications = useNotificationsStore()
-    notifications.showError('Could not cancel invitation. Please try again.')
+  } catch (err) {
+    // useMutation says so when this device couldn't store it
+    if (!(err instanceof ChangeNotStoredError)) {
+      const notifications = useNotificationsStore()
+      notifications.showError('Could not cancel invitation. Please try again.')
+    }
   } finally {
     cancellingInviteId.value = null
   }
@@ -171,9 +175,12 @@ async function handleRemind(id: string): Promise<void> {
       notifications.showInfo('Reminder email sent')
     }
   } catch (err) {
-    const notifications = useNotificationsStore()
-    const apiErr = err as { message?: string }
-    notifications.showError(apiErr.message || 'Failed to send reminder')
+    // useMutation says so when this device couldn't store it
+    if (!(err instanceof ChangeNotStoredError)) {
+      const notifications = useNotificationsStore()
+      const apiErr = err as { message?: string }
+      notifications.showError(apiErr.message || 'Failed to send reminder')
+    }
   } finally {
     remindingInviteId.value = null
   }

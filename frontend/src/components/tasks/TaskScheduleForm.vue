@@ -57,10 +57,8 @@ type Part = 'due' | 'remind' | 'repeat'
 const props = defineProps<{
   item: PoolTaskItem
   alertOffset: string | null
-}>()
-
-const emit = defineEmits<{
-  save: [changes: DueChanges, seen: PoolTaskItem]
+  // Tells whether this device could store all of it
+  save: (changes: DueChanges, seen: PoolTaskItem) => Promise<boolean>
 }>()
 
 const notifications = useNotificationsStore()
@@ -135,7 +133,7 @@ fromTask()
 function edit(part: Part): void {
   edited.add(part)
   clearTimeout(saveTimer)
-  saveTimer = setTimeout(save, SAVE_DELAY_MS)
+  saveTimer = setTimeout(saveEdited, SAVE_DELAY_MS)
 }
 
 // A change made elsewhere shows at once
@@ -154,7 +152,7 @@ watch(
 // Leaving saves what's whole, and says what it couldn't
 onBeforeUnmount(() => {
   if (edited.size > 0) {
-    save()
+    saveEdited()
   }
   if (edited.has('due')) {
     notifications.showError('Your date wasn’t saved: it wasn’t finished.')
@@ -387,7 +385,7 @@ function repeatUnfinished(): boolean {
 }
 
 // The edited parts that are whole; the rest waits for the next edit
-function save(): void {
+function saveEdited(): void {
   clearTimeout(saveTimer)
   saveTimer = undefined
   if (dueUnfinished()) {
@@ -406,7 +404,7 @@ function save(): void {
       saveSchedule(changes)
     } else {
       if (alertOffset !== undefined) {
-        emit('save', changes, seen.value)
+        void send(changes, seen.value)
       }
       if (scheduleEdited && date.value === '') {
         notifications.showError(
@@ -425,7 +423,15 @@ function saveSchedule(changes: DueChanges): void {
   const before = seen.value
   // The task may not show it yet when the next edit starts
   seen.value = { ...before, ...changes }
-  emit('save', changes, before)
+  void send(changes, before)
+}
+
+async function send(changes: DueChanges, before: PoolTaskItem): Promise<void> {
+  if (!(await props.save(changes, before))) {
+    // Back to what the task has, as nothing else shows it wasn't saved
+    seen.value = before
+    fromTask()
+  }
 }
 
 function editedChanges(): DueChanges {

@@ -19,7 +19,10 @@ import { useAuthStore } from '@/stores/auth'
 import { useNotificationsStore } from '@/stores/notifications'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useSyncStatusStore } from '@/stores/syncStatus'
-import { useCommandQueueStore } from '@/stores/commandQueue'
+import {
+  ChangeNotStoredError,
+  useCommandQueueStore,
+} from '@/stores/commandQueue'
 import { useLocale } from '@/composables/useLocale'
 import { getMemberName } from '@/utils/member'
 import { TEXT_LIMITS } from '@/constants/limits'
@@ -172,9 +175,12 @@ const assigneeName = computed(() => {
 // Saving happens as you go, so the sheet says where it stands: only once
 // something has changed here, not for a task merely opened
 const changedHere = ref(false)
+// What this device couldn't store is still in its field
+const titleNotStored = ref(false)
+const noteNotStored = ref(false)
 const status = computed(() => {
   const state = syncStatus.objectState('taskItem', props.itemId)
-  if (failure.value) {
+  if (failure.value || titleNotStored.value || noteNotStored.value) {
     return 'Couldn’t save'
   } else if (!changedHere.value) {
     return ''
@@ -297,16 +303,29 @@ function listId(): string {
   return item.value!.taskListId
 }
 
-async function update(
-  changes: Parameters<typeof taskItemsStore.updateItem>[2],
-  seen?: PoolTaskItem
-): Promise<void> {
+// Tells whether this device could store the change. One the server refused was
+// stored too: the banner shows it, and can send it again.
+async function save(change: () => Promise<unknown>): Promise<boolean> {
   changedHere.value = true
   try {
-    await taskItemsStore.updateItem(listId(), props.itemId, changes, seen)
-  } catch {
-    // error shown via store
+    await change()
+  } catch (error) {
+    if (error instanceof ChangeNotStoredError) {
+      // Nothing to call saved
+      changedHere.value = false
+      return false
+    }
   }
+  return true
+}
+
+function update(
+  changes: Parameters<typeof taskItemsStore.updateItem>[2],
+  seen?: PoolTaskItem
+): Promise<boolean> {
+  return save(() =>
+    taskItemsStore.updateItem(listId(), props.itemId, changes, seen)
+  )
 }
 
 function saveTitle(): void {
@@ -314,14 +333,29 @@ function saveTitle(): void {
   if (!item.value) {
     return
   }
+  titleNotStored.value = false
   if (titleSeen !== null && content && content !== titleSeen.trim()) {
     const seen = { ...item.value, content: titleSeen }
     savedTitle = content
-    void update({ content }, seen)
+    void sendTitle(content, seen)
   } else {
     title.value = savedTitle
   }
   titleSeen = null
+}
+
+// What couldn't be stored is still being edited, so leaving the field or
+// closing the sheet saves it again, as a change to what you saw. A save that
+// failed before this one goes further back, so what it saw stays.
+async function sendTitle(content: string, seen: PoolTaskItem): Promise<void> {
+  const stored = await update({ content }, seen)
+  titleNotStored.value = !stored
+  if (!stored) {
+    savedTitle = item.value?.content ?? ''
+    if (titleSeen === null || titleSeen === content) {
+      titleSeen = seen.content
+    }
+  }
 }
 
 function titleChanged(): void {
@@ -337,16 +371,31 @@ function noteChanged(): void {
 function saveNote(): void {
   clearTimeout(noteTimer)
   noteTimer = undefined
+  noteNotStored.value = false
   if (item.value && noteSeen !== null) {
     if (note.value.trim() !== noteSeen.trim()) {
       const seen = { ...item.value, description: noteSeen || null }
       savedNote = note.value
-      void update({ description: note.value }, seen)
+      void sendNote(note.value, seen)
     } else if (savedNote.trim() !== noteSeen.trim()) {
       note.value = savedNote
     }
   }
   noteSeen = null
+}
+
+async function sendNote(
+  description: string,
+  seen: PoolTaskItem
+): Promise<void> {
+  const stored = await update({ description }, seen)
+  noteNotStored.value = !stored
+  if (!stored) {
+    savedNote = item.value?.description ?? ''
+    if (noteSeen === null || noteSeen === description) {
+      noteSeen = seen.description ?? ''
+    }
+  }
 }
 
 function toggleDone(): void {
@@ -357,40 +406,45 @@ function toggleDone(): void {
 async function saveSchedule(
   { alertOffset: offset, ...changes }: DueChanges,
   seen: PoolTaskItem
-): Promise<void> {
+): Promise<boolean> {
   const current = item.value
   if (!current) {
-    return
+    return true
   }
+  // The task can be gone by the time its reminder is saved
+  const list = taskList.value
+  const taskListId = current.taskListId
+  let undoToast: string | undefined
   if (changes.due === null && current.due !== null) {
-    offerUndoClear(current, alertOffset.value)
+    undoToast = offerUndoClear(current, alertOffset.value)
   }
-  changedHere.value = true
-  try {
+  const stored = await save(async () => {
     if (Object.keys(changes).length > 0) {
-      await taskItemsStore.updateItem(listId(), props.itemId, changes, seen)
+      await taskItemsStore.updateItem(taskListId, props.itemId, changes, seen)
     }
     if (offset !== undefined && offset !== alertOffset.value) {
       await taskAlertsStore.setAlert(
-        taskList.value!.workspaceId,
-        listId(),
+        list!.workspaceId,
+        taskListId,
         props.itemId,
         offset
       )
     }
-  } catch {
-    // error shown via store
+  })
+  if (!stored && undoToast && item.value?.due) {
+    notifications.dismiss(undoToast)
   }
+  return stored
 }
 
 // Clearing takes the time, reminder and repeat with it, and a custom repeat
 // is work to set up again. The toast outlives the sheet, so the undo works
 // from what it captured rather than from the sheet.
-function offerUndoClear(before: PoolTaskItem, offset: string | null): void {
+function offerUndoClear(before: PoolTaskItem, offset: string | null): string {
   const workspaceId = taskList.value!.workspaceId
   const taskListId = before.taskListId
   const itemId = before.id
-  notifications.showInfo('Date cleared', {
+  return notifications.showInfo('Date cleared', {
     actionLabel: 'Undo',
     duration: 10_000,
     action: () => {
@@ -716,7 +770,7 @@ onBeforeUnmount(() => {
           class="mt-3"
           :item="item"
           :alert-offset="alertOffset"
-          @save="saveSchedule"
+          :save="saveSchedule"
         />
       </div>
     </div>

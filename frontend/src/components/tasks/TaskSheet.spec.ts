@@ -11,7 +11,11 @@ import { useSyncStatusStore } from '@/stores/syncStatus'
 import { useNotificationsStore } from '@/stores/notifications'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useWebSocketStore } from '@/stores/websocket'
-import { useCommandQueueStore, CommandQueuedError } from '@/stores/commandQueue'
+import {
+  ChangeNotStoredError,
+  CommandQueuedError,
+  useCommandQueueStore,
+} from '@/stores/commandQueue'
 import type { Rejection } from '@/api/commandDb'
 import { ref } from 'vue'
 import {
@@ -103,6 +107,222 @@ describe('TaskSheet', () => {
       },
       expect.anything()
     )
+  })
+
+  describe('[SYNC-G-105] when the device cannot store a change', () => {
+    const notStored = () => new ChangeNotStoredError(new Error('Disk full'))
+
+    it.each([
+      ['title', { content: 'Bread' }, { content: 'Milk' }],
+      ['note', { description: 'Bread' }, { description: 'Milk' }],
+    ])(
+      'keeps the %s as not saved, so leaving the field saves it again',
+      async (field, changes, before) => {
+        const updateItem = spyUpdate().mockRejectedValueOnce(notStored())
+        const sheet = open(before)
+        const input = sheet.get(`[data-testid="task-sheet-${field}"]`)
+        await input.setValue('Bread')
+        await input.trigger('blur')
+        await flushPromises()
+        expect((input.element as HTMLTextAreaElement).value).toBe('Bread')
+        expect(sheet.text()).toContain('Couldn’t save')
+
+        updateItem.mockClear()
+        await input.trigger('blur')
+        await flushPromises()
+
+        expect(updateItem).toHaveBeenCalledWith(
+          taskList.id,
+          'item-1',
+          changes,
+          expect.objectContaining(before)
+        )
+        expect(sheet.text()).not.toContain('Couldn’t save')
+      }
+    )
+
+    it('shows the schedule the task has', async () => {
+      vi.useFakeTimers()
+      try {
+        spyUpdate().mockRejectedValueOnce(notStored())
+        const sheet = open({
+          due: '2099-05-04T00:00:00',
+          showWithoutTime: true,
+        })
+        const date = sheet.get<HTMLInputElement>('input[type="date"]')
+        await date.setValue('2099-05-05')
+        await vi.advanceTimersByTimeAsync(1000)
+
+        expect(date.element.value).toBe('2099-05-04')
+        expect(sheet.text()).not.toContain('Saved')
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('shows the reminder the task has', async () => {
+      vi.useFakeTimers()
+      try {
+        spyUpdate()
+        vi.spyOn(useTaskAlertsStore(), 'setAlert').mockRejectedValueOnce(
+          notStored()
+        )
+        const sheet = open({
+          due: '2099-05-04T00:00:00',
+          showWithoutTime: true,
+        })
+        const reminder = sheet.findAll('select')[0]!
+        await reminder.setValue(
+          reminder.findAll('option')[1]!.attributes('value')
+        )
+        await vi.advanceTimersByTimeAsync(1000)
+
+        expect((reminder.element as HTMLSelectElement).value).toBe('')
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('keeps what was typed since, when several saves in a row fail', async () => {
+      const updateItem = spyUpdate()
+        .mockRejectedValueOnce(notStored())
+        .mockRejectedValueOnce(notStored())
+      const sheet = open({ description: 'A' })
+      const note = sheet.get('[data-testid="task-sheet-note"]')
+      await note.setValue('AB')
+      void note.trigger('blur')
+      await note.setValue('ABC')
+      await note.trigger('blur')
+      await flushPromises()
+
+      updateItem.mockClear()
+      await note.setValue('AB')
+      await note.trigger('blur')
+
+      expect(updateItem).toHaveBeenCalledWith(
+        taskList.id,
+        'item-1',
+        { description: 'AB' },
+        expect.objectContaining({ description: 'A' })
+      )
+    })
+
+    // Fails once the test says so, so something can happen meanwhile
+    function failLater(updateItem: ReturnType<typeof spyUpdate>) {
+      let fail!: () => void
+      updateItem.mockImplementationOnce(
+        () =>
+          new Promise((_, reject) => {
+            fail = () => reject(notStored())
+          })
+      )
+      return () => fail()
+    }
+
+    it.each([
+      ['title', { content: 'Milk' }, { content: 'Oat milk' }],
+      ['note', { description: 'Milk' }, { description: 'Oat milk' }],
+    ])(
+      'saves the %s again as a change to what you saw, not to what a partner made of it since',
+      async (field, before, partners) => {
+        const updateItem = spyUpdate()
+        const fail = failLater(updateItem)
+        const sheet = open(before)
+        const input = sheet.get(`[data-testid="task-sheet-${field}"]`)
+        await input.setValue('Bread')
+        await input.trigger('blur')
+        renameElsewhere(partners)
+        fail()
+        await flushPromises()
+
+        updateItem.mockClear()
+        await input.trigger('blur')
+
+        expect(updateItem).toHaveBeenCalledWith(
+          taskList.id,
+          'item-1',
+          expect.anything(),
+          expect.objectContaining(before)
+        )
+      }
+    )
+
+    it('goes on saying the title is not saved after another change is', async () => {
+      spyUpdate().mockRejectedValueOnce(notStored())
+      const sheet = open({ content: 'Milk', description: '' })
+      const title = sheet.get('[data-testid="task-sheet-title"]')
+      await title.setValue('Bread')
+      await title.trigger('blur')
+      await flushPromises()
+
+      const note = sheet.get('[data-testid="task-sheet-note"]')
+      await note.setValue('Oat')
+      await note.trigger('blur')
+      await flushPromises()
+
+      expect(sheet.text()).toContain('Couldn’t save')
+    })
+
+    it('has nothing left to save once the title is put back', async () => {
+      spyUpdate().mockRejectedValueOnce(notStored())
+      const sheet = open({ content: 'Milk' })
+      const title = sheet.get('[data-testid="task-sheet-title"]')
+      await title.setValue('Bread')
+      await title.trigger('blur')
+      await flushPromises()
+
+      await title.setValue('Milk')
+      await title.trigger('blur')
+
+      expect(sheet.text()).not.toContain('Couldn’t save')
+    })
+
+    it('saves a date again that could not be stored while the next was typed', async () => {
+      vi.useFakeTimers()
+      try {
+        const updateItem = spyUpdate()
+        const fail = failLater(updateItem)
+        const sheet = open({
+          due: '2099-05-04T00:00:00',
+          showWithoutTime: true,
+        })
+        const date = sheet.get('input[type="date"]')
+        await date.setValue('2099-05-05')
+        await vi.advanceTimersByTimeAsync(1000)
+        await date.setValue('2099-05-06')
+        await date.setValue('2099-05-05')
+        fail()
+        await vi.advanceTimersByTimeAsync(0)
+
+        updateItem.mockClear()
+        await vi.advanceTimersByTimeAsync(1000)
+
+        expect(updateItem).toHaveBeenCalledWith(
+          taskList.id,
+          'item-1',
+          expect.objectContaining({ due: '2099-05-05T00:00:00' }),
+          expect.objectContaining({ due: '2099-05-04T00:00:00' })
+        )
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('shows the date again when it could not be cleared', async () => {
+      spyUpdate().mockRejectedValueOnce(notStored())
+      const sheet = open({ due: '2099-05-04T00:00:00', showWithoutTime: true })
+
+      await sheet
+        .findAll('button')
+        .find((button) => button.text() === 'Clear date')!
+        .trigger('click')
+      await flushPromises()
+
+      expect(
+        sheet.get<HTMLInputElement>('input[type="date"]').element.value
+      ).toBe('2099-05-04')
+      expect(useNotificationsStore().notifications).toEqual([])
+    })
   })
 
   it('saves the note while you type, after a pause', async () => {
@@ -502,6 +722,24 @@ describe('TaskSheet', () => {
       } finally {
         vi.useRealTimers()
       }
+    })
+
+    it('sets no reminder when the server refused the date it goes with', async () => {
+      spyUpdate().mockRejectedValueOnce(new Error('Refused'))
+      const setAlert = vi
+        .spyOn(useTaskAlertsStore(), 'setAlert')
+        .mockResolvedValue(undefined)
+      const sheet = open({ due: '2099-05-04T00:00:00', showWithoutTime: true })
+
+      const reminder = sheet.findAll('select')[0]!
+      await dateField(sheet).setValue('2099-05-05')
+      await reminder.setValue(
+        reminder.findAll('option')[1]!.attributes('value')
+      )
+      sheet.unmount()
+      await flushPromises()
+
+      expect(setAlert).not.toHaveBeenCalled()
     })
 
     it('waits for a whole year before saving a date', async () => {

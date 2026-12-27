@@ -1,5 +1,11 @@
 import { ref } from 'vue'
-import { useCommandQueueStore, CommandQueuedError } from '@/stores/commandQueue'
+import { queueClosed } from '@/api/storageClosed'
+import {
+  ChangeNotStoredError,
+  CommandQueuedError,
+  useCommandQueueStore,
+} from '@/stores/commandQueue'
+import { useNotificationsStore } from '@/stores/notifications'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import type { OptimisticRef } from '@/api/commandDb'
 import type { ApiResponse } from '@/api/client'
@@ -71,6 +77,16 @@ function baseValues(
 
 export type MutationResult<T> = { queued: false; data: T } | { queued: true }
 
+// Said here, as it can happen to any change, also to one made by a tick or a
+// button that shows no error of its own. A closed queue has its own dialog.
+function reportNotStored(): void {
+  if (!queueClosed.value) {
+    useNotificationsStore().showError(
+      "This device couldn't store your change, so it wasn't saved. Its storage may be full."
+    )
+  }
+}
+
 /**
  * Composable that wraps commandQueue.enqueue() with loading/error state management
  * and pool-aware optimistic update helpers.
@@ -94,6 +110,9 @@ export function useMutation() {
     } catch (e) {
       if (e instanceof CommandQueuedError) {
         return { queued: true }
+      }
+      if (e instanceof ChangeNotStoredError) {
+        reportNotStored()
       }
       error.value = errorMessage
       throw e

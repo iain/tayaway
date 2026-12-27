@@ -13,7 +13,9 @@ import { useMutation, type CommandEnqueuer } from './useMutation'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { createRef } from '@/stores/optimisticChanges'
 import { useWorkspaceStore } from '@/stores/workspace'
-import { CommandQueuedError } from '@/stores/commandQueue'
+import { ChangeNotStoredError, CommandQueuedError } from '@/stores/commandQueue'
+import { useNotificationsStore } from '@/stores/notifications'
+import { queueClosed } from '@/api/storageClosed'
 
 // Mock commandQueue — useMutation only needs the enqueue facade it hands
 // to fn(); linkage tests assert on the optimistic ref threaded into it.
@@ -94,6 +96,35 @@ describe('useMutation', () => {
 
       expect(loadingDuringCall).toBe(true)
       expect(loading.value).toBe(false)
+    })
+  })
+
+  describe('[SYNC-G-105] when the device cannot store the change', () => {
+    const notStored = async () => {
+      throw new ChangeNotStoredError(new Error('Disk full'))
+    }
+
+    it('says so, wherever the change was made', async () => {
+      await expect(useMutation().mutate('fail', notStored)).rejects.toThrow(
+        ChangeNotStoredError
+      )
+
+      expect(useNotificationsStore().notifications).toMatchObject([
+        {
+          type: 'error',
+          message:
+            "This device couldn't store your change, so it wasn't saved. Its storage may be full.",
+        },
+      ])
+    })
+
+    it('leaves that to the dialog of a closed queue', async () => {
+      queueClosed.value = true
+
+      await expect(useMutation().mutate('fail', notStored)).rejects.toThrow()
+
+      expect(useNotificationsStore().notifications).toEqual([])
+      queueClosed.value = false
     })
   })
 
