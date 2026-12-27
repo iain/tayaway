@@ -136,7 +136,8 @@ namespace :notifications do
     puts ""
     puts "Add these to your environment, plus VAPID_SUBJECT=mailto:you@example.com"
     puts "Restart the app afterwards. Existing browser subscriptions are tied to"
-    puts "the old key — rotating means every subscriber re-subscribes."
+    puts "the old pair, and renewed when their user opens the app. Until then, keep"
+    puts "the old pair as PREVIOUS_VAPID_PUBLIC_KEY and PREVIOUS_VAPID_PRIVATE_KEY."
   end
 end
 

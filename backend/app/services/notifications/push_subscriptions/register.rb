@@ -33,6 +33,7 @@ module Notifications
             endpoint: endpoint.to_s,
             p256dh_key: p256dh_key.to_s,
             auth_key: auth_key.to_s,
+            vapid_public_key: APP_CONFIG.vapid_public_key,
             user_agent: user_agent
           )
           Success({ ok: true, vapidPublicKey: APP_CONFIG.vapid_public_key.to_s })

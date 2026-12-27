@@ -4,7 +4,7 @@
 # `POST /api/notifications/push-subscriptions` after the browser has
 # returned a PushManager subscription; consumed by
 # `Notifications::Channels::Push` when fanning a notification out.
-class PushSubscription < Data.define(:id, :user_id, :endpoint, :p256dh_key, :auth_key, :user_agent, :created_at, :updated_at)
+class PushSubscription < Data.define(:id, :user_id, :endpoint, :p256dh_key, :auth_key, :vapid_public_key, :user_agent, :created_at, :updated_at)
   class << self
     def for_user(user_id)
       dataset.where(user_id: user_id).all
@@ -15,7 +15,7 @@ class PushSubscription < Data.define(:id, :user_id, :endpoint, :p256dh_key, :aut
     # rather than create a duplicate row. ON CONFLICT also moves the
     # subscription to the current user when a different account signs
     # in on the same browser.
-    def upsert(user_id:, endpoint:, p256dh_key:, auth_key:, user_agent: nil)
+    def upsert(user_id:, endpoint:, p256dh_key:, auth_key:, vapid_public_key: nil, user_agent: nil)
       now = Time.now
       DB[:push_subscriptions]
         .insert_conflict(
@@ -24,6 +24,7 @@ class PushSubscription < Data.define(:id, :user_id, :endpoint, :p256dh_key, :aut
             user_id: user_id,
             p256dh_key: p256dh_key,
             auth_key: auth_key,
+            vapid_public_key: vapid_public_key,
             user_agent: user_agent,
             updated_at: now
           }
@@ -33,6 +34,7 @@ class PushSubscription < Data.define(:id, :user_id, :endpoint, :p256dh_key, :aut
           endpoint: endpoint,
           p256dh_key: p256dh_key,
           auth_key: auth_key,
+          vapid_public_key: vapid_public_key,
           user_agent: user_agent,
           created_at: now,
           updated_at: now
@@ -64,10 +66,16 @@ class PushSubscription < Data.define(:id, :user_id, :endpoint, :p256dh_key, :aut
         endpoint: row[:endpoint],
         p256dh_key: row[:p256dh_key],
         auth_key: row[:auth_key],
+        vapid_public_key: row[:vapid_public_key],
         user_agent: row[:user_agent],
         created_at: row[:created_at],
         updated_at: row[:updated_at]
       )
     end
+  end
+
+  # What it takes to send to it
+  def delivery_args
+    to_h.slice(:endpoint, :p256dh_key, :auth_key, :vapid_public_key)
   end
 end

@@ -64,17 +64,7 @@ module Notifications
       end
 
       def deliver_to_one(sub, payload)
-        WebPush.payload_send(
-          message: payload,
-          endpoint: sub.endpoint,
-          p256dh: sub.p256dh_key,
-          auth: sub.auth_key,
-          vapid: {
-            subject: APP_CONFIG.vapid_subject,
-            public_key: APP_CONFIG.vapid_public_key,
-            private_key: APP_CONFIG.vapid_private_key
-          }
-        )
+        Notifications::Channels::Push.send_message(**sub.delivery_args, payload: payload)
       end
 
       def failure_message(total, last_error)

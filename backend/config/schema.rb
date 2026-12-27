@@ -52,6 +52,12 @@ APP_CONFIG = Config.define do |c|
                description: "RFC 8292 subject — contact for push providers"
   end
 
+  c.feature :previous_push_keys, requires: %i[previous_vapid_public_key previous_vapid_private_key],
+            description: "Reaching push subscriptions made for the VAPID keys before the current ones" do |f|
+    f.optional :previous_vapid_public_key, description: "Web push public VAPID key before the current one"
+    f.optional :previous_vapid_private_key, secret: true, description: "Web push private VAPID key before the current one"
+  end
+
   c.feature :smtp, requires: %i[smtp_host smtp_username smtp_password],
             description: "Outbound email via SMTP" do |f|
     f.optional :smtp_host, description: "SMTP host"

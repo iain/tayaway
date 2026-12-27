@@ -49,6 +49,24 @@ RSpec.describe Notifications::TestPush do
       expect(WebPush).to have_received(:payload_send).twice
     end
 
+    it "reaches a subscription made for the previous key pair" do
+      PushSubscription.upsert(
+        user_id: user[:id],
+        endpoint: "https://push.example/earlier",
+        p256dh_key: "pe",
+        auth_key: "ae",
+        vapid_public_key: "earlier-public"
+      )
+
+      APP_CONFIG.with(previous_vapid_public_key: "earlier-public", previous_vapid_private_key: "earlier-private") do
+        described_class.call(user_id: user[:id])
+      end
+
+      expect(WebPush).to have_received(:payload_send).with(
+        hash_including(vapid: hash_including(public_key: "earlier-public", private_key: "earlier-private"))
+      )
+    end
+
     it "cleans up expired subscriptions and reports the issue" do
       PushSubscription.upsert(
         user_id: user[:id],
