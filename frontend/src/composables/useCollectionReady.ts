@@ -19,6 +19,7 @@ export function useCollectionReady(
     if (eventId === undefined) {
       const workspaceId = workspaces.currentWorkspaceId
       return (
+        // Stryker disable next-line ConditionalExpression: without a workspace there's no complete scope
         workspaceId !== null &&
         socket.isComplete(Scope.workspace(workspaceId), objectType)
       )

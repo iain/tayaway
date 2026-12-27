@@ -310,12 +310,19 @@ export const useWebSocketStore = defineStore('websocket', () => {
         // Stryker disable next-line StringLiteral: log text
         `[WebSocket] ${scope} differs from the server; resetting it`
       )
-      reportSyncEvent('divergence', {
-        scopeKind: Scope.toServer(scope, userId.value).split(':')[0]!,
-      })
+      reportSyncEvent('divergence', { scopeKind: kindOf(scope) })
       dropCursor(scope)
       // The user may have left the workspace meanwhile
       if (follows(scope)) pull(scope)
+    }
+  }
+
+  // As the server calls it, for the reports
+  function kindOf(scope: Scope): string {
+    if (Scope.workspaceId(scope)) {
+      return 'workspace'
+    } else {
+      return 'user'
     }
   }
 
@@ -587,27 +594,28 @@ export const useWebSocketStore = defineStore('websocket', () => {
       // Stryker disable next-line StringLiteral,CallExpression: logging only
       console.error('[WebSocket] Failed to handle a message', error)
       reportSyncEvent('unhandled', { messageType: message.type })
-      const scope = scopeOf(message)
-      if (scope && message.type === 'sync') {
-        syncProblems.value = [
-          ...syncProblems.value,
-          {
-            scope,
-            objectType: 'message',
-            id: '',
-            error: String(error),
-          },
-        ]
+      if (message.type === 'sync') {
+        const scope = scopeOf(message)
+        // Stryker disable next-line ConditionalExpression: a message without one isn't applied, so can't fail
+        if (scope) {
+          syncProblems.value = [
+            ...syncProblems.value,
+            {
+              scope,
+              objectType: 'message',
+              id: '',
+              error: String(error),
+            },
+          ]
+        }
       }
     }
   }
 
-  function scopeOf(message: ServerMessage): Scope | null {
-    if (message.type === 'sync' || message.type === 'sync_error') {
-      return Scope.fromServer(message.scope ?? '', userId.value)
-    } else {
-      return null
-    }
+  // Null when it isn't one of this user's
+  function scopeOf(message: PullMessage | SyncErrorMessage): Scope | null {
+    // Stryker disable next-line StringLiteral: no scope has a made-up name
+    return Scope.fromServer(message.scope ?? '', userId.value)
   }
 
   function dispatch(message: ServerMessage): void {
@@ -616,10 +624,10 @@ export const useWebSocketStore = defineStore('websocket', () => {
         authenticateAs(message)
         break
       case 'sync':
-        handlePull(message, scopeOf(message))
+        handlePull(message)
         break
       case 'sync_error':
-        handleSyncError(scopeOf(message))
+        handleSyncError(message)
         break
       case 'pong':
         handlePong(message)
@@ -637,9 +645,10 @@ export const useWebSocketStore = defineStore('websocket', () => {
   }
 
   // For a workspace, a refusal means access was lost
-  function handleSyncError(scope: Scope | null): void {
+  function handleSyncError(message: SyncErrorMessage): void {
     // Stryker disable next-line CallExpression,StringLiteral: logging only
-    console.warn('[WebSocket] Sync refused:', scope)
+    console.warn('[WebSocket] Sync refused:', message.scope)
+    const scope = scopeOf(message)
     const id = scope && Scope.workspaceId(scope)
     if (id) {
       const name = useObjectPoolStore().get('workspace', id)?.name
@@ -764,8 +773,9 @@ export const useWebSocketStore = defineStore('websocket', () => {
   // Applies a protocol 3 message only if it follows on from the cursor
   // this client holds (SYNC-G-312): anything else was overtaken or missed
   // one, so pull again from the cursor. A reset replaces the scope.
-  function handlePull(message: PullMessage, scope: Scope | null): void {
+  function handlePull(message: PullMessage): void {
     lastSyncMessageAt = Date.now()
+    const scope = scopeOf(message)
     // On its way when the user left that workspace
     if (scope === null || !follows(scope)) {
       if (message.requestId) {

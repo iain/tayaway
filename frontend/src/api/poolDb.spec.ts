@@ -154,7 +154,6 @@ describe('poolDb', () => {
 
   describe('with another tab', () => {
     const ws = Scope.workspace('ws-1')
-    const cursorAt = (cursor: string) => cursor
     let otherTab: typeof poolDb
 
     beforeEach(async () => {
@@ -165,7 +164,7 @@ describe('poolDb', () => {
     function change(tab: typeof poolDb, id: string, cursor: string) {
       return tab.writeObjects(
         [{ kind: 'put', scope: ws, object: makeEvent({ id }) }],
-        [{ scope: ws, syncedAt: cursor, cursor: cursorAt(cursor) }]
+        [{ scope: ws, syncedAt: cursor, cursor }]
       )
     }
 
@@ -189,7 +188,7 @@ describe('poolDb', () => {
     })
 
     it('[SYNC-G-316] adds no changes to a first part that tab stored since', async () => {
-      await poolDb.replaceScope(ws, [], 'c1', cursorAt('c1'))
+      await poolDb.replaceScope(ws, [], 'c1', 'c1')
       await otherTab.replaceScope(ws, [makeEvent({ id: 'e-first' })])
 
       await change(poolDb, 'e-2', 'c2')
@@ -198,30 +197,29 @@ describe('poolDb', () => {
 
       await change(otherTab, 'e-rest', 'c3')
       expect(await storedIds()).toEqual(['e-first', 'e-rest'])
-      expect((await poolDb.loadMeta()).cursors.get(ws)).toEqual(cursorAt('c3'))
+      expect((await poolDb.loadMeta()).cursors.get(ws)).toBe('c3')
     })
 
     it('[SYNC-G-316] lets a whole copy with changes of two tabs load again, whichever tab writes', async () => {
-      const toLoadAgain = null
-      await poolDb.replaceScope(ws, [], 'c1', cursorAt('c1'))
-      await otherTab.replaceScope(ws, [], 'c2', cursorAt('c2'))
+      await poolDb.replaceScope(ws, [], 'c1', 'c1')
+      await otherTab.replaceScope(ws, [], 'c2', 'c2')
 
       await change(poolDb, 'e-3', 'c3')
       expect(await storedIds()).toEqual(['e-3'])
-      expect((await poolDb.loadMeta()).cursors.get(ws)).toEqual(toLoadAgain)
+      expect((await poolDb.loadMeta()).cursors.get(ws)).toBeNull()
 
       await change(otherTab, 'e-4', 'c4')
       expect(await storedIds()).toEqual(['e-3', 'e-4'])
-      expect((await poolDb.loadMeta()).cursors.get(ws)).toEqual(toLoadAgain)
+      expect((await poolDb.loadMeta()).cursors.get(ws)).toBeNull()
     })
 
     it('[SYNC-G-316] leaves a copy that tab stored since as it is when nothing changed', async () => {
-      await poolDb.replaceScope(ws, [], 'c1', cursorAt('c1'))
-      await otherTab.replaceScope(ws, [], 'c2', cursorAt('c2'))
+      await poolDb.replaceScope(ws, [], 'c1', 'c1')
+      await otherTab.replaceScope(ws, [], 'c2', 'c2')
 
-      await poolDb.writeObjects([], [{ scope: ws, cursor: cursorAt('c3') }])
+      await poolDb.writeObjects([], [{ scope: ws, cursor: 'c3' }])
 
-      expect((await poolDb.loadMeta()).cursors.get(ws)).toEqual(cursorAt('c2'))
+      expect((await poolDb.loadMeta()).cursors.get(ws)).toBe('c2')
     })
 
     it('adds changes to a copy of that tab it went on from', async () => {
@@ -234,7 +232,7 @@ describe('poolDb', () => {
       await change(poolDb, 'e-1', 'c2')
 
       expect(await storedIds()).toEqual(['e-1'])
-      expect((await poolDb.loadMeta()).cursors.get(ws)).toEqual(cursorAt('c2'))
+      expect((await poolDb.loadMeta()).cursors.get(ws)).toBe('c2')
     })
 
     it('goes on from every stored copy when it is given no scope', async () => {

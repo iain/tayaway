@@ -653,6 +653,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     // Stryker disable next-line ArrayDeclaration: a made-up scope is never followed
     const followed = (response.syncScopes ?? [])
       .map((named) => Scope.fromServer(named, userId))
+      // Stryker disable next-line ConditionalExpression: null is never followed
       .filter((scope) => scope !== null)
       .filter((scope) => websocket.follows(scope))
     const scopes = followed.filter(

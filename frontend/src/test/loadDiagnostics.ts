@@ -24,10 +24,12 @@ export async function loadDiagnostics(
 
   const socket = useWebSocketStore()
   for (const [name, cursor] of Object.entries(snapshot.cursors)) {
-    const scope = Scope.parse(name)
-    if (scope) socket.restoreCursor(scope, cursor)
+    socket.restoreCursor(scopeNamed(name), cursor)
   }
-  socket.syncProblems = snapshot.problems
+  socket.syncProblems = snapshot.problems.map((problem) => ({
+    ...problem,
+    scope: scopeNamed(problem.scope),
+  }))
   socket.connectionHistory = snapshot.connectionHistory
   socket.overwrites = snapshot.counts.overwrites
   socket.gitSha = snapshot.gitSha
@@ -38,6 +40,15 @@ export async function loadDiagnostics(
 
   await useCommandQueueStore().initialize()
   useSyncStatusStore().storageAtRisk = snapshot.storageAtRisk
+}
+
+// A snapshot of an older build has the server's name of the user's own scope
+function scopeNamed(name: string): Scope {
+  if (Scope.isUsersOwn(name)) {
+    return Scope.personal()
+  } else {
+    return Scope.parse(name)!
+  }
 }
 
 // Written as the queue stores them, in the snapshot's order, with the

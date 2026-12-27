@@ -8,6 +8,7 @@ import * as activeScope from '@/api/activeScope'
 import { PROTOCOL_VERSION } from '@/api/protocolVersion'
 import { writeInOrder, writesDone } from '@/api/cacheWrites'
 import { Scope } from '@/api/scope'
+import { claimStorage } from '@/api/storageOwner'
 import { countSessionEnd } from '@/api/signIns'
 import { emitSyncApplied, onCursorDropped } from '@/api/syncEvents'
 import {
@@ -28,6 +29,7 @@ import {
   type PoolChange,
 } from './objectPool'
 import { createRef, destroyRef, overlayRef } from './optimisticChanges'
+import { useAuthStore } from './auth'
 import { useWebSocketStore } from './websocket'
 import type { PoolTaskAlert } from '@/types/pool'
 
@@ -84,6 +86,7 @@ const after = {
 describe('what the queue shows of its changes', () => {
   beforeEach(async () => {
     vi.restoreAllMocks()
+    localStorage.clear()
     network.answer.mockReset()
     setActivePinia(createPinia())
     await commandDb.clearAll()
@@ -562,8 +565,10 @@ describe('what the queue shows of its changes', () => {
     })
 
     it('[SYNC-G-303] forgets it when only another scope is open at the confirmation', async () => {
+      claimStorage('me')
+      useAuthStore().account = { id: 'me' } as never
       vi.spyOn(useWebSocketStore(), 'follows').mockImplementation(
-        (followed) => followed === 'user:me'
+        (followed) => followed === Scope.personal()
       )
       const pool = useObjectPoolStore()
       network.answer.mockImplementation(async () => {
@@ -575,6 +580,7 @@ describe('what the queue shows of its changes', () => {
       })
 
       await useCommandQueueStore().enqueue('POST', '/x', {}, changes()[2])
+      expect(useCommandQueueStore().awaitingCount).toBe(1)
       emitSyncApplied({
         scope: Scope.personal(),
         reset: false,

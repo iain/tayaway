@@ -58,7 +58,7 @@ describe('processPoolResponse', () => {
         objects: [colleague, theirs],
         objectScopes: {
           'mem-2': ['user:u-2', 'workspace:ws-1'],
-          'mem-3': ['user:u-2'],
+          'mem-3': ['user:u-2', 'hadron:h-1'],
         },
       },
       Scope.workspace('ws-1')
