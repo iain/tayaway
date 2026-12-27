@@ -15,6 +15,11 @@ RSpec.describe LogFormatter do
       expect(payload).to eq("timestamp" => "2026-04-26T12:00:00.000Z", "level" => "INFO", "message" => "hello")
     end
 
+    it "logs text that came in as bytes, such as another server's response" do
+      line = formatter.call("WARN", time, nil, "That’s an error \xFF".b)
+      expect(JSON.parse(line)).to include("message" => "That’s an error \uFFFD")
+    end
+
     it "[SYNC-G-1104] includes the mutation a request carries, so it can be traced" do
       RequestContext.with(sync_mutation: "client-1:7") do
         line = formatter.call("INFO", time, nil, "applied")

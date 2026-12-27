@@ -9,7 +9,10 @@ module LogFormatter
   # group all lines from a single request without us having to remember
   # to interpolate the id at every call site.
   JSON_FORMATTER = proc do |severity, time, _progname, msg|
-    payload = { timestamp: time.utc.iso8601(3), level: severity, message: msg.to_s }
+    # JSON.generate fails on bytes that aren't UTF-8, and a log line may not
+    # fail the request it's about
+    message = msg.to_s.dup.force_encoding(Encoding::UTF_8).scrub
+    payload = { timestamp: time.utc.iso8601(3), level: severity, message: message }
     request_id = RequestContext.request_id
     payload[:request_id] = request_id if request_id
     # "<client>:<mutation>" for a queued command, to trace it end to end
