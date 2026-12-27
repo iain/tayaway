@@ -19,10 +19,12 @@ module Notifications
     class << self
       def endpoint?(url)
         uri = URI.parse(url)
-        if uri.is_a?(URI::HTTPS) && uri.userinfo.nil?
-          (uri.port == uri.default_port && known?(uri.host.to_s.downcase)) || e2e_server?(uri.host)
-        else
+        if !uri.is_a?(URI::HTTPS) || uri.userinfo
           false
+        elsif e2e_server?(uri.host)
+          true
+        else
+          uri.port == uri.default_port && known?(uri.host.to_s.downcase)
         end
       rescue URI::InvalidURIError
         false

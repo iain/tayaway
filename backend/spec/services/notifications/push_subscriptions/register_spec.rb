@@ -5,6 +5,10 @@ require "spec_helper"
 RSpec.describe Notifications::PushSubscriptions::Register do
   let(:user) { TestFactories.user }
 
+  def register(endpoint)
+    described_class.call(user_id: user[:id], endpoint: endpoint, p256dh_key: "p", auth_key: "a")
+  end
+
   describe ".call" do
     it "stores a new subscription row" do
       result = described_class.call(
@@ -49,10 +53,6 @@ RSpec.describe Notifications::PushSubscriptions::Register do
       expect(DB[:push_subscriptions].where(user_id: other[:id]).count).to eq(1)
     end
 
-    def register(endpoint)
-      described_class.call(user_id: user[:id], endpoint: endpoint, p256dh_key: "p", auth_key: "a")
-    end
-
     %w[
       https://fcm.googleapis.com/fcm/send/abc
       https://jmt17.google.com/fcm/send/abc
@@ -87,22 +87,14 @@ RSpec.describe Notifications::PushSubscriptions::Register do
     end
 
     it "rejects an empty endpoint" do
-      result = described_class.call(
-        user_id: user[:id],
-        endpoint: "",
-        p256dh_key: "p", auth_key: "a"
-      )
+      result = register("")
 
       expect(result.failure?).to be true
       expect(result.failure.message).to include("endpoint")
     end
 
     it "rejects a nil endpoint" do
-      result = described_class.call(
-        user_id: user[:id],
-        endpoint: nil,
-        p256dh_key: "p", auth_key: "a"
-      )
+      result = register(nil)
 
       expect(result.failure?).to be true
     end
