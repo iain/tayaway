@@ -96,17 +96,6 @@ export function useHydratedEvent(eventId: ComputedRef<string> | string): {
   )
 
   const event = computed((): HydratedEvent | undefined => {
-    // Access per-type versions for scoped reactivity (only re-compute when relevant types change)
-    const tv = pool.typeVersions
-    void tv.get('event')
-    void tv.get('datePoll')
-    void tv.get('dateRange')
-    void tv.get('vote')
-    void tv.get('member')
-    void tv.get('workspace')
-    void tv.get('attendance')
-    void tv.get('guest')
-
     const poolEvent = pool.get('event', resolvedId.value)
     if (!poolEvent) return undefined
 
@@ -347,18 +336,13 @@ export function useHydratedAttendances(
   // On its own, so another change to an event doesn't hydrate them again
   const workspaceId = computed(() => pool.get('event', id.value)?.workspaceId)
 
-  return computed(() => {
-    const tv = pool.typeVersions
-    void tv.get('attendance')
-    void tv.get('guest')
-    void tv.get('member')
-
-    return hydrateAttendances(
+  return computed(() =>
+    hydrateAttendances(
       id.value,
       pool,
       buildMemberIndex(workspaceId.value, pool)
     )
-  })
+  )
 }
 
 /**
