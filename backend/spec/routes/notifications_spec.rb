@@ -160,6 +160,36 @@ RSpec.describe "Notifications inbox endpoints" do
     end
   end
 
+  describe "PUT /api/notifications/push-subscriptions" do
+    let(:body) do
+      {
+        replaces: "https://push.example.com/old",
+        endpoint: "https://push.example.com/new",
+        p256dhKey: "p256dh-test",
+        authKey: "auth-test"
+      }.to_json
+    end
+
+    def replace
+      put "/api/notifications/push-subscriptions", body, auth_headers.merge("CONTENT_TYPE" => "application/json")
+    end
+
+    it "replaces the user's subscription" do
+      PushSubscription.upsert(user_id: user[:id], endpoint: "https://push.example.com/old", p256dh_key: "p", auth_key: "a")
+
+      replace
+
+      expect(last_response.status).to eq(200)
+      expect(DB[:push_subscriptions].select_map(:endpoint)).to eq(["https://push.example.com/new"])
+    end
+
+    it "answers 404 when the user has no subscription to replace" do
+      replace
+
+      expect(last_response.status).to eq(404)
+    end
+  end
+
   describe "PUT /api/notifications/read-all" do
     it "marks every unread notification read" do
       insert_notification

@@ -76,6 +76,19 @@ class App
           handle_result(result)
         end
 
+        # PUT /api/notifications/push-subscriptions - replace a subscription the browser renewed
+        r.put do
+          result = Notifications::PushSubscriptions::Replace.call(
+            user_id: user.id,
+            replaces: r.params["replaces"],
+            endpoint: r.params["endpoint"],
+            p256dh_key: r.params["p256dhKey"],
+            auth_key: r.params["authKey"],
+            user_agent: r.env["HTTP_USER_AGENT"]
+          )
+          handle_result(result)
+        end
+
         # DELETE /api/notifications/push-subscriptions - unregister
         r.delete do
           result = Notifications::PushSubscriptions::Unregister.call(

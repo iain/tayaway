@@ -4,6 +4,7 @@ import { storeToRefs } from 'pinia'
 import { RouterView } from 'vue-router'
 import { useAuthStore } from '@/stores'
 import { watchForAccountChange } from '@/api/accountWatch'
+import { renewPushSubscription } from '@/api/pushSubscription'
 import { startSync } from '@/api/startSync'
 import { queueClosed } from '@/api/storageClosed'
 import { updateRequired } from '@/api/updateRequired'
@@ -21,6 +22,7 @@ onMounted(async () => {
   await authStore.initialize()
   if (authStore.isAuthenticated) {
     await startSync()
+    void renewPushSubscription()
   }
 })
 </script>
