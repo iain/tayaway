@@ -197,6 +197,7 @@ class App
               endpoint: sub.endpoint,
               p256dh_key: sub.p256dh_key,
               auth_key: sub.auth_key,
+              vapid_public_key: sub.vapid_public_key,
               payload: payload
             )
           end

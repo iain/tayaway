@@ -64,16 +64,12 @@ module Notifications
       end
 
       def deliver_to_one(sub, payload)
-        WebPush.payload_send(
-          message: payload,
+        Notifications::Channels::Push.send_message(
           endpoint: sub.endpoint,
-          p256dh: sub.p256dh_key,
-          auth: sub.auth_key,
-          vapid: {
-            subject: APP_CONFIG.vapid_subject,
-            public_key: APP_CONFIG.vapid_public_key,
-            private_key: APP_CONFIG.vapid_private_key
-          }
+          p256dh_key: sub.p256dh_key,
+          auth_key: sub.auth_key,
+          vapid_public_key: sub.vapid_public_key,
+          payload: payload
         )
       end
 
