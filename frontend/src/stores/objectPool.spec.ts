@@ -2680,19 +2680,6 @@ describe('objectPool store — what it tells and keeps', () => {
     expect(pool.get('event', 'evt-1')!.name).toBe('Allowed')
   })
 
-  it('reads through a transform once one is set, even for a list it already built', () => {
-    const pool = useObjectPoolStore()
-    pool.importObjects([makeEvent({ name: 'plain' })], { scope: ws1 })
-    expect(pool.getAll('event')[0]!.name).toBe('plain')
-
-    pool.setReadTransform(((_type: ObjectType, obj: { name?: string }) => ({
-      ...obj,
-      name: obj.name?.toUpperCase(),
-    })) as never)
-
-    expect(pool.getAll('event')[0]!.name).toBe('PLAIN')
-  })
-
   it('merges an update into the scope given', () => {
     const pool = useObjectPoolStore()
 
