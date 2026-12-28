@@ -308,13 +308,13 @@ export interface SyncState {
 //
 // The changes belong to the copy that this page stored or went on from.
 // Another tab can have replaced it since, with one that is older or newer than
-// what the changes follow on from, so it takes none. Returns the scopes this
-// goes for, which the page can join (see joinCopy). Not those with a first
-// part, or nothing at all: that tab is still loading, or emptied the cache.
+// what the changes follow on from, so it takes none. Returns those copies, which
+// the page can join (see joinCopy). Not a first part, or nothing at all: that
+// tab is still loading, or emptied the cache.
 export async function writeObjects(
   writes: ObjectWrite[],
   syncStates: SyncState[] = []
-): Promise<Scope[]> {
+): Promise<StoredCopy[]> {
   const db = await getDb()
   const tx = db.transaction(['objects', 'meta'], 'readwrite')
   // When reading fails, this does too, and only one of them is awaited
@@ -322,9 +322,11 @@ export async function writeObjects(
   const objects = tx.objectStore('objects')
   const meta = tx.objectStore('meta')
   const rows = await meta.getAll()
-  const storedCopies = copiesIn(rows)
-  const isOurs = ({ scope }: { scope: Scope }) =>
-    storedCopies.has(scope) && storedCopies.get(scope) === ourCopies.get(scope)
+  const copyRowOf = (scope: Scope) => rowOf(rows, COPY_META_PREFIX, scope)
+  const isOurs = ({ scope }: { scope: Scope }) => {
+    const copyId = copyRowOf(scope)?.copyId
+    return copyId !== undefined && copyId === ourCopies.get(scope)
+  }
   const ourWrites = writes.filter(isOurs)
   for (const write of ourWrites) {
     if (write.kind === 'put') {
@@ -351,18 +353,13 @@ export async function writeObjects(
     }
   }
   for (const scope of scopesOf([...ourWrites, ...ourSyncStates])) {
-    const {
-      key,
-      copyId,
-      timesChanged = 0,
-    } = rowOf(rows, COPY_META_PREFIX, scope)!
-    void meta.put({ key, copyId, timesChanged: timesChanged + 1 })
+    const row = copyRowOf(scope)!
+    void meta.put({ ...row, timesChanged: (row.timesChanged ?? 0) + 1 })
   }
   await tx.done
-  return scopesOf([...writes, ...syncStates]).filter(
-    (scope) =>
-      !isOurs({ scope }) && rowOf(rows, CURSOR_META_PREFIX, scope) !== undefined
-  )
+  return scopesOf([...writes, ...syncStates])
+    .filter((scope) => !isOurs({ scope }))
+    .flatMap((scope) => wholeCopyIn(rows, scope) ?? [])
 }
 
 function scopesOf(items: { scope: Scope }[]): Scope[] {
@@ -377,22 +374,20 @@ function rowOf(
   return rows.find(({ key }) => key === `${prefix}${scope}`)
 }
 
-// Which copy of a scope is stored, and in what state
+// A whole copy, as it was when read. It has no id when it has to load again.
 export interface StoredCopy {
+  scope: Scope
   copyId?: string
   timesChanged?: number
-  cursor?: string | null
 }
 
-export async function storedCopy(scope: Scope): Promise<StoredCopy> {
-  const db = await getDb()
-  return copyIn(await db.getAll('meta'), scope)
-}
-
-function copyIn(rows: MetaEntry[], scope: Scope): StoredCopy {
-  const { copyId, timesChanged } = rowOf(rows, COPY_META_PREFIX, scope) ?? {}
-  const { cursor } = rowOf(rows, CURSOR_META_PREFIX, scope) ?? {}
-  return { copyId, timesChanged, cursor }
+function wholeCopyIn(rows: MetaEntry[], scope: Scope): StoredCopy | undefined {
+  if (rowOf(rows, CURSOR_META_PREFIX, scope)) {
+    const { copyId, timesChanged } = rowOf(rows, COPY_META_PREFIX, scope) ?? {}
+    return { scope, copyId, timesChanged }
+  } else {
+    return undefined
+  }
 }
 
 // Makes the stored copy of another tab one that both go on from, by storing
@@ -407,25 +402,20 @@ export async function joinCopy(
 ): Promise<void> {
   const db = await getDb()
   const tx = db.transaction(['objects', 'meta'], 'readwrite')
-  const now = copyIn(await tx.objectStore('meta').getAll(), scope)
-  const isUnchanged =
+  const now = wholeCopyIn(await tx.objectStore('meta').getAll(), scope)
+  if (
+    now &&
     now.copyId === copy.copyId &&
-    now.timesChanged === copy.timesChanged &&
-    now.cursor === copy.cursor
-  if (isUnchanged) {
-    let copyId = copy.copyId
-    // One without a cursor has to load again, as that tab may miss changes: it
-    // can't go on from this
-    if (!copyId || !copy.cursor) {
-      copyId = crypto.randomUUID()
-    }
+    now.timesChanged === copy.timesChanged
+  ) {
+    // The tab with one that has to load again may miss changes, so it can't go
+    // on from this
+    const copyId = copy.copyId ?? crypto.randomUUID()
     // Counted, for another tab that is about to join too
     const timesChanged = (copy.timesChanged ?? 0) + 1
     putCopy(tx, { copyId, timesChanged }, objects, { scope, syncedAt, cursor })
     await tx.done
     ourCopies.set(scope, copyId)
-  } else {
-    await tx.done
   }
 }
 
@@ -476,13 +466,16 @@ function putCopy(
   }
 }
 
-// Only where there is one: a first part of a scope stays known as that
+// The copy belongs to no tab then, or another that shares it would give it a
+// cursor again. Only where there is a cursor: a first part of a scope stays
+// known as that.
 export async function voidCursor(scope: Scope): Promise<void> {
   const db = await getDb()
   const tx = db.transaction('meta', 'readwrite')
   const entry = await tx.store.get(`${CURSOR_META_PREFIX}${scope}`)
   if (entry) {
     void tx.store.put({ ...entry, cursor: null })
+    void tx.store.delete(`${COPY_META_PREFIX}${scope}`)
   }
   await tx.done
 }

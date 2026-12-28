@@ -204,7 +204,7 @@ describe('poolDb', () => {
       await poolDb.replaceScope(ws, [], 'c1', 'c1')
       await otherTab.replaceScope(ws, [], 'c2', 'c2')
 
-      expect(await change(poolDb, 'e-3', 'c3')).toEqual([ws])
+      expect(await change(poolDb, 'e-3', 'c3')).toMatchObject([{ scope: ws }])
       expect(await change(otherTab, 'e-4', 'c4')).toEqual([])
 
       expect(await storedIds()).toEqual(['e-4'])
@@ -217,7 +217,7 @@ describe('poolDb', () => {
 
       const left = await poolDb.writeObjects([], [{ scope: ws, cursor: 'c3' }])
 
-      expect(left).toEqual([ws])
+      expect(left).toMatchObject([{ scope: ws }])
       expect((await poolDb.loadMeta()).cursors.get(ws)).toBe('c2')
     })
 
@@ -243,8 +243,13 @@ describe('poolDb', () => {
 
       const join = (cursor: string) => joinFrom(poolDb, cursor)
 
+      async function copyFoundBy(tab: typeof poolDb) {
+        const [copy] = await change(tab, 'e-left-out', 'c-left-out')
+        return copy!
+      }
+
       async function joinFrom(tab: typeof poolDb, cursor: string) {
-        const copy = await tab.storedCopy(ws)
+        const copy = await copyFoundBy(tab)
         await tab.joinCopy(copy, mine, {
           scope: ws,
           syncedAt: cursor,
@@ -271,11 +276,10 @@ describe('poolDb', () => {
       it.each([
         ['wrote to it', () => change(otherTab, 'e-new', 'c2')],
         ['stored another', () => otherTab.replaceScope(ws, [], 'c2', 'c2')],
-        ['joined it', () => joinFrom(otherTab, 'c2')],
         ['has to load it again', () => otherTab.voidCursor(ws)],
         ['emptied the cache', () => otherTab.clearAll()],
       ])('[SYNC-G-316] does nothing once that tab %s', async (_, since) => {
-        const copy = await poolDb.storedCopy(ws)
+        const copy = await copyFoundBy(poolDb)
         await since()
         const before = [await storedIds(), await poolDb.loadMeta()]
 
@@ -286,12 +290,36 @@ describe('poolDb', () => {
         expect(await storedIds()).not.toContain('e-6')
       })
 
+      it('[SYNC-G-316] does nothing once a third tab joined it', async () => {
+        vi.resetModules()
+        const thirdTab = await import('./poolDb')
+        const copy = await copyFoundBy(poolDb)
+        await joinFrom(thirdTab, 'c4')
+
+        await poolDb.joinCopy(copy, [], { scope: ws, cursor: 'c3' })
+
+        expect(await storedIds()).toEqual(['e-mine'])
+        expect((await poolDb.loadMeta()).cursors.get(ws)).toBe('c4')
+      })
+
+      // It failed its checksum, which a cursor would hide
+      it('[SYNC-G-313] gives no cursor to one that has to load again, from any tab that shares it', async () => {
+        await join('c3')
+        await otherTab.voidCursor(ws)
+
+        await change(poolDb, 'e-4', 'c4')
+
+        expect((await poolDb.loadMeta()).cursors.get(ws)).toBeNull()
+      })
+
       it('[SYNC-G-316] takes over one that has to load again, as that tab may miss changes', async () => {
         await otherTab.voidCursor(ws)
 
         await join('c3')
 
-        expect(await change(otherTab, 'e-4', 'c4')).toEqual([ws])
+        expect(await change(otherTab, 'e-4', 'c4')).toMatchObject([
+          { scope: ws },
+        ])
         expect(await change(poolDb, 'e-5', 'c5')).toEqual([])
         expect(await storedIds()).toEqual(['e-5', 'e-mine'])
         expect((await poolDb.loadMeta()).cursors.get(ws)).toBe('c5')

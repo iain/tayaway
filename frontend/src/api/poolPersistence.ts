@@ -94,7 +94,7 @@ async function write(
       writes,
       syncStates.filter(({ scope }) => !scopesBehind.has(scope))
     )
-    copiesOfOthers.filter(mayJoin).forEach((scope) => void joinCopy(scope))
+    copiesOfOthers.filter(mayJoin).forEach((copy) => void joinCopy(copy))
   } catch (e) {
     for (const { scope } of writes) {
       scopesBehind.add(scope)
@@ -104,39 +104,33 @@ async function write(
   }
 }
 
-// Each time costs a pull and stores the scope whole. Another tab can replace
-// or change the copy again and again.
-function mayJoin(scope: Scope): boolean {
+// Not a scope that is about to load whole, as that stores it anew. Each time
+// costs a pull and stores the scope whole, and another tab can replace or
+// change the copy again and again.
+function mayJoin({ scope }: poolDb.StoredCopy): boolean {
   const lastAt = joinedAt.get(scope)
-  return lastAt === undefined || Date.now() - lastAt >= JOIN_INTERVAL_MS
+  const isDue = lastAt === undefined || Date.now() - lastAt >= JOIN_INTERVAL_MS
+  return isDue && useWebSocketStore().getCursor(scope) !== undefined
 }
 
 // Another tab loaded the scope whole as well, and its copy is the one that is
 // stored. Nothing says which of the two is newer, until this page has caught
 // up with the server: then it holds all that is stored, and stores the rest.
-async function joinCopy(scope: Scope): Promise<void> {
-  joinedAt.set(scope, Date.now())
+async function joinCopy(copy: poolDb.StoredCopy): Promise<void> {
+  joinedAt.set(copy.scope, Date.now())
   const askedIn = timesStopped
-  try {
-    const copy = await poolDb.storedCopy(scope)
-    const hasCaughtUp = await withinLimit(
-      useWebSocketStore().catchUp(scope),
-      CATCH_UP_LIMIT_MS,
-      false
-    )
-    if (hasCaughtUp && askedIn === timesStopped) {
-      inOrder(() => storeInCopy(copy, scope))
-    }
-  } catch (e) {
-    // Stryker disable next-line StringLiteral,CallExpression: logging only
-    console.warn('Failed to read which copy of a scope is stored', e)
+  const hasCaughtUp = await withinLimit(
+    useWebSocketStore().catchUp(copy.scope),
+    CATCH_UP_LIMIT_MS,
+    false
+  )
+  if (hasCaughtUp && askedIn === timesStopped) {
+    inOrder(() => storeInCopy(copy))
   }
 }
 
-async function storeInCopy(
-  copy: poolDb.StoredCopy,
-  scope: Scope
-): Promise<void> {
+async function storeInCopy(copy: poolDb.StoredCopy): Promise<void> {
+  const { scope } = copy
   const syncState = syncStateOf(scope)
   // None when the user left the workspace, or it has to load whole
   if (syncState.cursor !== undefined) {
