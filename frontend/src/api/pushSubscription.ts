@@ -1,4 +1,5 @@
 import { ref } from 'vue'
+import { currentSubscription, supportsPush } from '@/api/browserPush'
 import { rawApi } from '@/api/client'
 import { EarlierSessionError, watchForSessionChange } from '@/api/signIns'
 import { STORAGE_NAMES } from '@/api/storageNames'
@@ -19,15 +20,6 @@ interface Unregistered {
   replaces: string[]
 }
 
-export function supportsPush(): boolean {
-  return (
-    typeof window !== 'undefined' &&
-    'serviceWorker' in navigator &&
-    'PushManager' in window &&
-    'Notification' in window
-  )
-}
-
 // Whether push reaches the current user here; null until that's known
 export const pushOn = ref<boolean | null>(null)
 
@@ -37,9 +29,9 @@ export const pushOn = ref<boolean | null>(null)
  * once the server has another key, it's replaced. What fails is tried again
  * at the next check.
  *
- * A subscription stays in the browser when its user signs out. Whoever signs
- * in next never asked for push, so the server says whose it is first, and
- * another user's goes.
+ * A subscription stays in the browser when its user's session expires. Whoever
+ * signs in next may never have asked for push, so the server says whose it is
+ * first, and another user's goes.
  */
 export async function checkPush(): Promise<void> {
   const userChangedSince = watchForUserChange()
@@ -193,13 +185,6 @@ async function oneAtATime<T>(work: () => Promise<T>): Promise<T> {
   } else {
     return work()
   }
-}
-
-async function currentSubscription(): Promise<PushSubscription | null> {
-  // Without waiting for `ready`: it never comes when the service worker
-  // can't be installed
-  const registration = await navigator.serviceWorker.getRegistration()
-  return (await registration?.pushManager.getSubscription()) ?? null
 }
 
 async function subscribeWith(publicKey: string): Promise<PushSubscription> {

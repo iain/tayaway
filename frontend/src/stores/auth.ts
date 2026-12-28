@@ -16,6 +16,7 @@ import {
 } from './profileChanges'
 import { useMutation, type CommandEnqueuer } from '@/composables/useMutation'
 
+import { subscriptionToEnd } from '@/api/browserPush'
 import { teardownSession, untilTornDown } from '@/api/teardownSession'
 import { finishClearing, leavePreviousAccount } from '@/api/accountSwitch'
 import {
@@ -800,16 +801,24 @@ export const useAuthStore = defineStore('auth', () => {
     await clearAfterSignOut()
   }
 
+  // Push stops with the session. The server forgets where to send it, and the
+  // browser stops taking it, for when the server had ended the session already.
   async function endSessionAtServer(syncClientId?: string): Promise<void> {
+    const push = await subscriptionToEnd()
     try {
-      await rawApi.post<LogoutResponse>('/auth/logout', undefined, {
-        syncClientId,
-      })
+      await rawApi.post<LogoutResponse>(
+        '/auth/logout',
+        { pushEndpoint: push?.endpoint },
+        { syncClientId }
+      )
     } catch (e) {
       if (!sessionAlreadyGone(e)) {
         throw new SignOutFailedError()
       }
     }
+    push?.unsubscribe().catch((e) => {
+      console.warn('[auth] Could not end the push subscription:', e)
+    })
   }
 
   // For a queue that can't be read, once the user agreed to lose what is in it

@@ -263,6 +263,20 @@ test.describe('Push notifications opt-in', () => {
 
     await expect(page.getByText('Test push sent.')).toBeVisible()
     expect(captured).toHaveLength(1)
+
+    // 5. Whoever uses this browser after the user signed out gets none
+    await page.getByTestId('user-menu-button').click()
+    await page.getByTestId('log-out-button').click()
+    await expect(page).toHaveURL('/login')
+    const otherDevice = await getTestSession(apiContext, TEST_EMAIL, TEST_NAME)
+    const untested = await apiContext.post(
+      `${API_BASE}/api/notifications/push-subscriptions/test`,
+      {
+        headers: { Cookie: `session_token=${otherDevice.token}` },
+        data: { endpoint: fakeEndpoint },
+      }
+    )
+    expect(untested.status()).toBe(400)
   })
 
   test('renews a subscription made for an earlier VAPID key when the app opens', async ({

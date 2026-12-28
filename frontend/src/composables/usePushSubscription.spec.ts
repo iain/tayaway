@@ -2,12 +2,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { testPush, turnPushOn } from '@/api/pushSubscription'
 import { usePushSubscription } from './usePushSubscription'
 
+vi.mock('@/api/browserPush', () => ({ supportsPush: () => true }))
 vi.mock('@/api/pushSubscription', async () => {
   const { ref } = await import('vue')
   return {
     checkPush: vi.fn(),
     pushOn: ref(null),
-    supportsPush: () => true,
     testPush: vi.fn(),
     turnPushOff: vi.fn(),
     turnPushOn: vi.fn(),

@@ -34,6 +34,8 @@ class App
       # The client's queue is empty or discarded by now (SYNC-G-106)
       client_id = r.env[SyncMutation::CLIENT_HEADER].to_s
       DB[:sync_clients].where(client_id: client_id, user_id: session.user_id).delete if UUID::REGEX.match?(client_id)
+      # Others can use this browser next, and notifications name people and tasks
+      PushSubscription.delete_by_endpoint(user_id: session.user_id, endpoint: r.params["pushEndpoint"].to_s)
       clear_session_cookie
       response.status = 200
       { message: "Logged out successfully" }
