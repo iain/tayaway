@@ -275,11 +275,6 @@ function reverseIndexChildren(
   return index.get(key)!.get(parentId) ?? new Set()
 }
 
-export type ReadTransform = <T extends ObjectType>(
-  type: T,
-  obj: ObjectTypeMap[T]
-) => ObjectTypeMap[T]
-
 // Stryker disable next-line StringLiteral: the id only names the store in devtools
 export const useObjectPoolStore = defineStore('objectPool', () => {
   // Storage: Map<ObjectType, Map<id, object>>. Plain, like the pending updates
@@ -288,27 +283,6 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
 
   // Reverse index for O(1) cascade lookups: childType:foreignKey → parentId → Set<childId>
   const cascadeIndex = createEmptyReverseIndex()
-
-  // Transform applied to all consumer-facing reads (get/getAll).
-  // No-op by default; will become the decryption layer.
-  const readTransform = ref<ReadTransform | null>(null)
-
-  // Tracks how many times setReadTransform has been called so the getAll
-  // cache can be invalidated when the transform changes.
-  let transformVersion = 0
-
-  function setReadTransform(transform: ReadTransform): void {
-    readTransform.value = transform
-    // Stryker disable next-line UpdateOperator: any change of version empties the cache
-    transformVersion++
-  }
-
-  function applyTransform<T extends ObjectType>(
-    type: T,
-    obj: ObjectTypeMap[T]
-  ): ObjectTypeMap[T] {
-    return readTransform.value ? readTransform.value(type, obj) : obj
-  }
 
   // Pending optimistic updates: Map<"type:id", PendingUpdate[]>
   const pendingUpdates = new Map<string, PendingUpdate[]>()
@@ -509,11 +483,11 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
   // Per-type version counters to limit reactivity invalidation scope
   const typeVersions = ref(new Map<ObjectType, number>())
 
-  // Memoization cache for getAll: type → { typeVersion, transformVersion, result }
+  // Memoization cache for getAll: type → { typeVersion, result }
   // Bounded by the number of object types — no memory leak risk.
   const getAllCache = new Map<
     ObjectType,
-    { typeVersion: number; transformVersion: number; result: unknown[] }
+    { typeVersion: number; result: unknown[] }
   >()
 
   // The types changed so far by the outermost `change` that is running
@@ -703,13 +677,12 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
   ): ObjectTypeMap[T] {
     const pending = pendingUpdates.get(`${type}:${server.id}`)
     if (pending) {
-      const merged = pending.reduce(
+      return pending.reduce(
         (acc, update) => ({ ...acc, ...changesOf(update, acc) }),
         server
       )
-      return applyTransform(type, merged)
     } else {
-      return applyTransform(type, server)
+      return server
     }
   }
 
@@ -723,17 +696,13 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
   }
 
   // Get all objects of a type
-  // Results are memoized by type version + transform version to avoid
+  // Results are memoized by type version to avoid
   // materializing intermediate arrays and objects on every call.
   function getAll<T extends ObjectType>(type: T): ObjectTypeMap[T][] {
     const currentTypeVersion = getVersion(type)
 
     const cached = getAllCache.get(type)
-    if (
-      cached !== undefined &&
-      cached.typeVersion === currentTypeVersion &&
-      cached.transformVersion === transformVersion
-    ) {
+    if (cached !== undefined && cached.typeVersion === currentTypeVersion) {
       return cached.result as ObjectTypeMap[T][]
     }
 
@@ -746,7 +715,6 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
 
     getAllCache.set(type, {
       typeVersion: currentTypeVersion,
-      transformVersion,
       result,
     })
 
@@ -1306,7 +1274,6 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     clearScope,
     forgetScope,
     applyUpdate,
-    setReadTransform,
     scopesOf,
     deriveScope,
     $reset,
