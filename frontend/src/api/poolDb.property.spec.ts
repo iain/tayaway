@@ -56,7 +56,7 @@ type Command = fc.AsyncCommand<Model, object>
 function command(
   label: string,
   apply: (model: Model) => void,
-  run: () => Promise<void>
+  run: () => Promise<unknown>
 ): Command {
   return {
     check: () => true,

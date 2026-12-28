@@ -11,8 +11,8 @@ import { Scope } from '@/api/scope'
 import { Browser } from './browser'
 import { SimClient } from './client'
 import { debug } from './transport'
-import { scopeState, signUp } from './server'
-import { byKey, listsIn, simRun } from './helpers'
+import { forceReset, scopeState, signUp } from './server'
+import { byKey, idOfCreate, listsIn, simRun } from './helpers'
 import { heal, run, stepArb, type Model } from './manyClients'
 import type { Step } from './manyClients'
 
@@ -36,7 +36,18 @@ function sentAside(tabs: SimClient[]): number[] {
     .filter((sent) => sent > 0)
 }
 
-async function checkHistory(webLocks: boolean, steps: Step[]): Promise<void> {
+// A step, and whether every tab then has to load everything again
+type TabStep = { step: Step; reset: boolean }
+
+const tabStepArb: fc.Arbitrary<TabStep> = fc.record({
+  step: stepArb(TABS),
+  reset: fc.constantFrom(false, false, false, false, false, true),
+})
+
+async function checkHistory(
+  webLocks: boolean,
+  steps: TabStep[]
+): Promise<void> {
   const { user, workspaceId } = await signUp()
   const scope = Scope.workspace(workspaceId)
   const browser = new Browser({ webLocks })
@@ -50,9 +61,12 @@ async function checkHistory(webLocks: boolean, steps: Step[]): Promise<void> {
     deleted: new Set(),
   }
 
-  for (const step of steps) {
-    debug(`step ${JSON.stringify(step)}`)
+  for (const { step, reset } of steps) {
+    debug(`step ${JSON.stringify(step)}, reset ${reset}`)
     await run(tabs, model, workspaceId, step)
+    if (reset) {
+      await forceReset(user)
+    }
     // Never two tabs sending at once, or one could overtake the other's
     // mutation number
     if (webLocks) {
@@ -96,6 +110,11 @@ async function checkHistory(webLocks: boolean, steps: Step[]): Promise<void> {
       byKey(serverLists)
     )
   }
+  // So does a tab that starts from what they left in the cache
+  await cacheWritten()
+  const next = await SimClient.start(user, { browser })
+  await next.untilCaughtUp(workspaceId)
+  expect(byKey(next.app.pool.serverObjectsIn(scope))).toEqual(byKey(server))
 }
 
 describe('tabs of one browser against the real server', () => {
@@ -103,7 +122,7 @@ describe('tabs of one browser against the real server', () => {
     "[SYNC-G-901 property] sends every tab's changes once, from one tab at a time, and shows them in every tab, whenever tabs close and whatever each tab's network did",
     async () => {
       await fc.assert(
-        fc.property(fc.array(stepArb(TABS), { maxLength: 25 }), (steps) =>
+        fc.property(fc.array(tabStepArb, { maxLength: 25 }), (steps) =>
           checkHistory(true, steps)
         ),
         SIM.options
@@ -111,4 +130,43 @@ describe('tabs of one browser against the real server', () => {
     },
     SIM.testTimeoutMs
   )
+
+  // Each stores what it loaded, and the last one stays
+  it('[SYNC-G-319] keep one copy in the cache that a next start goes on from, also when they all loaded the workspace whole', async () => {
+    const { user, workspaceId } = await signUp()
+    const scope = Scope.workspace(workspaceId)
+    const browser = new Browser()
+    const tabs = [
+      await SimClient.start(user, { browser }),
+      await SimClient.start(user, { browser }),
+    ]
+    await forceReset(user)
+    for (const tab of tabs) {
+      tab.run(() => tab.app.websocket.pullScope(scope))
+      await tab.transport.deliverAll()
+    }
+    await cacheWritten()
+
+    // Every tab gets each of these, and stores it
+    for (const name of ['Tent', 'Stove']) {
+      idOfCreate(tabs[0], name)
+      await tabs[0].untilSent()
+      tabs[1].transport.expectPush()
+      await tabs[1].transport.deliverAll()
+      await cacheWritten()
+      for (const tab of tabs) {
+        await tab.transport.deliverAll()
+      }
+      await cacheWritten()
+    }
+
+    const cached = await tabs[0].cached(scope)
+    expect(cached.cursor).toEqual(expect.any(String))
+    expect(byKey(cached.objects)).toEqual(byKey(await scopeState(user, scope)))
+  }, 60_000)
 })
+
+// Changes are stored once none came for a while
+function cacheWritten(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 1_000))
+}

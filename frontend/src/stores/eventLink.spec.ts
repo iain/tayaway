@@ -64,7 +64,7 @@ describe('eventLink store', () => {
     catchUp = vi
       .spyOn(useWebSocketStore(), 'catchUp')
       .mockReturnValue(
-        new Promise<void>((resolve) => (caughtUp = resolve))
+        new Promise((resolve) => (caughtUp = () => resolve(true)))
       ) as never
   })
 

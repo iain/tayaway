@@ -200,26 +200,102 @@ describe('poolDb', () => {
       expect((await poolDb.loadMeta()).cursors.get(ws)).toBe('c3')
     })
 
-    it('[SYNC-G-316] lets a whole copy with changes of two tabs load again, whichever tab writes', async () => {
+    it('[SYNC-G-316] leaves a whole copy that tab stored since as it is, and says so', async () => {
       await poolDb.replaceScope(ws, [], 'c1', 'c1')
       await otherTab.replaceScope(ws, [], 'c2', 'c2')
 
-      await change(poolDb, 'e-3', 'c3')
-      expect(await storedIds()).toEqual(['e-3'])
-      expect((await poolDb.loadMeta()).cursors.get(ws)).toBeNull()
+      expect(await change(poolDb, 'e-3', 'c3')).toEqual([ws])
+      expect(await change(otherTab, 'e-4', 'c4')).toEqual([])
 
-      await change(otherTab, 'e-4', 'c4')
-      expect(await storedIds()).toEqual(['e-3', 'e-4'])
-      expect((await poolDb.loadMeta()).cursors.get(ws)).toBeNull()
+      expect(await storedIds()).toEqual(['e-4'])
+      expect((await poolDb.loadMeta()).cursors.get(ws)).toBe('c4')
     })
 
-    it('[SYNC-G-316] leaves a copy that tab stored since as it is when nothing changed', async () => {
+    it('says so too when nothing changed', async () => {
       await poolDb.replaceScope(ws, [], 'c1', 'c1')
       await otherTab.replaceScope(ws, [], 'c2', 'c2')
 
-      await poolDb.writeObjects([], [{ scope: ws, cursor: 'c3' }])
+      const left = await poolDb.writeObjects([], [{ scope: ws, cursor: 'c3' }])
 
+      expect(left).toEqual([ws])
       expect((await poolDb.loadMeta()).cursors.get(ws)).toBe('c2')
+    })
+
+    it('does not say so of a first part', async () => {
+      await poolDb.replaceScope(ws, [], 'c1', 'c1')
+      await otherTab.replaceScope(ws, [])
+
+      expect(await change(poolDb, 'e-2', 'c2')).toEqual([])
+    })
+
+    describe('joining the copy of that tab', () => {
+      const mine = [makeEvent({ id: 'e-mine' })]
+
+      beforeEach(async () => {
+        await poolDb.replaceScope(ws, [], 'c1', 'c1')
+        await otherTab.replaceScope(
+          ws,
+          [makeEvent({ id: 'e-old' })],
+          'c2',
+          'c2'
+        )
+      })
+
+      const join = (cursor: string) => joinFrom(poolDb, cursor)
+
+      async function joinFrom(tab: typeof poolDb, cursor: string) {
+        const copy = await tab.storedCopy(ws)
+        await tab.joinCopy(copy, mine, {
+          scope: ws,
+          syncedAt: cursor,
+          cursor,
+        })
+      }
+
+      it('[SYNC-G-319] makes it one copy, which both tabs go on from', async () => {
+        await join('c3')
+        expect(await storedIds()).toEqual(['e-mine'])
+        expect(await poolDb.loadMeta()).toEqual({
+          syncedAt: new Map([[ws, 'c3']]),
+          cursors: new Map([[ws, 'c3']]),
+        })
+
+        expect(await change(otherTab, 'e-4', 'c4')).toEqual([])
+        expect(await change(poolDb, 'e-5', 'c5')).toEqual([])
+
+        expect(await storedIds()).toEqual(['e-4', 'e-5', 'e-mine'])
+        expect((await poolDb.loadMeta()).cursors.get(ws)).toBe('c5')
+      })
+
+      // What it wrote can be newer than what this page holds
+      it.each([
+        ['wrote to it', () => change(otherTab, 'e-new', 'c2')],
+        ['stored another', () => otherTab.replaceScope(ws, [], 'c2', 'c2')],
+        ['joined it', () => joinFrom(otherTab, 'c2')],
+        ['has to load it again', () => otherTab.voidCursor(ws)],
+        ['emptied the cache', () => otherTab.clearAll()],
+      ])('[SYNC-G-316] does nothing once that tab %s', async (_, since) => {
+        const copy = await poolDb.storedCopy(ws)
+        await since()
+        const before = [await storedIds(), await poolDb.loadMeta()]
+
+        await poolDb.joinCopy(copy, mine, { scope: ws, cursor: 'c3' })
+
+        expect([await storedIds(), await poolDb.loadMeta()]).toEqual(before)
+        await change(poolDb, 'e-6', 'c6')
+        expect(await storedIds()).not.toContain('e-6')
+      })
+
+      it('[SYNC-G-316] takes over one that has to load again, as that tab may miss changes', async () => {
+        await otherTab.voidCursor(ws)
+
+        await join('c3')
+
+        expect(await change(otherTab, 'e-4', 'c4')).toEqual([ws])
+        expect(await change(poolDb, 'e-5', 'c5')).toEqual([])
+        expect(await storedIds()).toEqual(['e-5', 'e-mine'])
+        expect((await poolDb.loadMeta()).cursors.get(ws)).toBe('c5')
+      })
     })
 
     it('adds changes to a copy of that tab it went on from', async () => {

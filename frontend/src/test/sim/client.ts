@@ -348,6 +348,20 @@ export class SimClient {
     })
   }
 
+  // What the pool cache holds of a scope
+  async cached(
+    scope: Scope
+  ): Promise<{ cursor?: string | null; objects: PoolObject[] }> {
+    return this.run(async () => {
+      const { loadMeta, loadObjectsByType } = await import('@/api/poolDb')
+      const { cursors } = await loadMeta()
+      const objects = await Promise.all(
+        OBJECT_TYPES.map((type) => loadObjectsByType(scope, type))
+      )
+      return { cursor: cursors.get(scope), objects: objects.flat() }
+    })
+  }
+
   // What the user sees: every object with its pending changes applied
   localState(): PoolObject[] {
     const pool = this.app.pool

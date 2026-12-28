@@ -237,7 +237,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     }
     if (state?.cacheLoad) {
       state.cacheLoad.overtaken = true
-      state.cacheLoad.requestIds.forEach(caughtUpWith)
+      state.cacheLoad.requestIds.forEach((id) => endCatchUp(id, false))
     }
     scopes.forget(scope)
   }
@@ -274,13 +274,14 @@ export const useWebSocketStore = defineStore('websocket', () => {
   }
 
   // Pulls waiting for their answer to apply, by the name they gave
-  const catchingUp = new Map<string, () => void>()
+  const catchingUp = new Map<string, (caughtUp: boolean) => void>()
 
   // Resolves once this client has caught up with the server as it was
   // when asked, for example before saying a deep link's object doesn't
-  // exist (SYNC-G-1009). Without a connection there is nothing to wait for.
-  function catchUp(scope: Scope): Promise<void> {
-    if (state.value !== 'authenticated') return Promise.resolve()
+  // exist (SYNC-G-1009). Says whether it has: not without a connection, as
+  // there is nothing to wait for, or when the user left the workspace.
+  function catchUp(scope: Scope): Promise<boolean> {
+    if (state.value !== 'authenticated') return Promise.resolve(false)
     return new Promise((resolve) => {
       const requestId = crypto.randomUUID()
       catchingUp.set(requestId, resolve)
@@ -288,8 +289,8 @@ export const useWebSocketStore = defineStore('websocket', () => {
     })
   }
 
-  function caughtUpWith(requestId: string): void {
-    catchingUp.get(requestId)?.()
+  function endCatchUp(requestId: string, caughtUp: boolean): void {
+    catchingUp.get(requestId)?.(caughtUp)
     // Stryker disable next-line CallExpression: resolving a promise again does nothing
     catchingUp.delete(requestId)
   }
@@ -793,7 +794,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     // On its way when the user left that workspace
     if (scope === null || !follows(scope)) {
       if (message.requestId) {
-        caughtUpWith(message.requestId)
+        endCatchUp(message.requestId, false)
       }
       return
     }
@@ -914,7 +915,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     }
     // Stryker disable next-line ConditionalExpression: a message without a requestId finds no waiter
     if (message.requestId) {
-      caughtUpWith(message.requestId)
+      endCatchUp(message.requestId, true)
     }
     // A first load confirms once it has all arrived
     if (message.complete !== false) {

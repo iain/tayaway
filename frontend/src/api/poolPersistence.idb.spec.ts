@@ -29,6 +29,7 @@ interface FakeSocketStore {
   leaveWorkspace(workspaceId: string): void
   arrived: Set<Scope>
   hasArrived(scope: Scope): boolean
+  catchUp(scope: Scope): Promise<boolean>
 }
 
 function fakeSocketStore(): FakeSocketStore {
@@ -53,6 +54,7 @@ function fakeSocketStore(): FakeSocketStore {
     hasArrived(scope) {
       return this.arrived.has(scope)
     },
+    catchUp: vi.fn(async () => true),
   }
 }
 
@@ -74,7 +76,7 @@ describe('poolPersistence against IndexedDB', () => {
   let writesDone: typeof import('./cacheWrites').writesDone
   let ws: FakeSocketStore
 
-  function store(scope: Scope, objects: PoolObject[]): Promise<void> {
+  function store(scope: Scope, objects: PoolObject[]): Promise<unknown> {
     return poolDb.writeObjects(
       objects.map((object) => ({ kind: 'put', scope, object }))
     )
@@ -513,7 +515,7 @@ describe('poolPersistence against IndexedDB', () => {
       await poolDb.replaceScope(WORKSPACE, [])
       // Opened up front: settle() allows for writes, not for an upgrade
       await poolDb.loadMeta()
-      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
     })
 
     function pool() {
@@ -751,6 +753,138 @@ describe('poolPersistence against IndexedDB', () => {
       const meta = await poolDb.loadMeta()
       expect(meta.syncedAt.get(WORKSPACE)).toBe(NEW)
       expect(meta.cursors.get(WORKSPACE)).toBe('new-cursor')
+    })
+
+    describe('once another tab replaced what is stored', () => {
+      const mine = makeEvent({ id: 'e-mine' })
+      let otherTab: typeof poolDb
+
+      async function changeArrives(id: string, cursor: string) {
+        ws.cursors.set('workspace:ws-1', cursor)
+        pool().importObjects([makeEvent({ id })], { scope: WORKSPACE })
+        await settle()
+      }
+
+      async function storedIds() {
+        const events = await poolDb.loadObjectsByType(WORKSPACE, 'event')
+        return events.map(({ id }) => id)
+      }
+
+      async function storedCursor() {
+        return (await poolDb.loadMeta()).cursors.get(WORKSPACE)
+      }
+
+      async function otherTabReplaces(cursor: string) {
+        await otherTab.replaceScope(WORKSPACE, [], OLD, cursor)
+      }
+
+      beforeEach(async () => {
+        vi.resetModules()
+        otherTab = await import('./poolDb')
+        await otherTab.goOnFromStored()
+        pool().importObjects([mine], { scope: WORKSPACE, fromCache: true })
+        poolPersistence.startPersisting()
+        await otherTabReplaces('c1')
+      })
+
+      it('[SYNC-G-319] stores all it holds there, and both go on from that', async () => {
+        ws.syncedAt.set('ws-1', NEW)
+        await changeArrives('e-2', 'c2')
+
+        expect(ws.catchUp).toHaveBeenCalledExactlyOnceWith(WORKSPACE)
+        expect(await storedIds()).toEqual(['e-2', 'e-mine'])
+        expect(await storedCursor()).toBe('c2')
+        expect((await poolDb.loadMeta()).syncedAt.get(WORKSPACE)).toBe(NEW)
+
+        await changeArrives('e-3', 'c3')
+        expect(await storedIds()).toEqual(['e-2', 'e-3', 'e-mine'])
+        expect(
+          await otherTab.writeObjects([], [{ scope: WORKSPACE, cursor: 'c4' }])
+        ).toEqual([])
+        expect(ws.catchUp).toHaveBeenCalledOnce()
+      })
+
+      it('does so when a sync brought nothing too', async () => {
+        ws.cursors.set('workspace:ws-1', 'c2')
+        applied(WORKSPACE)
+        await settle()
+
+        expect(await storedIds()).toEqual(['e-mine'])
+      })
+
+      it('[SYNC-G-316] stores what it holds once it caught up, not before', async () => {
+        let caughtUp: (value: boolean) => void = () => {}
+        ws.catchUp = () => new Promise((resolve) => (caughtUp = resolve))
+        await changeArrives('e-2', 'c2')
+        expect(await storedIds()).toEqual([])
+
+        pool().remove('event', 'e-2')
+        ws.cursors.set('workspace:ws-1', 'c3')
+        caughtUp(true)
+        await settle()
+
+        expect(await storedIds()).toEqual(['e-mine'])
+        expect(await storedCursor()).toBe('c3')
+      })
+
+      it('[SYNC-G-316] leaves it alone when it can not catch up', async () => {
+        ws.catchUp = async () => false
+        await changeArrives('e-2', 'c2')
+
+        expect(await storedIds()).toEqual([])
+        expect(await storedCursor()).toBe('c1')
+      })
+
+      it('[SYNC-G-316] leaves it alone when the user left the workspace meanwhile', async () => {
+        ws.catchUp = async () => {
+          ws.cursors.clear()
+          pool().clearScope(WORKSPACE)
+          return true
+        }
+        await changeArrives('e-2', 'c2')
+
+        expect(await storedIds()).toEqual([])
+        expect(await storedCursor()).toBe('c1')
+      })
+
+      it('[SYNC-G-106] leaves it alone once it is stopped', async () => {
+        ws.catchUp = async () => {
+          poolPersistence.stopPersisting()
+          return true
+        }
+        await changeArrives('e-2', 'c2')
+
+        expect(await storedIds()).toEqual([])
+      })
+
+      it('goes on writing when joining fails', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+        vi.spyOn(poolDb, 'joinCopy').mockRejectedValueOnce(new Error('full'))
+        await changeArrives('e-2', 'c2')
+        expect(warn).toHaveBeenCalledOnce()
+
+        pool().importObjects([makeMember({ id: 'm-1' })], {
+          scope: Scope.personal(),
+        })
+        await settle()
+
+        expect(
+          await poolDb.loadObjectsByType(Scope.personal(), 'member')
+        ).toHaveLength(1)
+      })
+
+      // Each time costs a pull, and stores the workspace whole
+      it('tries once a minute at most', async () => {
+        await changeArrives('e-2', 'c2')
+        await otherTabReplaces('c3')
+
+        await changeArrives('e-4', 'c4')
+        expect(await storedIds()).toEqual([])
+
+        vi.setSystemTime(Date.now() + 60_000)
+        await changeArrives('e-5', 'c5')
+        expect(await storedIds()).toEqual(['e-2', 'e-4', 'e-5', 'e-mine'])
+      })
     })
 
     it('does not write back what came from the cache', async () => {
