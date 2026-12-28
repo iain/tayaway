@@ -179,14 +179,14 @@ export const useWebSocketStore = defineStore('websocket', () => {
     const pool = useObjectPoolStore()
     const scope = Scope.workspace(workspaceId)
     // Before the waiting changes, as one can be refused while they are read
-    const cache = startReadingCache()
+    const reading = startReadingCache()
     // Before the cache, so the values from before a change don't show for a
     // moment
     await showWaitingChanges(workspaceId)
     try {
       await writesDone()
       if (!load.overtaken) {
-        await cache.begin(scope)
+        const cache = await reading.begin(scope)
         const syncStates = await cache.load(
           [scope],
           () => load.overtaken,
@@ -198,7 +198,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     } catch {
       // IndexedDB unavailable: the server sends the scope whole
     } finally {
-      cache.stop()
+      reading.stop()
     }
   }
 
@@ -409,6 +409,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
   // What was stored of a scope is in memory again. Its cursor is null when it
   // has to load whole, and a copy without one isn't known to be complete.
   function restoreScope({ scope, syncedAt, cursor }: SyncState): void {
+    // Stryker disable next-line ConditionalExpression: an unknown time reads as none
     if (syncedAt) {
       scopes.update(scope, { syncedAt })
     }
@@ -1026,6 +1027,8 @@ export const useWebSocketStore = defineStore('websocket', () => {
     }
   }
 
+  // The user has left the previous one already, except when they moved on twice
+  // at once, or lost it with every other workspace
   function leaveOtherWorkspaces(current: Scope): void {
     for (const scope of scopes.workspaceScopes()) {
       if (scope !== current) {

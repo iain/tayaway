@@ -76,12 +76,15 @@ describe('storageClosed', () => {
   describe('when the pool cache closed', () => {
     async function closeCache(): Promise<void> {
       const open = vi.spyOn(indexedDB, 'open')
-      const { replaceScope } = await import('./poolDb')
+      const { replaceScope, timesCacheClosed } = await import('./poolDb')
       await replaceScope(Scope.personal(), [makeEvent()])
       const { startReadingCache } = await import('./cachedScope')
-      reader = startReadingCache()
+      reader = await startReadingCache().begin()
+      const closedBefore = timesCacheClosed()
       forceCloseDatabase(open.mock.results[0]!.value.result)
-      await new Promise((resolve) => setTimeout(resolve, 0))
+      await vi.waitFor(() =>
+        expect(timesCacheClosed()).toBeGreaterThan(closedBefore)
+      )
     }
     let reader: { read: (scope: Scope, type: 'event') => Promise<PoolObject[]> }
 

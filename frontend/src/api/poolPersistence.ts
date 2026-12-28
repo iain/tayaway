@@ -147,9 +147,9 @@ function queuedCommands(): Promise<StoredCommand[]> {
 
 async function loadFromCache(): Promise<void> {
   const sessionChangedSince = watchForSessionChange()
-  const cache = startReadingCache()
+  const reading = startReadingCache()
   try {
-    await cache.begin()
+    const cache = await reading.begin()
 
     const pool = useObjectPoolStore()
     const wsStore = useWebSocketStore()
@@ -183,29 +183,30 @@ async function loadFromCache(): Promise<void> {
       workspaces.currentWorkspaceId !== null &&
       workspaces.currentWorkspaceId !== workspaceId
 
-    let anyLoaded = false
-    const syncStates = await cache.load(
-      [Scope.personal(), Scope.workspace(workspaceId)],
-      (scope) =>
-        hasMovedOn() || cacheIsOvertaken() || wsStore.hasArrived(scope),
-      (scope, objects) => {
-        pool.importObjects(objects, { scope, fromCache: true })
-        anyLoaded = true
+    try {
+      let anyLoaded = false
+      const syncStates = await cache.load(
+        [Scope.personal(), Scope.workspace(workspaceId)],
+        (scope) =>
+          hasMovedOn() || cacheIsOvertaken() || wsStore.hasArrived(scope),
+        (scope, objects) => {
+          pool.importObjects(objects, { scope, fromCache: true })
+          anyLoaded = true
+        }
+      )
+      if (anyLoaded && !hasMovedOn() && !cacheIsOvertaken()) {
+        // Now their workspace is known, and before the page could miss them
+        commands.forEach(showCreationsOf)
+        wsStore.appShown = true
+        syncStates.forEach((state) => wsStore.restoreScope(state))
       }
-    )
-
-    if (hasMovedOn()) {
-      wsStore.leaveWorkspace(workspaceId)
-    } else if (anyLoaded && !cacheIsOvertaken()) {
-      // Now their workspace is known, and before the page could miss them
-      commands.forEach(showCreationsOf)
-      wsStore.appShown = true
-      syncStates.forEach((state) => wsStore.restoreScope(state))
+    } finally {
+      if (hasMovedOn()) wsStore.leaveWorkspace(workspaceId)
     }
   } catch {
     // IndexedDB might be unavailable — proceed without cache
   } finally {
-    cache.stop()
+    reading.stop()
   }
 }
 

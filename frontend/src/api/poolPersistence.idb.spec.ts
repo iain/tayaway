@@ -292,18 +292,21 @@ describe('poolPersistence against IndexedDB', () => {
       const removed = makeEvent({ id: 'evt-removed' })
       await seed()
       await store(WORKSPACE, [removed])
+      const pool = objectPool.useObjectPoolStore()
+      pool.importObjects([removed], { scope: WORKSPACE })
       const load = poolDb.loadObjectsByType
       vi.spyOn(poolDb, 'loadObjectsByType').mockImplementation(
         async (scope, type) => {
           const objects = await load(scope, type)
-          objectPool.useObjectPoolStore().remove('event', removed.id)
+          if (scope === WORKSPACE && type === 'event') {
+            pool.remove('event', removed.id)
+          }
           return objects
         }
       )
 
       await poolPersistence.loadFromCache()
 
-      const pool = objectPool.useObjectPoolStore()
       expect(pool.getAll('event').map(({ id }) => id)).toEqual(['e-1'])
     })
 

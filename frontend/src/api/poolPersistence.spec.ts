@@ -12,6 +12,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { poolPersistence } from './poolPersistence'
 import * as poolDb from '@/api/poolDb'
 import {
+  offPoolChange,
   onPoolChange,
   useObjectPoolStore,
   type PoolChange,
@@ -89,7 +90,9 @@ const selection = vi.hoisted(() => ({
 }))
 vi.mock('@/stores/workspace', () => ({
   useWorkspaceStore: vi.fn(() => ({
-    currentWorkspaceId: selection.current,
+    get currentWorkspaceId() {
+      return selection.current
+    },
     linkedWorkspaceId: selection.linked,
     workspaceToRestore: () => selection.toRestore,
   })),
@@ -778,6 +781,20 @@ describe('poolPersistence — progressive cache loading', () => {
     expect(leaveWorkspace).toHaveBeenCalledWith('ws-1')
   })
 
+  it('drops what it loaded for another workspace when reading fails too', async () => {
+    selecting({ current: null, toRestore: 'ws-1' })
+    vi.mocked(poolDb.loadObjectsByType).mockImplementation(async () => {
+      selection.current = 'ws-2'
+      throw new Error('The cache closed')
+    })
+
+    const loadPromise = poolPersistence.loadFromCache()
+    await vi.runAllTimersAsync()
+    await loadPromise
+
+    expect(leaveWorkspace).toHaveBeenCalledWith('ws-1')
+  })
+
   it('reads metadata first then loads objects by type', async () => {
     const memberObj = {
       id: 'm-1',
@@ -808,6 +825,9 @@ describe('poolPersistence — progressive cache loading', () => {
     await vi.runAllTimersAsync()
     await loadPromise
 
+    expect(leaveWorkspace).not.toHaveBeenCalled()
+    const listener = vi.mocked(onPoolChange).mock.lastCall![0]
+    expect(offPoolChange).toHaveBeenLastCalledWith(listener)
     expect(poolDb.loadMeta).toHaveBeenCalledTimes(1)
     expect(poolDb.loadObjectsByType).toHaveBeenCalledWith(
       Scope.personal(),

@@ -622,6 +622,27 @@ describe('switching workspaces', () => {
     ])
   })
 
+  it('[SYNC-G-804] loads the workspace whole when a repair comes while its objects are read', async () => {
+    await store()
+    await workspaces.switchWorkspace('ws-b')
+    await settle()
+    server.pulls.length = 0
+    const load = poolDb.loadObjectsByType
+    vi.spyOn(poolDb, 'loadObjectsByType').mockImplementation(
+      async (scope, type) => {
+        if (type === 'taskItem') socket.rebuildFromServer()
+        return load(scope, type)
+      }
+    )
+
+    await workspaces.switchWorkspace('ws-a')
+    await settle()
+
+    expect(server.pulls.filter(({ scope }) => scope === A)).toEqual([
+      { scope: A, cursor: null },
+    ])
+  })
+
   it('[SYNC-G-1009] tells a link that waits for the workspace, whether it opens or is left', async () => {
     await store()
     await workspaces.switchWorkspace('ws-b')
