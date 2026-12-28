@@ -251,6 +251,26 @@ describe('poolDb', () => {
       expect(await storedIds()).toEqual(['e-2'])
     })
 
+    it('takes no other removal into the copy of that tab', async () => {
+      const event = makeEvent({ id: 'e-1' })
+      await otherTab.replaceScope(ws, [event], 'c1', 'c1')
+
+      await poolDb.writeObjects([
+        { kind: 'delete', scope: ws, objectType: 'event', id: 'e-1' },
+      ])
+
+      expect(await storedIds()).toEqual(['e-1'])
+    })
+
+    it('goes on adding to a first part that has to load again', async () => {
+      await poolDb.replaceScope(ws, [])
+
+      await poolDb.voidCursor(ws)
+      await change(poolDb, 'e-rest', 'c1')
+
+      expect(await storedIds()).toEqual(['e-rest'])
+    })
+
     describe('loading the copy that tab stored', () => {
       async function readAbout(tab: typeof poolDb) {
         const { copies, cursors } = await tab.loadMeta()
@@ -302,6 +322,15 @@ describe('poolDb', () => {
 
         await change(otherTab, 'e-rest', 'c2')
         expect(await storedIds()).toEqual(['e-rest'])
+      })
+
+      it('[SYNC-G-313] empties its cursor when this page finds it has to load again', async () => {
+        await otherTab.replaceScope(ws, [], 'c1', 'c1')
+        await claim(poolDb)
+
+        await poolDb.voidCursor(ws)
+
+        expect((await poolDb.loadMeta()).cursors.get(ws)).toBeNull()
       })
 
       // It failed its checksum, which a cursor would hide

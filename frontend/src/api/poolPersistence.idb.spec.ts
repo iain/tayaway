@@ -924,6 +924,13 @@ describe('poolPersistence against IndexedDB', () => {
         window.dispatchEvent(new Event('focus'))
         await writesDone()
         expect((await stored()).ids).toEqual(['e-2', 'e-3', 'e-mine'])
+
+        // All is stored now, so its cursor can move again
+        await changeArrives('e-4', 'c4')
+        expect((await stored()).cursor).toBe('c4')
+        window.dispatchEvent(new Event('focus'))
+        await writesDone()
+        expect(poolDb.replaceCopy).toHaveBeenCalledTimes(2)
       })
 
       it.each([
