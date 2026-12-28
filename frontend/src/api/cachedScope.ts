@@ -44,7 +44,7 @@ export function startReadingCache() {
     if (upTo === undefined) {
       return false
     } else {
-      // Stryker disable next-line ConditionalExpression: 'all' sorts after any time
+      // Stryker disable next-line ConditionalExpression,StringLiteral: 'all' sorts after any time
       return upTo === 'all' || !isNewer(updatedAt, upTo)
     }
   }
