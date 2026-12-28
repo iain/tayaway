@@ -24,16 +24,8 @@ import {
   showOnCachedObjects,
 } from '@/stores/optimisticChanges'
 import type { PoolChange } from '@/stores/objectPool'
-import type { PoolObject, ObjectType } from '@/types/pool'
-import { OBJECT_TYPES, PRIORITY_TYPES } from '@/types/pool'
+import type { PoolObject } from '@/types/pool'
 import { withinLimit } from '@/utils/withinLimit'
-
-// Remaining types, in a sensible dependency order so parent objects always
-// arrive in the pool before their children.
-// Stryker disable next-line MethodExpression: loading a type twice imports nothing new
-const DEFERRED_TYPES: ObjectType[] = OBJECT_TYPES.filter(
-  (t) => !PRIORITY_TYPES.includes(t)
-)
 
 const QUEUE_READ_LIMIT_MS = 1_000
 
@@ -143,17 +135,6 @@ function syncedAtFor(scope: Scope): string | undefined {
   return undefined
 }
 
-// When loading outlasts the start-up time limit, the server may have chosen
-// another workspace than the one being loaded, whose data then doesn't belong
-function dropIfOvertaken(loadingWorkspaceId: string): boolean {
-  const current = useWorkspaceStore().currentWorkspaceId
-  const overtaken = current !== null && current !== loadingWorkspaceId
-  if (overtaken) {
-    useObjectPoolStore().clearScope(Scope.workspace(loadingWorkspaceId))
-  }
-  return overtaken
-}
-
 // None when a stuck queue doesn't answer: the cache shows without it too, and
 // what the user changed doesn't until the queue starts
 function queuedCommands(): Promise<StoredCommand[]> {
@@ -168,8 +149,7 @@ async function loadFromCache(): Promise<void> {
   const sessionChangedSince = watchForSessionChange()
   const cache = startReadingCache()
   try {
-    await poolDb.goOnFromStored()
-    const { syncedAt, cursors } = await poolDb.loadMeta()
+    await cache.begin()
 
     const pool = useObjectPoolStore()
     const wsStore = useWebSocketStore()
@@ -197,45 +177,30 @@ async function loadFromCache(): Promise<void> {
     // However old, the cache is shown: a cursor that can no longer catch
     // up gets a reset from the server (SYNC-G-309, SYNC-S-007)
 
-    const workspaceScope = Scope.workspace(workspaceId)
-    const scopesToLoad = [Scope.personal(), workspaceScope]
+    // When loading outlasts the start-up time limit, the server may have
+    // chosen another workspace, and this one's data doesn't belong then
+    const hasMovedOn = () =>
+      workspaces.currentWorkspaceId !== null &&
+      workspaces.currentWorkspaceId !== workspaceId
 
-    // Priority types first so the app shell can render at once, then the
-    // rest, yielding between types so the browser can paint frames as data
-    // arrives. Once the server has synced, the cache is stale: stop, and
-    // leave the cursors the server set alone.
     let anyLoaded = false
-    for (const type of [...PRIORITY_TYPES, ...DEFERRED_TYPES]) {
-      if (dropIfOvertaken(workspaceId) || cacheIsOvertaken()) return
-      await new Promise<void>((resolve) => setTimeout(resolve, 0))
-      for (const scope of scopesToLoad) {
-        const objects = await cache.read(scope, type)
-        if (cacheIsOvertaken()) return
-        if (objects.length > 0 && !wsStore.hasArrived(scope)) {
-          pool.importObjects(objects, { scope, fromCache: true })
-          anyLoaded = true
-        }
+    const syncStates = await cache.load(
+      [Scope.personal(), Scope.workspace(workspaceId)],
+      (scope) =>
+        hasMovedOn() || cacheIsOvertaken() || wsStore.hasArrived(scope),
+      (scope, objects) => {
+        pool.importObjects(objects, { scope, fromCache: true })
+        anyLoaded = true
       }
-    }
+    )
 
-    if (dropIfOvertaken(workspaceId) || !anyLoaded) return
-
-    // Now their workspace is known, and before the page could miss them
-    commands.forEach(showCreationsOf)
-    wsStore.appShown = true
-
-    // Restore the cursors, so the next pull brings only what came after them.
-    // Only after a successful hydration: they describe the cached objects
-    // they were saved with.
-    const workspaceSyncedAt = syncedAt.get(workspaceScope)
-    if (workspaceSyncedAt) {
-      wsStore.restoreSyncTimestamp(workspaceId, workspaceSyncedAt)
-    }
-    for (const scope of scopesToLoad) {
-      const cursor = cursors.get(scope)
-      if (cursor !== undefined && !wsStore.hasArrived(scope)) {
-        wsStore.restoreCursor(scope, cursor)
-      }
+    if (hasMovedOn()) {
+      wsStore.leaveWorkspace(workspaceId)
+    } else if (anyLoaded && !cacheIsOvertaken()) {
+      // Now their workspace is known, and before the page could miss them
+      commands.forEach(showCreationsOf)
+      wsStore.appShown = true
+      syncStates.forEach((state) => wsStore.restoreScope(state))
     }
   } catch {
     // IndexedDB might be unavailable — proceed without cache

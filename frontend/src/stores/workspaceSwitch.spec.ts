@@ -747,6 +747,25 @@ describe('switching workspaces', () => {
     expect(pool.get('member', 'colleague-a')).toBeDefined()
   })
 
+  it('takes the workspace the server moves the user out of from memory at once', () => {
+    expect(pool.get('taskList', 'list-a')).toBeDefined()
+
+    server.workspaceIds = ['ws-b']
+    server.reconnect()
+
+    expect(workspaces.currentWorkspaceId).toBe('ws-b')
+    expect(pool.get('taskList', 'list-a')).toBeUndefined()
+    expect(socket.hasArrived(A)).toBe(false)
+  })
+
+  it('takes the workspace the user leaves from memory at once', async () => {
+    const switched = workspaces.switchWorkspace('ws-b')
+
+    expect(pool.get('taskList', 'list-a')).toBeUndefined()
+    expect(socket.hasArrived(A)).toBe(false)
+    await switched
+  })
+
   it('stops loading a workspace when the user signs out', async () => {
     await store()
     await workspaces.switchWorkspace('ws-b')
@@ -793,7 +812,7 @@ describe('switching workspaces', () => {
     await store()
     await workspaces.switchWorkspace('ws-b')
     await settle()
-    socket.restoreSyncTimestamp('ws-a', 'unknown')
+    socket.restoreScope({ scope: A, syncedAt: 'unknown' })
     server.stopAnswering()
 
     await workspaces.switchWorkspace('ws-a')

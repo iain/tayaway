@@ -2,6 +2,7 @@ import { ref, computed, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { useObjectPoolStore } from './objectPool'
 import { useAuthStore } from './auth'
+import { useWebSocketStore } from './websocket'
 import { useMutation } from '@/composables/useMutation'
 import { nowIso } from '@/utils/date'
 import type { PoolApiResponse, PoolWorkspace } from '@/types/pool'
@@ -100,6 +101,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   let serverHasAnswered = false
 
   // The server's answer to which workspaces we belong to, on every connect.
+  // The socket, which calls this, leaves the previous one and opens the new.
   // This tab's own selection goes before the stored one, which another tab
   // may have changed.
   function initialize(workspaceIds: string[]): void {
@@ -124,11 +126,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       localStorage.setItem(STORAGE_KEY, chosen)
     }
 
-    if (previous !== null && previous !== chosen) {
-      if (!workspaceIds.includes(previous)) {
-        leftAtStartUp.value = previous
-      }
-      pool.clearScope(Scope.workspace(previous))
+    if (previous !== null && !workspaceIds.includes(previous)) {
+      leftAtStartUp.value = previous
     }
   }
 
@@ -155,10 +154,11 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   }
 
   // Single entry point for "user wants to be in workspace X." Updates local
-  // state, clears the previous workspace's scope from the pool (objects also
-  // in personal scope survive — the workspace selector, own memberships,
-  // notifications), and has the socket open the new one: from the cache, so
-  // the UI shows something at once on switch-back, and then from the server.
+  // state, leaves the previous workspace, and has the socket open the new one:
+  // from the cache, so the UI shows something at once on switch-back, and then
+  // from the server. The previous one leaves memory at once, so the UI never
+  // shows its objects in the new one; those also in personal scope survive
+  // (the workspace selector, own memberships, notifications).
   // Callers in components don't need to coordinate these steps themselves.
   async function switchWorkspace(id: string): Promise<void> {
     const previousId = currentWorkspaceId.value
@@ -167,10 +167,12 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     currentWorkspaceId.value = id
     localStorage.setItem(STORAGE_KEY, id)
     if (previousId && previousId !== id) {
-      pool.clearScope(Scope.workspace(previousId))
+      useWebSocketStore().leaveWorkspace(previousId)
     }
 
-    const { useWebSocketStore } = await import('./websocket')
+    // After the message that is being applied, when that took the previous
+    // workspace away
+    await Promise.resolve()
     useWebSocketStore().openWorkspace(id)
   }
 

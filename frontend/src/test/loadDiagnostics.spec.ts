@@ -75,7 +75,7 @@ describe('[SYNC-G-806] loading a diagnostic snapshot into a test harness', () =>
       rejectedAt: 5,
     })
     const socket = useWebSocketStore()
-    socket.restoreCursor(Scope.workspace('ws-1'), 'cursor-1')
+    socket.restoreScope({ scope: Scope.workspace('ws-1'), cursor: 'cursor-1' })
     socket.syncProblems = [
       {
         scope: Scope.workspace('ws-1'),

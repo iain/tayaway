@@ -24,7 +24,7 @@ export async function loadDiagnostics(
 
   const socket = useWebSocketStore()
   for (const [name, cursor] of Object.entries(snapshot.cursors)) {
-    socket.restoreCursor(scopeNamed(name), cursor)
+    socket.restoreScope({ scope: scopeNamed(name), cursor })
   }
   socket.syncProblems = snapshot.problems.map((problem) => ({
     ...problem,
