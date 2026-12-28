@@ -1,3 +1,4 @@
+import { stopPushHere } from '@/api/browserPush'
 import { countSessionEnd } from '@/api/signIns'
 import { STORAGE_NAMES } from '@/api/storageNames'
 import { markStorageBeingCleared } from '@/api/storageOwner'
@@ -14,7 +15,7 @@ export interface TeardownOptions {
 /**
  * Shared session teardown used by both the logout flow and the session-
  * expired flow. Stops pool persistence, resets the WebSocket store, clears
- * the command queue (unless keepQueue), wipes the IndexedDB pool cache, resets
+ * the command queue and stops push (unless keepQueue), wipes the IndexedDB pool cache, resets
  * Pinia stores that are safe to reset from outside, clears localStorage,
  * and clears user-scoped HTTP caches (preserving the workbox precache).
  *
@@ -79,6 +80,7 @@ async function clearStorage(options: TeardownOptions): Promise<void> {
   // tries again.
   const results = await Promise.allSettled([
     clearQueue(options),
+    stopPush(options),
     clearPoolCache(),
     clearHttpCaches(),
   ])
@@ -92,6 +94,12 @@ async function clearQueue(options: TeardownOptions): Promise<void> {
   if (!options.keepQueue) {
     const { useCommandQueueStore } = await import('@/stores/commandQueue')
     await useCommandQueueStore().reset()
+  }
+}
+
+async function stopPush(options: TeardownOptions): Promise<void> {
+  if (!options.keepQueue) {
+    await stopPushHere()
   }
 }
 

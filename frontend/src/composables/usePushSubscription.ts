@@ -3,11 +3,11 @@ import type { ApiError } from '@/api/client'
 import {
   checkPush,
   pushOn,
-  supportsPush,
   testPush,
   turnPushOff,
   turnPushOn,
 } from '@/api/pushSubscription'
+import { supportsPush } from '@/api/browserPush'
 
 /**
  * Push subscription helper. Browsers gate `pushManager.subscribe` on a

@@ -16,6 +16,7 @@ import {
 } from './profileChanges'
 import { useMutation, type CommandEnqueuer } from '@/composables/useMutation'
 
+import { endpointToForget } from '@/api/browserPush'
 import { teardownSession, untilTornDown } from '@/api/teardownSession'
 import { finishClearing, leavePreviousAccount } from '@/api/accountSwitch'
 import {
@@ -785,10 +786,11 @@ export const useAuthStore = defineStore('auth', () => {
     // everything kept, or the next start would sign them straight back in.
     const commandQueue = useCommandQueueStore()
     const syncClientId = await commandQueue.clientId()
+    const pushEndpoint = await endpointToForget()
     requireOpenStorage()
     const signedInSince = watchForSignIn()
     try {
-      await endSessionAtServer(syncClientId)
+      await endSessionAtServer(pushEndpoint, syncClientId)
     } catch (e) {
       // What the queue holds after signing in again wasn't agreed to
       if (!signedInSince()) {
@@ -800,11 +802,16 @@ export const useAuthStore = defineStore('auth', () => {
     await clearAfterSignOut()
   }
 
-  async function endSessionAtServer(syncClientId?: string): Promise<void> {
+  async function endSessionAtServer(
+    pushEndpoint?: string,
+    syncClientId?: string
+  ): Promise<void> {
     try {
-      await rawApi.post<LogoutResponse>('/auth/logout', undefined, {
-        syncClientId,
-      })
+      await rawApi.post<LogoutResponse>(
+        '/auth/logout',
+        { pushEndpoint },
+        { syncClientId }
+      )
     } catch (e) {
       if (!sessionAlreadyGone(e)) {
         throw new SignOutFailedError()
@@ -816,8 +823,9 @@ export const useAuthStore = defineStore('auth', () => {
   // (SYNC-G-106). While they were asked, another tab can have signed someone
   // else in, whose session and storage these are then.
   async function signOutWithoutQueue(): Promise<void> {
+    const pushEndpoint = await endpointToForget()
     if (storageOwner() === currentUserId.value) {
-      await endSessionAtServer()
+      await endSessionAtServer(pushEndpoint)
       await clearAfterSignOut()
     } else {
       await restartPage()

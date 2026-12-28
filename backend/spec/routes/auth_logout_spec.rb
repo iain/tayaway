@@ -43,6 +43,47 @@ RSpec.describe "Auth logout endpoint" do
       expect(DB[:sync_clients].where(client_id: client_id).count).to eq(1)
     end
 
+    describe "with the push endpoint of the browser that signs out" do
+      let(:endpoint) { "https://push.example/this-browser" }
+
+      def subscribe(owner, endpoint)
+        PushSubscription.upsert(user_id: owner[:id], endpoint: endpoint, p256dh_key: "p", auth_key: "a")
+      end
+
+      def sign_out
+        post "/api/auth/logout", { pushEndpoint: endpoint }.to_json, auth_headers.merge("CONTENT_TYPE" => "application/json")
+      end
+
+      it "stops push there, and leaves the user's other devices alone" do
+        subscribe(user, endpoint)
+        subscribe(user, "https://push.example/phone")
+
+        sign_out
+
+        expect(PushSubscription.for_user(user[:id]).map(&:endpoint)).to eq(["https://push.example/phone"])
+      end
+
+      # The user is told that they're still signed in
+      it "keeps the session when that fails" do
+        allow(PushSubscription).to receive(:delete_by_endpoint).and_raise(Sequel::DatabaseError)
+
+        sign_out
+
+        expect(last_response.status).to eq(500)
+        expect(DB[:sessions].where(id: session[:id]).count).to eq(1)
+      end
+
+      it "leaves another user's subscription alone" do
+        other = TestFactories.user
+        subscribe(other, endpoint)
+
+        sign_out
+
+        expect(last_response.status).to eq(200)
+        expect(PushSubscription.for_user(other[:id]).length).to eq(1)
+      end
+    end
+
     it "clears the session cookie with all required attributes" do
       post "/api/auth/logout", {}, auth_headers
 

@@ -19,6 +19,12 @@ vi.mock('@/api/restartPage', () => ({
   restartAtHome: mockRestartAtHome,
 }))
 
+const pushMocks = vi.hoisted(() => ({
+  endpointToForget: vi.fn(async (): Promise<string | undefined> => undefined),
+  stopPushHere: vi.fn(async () => {}),
+}))
+vi.mock('@/api/browserPush', () => pushMocks)
+
 const queueMocks = vi.hoisted(() => ({
   clientId: vi.fn(async (): Promise<string | undefined> => undefined),
   initialize: vi.fn(),
@@ -467,6 +473,19 @@ describe('auth store – logout()', () => {
     expect(init!.headers).toMatchObject({ 'Sync-Client-ID': 'client-9' })
   })
 
+  it('tells the server which push endpoint to forget', async () => {
+    pushMocks.endpointToForget.mockResolvedValueOnce('https://push.example/1')
+    vi.mocked(fetch).mockResolvedValue(Response.json({}))
+
+    const { useAuthStore } = await import('./auth')
+    await useAuthStore().logout()
+
+    const [, init] = vi.mocked(fetch).mock.calls[0]!
+    expect(JSON.parse(String(init!.body))).toEqual({
+      pushEndpoint: 'https://push.example/1',
+    })
+  })
+
   it('[SYNC-G-106] starts the page again when the storage closes while signing out', async () => {
     vi.spyOn(console, 'error').mockImplementationOnce(() => {})
     mockRestartAtHome.mockClear()
@@ -591,6 +610,21 @@ describe('auth store – logout()', () => {
     expect(queueMocks.sendEverythingNow).not.toHaveBeenCalled()
     expect(mockStopPersisting).toHaveBeenCalledOnce()
     expect(store.user).toBeNull()
+  })
+
+  it('[SYNC-G-106] leaves alone who signs in from another tab while the browser is asked about push', async () => {
+    localStorage.setItem(LAST_USER_ID_KEY, 'u1')
+    pushMocks.endpointToForget.mockImplementationOnce(async () => {
+      localStorage.setItem(LAST_USER_ID_KEY, 'u2')
+      return undefined
+    })
+    const { useAuthStore } = await import('./auth')
+    const store = useAuthStore()
+    store.account = { id: 'u1', email: 'a@example.com', name: 'A' } as never
+
+    await store.signOutWithoutQueue()
+
+    expect(fetch).not.toHaveBeenCalled()
   })
 
   it('[SYNC-G-106] only starts again when someone else signed in from another tab meanwhile', async () => {
