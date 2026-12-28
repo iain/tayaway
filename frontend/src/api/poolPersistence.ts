@@ -39,6 +39,9 @@ const syncedScopes = new Set<Scope>()
 // stored cursor stays where it was: from there, the next load of the cache
 // gets those changes from the server again.
 const scopesBehind = new Set<Scope>()
+// Scopes of which another tab has the stored copy, and that this page couldn't
+// store instead yet
+const scopesNotStored = new Set<Scope>()
 let timesStopped = 0
 let stopListening: (() => void) | null = null
 // Whose data this page writes
@@ -86,16 +89,45 @@ async function write(
   syncStates: poolDb.SyncState[]
 ): Promise<void> {
   try {
-    await poolDb.writeObjects(
+    const copiesOfOthers = await poolDb.writeObjects(
       writes,
       syncStates.filter(({ scope }) => !scopesBehind.has(scope))
     )
+    for (const scope of copiesOfOthers) {
+      await storeInstead(scope)
+    }
   } catch (e) {
     for (const { scope } of writes) {
       scopesBehind.add(scope)
     }
     // Stryker disable next-line StringLiteral: logging only
     console.warn('Failed to persist pool objects to IndexedDB', e)
+  }
+}
+
+// Another tab has the stored copy of a scope, as both loaded it whole or the
+// other one started later. What this page holds takes its place. Not from a tab
+// in the background, or two tabs would do so in turn for every change, nor from
+// one that is behind, as the other tab can have stored more.
+async function storeInstead(scope: Scope): Promise<void> {
+  const socket = useWebSocketStore()
+  const isCaughtUp =
+    socket.state === 'authenticated' && socket.caughtUpScopes.includes(scope)
+  const { syncedAt, cursor } = syncStateOf(scope)
+  // There is no cursor when the user left the workspace
+  if (document.hasFocus() && isCaughtUp && cursor && storageIsOurs()) {
+    try {
+      const objects = useObjectPoolStore().serverObjectsIn(scope)
+      await poolDb.replaceCopy(objects, { scope, syncedAt, cursor })
+      scopesBehind.delete(scope)
+      scopesNotStored.delete(scope)
+    } catch (e) {
+      scopesNotStored.add(scope)
+      // Stryker disable next-line StringLiteral: logging only
+      console.warn("Failed to replace another tab's copy in IndexedDB", e)
+    }
+  } else {
+    scopesNotStored.add(scope)
   }
 }
 
@@ -355,11 +387,19 @@ function startPersisting(): void {
     }
   }
 
+  // The user came to this tab, possibly to close it
+  const onFocus = () => {
+    for (const scope of scopesNotStored) {
+      inOrder(() => storeInstead(scope))
+    }
+  }
+
   onPoolChange(onChange)
   const stopHearing = onSyncApplied(onSynced)
   const stopHearingCursors = onCursorDropped(persistCursorDropped)
   document.addEventListener('visibilitychange', onHide)
   window.addEventListener('pagehide', onHide)
+  window.addEventListener('focus', onFocus)
   stopListening = () => {
     offPoolChange(onChange)
     stopHearing()
@@ -367,6 +407,7 @@ function startPersisting(): void {
     document.removeEventListener('visibilitychange', onHide)
     // Stryker disable next-line StringLiteral,CallExpression: a leftover listener flushes a buffer stop emptied
     window.removeEventListener('pagehide', onHide)
+    window.removeEventListener('focus', onFocus)
   }
 }
 
@@ -380,6 +421,7 @@ function stopPersisting(): void {
   pendingWrites = []
   syncedScopes.clear()
   scopesBehind.clear()
+  scopesNotStored.clear()
   timesStopped++
 }
 

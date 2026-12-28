@@ -186,7 +186,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     try {
       await writesDone()
       if (!load.overtaken) {
-        const cache = await reading.begin(scope)
+        const cache = await reading.begin()
         const syncStates = await cache.load(
           [scope],
           () => load.overtaken,

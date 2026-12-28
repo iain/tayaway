@@ -56,7 +56,7 @@ type Command = fc.AsyncCommand<Model, object>
 function command(
   label: string,
   apply: (model: Model) => void,
-  run: () => Promise<void>
+  run: () => Promise<unknown>
 ): Command {
   return {
     check: () => true,
@@ -79,7 +79,7 @@ async function expectStoredToMatch(model: Model) {
       expect(sortById(stored)).toEqual(sortById(expected))
     }
   }
-  expect(await poolDb.loadMeta()).toEqual({
+  expect(await poolDb.loadMeta()).toMatchObject({
     syncedAt: model.syncedAt,
     cursors: model.cursors,
   })

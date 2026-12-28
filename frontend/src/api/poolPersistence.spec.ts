@@ -49,12 +49,14 @@ function flushIdleCallbacks(): void {
 }
 
 vi.mock('@/api/poolDb', () => ({
-  writeObjects: vi.fn().mockResolvedValue(undefined),
+  writeObjects: vi.fn().mockResolvedValue([]),
   replaceScope: vi.fn().mockResolvedValue(undefined),
   clearScope: vi.fn().mockResolvedValue(undefined),
-  goOnFromStored: vi.fn().mockResolvedValue(undefined),
+  storedCopy: vi.fn(async () => undefined),
+  claimCopy: vi.fn(async () => {}),
   loadMeta: vi.fn().mockResolvedValue({
     syncedAt: new Map(),
+    copies: new Map(),
     cursors: new Map(),
   }),
   timesCacheClosed: () => 0,
@@ -131,7 +133,7 @@ describe('poolPersistence — visibilitychange flush', () => {
     vi.useFakeTimers()
     // Install the polyfill after useFakeTimers() so it isn't overridden
     installIdlePolyfill()
-    vi.mocked(poolDb.writeObjects).mockReset().mockResolvedValue(undefined)
+    vi.mocked(poolDb.writeObjects).mockReset().mockResolvedValue([])
     vi.mocked(onPoolChange).mockReset()
 
     Object.defineProperty(document, 'visibilityState', {
@@ -378,7 +380,7 @@ describe('poolPersistence — multi-workspace scope routing', () => {
       .mockImplementation((h) => {
         capturedHandler = h
       })
-    vi.mocked(poolDb.writeObjects).mockReset().mockResolvedValue(undefined)
+    vi.mocked(poolDb.writeObjects).mockReset().mockResolvedValue([])
     vi.mocked(poolDb.replaceScope).mockReset().mockResolvedValue(undefined)
     // Pin a stable websocket store instance so per-test overrides in this
     // describe can't leak into each other
@@ -539,6 +541,7 @@ describe('poolPersistence — multi-workspace scope routing', () => {
     } as unknown as ReturnType<typeof useWebSocketStore>)
     vi.mocked(poolDb.writeObjects).mockImplementationOnce(async () => {
       cursor = 'cursor-8'
+      return []
     })
 
     capturedHandler!({
@@ -705,6 +708,7 @@ describe('poolPersistence — progressive cache loading', () => {
         syncedAt: new Map([
           [Scope.workspace('ws-1'), new Date().toISOString()],
         ]),
+        copies: new Map(),
         cursors: new Map(),
       })
     vi.mocked(poolDb.loadObjectsByType).mockReset().mockResolvedValue([])
@@ -862,6 +866,7 @@ describe('poolPersistence — progressive cache loading', () => {
     ).toISOString()
     vi.mocked(poolDb.loadMeta).mockResolvedValue({
       syncedAt: new Map([[Scope.workspace('ws-1'), monthAgo]]),
+      copies: new Map(),
       cursors: new Map(),
     })
     const eventObj = {
@@ -938,6 +943,7 @@ describe('poolPersistence — progressive cache loading', () => {
   it('restores the pull cursors of the scopes it loaded', async () => {
     vi.mocked(poolDb.loadMeta).mockResolvedValue({
       syncedAt: new Map(),
+      copies: new Map(),
       cursors: new Map([
         [Scope.personal(), 'c-user'],
         [Scope.workspace('ws-1'), 'c-ws'],
@@ -967,6 +973,7 @@ describe('poolPersistence — progressive cache loading', () => {
     const syncedAt = new Date().toISOString()
     vi.mocked(poolDb.loadMeta).mockResolvedValue({
       syncedAt: new Map([[Scope.workspace('ws-1'), syncedAt]]),
+      copies: new Map(),
       cursors: new Map(),
     })
     vi.mocked(poolDb.loadObjectsByType).mockResolvedValue([
@@ -998,7 +1005,7 @@ describe("poolPersistence — once the storage is another user's", () => {
     vi.useFakeTimers()
     installIdlePolyfill()
     vi.clearAllMocks()
-    vi.mocked(poolDb.writeObjects).mockReset().mockResolvedValue(undefined)
+    vi.mocked(poolDb.writeObjects).mockReset().mockResolvedValue([])
     vi.mocked(poolDb.replaceScope).mockReset().mockResolvedValue(undefined)
     vi.mocked(useObjectPoolStore).mockReturnValue(
       {} as unknown as ReturnType<typeof useObjectPoolStore>

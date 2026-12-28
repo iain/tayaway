@@ -244,6 +244,7 @@ export class SimClient {
 
   // Runs code as this start of the app, as a user's tap does
   run<T>(fn: () => T): T {
+    this.browser.focus(this.device)
     return within(this.device, fn)
   }
 
@@ -305,6 +306,7 @@ export class SimClient {
 
   // The user leaves this start of the app and comes back to it
   hideAndShow(): void {
+    this.browser.focus(this.device)
     hideAndShow(this.device)
   }
 
@@ -345,6 +347,20 @@ export class SimClient {
     return this.run(async () => {
       const { getPendingCommands } = await import('@/api/commandDb')
       return getPendingCommands()
+    })
+  }
+
+  // What the pool cache holds of a scope
+  async cached(
+    scope: Scope
+  ): Promise<{ cursor?: string | null; objects: PoolObject[] }> {
+    return within(this.device, async () => {
+      const { loadMeta, loadObjectsByType } = await import('@/api/poolDb')
+      const { cursors } = await loadMeta()
+      const objects = await Promise.all(
+        OBJECT_TYPES.map((type) => loadObjectsByType(scope, type))
+      )
+      return { cursor: cursors.get(scope), objects: objects.flat() }
     })
   }
 
