@@ -425,7 +425,7 @@ describe('[SYNC-G-303] websocket store — cascade delete', () => {
     const { useWebSocketStore } = await import('./websocket')
     const store = useWebSocketStore()
     await store.connect()
-    store.restoreCursor(Scope.workspace('ws-1'), 'c0')
+    store.restoreScope({ scope: Scope.workspace('ws-1'), cursor: 'c0' })
   })
 
   afterEach(() => {
@@ -983,7 +983,10 @@ describe('useWebSocketStore — pulling scopes', () => {
   })
 
   it('pulls from the cursor restored from the cache', async () => {
-    store.restoreCursor('workspace:ws-1', 'cached-cursor')
+    store.restoreScope({
+      scope: Scope.workspace('ws-1'),
+      cursor: 'cached-cursor',
+    })
     await store.connect()
     authenticate()
 
@@ -996,7 +999,10 @@ describe('useWebSocketStore — pulling scopes', () => {
 
   it('[SYNC-G-313] leaves the periodic full sync to the server, whatever the phone clock says', async () => {
     vi.useFakeTimers({ now: Date.now() - 2 * 24 * 60 * 60 * 1000 })
-    store.restoreCursor('workspace:ws-1', 'cached-cursor')
+    store.restoreScope({
+      scope: Scope.workspace('ws-1'),
+      cursor: 'cached-cursor',
+    })
     await store.connect()
 
     expect(lastSocket.url).not.toContain('since=')
@@ -1712,7 +1718,7 @@ describe('useWebSocketStore — pulling scopes', () => {
     const stop = onSyncApplied((event) => seen.push(event))
     await store.connect()
     authenticate()
-    store.restoreCursor('workspace:ws-1', 'c0')
+    store.restoreScope({ scope: Scope.workspace('ws-1'), cursor: 'c0' })
 
     receive(syncMessage({ reset: false, from: 'c0', confirmedMutations: [4] }))
     stop()
@@ -1783,7 +1789,10 @@ describe('useWebSocketStore — pulling scopes', () => {
   })
 
   it('[SYNC-G-804] rebuilds every followed scope from the server on request', async () => {
-    store.restoreCursor('workspace:ws-1', 'cached-cursor')
+    store.restoreScope({
+      scope: Scope.workspace('ws-1'),
+      cursor: 'cached-cursor',
+    })
     await store.connect()
     authenticate()
     lastSocket.send.mockClear()
@@ -4587,7 +4596,7 @@ describe('useWebSocketStore — while connected', () => {
   })
 
   it('counts a scope restored from the cache as loaded', () => {
-    store.restoreCursor('workspace:ws-1', 'cached')
+    store.restoreScope({ scope: Scope.workspace('ws-1'), cursor: 'cached' })
 
     expect(store.isComplete('workspace:ws-1')).toBe(true)
   })
@@ -4628,7 +4637,10 @@ describe('useWebSocketStore — while connected', () => {
   )
 
   it('restores sync times from the cache', () => {
-    store.restoreSyncTimestamp('ws-1', '2026-07-12T10:00:00.000Z')
+    store.restoreScope({
+      scope: Scope.workspace('ws-1'),
+      syncedAt: '2026-07-12T10:00:00.000Z',
+    })
 
     expect(store.getSyncedAt('ws-1')).toBe('2026-07-12T10:00:00.000Z')
   })

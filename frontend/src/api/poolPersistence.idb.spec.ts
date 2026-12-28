@@ -4,6 +4,7 @@ import { IDBFactory } from 'fake-indexeddb'
 import { openDB } from 'idb'
 import { createPinia, setActivePinia } from 'pinia'
 import { PROTOCOL_VERSION } from './protocolVersion'
+import type { SyncState } from './poolDb'
 import { Scope } from './scope'
 import { STORAGE_NAMES } from './storageNames'
 import { WORKSPACE_ID_STORAGE_KEY } from '@/stores/workspace'
@@ -23,9 +24,9 @@ interface FakeSocketStore {
   syncedAt: Map<string, string>
   cursors: Map<string, string>
   getSyncedAt(workspaceId: string): string | undefined
-  restoreSyncTimestamp(workspaceId: string, at: string): void
   getCursor(scope: Scope): string | undefined
-  restoreCursor(scope: Scope, cursor: string | null): void
+  restoreScope(state: SyncState): void
+  leaveWorkspace(workspaceId: string): void
   arrived: Set<Scope>
   hasArrived(scope: Scope): boolean
 }
@@ -39,15 +40,15 @@ function fakeSocketStore(): FakeSocketStore {
     getSyncedAt(id) {
       return this.syncedAt.get(id)
     },
-    restoreSyncTimestamp(id, at) {
-      this.syncedAt.set(id, at)
-    },
     getCursor(scope) {
       return this.cursors.get(scope)
     },
-    restoreCursor(scope, cursor) {
-      if (cursor !== null) this.cursors.set(scope, cursor)
+    restoreScope({ scope, syncedAt, cursor }) {
+      const workspaceId = Scope.workspaceId(scope)
+      if (workspaceId && syncedAt) this.syncedAt.set(workspaceId, syncedAt)
+      if (cursor) this.cursors.set(scope, cursor)
     },
+    leaveWorkspace: vi.fn(),
     arrived: new Set(),
     hasArrived(scope) {
       return this.arrived.has(scope)
@@ -291,18 +292,21 @@ describe('poolPersistence against IndexedDB', () => {
       const removed = makeEvent({ id: 'evt-removed' })
       await seed()
       await store(WORKSPACE, [removed])
+      const pool = objectPool.useObjectPoolStore()
+      pool.importObjects([removed], { scope: WORKSPACE })
       const load = poolDb.loadObjectsByType
       vi.spyOn(poolDb, 'loadObjectsByType').mockImplementation(
         async (scope, type) => {
           const objects = await load(scope, type)
-          objectPool.useObjectPoolStore().remove('event', removed.id)
+          if (scope === WORKSPACE && type === 'event') {
+            pool.remove('event', removed.id)
+          }
           return objects
         }
       )
 
       await poolPersistence.loadFromCache()
 
-      const pool = objectPool.useObjectPoolStore()
       expect(pool.getAll('event').map(({ id }) => id)).toEqual(['e-1'])
     })
 

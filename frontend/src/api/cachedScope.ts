@@ -5,15 +5,22 @@ import {
   timesCacheClosed,
   type SyncState,
 } from '@/api/poolDb'
-import { writesDone } from '@/api/cacheWrites'
 import type { Scope } from '@/api/scope'
 import {
   offPoolChange,
   onPoolChange,
   type PoolChange,
 } from '@/stores/objectPool'
-import { OBJECT_TYPES, type ObjectType, type PoolObject } from '@/types/pool'
+import {
+  OBJECT_TYPES,
+  PRIORITY_TYPES,
+  type ObjectType,
+  type PoolObject,
+} from '@/types/pool'
 import { isNewer } from '@/utils/timestamps'
+
+// What the app shell needs first, so it can render at once
+const LOADING_ORDER = new Set([...PRIORITY_TYPES, ...OBJECT_TYPES])
 
 // Reads the cache, leaving out what was removed since it started, such as a
 // refused creation. Listens for that until stopped. Fails once the cache
@@ -33,9 +40,11 @@ export function startReadingCache() {
 
   function isLeftOut(scope: Scope, { id, updatedAt }: PoolObject): boolean {
     const upTo = removed.get(scope)?.get(id)
+    // Stryker disable next-line BlockStatement: no answer reads as false too
     if (upTo === undefined) {
       return false
     } else {
+      // Stryker disable next-line ConditionalExpression,StringLiteral: 'all' sorts after any time
       return upTo === 'all' || !isNewer(updatedAt, upTo)
     }
   }
@@ -51,59 +60,55 @@ export function startReadingCache() {
   }
   onPoolChange(listen)
 
-  return {
-    async read(scope: Scope, type: ObjectType): Promise<PoolObject[]> {
+  // The sync state comes before any object. Objects stored after it are newer
+  // than the cursor says, and a pull from there brings their changes again,
+  // which does no harm; a cursor newer than the objects would skip changes
+  // (SYNC-G-316).
+  async function begin(only?: Scope) {
+    await goOnFromStored(only)
+    const { syncedAt, cursors } = await loadMeta()
+
+    async function read(scope: Scope, type: ObjectType): Promise<PoolObject[]> {
       const stored = await loadObjectsByType(scope, type)
       if (timesCacheClosed() !== closedBefore) {
+        // Stryker disable next-line StringLiteral: nobody reads it
         throw new Error('The cache closed while it was read')
       }
       return stored.filter((object) => !isLeftOut(scope, object))
-    },
-    stop: () => offPoolChange(listen),
-  }
-}
-
-type CacheReader = ReturnType<typeof startReadingCache>
-
-// Hands over a scope's cached objects type by type, so the browser can paint
-// in between, and returns the sync state they were stored with: null once
-// `overtaken`, or when the cache can't be read.
-//
-// The sync state is read first. Objects stored after it are newer than the
-// cursor says, and a pull from there brings their changes again, which does
-// no harm; a cursor newer than the objects would skip changes (SYNC-G-316).
-export async function loadCachedScope(
-  cache: CacheReader,
-  scope: Scope,
-  overtaken: () => boolean,
-  take: (objects: PoolObject[]) => void
-): Promise<SyncState | null> {
-  try {
-    await writesDone()
-    if (!overtaken()) {
-      await goOnFromStored(scope)
     }
-    const { syncedAt, cursors } = await loadMeta()
-    for (const type of OBJECT_TYPES) {
-      if (!overtaken()) {
-        const objects = await cache.read(scope, type)
-        if (!overtaken() && objects.length > 0) {
-          take(objects)
-          await new Promise<void>((resolve) => setTimeout(resolve, 0))
+
+    // Hands over the cached objects type by type, so the browser can paint in
+    // between, and returns the sync states they were stored with. Leaves out a
+    // scope once it is overtaken: then the server was first, or the user has
+    // gone elsewhere.
+    async function load(
+      scopes: Scope[],
+      isOvertaken: (scope: Scope) => boolean,
+      take: (scope: Scope, objects: PoolObject[]) => void
+    ): Promise<SyncState[]> {
+      for (const type of LOADING_ORDER) {
+        for (const scope of scopes) {
+          if (!isOvertaken(scope)) {
+            const objects = await read(scope, type)
+            if (!isOvertaken(scope) && objects.length > 0) {
+              take(scope, objects)
+              // Stryker disable next-line all: for the browser, no outcome depends on it
+              await new Promise<void>((resolve) => setTimeout(resolve, 0))
+            }
+          }
         }
       }
+      return scopes
+        .filter((scope) => !isOvertaken(scope))
+        .map((scope) => ({
+          scope,
+          syncedAt: syncedAt.get(scope),
+          cursor: cursors.get(scope),
+        }))
     }
-    if (overtaken()) {
-      return null
-    } else {
-      return {
-        scope,
-        syncedAt: syncedAt.get(scope),
-        cursor: cursors.get(scope),
-      }
-    }
-  } catch {
-    // IndexedDB unavailable: the server sends the scope whole
-    return null
+
+    return { read, load }
   }
+
+  return { begin, stop: () => offPoolChange(listen) }
 }

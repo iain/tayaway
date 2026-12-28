@@ -5,7 +5,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { useWorkspaceStore, WORKSPACE_ID_STORAGE_KEY } from './workspace'
 import { useObjectPoolStore } from './objectPool'
 import type { PoolObject } from '@/types/pool'
-import { makeEvent, makeWorkspace } from '@/test/factories'
+import { makeWorkspace } from '@/test/factories'
 
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({ currentUserId: 'user-1' }),
@@ -17,6 +17,7 @@ const openWorkspaceMock = vi.fn()
 vi.mock('./websocket', () => ({
   useWebSocketStore: () => ({
     openWorkspace: openWorkspaceMock,
+    leaveWorkspace: vi.fn(),
     appShown: false,
   }),
 }))
@@ -369,13 +370,9 @@ describe('workspace store — openFromLink', () => {
     expect(store.currentWorkspaceId).toBe('ws-2')
   })
 
-  it("takes the cached workspace's data away when the server confirms the linked one", async () => {
+  it('goes from the cached workspace to the linked one when the server confirms it', async () => {
     localStorage.setItem(WORKSPACE_ID_STORAGE_KEY, 'ws-1')
     seedWorkspaces('ws-1')
-    useObjectPoolStore().importObjects([makeEvent({ id: 'evt-1' })], {
-      scope: Scope.workspace('ws-1'),
-      fromCache: true,
-    })
     const store = useWorkspaceStore()
     await store.openFromLink('ws-2')
     store.restoreFromCache()
@@ -383,7 +380,6 @@ describe('workspace store — openFromLink', () => {
     store.initialize(['ws-1', 'ws-2'])
 
     expect(store.currentWorkspaceId).toBe('ws-2')
-    expect(useObjectPoolStore().get('event', 'evt-1')).toBeUndefined()
   })
 
   it('forgets the link once the user picks a workspace', async () => {

@@ -12,6 +12,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { poolPersistence } from './poolPersistence'
 import * as poolDb from '@/api/poolDb'
 import {
+  offPoolChange,
   onPoolChange,
   useObjectPoolStore,
   type PoolChange,
@@ -75,10 +76,9 @@ vi.mock('@/stores/websocket', () => ({
   useWebSocketStore: vi.fn(() => ({
     hasSynced: false,
     appShown: false,
-    restoreSyncTimestamp: vi.fn(),
     getSyncedAt: vi.fn(() => undefined),
     getCursor: vi.fn(() => undefined),
-    restoreCursor: vi.fn(),
+    restoreScope: vi.fn(),
     hasArrived: vi.fn(() => false),
   })),
 }))
@@ -90,7 +90,9 @@ const selection = vi.hoisted(() => ({
 }))
 vi.mock('@/stores/workspace', () => ({
   useWorkspaceStore: vi.fn(() => ({
-    currentWorkspaceId: selection.current,
+    get currentWorkspaceId() {
+      return selection.current
+    },
     linkedWorkspaceId: selection.linked,
     workspaceToRestore: () => selection.toRestore,
   })),
@@ -383,7 +385,6 @@ describe('poolPersistence — multi-workspace scope routing', () => {
     vi.mocked(useWebSocketStore).mockReturnValue({
       hasSynced: false,
       appShown: false,
-      restoreSyncTimestamp: vi.fn(),
       getSyncedAt: vi.fn(() => undefined),
       getCursor: vi.fn(() => undefined),
     } as unknown as ReturnType<typeof useWebSocketStore>)
@@ -450,7 +451,6 @@ describe('poolPersistence — multi-workspace scope routing', () => {
     vi.mocked(useWebSocketStore).mockReturnValue({
       hasSynced: false,
       appShown: false,
-      restoreSyncTimestamp: vi.fn(),
       getSyncedAt: vi.fn(() => '2026-07-12T10:00:00.000Z'),
       getCursor: vi.fn(() => undefined),
     } as unknown as ReturnType<typeof useWebSocketStore>)
@@ -709,19 +709,18 @@ describe('poolPersistence — progressive cache loading', () => {
       })
     vi.mocked(poolDb.loadObjectsByType).mockReset().mockResolvedValue([])
 
-    clearPoolScope.mockClear()
+    leaveWorkspace.mockClear()
     vi.mocked(useObjectPoolStore).mockReturnValue({
       importObjects: vi.fn(),
       hide: vi.fn(),
-      clearScope: clearPoolScope,
     } as unknown as ReturnType<typeof useObjectPoolStore>)
 
     vi.mocked(useWebSocketStore).mockReturnValue({
       hasSynced: false,
       appShown: false,
-      restoreSyncTimestamp: vi.fn(),
       getSyncedAt: vi.fn(() => undefined),
-      restoreCursor: vi.fn(),
+      restoreScope: vi.fn(),
+      leaveWorkspace,
       hasArrived: vi.fn(() => false),
     } as unknown as ReturnType<typeof useWebSocketStore>)
   })
@@ -732,7 +731,7 @@ describe('poolPersistence — progressive cache loading', () => {
     vi.useRealTimers()
   })
 
-  const clearPoolScope = vi.fn()
+  const leaveWorkspace = vi.fn()
 
   function selecting(chosen: Partial<typeof selection>): void {
     const before = { ...selection }
@@ -779,7 +778,21 @@ describe('poolPersistence — progressive cache loading', () => {
     await vi.runAllTimersAsync()
     await loadPromise
 
-    expect(clearPoolScope).toHaveBeenCalledWith(Scope.workspace('ws-1'))
+    expect(leaveWorkspace).toHaveBeenCalledWith('ws-1')
+  })
+
+  it('drops what it loaded for another workspace when reading fails too', async () => {
+    selecting({ current: null, toRestore: 'ws-1' })
+    vi.mocked(poolDb.loadObjectsByType).mockImplementation(async () => {
+      selection.current = 'ws-2'
+      throw new Error('The cache closed')
+    })
+
+    const loadPromise = poolPersistence.loadFromCache()
+    await vi.runAllTimersAsync()
+    await loadPromise
+
+    expect(leaveWorkspace).toHaveBeenCalledWith('ws-1')
   })
 
   it('reads metadata first then loads objects by type', async () => {
@@ -812,6 +825,9 @@ describe('poolPersistence — progressive cache loading', () => {
     await vi.runAllTimersAsync()
     await loadPromise
 
+    expect(leaveWorkspace).not.toHaveBeenCalled()
+    const listener = vi.mocked(onPoolChange).mock.lastCall![0]
+    expect(offPoolChange).toHaveBeenLastCalledWith(listener)
     expect(poolDb.loadMeta).toHaveBeenCalledTimes(1)
     expect(poolDb.loadObjectsByType).toHaveBeenCalledWith(
       Scope.personal(),
@@ -941,15 +957,10 @@ describe('poolPersistence — progressive cache loading', () => {
     await vi.runAllTimersAsync()
     await loadPromise
 
-    expect(wsStore.restoreCursor).toHaveBeenCalledWith(
-      Scope.personal(),
-      'c-user'
-    )
-    expect(wsStore.restoreCursor).toHaveBeenCalledWith('workspace:ws-1', 'c-ws')
-    expect(wsStore.restoreCursor).not.toHaveBeenCalledWith(
-      'workspace:ws-9',
-      'c-other'
-    )
+    expect(vi.mocked(wsStore.restoreScope).mock.calls).toEqual([
+      [{ scope: Scope.personal(), cursor: 'c-user' }],
+      [{ scope: Scope.workspace('ws-1'), cursor: 'c-ws' }],
+    ])
   })
 
   it('restores when the workspace last synced', async () => {
@@ -972,7 +983,10 @@ describe('poolPersistence — progressive cache loading', () => {
     await vi.runAllTimersAsync()
     await loadPromise
 
-    expect(wsStore.restoreSyncTimestamp).toHaveBeenCalledWith('ws-1', syncedAt)
+    expect(wsStore.restoreScope).toHaveBeenCalledWith({
+      scope: Scope.workspace('ws-1'),
+      syncedAt,
+    })
   })
 })
 

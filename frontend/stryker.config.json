@@ -8,6 +8,7 @@
   "checkers": [],
   "mutate": [
     "src/api/accountSwitch.ts",
+    "src/api/cachedScope.ts",
     "src/api/client.ts",
     "src/api/commandDb.ts",
     "src/api/networkError.ts",
