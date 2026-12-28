@@ -16,7 +16,7 @@ import {
 } from './profileChanges'
 import { useMutation, type CommandEnqueuer } from '@/composables/useMutation'
 
-import { subscriptionToEnd } from '@/api/browserPush'
+import { endpointToForget } from '@/api/browserPush'
 import { teardownSession, untilTornDown } from '@/api/teardownSession'
 import { finishClearing, leavePreviousAccount } from '@/api/accountSwitch'
 import {
@@ -786,10 +786,11 @@ export const useAuthStore = defineStore('auth', () => {
     // everything kept, or the next start would sign them straight back in.
     const commandQueue = useCommandQueueStore()
     const syncClientId = await commandQueue.clientId()
+    const pushEndpoint = await endpointToForget()
     requireOpenStorage()
     const signedInSince = watchForSignIn()
     try {
-      await endSessionAtServer(syncClientId)
+      await endSessionAtServer(pushEndpoint, syncClientId)
     } catch (e) {
       // What the queue holds after signing in again wasn't agreed to
       if (!signedInSince()) {
@@ -801,14 +802,14 @@ export const useAuthStore = defineStore('auth', () => {
     await clearAfterSignOut()
   }
 
-  // Push stops with the session. The server forgets where to send it, and the
-  // browser stops taking it, for when the server had ended the session already.
-  async function endSessionAtServer(syncClientId?: string): Promise<void> {
-    const push = await subscriptionToEnd()
+  async function endSessionAtServer(
+    pushEndpoint?: string,
+    syncClientId?: string
+  ): Promise<void> {
     try {
       await rawApi.post<LogoutResponse>(
         '/auth/logout',
-        { pushEndpoint: push?.endpoint },
+        { pushEndpoint },
         { syncClientId }
       )
     } catch (e) {
@@ -816,17 +817,15 @@ export const useAuthStore = defineStore('auth', () => {
         throw new SignOutFailedError()
       }
     }
-    push?.unsubscribe().catch((e) => {
-      console.warn('[auth] Could not end the push subscription:', e)
-    })
   }
 
   // For a queue that can't be read, once the user agreed to lose what is in it
   // (SYNC-G-106). While they were asked, another tab can have signed someone
   // else in, whose session and storage these are then.
   async function signOutWithoutQueue(): Promise<void> {
+    const pushEndpoint = await endpointToForget()
     if (storageOwner() === currentUserId.value) {
-      await endSessionAtServer()
+      await endSessionAtServer(pushEndpoint)
       await clearAfterSignOut()
     } else {
       await restartPage()

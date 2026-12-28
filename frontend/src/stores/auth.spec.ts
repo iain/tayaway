@@ -1,12 +1,4 @@
-import {
-  describe,
-  it,
-  expect,
-  beforeEach,
-  afterEach,
-  onTestFinished,
-  vi,
-} from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { BEING_CLEARED, STORAGE_NAMES } from '@/api/storageNames'
 
@@ -26,6 +18,12 @@ vi.mock('@/api/restartPage', () => ({
   restartPage: mockRestartPage,
   restartAtHome: mockRestartAtHome,
 }))
+
+const pushMocks = vi.hoisted(() => ({
+  endpointToForget: vi.fn(async (): Promise<string | undefined> => undefined),
+  stopPushHere: vi.fn(async () => {}),
+}))
+vi.mock('@/api/browserPush', () => pushMocks)
 
 const queueMocks = vi.hoisted(() => ({
   clientId: vi.fn(async (): Promise<string | undefined> => undefined),
@@ -475,77 +473,16 @@ describe('auth store – logout()', () => {
     expect(init!.headers).toMatchObject({ 'Sync-Client-ID': 'client-9' })
   })
 
-  describe('with push on in this browser', () => {
-    const unsubscribe = vi.fn(async () => true)
+  it('tells the server which push endpoint to forget', async () => {
+    pushMocks.endpointToForget.mockResolvedValueOnce('https://push.example/1')
+    vi.mocked(fetch).mockResolvedValue(Response.json({}))
 
-    function withRegistration(getRegistration: () => Promise<unknown>): void {
-      unsubscribe.mockClear()
-      vi.stubGlobal('navigator', { serviceWorker: { getRegistration } })
-    }
+    const { useAuthStore } = await import('./auth')
+    await useAuthStore().logout()
 
-    function withSubscription(): void {
-      const subscription = { endpoint: 'https://push.example/1', unsubscribe }
-      withRegistration(async () => ({
-        pushManager: { getSubscription: async () => subscription },
-      }))
-    }
-
-    async function signOut(): Promise<unknown> {
-      const { useAuthStore } = await import('./auth')
-      await useAuthStore().logout()
-      const [, init] = vi.mocked(fetch).mock.calls[0]!
-      return JSON.parse(String(init!.body))
-    }
-
-    it('stops push, at the server and in the browser', async () => {
-      withSubscription()
-      vi.mocked(fetch).mockResolvedValue(Response.json({}))
-
-      expect(await signOut()).toEqual({
-        pushEndpoint: 'https://push.example/1',
-      })
-
-      expect(unsubscribe).toHaveBeenCalledOnce()
-    })
-
-    it('stops push in the browser when the session was gone already', async () => {
-      withSubscription()
-      vi.mocked(fetch).mockResolvedValue(Response.json({}, { status: 401 }))
-
-      await signOut()
-
-      expect(unsubscribe).toHaveBeenCalledOnce()
-    })
-
-    it('keeps push on while the user stays signed in', async () => {
-      withSubscription()
-      vi.mocked(fetch).mockResolvedValue(Response.json({}, { status: 503 }))
-
-      await expect(signOut()).rejects.toThrow()
-
-      expect(unsubscribe).not.toHaveBeenCalled()
-    })
-
-    it('signs out when the browser does not say whether push is on', async () => {
-      vi.useFakeTimers()
-      onTestFinished(() => void vi.useRealTimers())
-      withRegistration(() => new Promise(() => {}))
-      vi.mocked(fetch).mockResolvedValue(Response.json({}))
-
-      const signedOut = signOut()
-      await vi.runAllTimersAsync()
-
-      expect(await signedOut).toEqual({})
-    })
-
-    it('signs out when the browser fails to stop push', async () => {
-      withSubscription()
-      unsubscribe.mockRejectedValueOnce(new Error('No'))
-      vi.mocked(fetch).mockResolvedValue(Response.json({}))
-
-      await signOut()
-
-      expect(mockStopPersisting).toHaveBeenCalledOnce()
+    const [, init] = vi.mocked(fetch).mock.calls[0]!
+    expect(JSON.parse(String(init!.body))).toEqual({
+      pushEndpoint: 'https://push.example/1',
     })
   })
 
@@ -673,6 +610,21 @@ describe('auth store – logout()', () => {
     expect(queueMocks.sendEverythingNow).not.toHaveBeenCalled()
     expect(mockStopPersisting).toHaveBeenCalledOnce()
     expect(store.user).toBeNull()
+  })
+
+  it('[SYNC-G-106] leaves alone who signs in from another tab while the browser is asked about push', async () => {
+    localStorage.setItem(LAST_USER_ID_KEY, 'u1')
+    pushMocks.endpointToForget.mockImplementationOnce(async () => {
+      localStorage.setItem(LAST_USER_ID_KEY, 'u2')
+      return undefined
+    })
+    const { useAuthStore } = await import('./auth')
+    const store = useAuthStore()
+    store.account = { id: 'u1', email: 'a@example.com', name: 'A' } as never
+
+    await store.signOutWithoutQueue()
+
+    expect(fetch).not.toHaveBeenCalled()
   })
 
   it('[SYNC-G-106] only starts again when someone else signed in from another tab meanwhile', async () => {

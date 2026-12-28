@@ -30,12 +30,13 @@ class App
     r.post do
       session = require_session
 
+      # Others can use this browser next, and notifications name people and tasks.
+      # Before the session goes, as trying again takes one.
+      Notifications::PushSubscriptions::Unregister.call(user_id: session.user_id, endpoint: r.params["pushEndpoint"])
       DB[:sessions].where(id: session.id).delete
       # The client's queue is empty or discarded by now (SYNC-G-106)
       client_id = r.env[SyncMutation::CLIENT_HEADER].to_s
       DB[:sync_clients].where(client_id: client_id, user_id: session.user_id).delete if UUID::REGEX.match?(client_id)
-      # Others can use this browser next, and notifications name people and tasks
-      Notifications::PushSubscriptions::Unregister.call(user_id: session.user_id, endpoint: r.params["pushEndpoint"])
       clear_session_cookie
       response.status = 200
       { message: "Logged out successfully" }

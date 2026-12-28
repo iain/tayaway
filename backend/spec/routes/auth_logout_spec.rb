@@ -63,6 +63,16 @@ RSpec.describe "Auth logout endpoint" do
         expect(PushSubscription.for_user(user[:id]).map(&:endpoint)).to eq(["https://push.example/phone"])
       end
 
+      # The user is told to try again, which needs the session
+      it "keeps the session when that fails" do
+        allow(PushSubscription).to receive(:delete_by_endpoint).and_raise(Sequel::DatabaseError)
+
+        sign_out
+
+        expect(last_response.status).to eq(500)
+        expect(DB[:sessions].where(id: session[:id]).count).to eq(1)
+      end
+
       it "leaves another user's subscription alone" do
         other = TestFactories.user
         subscribe(other, endpoint)

@@ -1,3 +1,4 @@
+import { stopPushHere } from '@/api/browserPush'
 import { countSessionEnd } from '@/api/signIns'
 import { STORAGE_NAMES } from '@/api/storageNames'
 import { markStorageBeingCleared } from '@/api/storageOwner'
@@ -14,7 +15,7 @@ export interface TeardownOptions {
 /**
  * Shared session teardown used by both the logout flow and the session-
  * expired flow. Stops pool persistence, resets the WebSocket store, clears
- * the command queue (unless keepQueue), wipes the IndexedDB pool cache, resets
+ * the command queue and stops push (unless keepQueue), wipes the IndexedDB pool cache, resets
  * Pinia stores that are safe to reset from outside, clears localStorage,
  * and clears user-scoped HTTP caches (preserving the workbox precache).
  *
@@ -73,6 +74,8 @@ async function clearStorage(options: TeardownOptions): Promise<void> {
     localStorage.setItem(STORAGE_NAMES.sessionEndedKey, String(Date.now()))
   } else {
     markStorageBeingCleared()
+    // Without waiting, as the browser can take its time
+    void stopPushHere()
   }
 
   // One that can't be cleared doesn't keep the others from it. The next start

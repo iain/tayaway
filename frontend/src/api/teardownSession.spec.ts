@@ -10,6 +10,7 @@ import { poolPersistence } from '@/api/poolPersistence'
 import { watchForSessionChange } from '@/api/signIns'
 import { clearAll } from '@/api/poolDb'
 import { clearUserCaches } from '@/api/clearUserCaches'
+import { stopPushHere } from '@/api/browserPush'
 import { teardownSession } from './teardownSession'
 
 vi.mock('@/api/poolPersistence', () => ({
@@ -29,12 +30,15 @@ vi.mock('@/stores/commandQueue', () => ({
   useCommandQueueStore: () => queue,
 }))
 
+vi.mock('@/api/browserPush', () => ({ stopPushHere: vi.fn() }))
+
 const LAST_USER_ID_KEY = 'tayaway_last_user_id'
 
 describe('teardownSession', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     queue.reset.mockClear()
+    vi.mocked(stopPushHere).mockClear()
     localStorage.clear()
   })
 
@@ -89,6 +93,27 @@ describe('teardownSession', () => {
 
     expect(localStorage.getItem(STORAGE_NAMES.pushUnregisteredKey)).toBe('{}')
   })
+
+  it('stops push in this browser once the user is done with it', async () => {
+    localStorage.setItem(LAST_USER_ID_KEY, 'user-1')
+    vi.mocked(stopPushHere).mockImplementationOnce(async () => {
+      // It leaves the push of whoever the storage is for alone
+      expect(localStorage.getItem(LAST_USER_ID_KEY)).toBe(BEING_CLEARED)
+    })
+
+    await teardownSession()
+
+    expect(stopPushHere).toHaveBeenCalledOnce()
+  })
+
+  it.each([{ keepQueue: true }, { keepStorage: true }])(
+    'keeps push on with %o',
+    async (options) => {
+      await teardownSession(options)
+
+      expect(stopPushHere).not.toHaveBeenCalled()
+    }
+  )
 
   it('keeps no owner when there was none', async () => {
     await teardownSession({ keepQueue: true })
