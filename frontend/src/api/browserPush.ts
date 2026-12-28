@@ -18,15 +18,12 @@ export async function currentSubscription(): Promise<PushSubscription | null> {
   return (await registration?.pushManager.getSubscription()) ?? null
 }
 
-// For signing out, which a browser that can't tell must not hold up
+// For signing out, which a browser without push, or one that can't tell, must
+// not hold up
 export async function subscriptionToEnd(): Promise<PushSubscription | null> {
-  if (supportsPush()) {
-    return withinLimit(
-      currentSubscription().catch(() => null),
-      READ_LIMIT_MS,
-      null
-    )
-  } else {
-    return null
-  }
+  return withinLimit(
+    currentSubscription().catch(() => null),
+    READ_LIMIT_MS,
+    null
+  )
 }

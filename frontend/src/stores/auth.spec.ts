@@ -481,8 +481,6 @@ describe('auth store – logout()', () => {
     function withRegistration(getRegistration: () => Promise<unknown>): void {
       unsubscribe.mockClear()
       vi.stubGlobal('navigator', { serviceWorker: { getRegistration } })
-      vi.stubGlobal('PushManager', class {})
-      vi.stubGlobal('Notification', { permission: 'granted' })
     }
 
     function withSubscription(): void {

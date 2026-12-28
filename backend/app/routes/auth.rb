@@ -35,7 +35,7 @@ class App
       client_id = r.env[SyncMutation::CLIENT_HEADER].to_s
       DB[:sync_clients].where(client_id: client_id, user_id: session.user_id).delete if UUID::REGEX.match?(client_id)
       # Others can use this browser next, and notifications name people and tasks
-      PushSubscription.delete_by_endpoint(user_id: session.user_id, endpoint: r.params["pushEndpoint"].to_s)
+      Notifications::PushSubscriptions::Unregister.call(user_id: session.user_id, endpoint: r.params["pushEndpoint"])
       clear_session_cookie
       response.status = 200
       { message: "Logged out successfully" }
