@@ -165,7 +165,7 @@ function reloadClosedWorkspaces(removed: RemovedEntry[]): void {
     .flatMap(({ scopes }) => scopes)
     .filter(isOfClosedWorkspace)
   for (const scope of new Set(closed)) {
-    emitCursorDropped(`workspace:${Scope.workspaceId(scope)}`)
+    emitCursorDropped(scope)
   }
 }
 

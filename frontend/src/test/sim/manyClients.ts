@@ -321,7 +321,7 @@ async function finish(
 // which reconnects, sends what it holds and pulls, until nothing is left to
 // send or to learn. No client starts again, which would load everything
 // from scratch and hide what live sync missed.
-export async function heal(clients: SimClient[], scope: string): Promise<void> {
+export async function heal(clients: SimClient[], scope: Scope): Promise<void> {
   for (const client of clients) {
     client.disarm()
   }

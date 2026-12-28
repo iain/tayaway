@@ -425,7 +425,7 @@ describe('[SYNC-G-303] websocket store — cascade delete', () => {
     const { useWebSocketStore } = await import('./websocket')
     const store = useWebSocketStore()
     await store.connect()
-    store.restoreCursor('workspace:ws-1', 'c0')
+    store.restoreCursor(Scope.workspace('ws-1'), 'c0')
   })
 
   afterEach(() => {
@@ -1190,7 +1190,7 @@ describe('useWebSocketStore — pulling scopes', () => {
           }
         }
         settle()
-        socket.pullScope('workspace:ws-1')
+        socket.pullScope(Scope.workspace('ws-1'))
         settle()
 
         const inPool = new Map(
@@ -1202,7 +1202,9 @@ describe('useWebSocketStore — pulling scopes', () => {
           [...held.values()].map((event) => [event.id, event.name])
         )
         expect(inPool).toEqual(onServer)
-        expect(socket.getCursor('workspace:ws-1')).toBe(`c${changes.length}`)
+        expect(socket.getCursor(Scope.workspace('ws-1'))).toBe(
+          `c${changes.length}`
+        )
       }),
       { numRuns: 500 }
     )
@@ -1323,7 +1325,7 @@ describe('useWebSocketStore — pulling scopes', () => {
         // at once
         function deliver(message: Record<string, unknown>): void {
           receive(message)
-          if (socket.getCursor('workspace:ws-1') === message.to) {
+          if (socket.getCursor(Scope.workspace('ws-1')) === message.to) {
             for (const object of message.objects as Event[]) {
               expectShown(object)
             }
@@ -1366,7 +1368,7 @@ describe('useWebSocketStore — pulling scopes', () => {
           }
         }
         answerPulls()
-        socket.pullScope('workspace:ws-1')
+        socket.pullScope(Scope.workspace('ws-1'))
         let delivered = 0
         answerPulls()
         while (inFlight.length > 0) {
@@ -1485,7 +1487,7 @@ describe('useWebSocketStore — pulling scopes', () => {
               new Set(socket.syncProblems.map((p: { id: string }) => p.id))
             ).toEqual(problems)
             expect(socket.possiblyStale).toBe(problems.size > 0)
-            expect(socket.getCursor('workspace:ws-1')).toBe(to)
+            expect(socket.getCursor(Scope.workspace('ws-1'))).toBe(to)
           }
           vi.restoreAllMocks()
         }
@@ -1844,7 +1846,7 @@ describe('useWebSocketStore — pulling scopes', () => {
 
       receive(syncMessage({ reset: false, to: 'c1' }))
       expect(store.isComplete('workspace:ws-1')).toBe(true)
-      expect(store.isComplete('user:u1')).toBe(false)
+      expect(store.isComplete(Scope.personal())).toBe(false)
     })
 
     it('[SYNC-G-206] [SYNC-G-1007] knows which collections a first load already brought', async () => {
@@ -2475,6 +2477,7 @@ describe('useWebSocketStore — pulling scopes', () => {
             }
             for (const scope of SCOPES) {
               const arrived = model.get(scope)
+              const ours = Scope.fromServer(scope, 'u1')!
               for (const type of TYPES) {
                 let expected = false
                 if (arrived === 'all') {
@@ -2482,7 +2485,7 @@ describe('useWebSocketStore — pulling scopes', () => {
                 } else if (arrived) {
                   expected = arrived.types.includes(type)
                 }
-                expect(socket.isComplete(scope, type)).toBe(expected)
+                expect(socket.isComplete(ours, type)).toBe(expected)
               }
               for (const eventId of EVENTS) {
                 let expected = false
@@ -2491,7 +2494,7 @@ describe('useWebSocketStore — pulling scopes', () => {
                 } else if (arrived) {
                   expected = arrived.eventId === eventId
                 }
-                expect(socket.isEventComplete(scope, eventId)).toBe(expected)
+                expect(socket.isEventComplete(ours, eventId)).toBe(expected)
               }
             }
           }
@@ -2603,7 +2606,7 @@ describe('useWebSocketStore — pulling scopes', () => {
         checksum: await checksumOf([workspace]),
       })
     )
-    await vi.waitFor(() => expect(store.getCursor('user:u1')).toBe('c1'))
+    await vi.waitFor(() => expect(store.getCursor(Scope.personal())).toBe('c1'))
     // The check hashes with crypto.subtle, which settles on a later task
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(
@@ -2765,7 +2768,7 @@ describe('useWebSocketStore — pulling scopes', () => {
     authenticate()
 
     expect(store.follows('workspace:ws-1')).toBe(true)
-    expect(store.follows('user:u1')).toBe(true)
+    expect(store.follows(Scope.personal())).toBe(true)
     expect(store.follows('workspace:ws-2')).toBe(false)
   })
 
@@ -4399,7 +4402,7 @@ describe('useWebSocketStore — while connected', () => {
     receive(pull({ to: 'c2' }))
 
     expect(store.syncProblems).toEqual([
-      expect.objectContaining({ scope: 'user:u1' }),
+      expect.objectContaining({ scope: Scope.personal() }),
     ])
   })
 
@@ -4580,7 +4583,7 @@ describe('useWebSocketStore — while connected', () => {
 
     receive(pull({ to: 'c1', reset: false }))
 
-    expect(store.isComplete('user:u1', 'workspace')).toBe(true)
+    expect(store.isComplete(Scope.personal(), 'workspace')).toBe(true)
   })
 
   it('counts a scope restored from the cache as loaded', () => {
@@ -4600,15 +4603,29 @@ describe('useWebSocketStore — while connected', () => {
     ])
   })
 
-  it('names the server scope behind a pool scope, and lists its cursors', async () => {
-    expect(store.serverScopeOf(Scope.personal())).toBeNull()
+  it("lists its cursors by this client's scopes", async () => {
     await connected()
     receive(pull({ to: 'c1' }))
+    receive(pull({ scope: 'user:u1', to: 'c2' }))
 
-    expect(store.serverScopeOf(Scope.personal())).toBe('user:u1')
-    expect(store.serverScopeOf(Scope.workspace('ws-2'))).toBe('workspace:ws-2')
-    expect(store.cursorEntries()).toEqual([['workspace:ws-1', 'c1']])
+    expect(store.cursorEntries()).toEqual([
+      [Scope.personal(), 'c2'],
+      [Scope.workspace('ws-1'), 'c1'],
+    ])
   })
+
+  it.each(['user:u2', 'hadron:h1'])(
+    'leaves out a message for %s, which is not a scope of this user',
+    async (scope) => {
+      const { useObjectPoolStore } = await import('./objectPool')
+      await connected()
+
+      receive(pull({ scope, to: 'c1', objects: [makeEvent()] }))
+
+      expect(useObjectPoolStore().getAll('event')).toEqual([])
+      expect(store.cursorEntries()).toEqual([])
+    }
+  )
 
   it('restores sync times from the cache', () => {
     store.restoreSyncTimestamp('ws-1', '2026-07-12T10:00:00.000Z')

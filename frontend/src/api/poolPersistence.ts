@@ -130,7 +130,7 @@ function syncStateOf(scope: Scope): poolDb.SyncState {
   return {
     scope,
     syncedAt: syncedAtFor(scope),
-    cursor: storedCursorFor(scope),
+    cursor: useWebSocketStore().getCursor(scope),
   }
 }
 
@@ -139,18 +139,6 @@ function syncedAtFor(scope: Scope): string | undefined {
   // Stryker disable next-line ConditionalExpression: the socket store only gives the sync time of a workspace
   if (wsId) {
     return useWebSocketStore().getSyncedAt(wsId)
-  }
-  return undefined
-}
-
-function storedCursorFor(scope: Scope): poolDb.StoredCursor | undefined {
-  const wsStore = useWebSocketStore()
-  const serverScope = wsStore.serverScopeOf(scope)
-  if (serverScope) {
-    const cursor = wsStore.getCursor(serverScope)
-    if (cursor) {
-      return { serverScope, cursor }
-    }
   }
   return undefined
 }
@@ -244,9 +232,9 @@ async function loadFromCache(): Promise<void> {
       wsStore.restoreSyncTimestamp(workspaceId, workspaceSyncedAt)
     }
     for (const scope of scopesToLoad) {
-      const stored = cursors.get(scope)
-      if (stored && !wsStore.hasArrived(scope)) {
-        wsStore.restoreCursor(stored.serverScope, stored.cursor)
+      const cursor = cursors.get(scope)
+      if (cursor !== undefined && !wsStore.hasArrived(scope)) {
+        wsStore.restoreCursor(scope, cursor)
       }
     }
   } catch {
@@ -316,18 +304,15 @@ function persistForgetScope(scope: Scope): void {
 }
 
 // After the writes that were asked for with that cursor
-function persistCursorDropped(serverScope: string): void {
-  const scope = Scope.fromServer(serverScope)
-  if (scope) {
-    inOrder(async () => {
-      try {
-        await poolDb.voidCursor(scope)
-      } catch (e) {
-        // Stryker disable next-line StringLiteral,CallExpression: logging only
-        console.warn('Failed to void a cursor in IndexedDB', e)
-      }
-    })
-  }
+function persistCursorDropped(scope: Scope): void {
+  inOrder(async () => {
+    try {
+      await poolDb.voidCursor(scope)
+    } catch (e) {
+      // Stryker disable next-line StringLiteral,CallExpression: logging only
+      console.warn('Failed to void a cursor in IndexedDB', e)
+    }
+  })
 }
 
 function startPersisting(): void {
@@ -389,10 +374,9 @@ function startPersisting(): void {
 
   // Also when nothing changed: the user is told how old the cache is
   const onSynced = (event: SyncApplied) => {
-    const scope = Scope.fromServer(event.scope)
     // A reset stores its own sync state
-    if (scope && !event.reset) {
-      syncedScopes.add(scope)
+    if (!event.reset) {
+      syncedScopes.add(event.scope)
       scheduleFlush()
     }
   }

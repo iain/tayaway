@@ -37,21 +37,21 @@ interface ScopeState {
   cacheLoad: CacheLoad | null
 }
 
-// By server scope ("user:<id>", "workspace:<id>"), one record each, so that
-// what is known of a copy goes when the copy does
+// One record for each scope, so that what is known of a copy goes when the copy
+// does
 export function createScopeStates() {
-  const states = reactive(new Map<string, ScopeState>())
+  const states = reactive(new Map<Scope, ScopeState>())
 
-  function find(serverScope: string): ScopeState | undefined {
-    return states.get(serverScope)
+  function find(scope: Scope): ScopeState | undefined {
+    return states.get(scope)
   }
 
-  function update(serverScope: string, changes: Partial<ScopeState>): void {
-    const state = states.get(serverScope)
+  function update(scope: Scope, changes: Partial<ScopeState>): void {
+    const state = states.get(scope)
     if (state) {
       Object.assign(state, changes)
     } else {
-      states.set(serverScope, {
+      states.set(scope, {
         cursor: null,
         syncedAt: null,
         isLoaded: false,
@@ -64,7 +64,7 @@ export function createScopeStates() {
     }
   }
 
-  function startCacheLoad(serverScope: string): CacheLoad {
+  function startCacheLoad(scope: Scope): CacheLoad {
     // Raw, as it is compared to tell whether it is still the current one
     const load = markRaw<CacheLoad>({
       holdsPulls: true,
@@ -73,18 +73,18 @@ export function createScopeStates() {
       verify: false,
       requestIds: [],
     })
-    update(serverScope, { cacheLoad: load })
+    update(scope, { cacheLoad: load })
     return load
   }
 
   // Whether memory holds something of the scope, if only the first part
-  function hasArrived(serverScope: string): boolean {
-    const state = find(serverScope)
+  function hasArrived(scope: Scope): boolean {
+    const state = find(scope)
     return state !== undefined && (state.isLoaded || state.firstPart !== null)
   }
 
-  function isComplete(serverScope: string, objectType?: string): boolean {
-    const state = find(serverScope)
+  function isComplete(scope: Scope, objectType?: string): boolean {
+    const state = find(scope)
     if (state?.firstPart) {
       return state.firstPart.types.some((type) => type === objectType)
     } else {
@@ -94,8 +94,8 @@ export function createScopeStates() {
 
   // Whether every collection of one event has arrived: with the whole
   // scope, or with a first part that put that event first
-  function isEventComplete(serverScope: string, eventId: string): boolean {
-    const state = find(serverScope)
+  function isEventComplete(scope: Scope, eventId: string): boolean {
+    const state = find(scope)
     if (state?.firstPart) {
       return state.firstPart.eventId === eventId
     } else {
@@ -104,10 +104,7 @@ export function createScopeStates() {
   }
 
   const caughtUpScopes = computed(() =>
-    [...states]
-      .filter(([, state]) => state.isCaughtUp)
-      .map(([serverScope]) => Scope.fromServer(serverScope))
-      .filter((scope) => scope !== null)
+    [...states].filter(([, state]) => state.isCaughtUp).map(([scope]) => scope)
   )
 
   function forgetCaughtUp(): void {
@@ -122,16 +119,18 @@ export function createScopeStates() {
     }
   }
 
-  function workspaceScopes(): string[] {
-    return [...states.keys()].filter((name) => name.startsWith('workspace:'))
+  function workspaceScopes(): Scope[] {
+    return [...states.keys()].filter(
+      (scope) => Scope.workspaceId(scope) !== null
+    )
   }
 
-  function cursorEntries(): [string, string][] {
-    return [...states].flatMap(([serverScope, { cursor }]) => {
+  function cursorEntries(): [Scope, string][] {
+    return [...states].flatMap(([scope, { cursor }]) => {
       if (cursor === null) {
         return []
       } else {
-        return [[serverScope, cursor] as [string, string]]
+        return [[scope, cursor] as [Scope, string]]
       }
     })
   }
@@ -139,7 +138,7 @@ export function createScopeStates() {
   return {
     find,
     update,
-    forget: (serverScope: string) => states.delete(serverScope),
+    forget: (scope: Scope) => states.delete(scope),
     names: () => [...states.keys()],
     startCacheLoad,
     hasArrived,

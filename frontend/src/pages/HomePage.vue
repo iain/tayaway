@@ -22,6 +22,7 @@ import {
 import PageHeader from '@/components/common/PageHeader.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import { daysUntilBirthday, UPCOMING_BIRTHDAY_WINDOW_DAYS } from '@/utils/date'
+import { Scope } from '@/api/scope'
 import { useWebSocketStore } from '@/stores/websocket'
 import { can } from '@/composables/usePermission'
 import { hasArea } from '@/utils/workspaceAreas'
@@ -174,9 +175,10 @@ const hasBirthdays = computed(
 
 // Nothing needs attention only once everything has arrived (SYNC-G-205)
 const socket = useWebSocketStore()
-const everythingArrived = computed(() =>
-  socket.isComplete(`workspace:${workspaceStore.currentWorkspaceId}`)
-)
+const everythingArrived = computed(() => {
+  const workspaceId = workspaceStore.currentWorkspaceId
+  return workspaceId !== null && socket.isComplete(Scope.workspace(workspaceId))
+})
 
 const allCaughtUp = computed(
   () =>

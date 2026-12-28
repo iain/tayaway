@@ -35,9 +35,9 @@ vi.mock('./auth', () => ({
   useAuthStore: () => ({ isAuthenticated: true, currentUserId: 'user-1' }),
 }))
 
-const A = 'workspace:ws-a'
-const B = 'workspace:ws-b'
-const PERSONAL = 'user:user-1'
+const A = Scope.workspace('ws-a')
+const B = Scope.workspace('ws-b')
+const PERSONAL = Scope.personal()
 
 type Change = { object?: PoolObject; deleted?: PoolObject }
 
@@ -257,10 +257,10 @@ describe('switching workspaces', () => {
     )
     const first = makeWorkspace({ id: 'ws-a', name: 'A' })
     const second = makeWorkspace({ id: 'ws-b', name: 'B' })
-    server.put(PERSONAL, first)
-    server.put(PERSONAL, second)
-    server.put(PERSONAL, meInB)
-    server.put(PERSONAL, me)
+    server.put('user:user-1', first)
+    server.put('user:user-1', second)
+    server.put('user:user-1', meInB)
+    server.put('user:user-1', me)
     server.put(A, first)
     server.put(A, colleague)
     server.put(A, me)
@@ -384,7 +384,7 @@ describe('switching workspaces', () => {
         server.put(A, saved)
         await poolDb.writeObjects(
           [{ kind: 'put', scope, object: saved }],
-          [{ scope, cursor: { serverScope: A, cursor: '6' } }]
+          [{ scope, cursor: '6' }]
         )
       }
 

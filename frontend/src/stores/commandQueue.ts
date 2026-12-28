@@ -632,7 +632,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   // the sync stream, by mutation number
   type Awaiting = {
     commandId: string
-    scopes: Set<string>
+    scopes: Set<Scope>
     optimistic: OptimisticRef | OptimisticRef[] | undefined
     timer: ReturnType<typeof setTimeout> | undefined
   }
@@ -649,10 +649,13 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   ): void {
     const websocket = useWebSocketStore()
     const mutationId = options.syncMutation.mutationId
+    const userId = useAuthStore().currentUserId
     // Stryker disable next-line ArrayDeclaration: a made-up scope is never followed
-    const followed = (response.syncScopes ?? []).filter((scope) =>
-      websocket.follows(scope)
-    )
+    const followed = (response.syncScopes ?? [])
+      .map((named) => Scope.fromServer(named, userId))
+      // Stryker disable next-line ConditionalExpression: null is never followed
+      .filter((scope) => scope !== null)
+      .filter((scope) => websocket.follows(scope))
     const scopes = followed.filter(
       (scope) => !alreadyConfirmed(scope, mutationId)
     )
@@ -749,12 +752,11 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     const websocket = useWebSocketStore()
     const ids = idsOf(removedBy(optimistic))
     for (const scope of pool.showKeptAfterSync(ids)) {
-      const serverScope = websocket.serverScopeOf(scope)
-      if (!serverScope || !websocket.follows(serverScope)) {
+      if (!websocket.follows(scope)) {
         pool.dropHiddenIn(scope, ids)
       } else if (!synced && isOnline()) {
         // Offline, reconnecting pulls it
-        websocket.pullScope(serverScope)
+        websocket.pullScope(scope)
       }
     }
     if (synced) pool.unhide(ids)
@@ -770,15 +772,15 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   // follows the commit, so that message can arrive before the response.
   // This client's mutations apply in order, so a later one's state
   // includes every earlier one's.
-  const confirmedUpTo = new Map<string, number>()
+  const confirmedUpTo = new Map<Scope, number>()
 
-  function alreadyConfirmed(scope: string, mutationId: number): boolean {
+  function alreadyConfirmed(scope: Scope, mutationId: number): boolean {
     return (confirmedUpTo.get(scope) ?? 0) >= mutationId
   }
 
   // The scopes whose sync messages already include the request, so hold
   // newer state than its response
-  function overtakenFor(options: SendOptions): (scope: string) => boolean {
+  function overtakenFor(options: SendOptions): (scope: Scope) => boolean {
     const mutationId = options.syncMutation.mutationId
     return (scope) => alreadyConfirmed(scope, mutationId)
   }
@@ -801,17 +803,15 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
         endAwaiting(mutationId, awaiting, true)
       }
     }
-    const scope = Scope.fromServer(event.scope)
-    if (scope) useObjectPoolStore().showSynced(scope)
+    useObjectPoolStore().showSynced(event.scope)
   }
   onSyncApplied(confirmFromSync)
 
   // For a tab that hears only now under which number a creation was sent: the
   // sync message that includes it can have come before that
   function forgetProcessedCreates(): void {
-    for (const [serverScope, upTo] of confirmedUpTo) {
-      const scope = Scope.fromServer(serverScope)
-      if (scope) useObjectPoolStore().forgetProcessedCreates(scope, upTo)
+    for (const [scope, upTo] of confirmedUpTo) {
+      useObjectPoolStore().forgetProcessedCreates(scope, upTo)
     }
   }
 
@@ -1885,7 +1885,7 @@ async function executeRequest<T>(
   body: unknown,
   opts: MutationOptions,
   workspaceId: string | null | undefined,
-  overtaken: (serverScope: string) => boolean
+  overtaken: (scope: Scope) => boolean
 ): Promise<ApiResponse<T>> {
   const sessionChangedSince = watchForSessionChange()
   let response: ApiResponse<T>

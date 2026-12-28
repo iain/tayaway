@@ -45,14 +45,31 @@ export const Scope = {
     return null
   },
 
-  // A scope as the server names it in a sync message. Its "user:<id>" scope
-  // is always this client's own user's, so it is the personal scope here. A
-  // mutation's response can name another member's (see processPoolResponse).
-  fromServer(raw: string): Scope | null {
-    if (raw.startsWith(USER_PREFIX)) {
+  // The scope the server names, for this user. Null for another member's own
+  // scope, which a mutation's response can name, and for an unknown kind.
+  // Only what the server sends goes through here: everything after that uses
+  // this client's scopes.
+  fromServer(named: string, userId: string | null): Scope | null {
+    if (named === `${USER_PREFIX}${userId}`) {
       return PERSONAL as Scope
+    } else if (named.startsWith(WORKSPACE_PREFIX)) {
+      return Scope.parse(named)
+    } else {
+      return null
     }
-    return Scope.parse(raw)
+  },
+
+  // Whether the server's name is for someone's own scope, whoever they are
+  isUsersOwn(named: string): boolean {
+    return named.startsWith(USER_PREFIX)
+  },
+
+  toServer(scope: Scope, userId: string | null): string {
+    if (scope === PERSONAL) {
+      return `${USER_PREFIX}${userId}`
+    } else {
+      return scope
+    }
   },
 
   // The workspace id this scope addresses, or null for the personal scope.

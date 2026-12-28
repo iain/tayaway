@@ -99,12 +99,12 @@ describe('teardownSession', () => {
   // The pool is wiped, so the next sign-in must pull every scope whole
   it('[SYNC-G-115] forgets the sync cursors of the signed-out session', async () => {
     const websocket = useWebSocketStore()
-    websocket.restoreCursor('workspace:ws-1', 'cursor-1')
+    websocket.restoreCursor(Scope.workspace('ws-1'), 'cursor-1')
 
     await teardownSession()
 
-    expect(websocket.getCursor('workspace:ws-1')).toBeUndefined()
-    expect(websocket.isComplete('workspace:ws-1')).toBe(false)
+    expect(websocket.getCursor(Scope.workspace('ws-1'))).toBeUndefined()
+    expect(websocket.isComplete(Scope.workspace('ws-1'))).toBe(false)
   })
 
   // The next user starts as after a reload: nothing of this one in memory

@@ -45,7 +45,7 @@ export interface SyncDiagnostics {
     Rejection,
     'id' | 'method' | 'path' | 'reason' | 'rejectedAt' | 'mutationId'
   >[]
-  problems: { scope: string; objectType: string; id: string; error: string }[]
+  problems: { scope: Scope; objectType: string; id: string; error: string }[]
   connectionHistory: ConnectionEvent[]
   counts: { corrections: number; overwrites: number; rejections: number }
 }
@@ -169,9 +169,7 @@ export const useSyncStatusStore = defineStore('syncStatus', () => {
   // applied (SYNC-G-1005)
   function outOfDate(scope: Scope): boolean {
     const caughtUp = socket.caughtUpScopes.includes(scope)
-    const problem = socket.syncProblems.some(
-      (p) => Scope.fromServer(p.scope) === scope
-    )
+    const problem = socket.syncProblems.some((p) => p.scope === scope)
     return connection.value === 'offline' || !caughtUp || problem
   }
 

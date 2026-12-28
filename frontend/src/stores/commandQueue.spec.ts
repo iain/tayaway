@@ -120,7 +120,6 @@ vi.mock('./websocket', () => ({
     follows: (scope: string) => websocketMocks.followed.includes(scope),
     pullScope: websocketMocks.pullScope,
     setClientId: websocketMocks.setClientId,
-    serverScopeOf: (scope: string) => scope,
   }),
 }))
 
@@ -3317,7 +3316,7 @@ describe('commandQueue store — confirmation by tag', () => {
     expect(pool.hasPending('event', 'evt-1')).toBe(true)
 
     emitSyncApplied({
-      scope: 'workspace:ws-1',
+      scope: Scope.workspace('ws-1'),
       confirmedMutations: [mutationId],
       reset: false,
     })
@@ -3338,7 +3337,7 @@ describe('commandQueue store — confirmation by tag', () => {
     )
 
     emitSyncApplied({
-      scope: 'workspace:ws-1',
+      scope: Scope.workspace('ws-1'),
       confirmedMutations: [mutationId],
       reset: false,
     })
@@ -3350,7 +3349,7 @@ describe('commandQueue store — confirmation by tag', () => {
     const { pool } = await renameConfirmedBy(['workspace:ws-1'])
 
     emitSyncApplied({
-      scope: 'workspace:ws-1',
+      scope: Scope.workspace('ws-1'),
       confirmedMutations: [],
       reset: false,
     })
@@ -3362,7 +3361,7 @@ describe('commandQueue store — confirmation by tag', () => {
     const { pool, mutationId } = await renameConfirmedBy(['workspace:ws-1'])
 
     emitSyncApplied({
-      scope: 'workspace:ws-1',
+      scope: Scope.workspace('ws-1'),
       confirmedMutations: [],
       confirmedUpTo: mutationId,
       reset: true,
@@ -3376,7 +3375,7 @@ describe('commandQueue store — confirmation by tag', () => {
     const { pool, mutationId } = await renameConfirmedBy(['workspace:ws-1'])
 
     emitSyncApplied({
-      scope: 'workspace:ws-1',
+      scope: Scope.workspace('ws-1'),
       confirmedMutations: [],
       confirmedUpTo: mutationId - 1,
       reset: true,
@@ -3395,7 +3394,7 @@ describe('commandQueue store — confirmation by tag', () => {
     const pendingId = pool.addPending('event', 'evt-1', { name: 'Renamed' })
     mockedApi.put.mockImplementationOnce(async (_path, _body, options) => {
       emitSyncApplied({
-        scope: 'workspace:ws-1',
+        scope: Scope.workspace('ws-1'),
         confirmedMutations: [options.syncMutation.mutationId],
         reset: false,
       })
@@ -3419,12 +3418,12 @@ describe('commandQueue store — confirmation by tag', () => {
     expect(store.awaitingCount).toBe(1)
 
     emitSyncApplied({
-      scope: 'workspace:ws-1',
+      scope: Scope.workspace('ws-1'),
       confirmedMutations: [mutationId],
       reset: false,
     })
     emitSyncApplied({
-      scope: 'workspace:ws-1',
+      scope: Scope.workspace('ws-1'),
       confirmedMutations: [mutationId],
       reset: false,
     })
@@ -4303,7 +4302,7 @@ describe('commandQueue store — observable state', () => {
 
     const mutationId = mockedApi.put.mock.calls[0]![2].syncMutation.mutationId
     emitSyncApplied({
-      scope: 'workspace:ws-1',
+      scope: Scope.workspace('ws-1'),
       confirmedMutations: [mutationId],
       reset: false,
     })
@@ -4331,7 +4330,7 @@ describe('commandQueue store — observable state', () => {
     ])
     const mutationId = mockedApi.post.mock.calls[0]![2].syncMutation.mutationId
     emitSyncApplied({
-      scope: 'workspace:ws-1',
+      scope: Scope.workspace('ws-1'),
       confirmedMutations: [mutationId],
       reset: false,
     })
@@ -4714,7 +4713,7 @@ describe('commandQueue store — several tabs', () => {
 
     function includes(...confirmedMutations: number[]): void {
       emitSyncApplied({
-        scope: 'workspace:ws-1',
+        scope: Scope.workspace('ws-1'),
         confirmedMutations,
         reset: false,
       })
@@ -4819,13 +4818,13 @@ describe('commandQueue store — several tabs', () => {
     expect(websocketMocks.pullScope).toHaveBeenCalledWith('workspace:ws-1')
 
     emitSyncApplied({
-      scope: 'user:user-1',
+      scope: Scope.personal(),
       confirmedMutations: [],
       reset: false,
     })
     expect(pool.get('event', 'evt-1')).toBeUndefined()
     emitSyncApplied({
-      scope: 'workspace:ws-1',
+      scope: Scope.workspace('ws-1'),
       confirmedMutations: [],
       reset: false,
     })
@@ -5321,7 +5320,7 @@ describe('commandQueue store — several tabs', () => {
     )
 
     emitSyncApplied({
-      scope: 'workspace:ws-1',
+      scope: Scope.workspace('ws-1'),
       confirmedMutations: [1],
       reset: false,
     })
@@ -6067,7 +6066,7 @@ describe('commandQueue store — draining', () => {
       expect(store.awaitingCount).toBe(1)
 
       emitSyncApplied({
-        scope: 'workspace:ws-1',
+        scope: Scope.workspace('ws-1'),
         reset: false,
         confirmedMutations: [syncMutationOf(0).mutationId],
       })
@@ -7027,12 +7026,12 @@ describe('commandQueue store — more of the queue', () => {
   it('[SYNC-G-403] counts a change as included once a later message included a later one', async () => {
     const store = useCommandQueueStore()
     emitSyncApplied({
-      scope: 'workspace:ws-1',
+      scope: Scope.workspace('ws-1'),
       confirmedMutations: [5],
       reset: false,
     })
     emitSyncApplied({
-      scope: 'workspace:ws-1',
+      scope: Scope.workspace('ws-1'),
       confirmedMutations: [3],
       reset: false,
     })
@@ -7093,7 +7092,7 @@ describe('commandQueue store — more of the queue', () => {
       vi.useFakeTimers()
       const store = useCommandQueueStore()
       emitSyncApplied({
-        scope: 'workspace:ws-1',
+        scope: Scope.workspace('ws-1'),
         confirmedMutations: [9],
         reset: false,
       })

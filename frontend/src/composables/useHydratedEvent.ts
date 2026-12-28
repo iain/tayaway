@@ -1,4 +1,5 @@
 import { computed, type ComputedRef } from 'vue'
+import { Scope } from '@/api/scope'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useWebSocketStore } from '@/stores/websocket'
 import { useEventLinkStore } from '@/stores/eventLink'
@@ -115,7 +116,7 @@ export function useHydratedEvent(eventId: ComputedRef<string> | string): {
       return useEventLinkStore().isFinding(resolvedId.value)
     } else {
       return !useWebSocketStore().isEventComplete(
-        `workspace:${poolEvent.workspaceId}`,
+        Scope.workspace(poolEvent.workspaceId),
         poolEvent.id
       )
     }
