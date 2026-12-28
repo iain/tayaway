@@ -2,6 +2,7 @@ import { storageIsKept } from '@/api/storageOwner'
 import { withinLimit } from '@/utils/withinLimit'
 
 const READ_LIMIT_MS = 1_000
+const STOP_LIMIT_MS = 2_000
 
 export function supportsPush(): boolean {
   return (
@@ -34,17 +35,37 @@ export async function endpointToForget(): Promise<string | undefined> {
 // have heard which endpoint to forget.
 export async function stopPushHere(): Promise<void> {
   if (supportsPush()) {
-    try {
-      const registration = await navigator.serviceWorker.getRegistration()
-      const subscription = await registration?.pushManager.getSubscription()
-      const shown = (await registration?.getNotifications()) ?? []
-      // Else someone signed in meanwhile, and checkPush sorts out whose it is
-      if (!storageIsKept()) {
-        shown.forEach((notification) => notification.close())
-        await subscription?.unsubscribe()
-      }
-    } catch (error) {
-      console.warn('Could not stop push in this browser:', error)
+    await withinLimit(stopAndTakeAway(), STOP_LIMIT_MS, undefined)
+  }
+}
+
+// In this order, as another notification can arrive until push has stopped
+async function stopAndTakeAway(): Promise<void> {
+  await warnWhenItFails(async () => {
+    const subscription = await currentSubscription()
+    if (!someoneSignedIn()) {
+      await subscription?.unsubscribe()
     }
+  })
+  await warnWhenItFails(async () => {
+    const registration = await navigator.serviceWorker.getRegistration()
+    const shown = (await registration?.getNotifications()) ?? []
+    if (!someoneSignedIn()) {
+      shown.forEach((notification) => notification.close())
+    }
+  })
+}
+
+// Only when this took longer than the limit. Then checkPush sorts out whose
+// the push is.
+function someoneSignedIn(): boolean {
+  return storageIsKept()
+}
+
+async function warnWhenItFails(work: () => Promise<void>): Promise<void> {
+  try {
+    await work()
+  } catch (error) {
+    console.warn('Could not stop push in this browser:', error)
   }
 }

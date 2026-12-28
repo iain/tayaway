@@ -139,6 +139,7 @@ function installPushManagerStub(
         },
       },
       update: () => Promise.resolve(),
+      getNotifications: () => Promise.resolve([]),
       unregister: () => Promise.resolve(true),
     }
 

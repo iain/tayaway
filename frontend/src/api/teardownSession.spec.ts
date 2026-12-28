@@ -106,6 +106,24 @@ describe('teardownSession', () => {
     expect(stopPushHere).toHaveBeenCalledOnce()
   })
 
+  // Whoever signs in next waits for that marker, and a start that finds it
+  // finishes the clean-up
+  it('has stopped push before it says the storage is cleared', async () => {
+    localStorage.setItem(LAST_USER_ID_KEY, 'user-1')
+    let stopped = () => {}
+    vi.mocked(stopPushHere).mockReturnValueOnce(
+      new Promise((resolve) => (stopped = resolve))
+    )
+
+    const teardown = teardownSession()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(localStorage.getItem(LAST_USER_ID_KEY)).toBe(BEING_CLEARED)
+
+    stopped()
+    await teardown
+    expect(localStorage.getItem(LAST_USER_ID_KEY)).toBeNull()
+  })
+
   it.each([{ keepQueue: true }, { keepStorage: true }])(
     'keeps push on with %o',
     async (options) => {

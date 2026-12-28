@@ -74,14 +74,13 @@ async function clearStorage(options: TeardownOptions): Promise<void> {
     localStorage.setItem(STORAGE_NAMES.sessionEndedKey, String(Date.now()))
   } else {
     markStorageBeingCleared()
-    // Without waiting, as the browser can take its time
-    void stopPushHere()
   }
 
   // One that can't be cleared doesn't keep the others from it. The next start
   // tries again.
   const results = await Promise.allSettled([
     clearQueue(options),
+    stopPush(options),
     clearPoolCache(),
     clearHttpCaches(),
   ])
@@ -95,6 +94,12 @@ async function clearQueue(options: TeardownOptions): Promise<void> {
   if (!options.keepQueue) {
     const { useCommandQueueStore } = await import('@/stores/commandQueue')
     await useCommandQueueStore().reset()
+  }
+}
+
+async function stopPush(options: TeardownOptions): Promise<void> {
+  if (!options.keepQueue) {
+    await stopPushHere()
   }
 }
 

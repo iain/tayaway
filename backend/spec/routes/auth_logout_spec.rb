@@ -63,7 +63,7 @@ RSpec.describe "Auth logout endpoint" do
         expect(PushSubscription.for_user(user[:id]).map(&:endpoint)).to eq(["https://push.example/phone"])
       end
 
-      # The user is told to try again, which needs the session
+      # The user is told that they're still signed in
       it "keeps the session when that fails" do
         allow(PushSubscription).to receive(:delete_by_endpoint).and_raise(Sequel::DatabaseError)
 
