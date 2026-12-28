@@ -389,10 +389,8 @@ function startPersisting(): void {
 
   // The user came to this tab, possibly to close it
   const onFocus = () => {
-    if (scopesNotStored.size > 0) {
-      scopesNotStored.forEach((scope) => syncedScopes.add(scope))
-      scopesNotStored.clear()
-      flushWrites()
+    for (const scope of scopesNotStored) {
+      inOrder(() => storeInstead(scope))
     }
   }
 

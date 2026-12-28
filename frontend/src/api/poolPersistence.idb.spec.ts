@@ -906,6 +906,26 @@ describe('poolPersistence against IndexedDB', () => {
         expect(await stored()).toEqual({ ids: ['e-2', 'e-mine'], cursor: 'c2' })
       })
 
+      it('stores it on coming to this tab after a write failed, and tries again when that fails', async () => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {})
+        hasFocus = false
+        vi.spyOn(poolDb, 'writeObjects').mockRejectedValueOnce(
+          new Error('full')
+        )
+        await changeArrives('e-2', 'c2')
+        await changeArrives('e-3', 'c3')
+
+        hasFocus = true
+        vi.spyOn(poolDb, 'replaceCopy').mockRejectedValueOnce(new Error('full'))
+        window.dispatchEvent(new Event('focus'))
+        await writesDone()
+        expect((await stored()).ids).toEqual([])
+
+        window.dispatchEvent(new Event('focus'))
+        await writesDone()
+        expect((await stored()).ids).toEqual(['e-2', 'e-3', 'e-mine'])
+      })
+
       it.each([
         ['is not connected', () => (ws.state = 'connecting')],
         ['has not caught up yet', () => (ws.caughtUpScopes = [])],
