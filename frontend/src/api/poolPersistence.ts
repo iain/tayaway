@@ -28,8 +28,6 @@ import type { PoolObject } from '@/types/pool'
 import { withinLimit } from '@/utils/withinLimit'
 
 const QUEUE_READ_LIMIT_MS = 1_000
-const CATCH_UP_LIMIT_MS = 10_000
-const JOIN_INTERVAL_MS = 60_000
 
 type PutWrite = Extract<poolDb.ObjectWrite, { kind: 'put' }>
 
@@ -41,8 +39,6 @@ const syncedScopes = new Set<Scope>()
 // stored cursor stays where it was: from there, the next load of the cache
 // gets those changes from the server again.
 const scopesBehind = new Set<Scope>()
-// When this page last tried to join another tab's copy of a scope
-const joinedAt = new Map<Scope, number>()
 let timesStopped = 0
 let stopListening: (() => void) | null = null
 // Whose data this page writes
@@ -94,7 +90,13 @@ async function write(
       writes,
       syncStates.filter(({ scope }) => !scopesBehind.has(scope))
     )
-    copiesOfOthers.filter(mayJoin).forEach((copy) => void joinCopy(copy))
+    // Not from a tab in the background, or two tabs would do so in turn, for
+    // every change
+    if (document.hasFocus()) {
+      for (const scope of copiesOfOthers) {
+        await storeInstead(scope)
+      }
+    }
   } catch (e) {
     for (const { scope } of writes) {
       scopesBehind.add(scope)
@@ -104,44 +106,15 @@ async function write(
   }
 }
 
-// Not a scope that is about to load whole, as that stores it anew. Each time
-// costs a pull and stores the scope whole, and another tab can replace or
-// change the copy again and again.
-function mayJoin({ scope }: poolDb.StoredCopy): boolean {
-  const lastAt = joinedAt.get(scope)
-  const isDue = lastAt === undefined || Date.now() - lastAt >= JOIN_INTERVAL_MS
-  return isDue && useWebSocketStore().getCursor(scope) !== undefined
-}
-
-// Another tab loaded the scope whole as well, and its copy is the one that is
-// stored. Nothing says which of the two is newer, until this page has caught
-// up with the server: then it holds all that is stored, and stores the rest.
-async function joinCopy(copy: poolDb.StoredCopy): Promise<void> {
-  joinedAt.set(copy.scope, Date.now())
-  const askedIn = timesStopped
-  const hasCaughtUp = await withinLimit(
-    useWebSocketStore().catchUp(copy.scope),
-    CATCH_UP_LIMIT_MS,
-    false
-  )
-  if (hasCaughtUp && askedIn === timesStopped) {
-    inOrder(() => storeInCopy(copy))
-  }
-}
-
-async function storeInCopy(copy: poolDb.StoredCopy): Promise<void> {
-  const { scope } = copy
-  const syncState = syncStateOf(scope)
-  // None when the user left the workspace, or it has to load whole
-  if (syncState.cursor !== undefined) {
-    try {
-      const objects = useObjectPoolStore().serverObjectsIn(scope)
-      await poolDb.joinCopy(copy, objects, syncState)
-      scopesBehind.delete(scope)
-    } catch (e) {
-      // Stryker disable next-line StringLiteral: logging only
-      console.warn("Failed to join another tab's copy of a scope", e)
-    }
+// Another tab replaced what this page had stored of a scope, as both loaded it
+// whole or the other one started later. What this page holds takes its place.
+async function storeInstead(scope: Scope): Promise<void> {
+  const { syncedAt, cursor } = syncStateOf(scope)
+  // None when it holds only a part, or the user left the workspace
+  if (cursor !== undefined) {
+    const objects = useObjectPoolStore().serverObjectsIn(scope)
+    await poolDb.replaceScope(scope, objects, syncedAt, cursor)
+    scopesBehind.delete(scope)
   }
 }
 
@@ -426,7 +399,6 @@ function stopPersisting(): void {
   pendingWrites = []
   syncedScopes.clear()
   scopesBehind.clear()
-  joinedAt.clear()
   timesStopped++
 }
 

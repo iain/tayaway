@@ -911,7 +911,7 @@ describe('useWebSocketStore — pulling scopes', () => {
       return new Promise((resolve) => setTimeout(resolve, 0))
     }
 
-    function settled(promise: Promise<unknown>): () => boolean {
+    function settled(promise: Promise<void>): () => boolean {
       let done = false
       void promise.then(() => (done = true))
       return () => done
@@ -977,28 +977,8 @@ describe('useWebSocketStore — pulling scopes', () => {
       expect(seen).toHaveLength(1)
     })
 
-    it('says that it caught up', async () => {
-      await synced()
-      const caughtUp = store.catchUp('workspace:ws-1')
-      const { requestId } = sent('pull').at(-1)!
-
-      receive(syncMessage({ from: 'c1', to: 'c2', reset: false, requestId }))
-
-      expect(await caughtUp).toBe(true)
-    })
-
-    it('says that it did not when the user has left the workspace', async () => {
-      await synced()
-      const caughtUp = store.catchUp('workspace:ws-left')
-      const { requestId } = sent('pull').at(-1)!
-
-      receive(syncMessage({ scope: 'workspace:ws-left', requestId }))
-
-      expect(await caughtUp).toBe(false)
-    })
-
     it('waits for nothing without a connection', async () => {
-      expect(await store.catchUp('workspace:ws-1')).toBe(false)
+      await expect(store.catchUp('workspace:ws-1')).resolves.toBeUndefined()
     })
   })
 

@@ -30,6 +30,7 @@ export class Browser {
   readonly ledger = new MutationLedger()
   readonly webLocks: boolean
   private channels = new Set<Channel>()
+  private focused: Device | null = null
   private closed = new WeakSet<Device>()
   private holders = new Map<string, Device>()
   private waiting = new Map<string, Waiter[]>()
@@ -40,10 +41,17 @@ export class Browser {
 
   // Gives a tab, on `device`, its view of the browser
   open(device: Device): void {
+    this.focus(device)
+    device.hasFocus = () => this.focused === device
     device.BroadcastChannel = this.channelFor(device)
     if (this.webLocks) {
       device.locks = this.locksFor(device)
     }
+  }
+
+  // The user goes to a tab
+  focus(device: Device): void {
+    this.focused = device
   }
 
   close(device: Device): void {

@@ -186,7 +186,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     try {
       await writesDone()
       if (!load.overtaken) {
-        const cache = await reading.begin(scope)
+        const cache = await reading.begin()
         const syncStates = await cache.load(
           [scope],
           () => load.overtaken,
@@ -237,7 +237,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     }
     if (state?.cacheLoad) {
       state.cacheLoad.overtaken = true
-      state.cacheLoad.requestIds.forEach((id) => endCatchUp(id, false))
+      state.cacheLoad.requestIds.forEach(caughtUpWith)
     }
     scopes.forget(scope)
   }
@@ -274,14 +274,13 @@ export const useWebSocketStore = defineStore('websocket', () => {
   }
 
   // Pulls waiting for their answer to apply, by the name they gave
-  const catchingUp = new Map<string, (caughtUp: boolean) => void>()
+  const catchingUp = new Map<string, () => void>()
 
   // Resolves once this client has caught up with the server as it was
   // when asked, for example before saying a deep link's object doesn't
-  // exist (SYNC-G-1009). Says whether it has: not without a connection, as
-  // there is nothing to wait for, or when the user left the workspace.
-  function catchUp(scope: Scope): Promise<boolean> {
-    if (state.value !== 'authenticated') return Promise.resolve(false)
+  // exist (SYNC-G-1009). Without a connection there is nothing to wait for.
+  function catchUp(scope: Scope): Promise<void> {
+    if (state.value !== 'authenticated') return Promise.resolve()
     return new Promise((resolve) => {
       const requestId = crypto.randomUUID()
       catchingUp.set(requestId, resolve)
@@ -289,8 +288,8 @@ export const useWebSocketStore = defineStore('websocket', () => {
     })
   }
 
-  function endCatchUp(requestId: string, caughtUp: boolean): void {
-    catchingUp.get(requestId)?.(caughtUp)
+  function caughtUpWith(requestId: string): void {
+    catchingUp.get(requestId)?.()
     // Stryker disable next-line CallExpression: resolving a promise again does nothing
     catchingUp.delete(requestId)
   }
@@ -794,7 +793,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     // On its way when the user left that workspace
     if (scope === null || !follows(scope)) {
       if (message.requestId) {
-        endCatchUp(message.requestId, false)
+        caughtUpWith(message.requestId)
       }
       return
     }
@@ -915,7 +914,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     }
     // Stryker disable next-line ConditionalExpression: a message without a requestId finds no waiter
     if (message.requestId) {
-      endCatchUp(message.requestId, true)
+      caughtUpWith(message.requestId)
     }
     // A first load confirms once it has all arrived
     if (message.complete !== false) {

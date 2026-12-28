@@ -22,6 +22,8 @@ export type Device = {
   // How the start talks to the other tabs of its browser (see Browser)
   BroadcastChannel?: typeof BroadcastChannel
   locks?: LockManager
+  // Whether the user is in this tab. A device without other tabs has them
+  hasFocus?: () => boolean
 }
 
 const GLOBALS = [
@@ -167,6 +169,8 @@ Object.defineProperty(navigator, 'locks', {
   configurable: true,
   get: () => currentDevice().locks,
 })
+
+document.hasFocus = () => currentDevice().hasFocus?.() ?? true
 
 // A crashed page's listeners die with it, but every start adds its own to
 // the one jsdom document and window: each listener runs only while the

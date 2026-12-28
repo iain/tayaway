@@ -1,7 +1,9 @@
 import {
-  goOnFromStored,
+  claimCopy,
   loadMeta,
   loadObjectsByType,
+  ownsCopy,
+  storedCopies,
   timesCacheClosed,
   type SyncState,
 } from '@/api/poolDb'
@@ -64,8 +66,8 @@ export function startReadingCache() {
   // than the cursor says, and a pull from there brings their changes again,
   // which does no harm; a cursor newer than the objects would skip changes
   // (SYNC-G-316).
-  async function begin(only?: Scope) {
-    await goOnFromStored(only)
+  async function begin() {
+    const copies = await storedCopies()
     const { syncedAt, cursors } = await loadMeta()
 
     async function read(scope: Scope, type: ObjectType): Promise<PoolObject[]> {
@@ -86,6 +88,15 @@ export function startReadingCache() {
       isOvertaken: (scope: Scope) => boolean,
       take: (scope: Scope, objects: PoolObject[]) => void
     ): Promise<SyncState[]> {
+      for (const scope of scopes) {
+        try {
+          await claimCopy(scope, copies.get(scope))
+        } catch (error) {
+          // Such as on a full disk: it can still be shown
+          // Stryker disable next-line StringLiteral: logging only
+          console.warn('Failed to claim a stored copy', error)
+        }
+      }
       for (const type of LOADING_ORDER) {
         for (const scope of scopes) {
           if (!isOvertaken(scope)) {
@@ -98,13 +109,17 @@ export function startReadingCache() {
           }
         }
       }
-      return scopes
-        .filter((scope) => !isOvertaken(scope))
-        .map((scope) => ({
-          scope,
-          syncedAt: syncedAt.get(scope),
-          cursor: cursors.get(scope),
-        }))
+      const syncStates: SyncState[] = []
+      for (const scope of scopes) {
+        // Another tab can have replaced the copy halfway, and then this is a
+        // mix of two, which no cursor describes
+        let cursor: string | null | undefined
+        if (await ownsCopy(scope)) {
+          cursor = cursors.get(scope)
+        }
+        syncStates.push({ scope, syncedAt: syncedAt.get(scope), cursor })
+      }
+      return syncStates.filter(({ scope }) => !isOvertaken(scope))
     }
 
     return { read, load }

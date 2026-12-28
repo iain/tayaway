@@ -52,7 +52,9 @@ vi.mock('@/api/poolDb', () => ({
   writeObjects: vi.fn().mockResolvedValue([]),
   replaceScope: vi.fn().mockResolvedValue(undefined),
   clearScope: vi.fn().mockResolvedValue(undefined),
-  goOnFromStored: vi.fn().mockResolvedValue(undefined),
+  storedCopies: vi.fn(async () => new Map()),
+  claimCopy: vi.fn(async () => {}),
+  ownsCopy: vi.fn(async () => true),
   loadMeta: vi.fn().mockResolvedValue({
     syncedAt: new Map(),
     cursors: new Map(),

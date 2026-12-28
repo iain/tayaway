@@ -1,4 +1,4 @@
-import { openDB, type IDBPDatabase, type IDBPTransaction } from 'idb'
+import { openDB, type IDBPDatabase } from 'idb'
 import type { PoolObject, ObjectType } from '@/types/pool'
 import { Scope } from '@/api/scope'
 import { STORAGE_NAMES } from '@/api/storageNames'
@@ -21,8 +21,6 @@ interface MetaEntry {
   // when the copy can't be brought up to date, and has to load again.
   cursor?: string | null
   copyId?: string
-  // How often a tab added changes to the copy
-  timesChanged?: number
 }
 
 interface PoolCacheDB {
@@ -90,8 +88,8 @@ interface PoolCacheDB {
 // same.
 // Bumped to 38 when a cursor was no longer stored with the server's name of its
 // scope: tabs with an older build ignore one without it.
-// Bumped to 39 when each stored copy came to count its changes: tabs with an
-// older build don't.
+// Bumped to 39 when only one tab at a time came to add to a stored copy: tabs
+// with an older build share one.
 const CACHE_VERSION = 39
 
 const OPEN_LIMIT_MS = 10_000
@@ -115,7 +113,7 @@ function getDb(): Promise<IDBPDatabase<PoolCacheDB>> {
 
 // By the browser, or by another tab that replaces it. The next use opens it
 // again. It can be another cache by then, or an empty one, but what this page
-// goes on to write is only added to the copies it knows (see writeObjects).
+// goes on to write is only added to its own copies (see writeObjects).
 function noteCacheClosed(): void {
   timesClosed++
   dbPromise = null
@@ -246,9 +244,17 @@ function keysIn(scope: Scope): IDBKeyRange {
   return IDBKeyRange.bound(`${scope}::`, `${scope}:;`, false, true)
 }
 
-// Per scope the id of the stored copy that this page stored itself, or went on
-// from.
+// Per scope the id of the stored copy that this page stored itself, or claimed.
+// Only that page adds to it. Tabs sync each at their own pace, and one that is
+// behind would put back what another changed or deleted, under a cursor that
+// says it is up to date.
 const ourCopies = new Map<Scope, string>()
+
+// The id of each stored copy, by scope
+export async function storedCopies(): Promise<Map<Scope, string>> {
+  const db = await getDb()
+  return copiesIn(await db.getAll('meta'))
+}
 
 function copiesIn(meta: MetaEntry[]): Map<Scope, string> {
   const copies = new Map<Scope, string>()
@@ -261,15 +267,32 @@ function copiesIn(meta: MetaEntry[]): Map<Scope, string> {
   return copies
 }
 
-// For a page that is about to load what is stored, of one scope or of all, so
-// that its changes are added to that. Before it reads anything: when another
-// tab replaces the copy meanwhile, the page has a mix, which isn't stored.
-export async function goOnFromStored(only?: Scope): Promise<void> {
+export async function ownsCopy(scope: Scope): Promise<boolean> {
+  return isOurCopy(await storedCopies(), scope)
+}
+
+function isOurCopy(copies: Map<Scope, string>, scope: Scope): boolean {
+  return copies.has(scope) && copies.get(scope) === ourCopies.get(scope)
+}
+
+// For a page that is about to load what is stored of a scope, and goes on from
+// that. Not when it isn't that copy any more, nor for a first part: the tab
+// that stored that still adds the rest.
+export async function claimCopy(
+  scope: Scope,
+  copyId: string | undefined
+): Promise<void> {
   const db = await getDb()
-  for (const [scope, copyId] of copiesIn(await db.getAll('meta'))) {
-    if (only === undefined || only === scope) {
-      ourCopies.set(scope, copyId)
-    }
+  const tx = db.transaction('meta', 'readwrite')
+  const rows = await tx.store.getAll()
+  const isWhole = rows.some(
+    ({ key }) => key === `${CURSOR_META_PREFIX}${scope}`
+  )
+  if (isWhole && copyId && copiesIn(rows).get(scope) === copyId) {
+    const newId = crypto.randomUUID()
+    void tx.store.put({ key: `${COPY_META_PREFIX}${scope}`, copyId: newId })
+    await tx.done
+    ourCopies.set(scope, newId)
   }
 }
 
@@ -306,15 +329,14 @@ export interface SyncState {
 // stored. With the sync state the objects are at in the same transaction, so
 // what is stored never claims more, or less, than it holds (SYNC-G-316).
 //
-// The changes belong to the copy that this page stored or went on from.
-// Another tab can have replaced it since, with one that is older or newer than
-// what the changes follow on from, so it takes none. Returns those copies, which
-// the page can join (see joinCopy). Not a first part, or nothing at all: that
-// tab is still loading, or emptied the cache.
+// Only what belongs to a copy of this page. Returns the scopes of which another
+// tab stored a whole copy instead: this page can replace it with all it holds.
+// Not those with a first part, or nothing at all: that tab is still loading, or
+// emptied the cache.
 export async function writeObjects(
   writes: ObjectWrite[],
   syncStates: SyncState[] = []
-): Promise<StoredCopy[]> {
+): Promise<Scope[]> {
   const db = await getDb()
   const tx = db.transaction(['objects', 'meta'], 'readwrite')
   // When reading fails, this does too, and only one of them is awaited
@@ -322,13 +344,9 @@ export async function writeObjects(
   const objects = tx.objectStore('objects')
   const meta = tx.objectStore('meta')
   const rows = await meta.getAll()
-  const copyRowOf = (scope: Scope) => rowOf(rows, COPY_META_PREFIX, scope)
-  const isOurs = ({ scope }: { scope: Scope }) => {
-    const copyId = copyRowOf(scope)?.copyId
-    return copyId !== undefined && copyId === ourCopies.get(scope)
-  }
-  const ourWrites = writes.filter(isOurs)
-  for (const write of ourWrites) {
+  const copies = copiesIn(rows)
+  const isOurs = ({ scope }: { scope: Scope }) => isOurCopy(copies, scope)
+  for (const write of writes.filter(isOurs)) {
     if (write.kind === 'put') {
       void objects.put(stored(write.scope, write.object))
     } else {
@@ -343,8 +361,7 @@ export async function writeObjects(
       }
     }
   }
-  const ourSyncStates = syncStates.filter(isOurs)
-  for (const { scope, syncedAt, cursor } of ourSyncStates) {
+  for (const { scope, syncedAt, cursor } of syncStates.filter(isOurs)) {
     if (syncedAt) {
       void meta.put({ key: `${SYNCED_AT_META_PREFIX}${scope}`, syncedAt })
     }
@@ -352,71 +369,13 @@ export async function writeObjects(
       void meta.put({ key: `${CURSOR_META_PREFIX}${scope}`, cursor })
     }
   }
-  for (const scope of scopesOf([...ourWrites, ...ourSyncStates])) {
-    const row = copyRowOf(scope)!
-    void meta.put({ ...row, timesChanged: (row.timesChanged ?? 0) + 1 })
-  }
   await tx.done
-  return scopesOf([...writes, ...syncStates])
-    .filter((scope) => !isOurs({ scope }))
-    .flatMap((scope) => wholeCopyIn(rows, scope) ?? [])
-}
-
-function scopesOf(items: { scope: Scope }[]): Scope[] {
-  return [...new Set(items.map(({ scope }) => scope))]
-}
-
-function rowOf(
-  rows: MetaEntry[],
-  prefix: string,
-  scope: Scope
-): MetaEntry | undefined {
-  return rows.find(({ key }) => key === `${prefix}${scope}`)
-}
-
-// A whole copy, as it was when read. It has no id when it has to load again.
-export interface StoredCopy {
-  scope: Scope
-  copyId?: string
-  timesChanged?: number
-}
-
-function wholeCopyIn(rows: MetaEntry[], scope: Scope): StoredCopy | undefined {
-  if (rowOf(rows, CURSOR_META_PREFIX, scope)) {
-    const { copyId, timesChanged } = rowOf(rows, COPY_META_PREFIX, scope) ?? {}
-    return { scope, copyId, timesChanged }
-  } else {
-    return undefined
-  }
-}
-
-// Makes the stored copy of another tab one that both go on from, by storing
-// everything this page holds of the scope in it. The page has to have caught
-// up with the server since it read which copy that was. Then it holds all that
-// tab had stored, and whatever that tab adds later follows on from it too.
-// Does nothing when the copy changed since, as it can be newer again.
-export async function joinCopy(
-  copy: StoredCopy,
-  objects: PoolObject[],
-  { scope, syncedAt, cursor }: SyncState
-): Promise<void> {
-  const db = await getDb()
-  const tx = db.transaction(['objects', 'meta'], 'readwrite')
-  const now = wholeCopyIn(await tx.objectStore('meta').getAll(), scope)
-  if (
-    now &&
-    now.copyId === copy.copyId &&
-    now.timesChanged === copy.timesChanged
-  ) {
-    // The tab with one that has to load again may miss changes, so it can't go
-    // on from this
-    const copyId = copy.copyId ?? crypto.randomUUID()
-    // Counted, for another tab that is about to join too
-    const timesChanged = (copy.timesChanged ?? 0) + 1
-    putCopy(tx, { copyId, timesChanged }, objects, { scope, syncedAt, cursor })
-    await tx.done
-    ourCopies.set(scope, copyId)
-  }
+  const isWhole = ({ scope }: { scope: Scope }) =>
+    rows.some(({ key }) => key === `${CURSOR_META_PREFIX}${scope}`)
+  const ofOthers = [...writes, ...syncStates].filter(
+    (change) => !isOurs(change) && isWhole(change)
+  )
+  return [...new Set(ofOthers.map(({ scope }) => scope))]
 }
 
 /**
@@ -433,19 +392,10 @@ export async function replaceScope(
   const db = await getDb()
   const tx = db.transaction(['objects', 'meta'], 'readwrite')
   const copyId = crypto.randomUUID()
-  putCopy(tx, { copyId }, objects, { scope, syncedAt, cursor })
-  await tx.done
-  ourCopies.set(scope, copyId)
-}
-
-function putCopy(
-  tx: IDBPTransaction<PoolCacheDB, string[], 'readwrite'>,
-  copy: { copyId: string; timesChanged?: number },
-  objects: PoolObject[],
-  { scope, syncedAt, cursor }: SyncState
-): void {
-  const meta = tx.objectStore('meta')
-  void meta.put({ key: `${COPY_META_PREFIX}${scope}`, ...copy })
+  void tx.objectStore('meta').put({
+    key: `${COPY_META_PREFIX}${scope}`,
+    copyId,
+  })
 
   const objectStore = tx.objectStore('objects')
   void objectStore.delete(keysIn(scope))
@@ -454,28 +404,35 @@ function putCopy(
   }
 
   if (syncedAt) {
-    void meta.put({ key: `${SYNCED_AT_META_PREFIX}${scope}`, syncedAt })
+    void tx.objectStore('meta').put({
+      key: `${SYNCED_AT_META_PREFIX}${scope}`,
+      syncedAt,
+    })
   }
   // A replace without a cursor (a first load's first part) leaves none: an
   // older one no longer describes what is stored
   // Stryker disable next-line ConditionalExpression: a cursor row without a cursor reads as none
   if (cursor !== undefined) {
-    void meta.put({ key: `${CURSOR_META_PREFIX}${scope}`, cursor })
+    void tx.objectStore('meta').put({
+      key: `${CURSOR_META_PREFIX}${scope}`,
+      cursor,
+    })
   } else {
-    void meta.delete(`${CURSOR_META_PREFIX}${scope}`)
+    void tx.objectStore('meta').delete(`${CURSOR_META_PREFIX}${scope}`)
   }
+  await tx.done
+  ourCopies.set(scope, copyId)
 }
 
-// The copy belongs to no tab then, or another that shares it would give it a
-// cursor again. Only where there is a cursor: a first part of a scope stays
-// known as that.
+// Of this page's own copy, as that of another tab can be fine. Only where there
+// is one: a first part of a scope stays known as that.
 export async function voidCursor(scope: Scope): Promise<void> {
   const db = await getDb()
   const tx = db.transaction('meta', 'readwrite')
-  const entry = await tx.store.get(`${CURSOR_META_PREFIX}${scope}`)
-  if (entry) {
+  const rows = await tx.store.getAll()
+  const entry = rows.find(({ key }) => key === `${CURSOR_META_PREFIX}${scope}`)
+  if (entry && isOurCopy(copiesIn(rows), scope)) {
     void tx.store.put({ ...entry, cursor: null })
-    void tx.store.delete(`${COPY_META_PREFIX}${scope}`)
   }
   await tx.done
 }
