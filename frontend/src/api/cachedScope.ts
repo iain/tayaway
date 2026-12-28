@@ -2,8 +2,7 @@ import {
   claimCopy,
   loadMeta,
   loadObjectsByType,
-  ownsCopy,
-  storedCopies,
+  storedCopy,
   timesCacheClosed,
   type SyncState,
 } from '@/api/poolDb'
@@ -67,8 +66,7 @@ export function startReadingCache() {
   // which does no harm; a cursor newer than the objects would skip changes
   // (SYNC-G-316).
   async function begin() {
-    const copies = await storedCopies()
-    const { syncedAt, cursors } = await loadMeta()
+    const { copies, syncedAt, cursors } = await loadMeta()
 
     async function read(scope: Scope, type: ObjectType): Promise<PoolObject[]> {
       const stored = await loadObjectsByType(scope, type)
@@ -88,9 +86,9 @@ export function startReadingCache() {
       isOvertaken: (scope: Scope) => boolean,
       take: (scope: Scope, objects: PoolObject[]) => void
     ): Promise<SyncState[]> {
-      for (const scope of scopes) {
+      for (const scope of scopes.filter((scope) => !isOvertaken(scope))) {
         try {
-          await claimCopy(scope, copies.get(scope))
+          await claimCopy(scope, copies.get(scope), cursors.get(scope))
         } catch (error) {
           // Such as on a full disk: it can still be shown
           // Stryker disable next-line StringLiteral: logging only
@@ -114,7 +112,8 @@ export function startReadingCache() {
         // Another tab can have replaced the copy halfway, and then this is a
         // mix of two, which no cursor describes
         let cursor: string | null | undefined
-        if (await ownsCopy(scope)) {
+        const copy = await storedCopy(scope).catch(() => null)
+        if (copy === copies.get(scope)) {
           cursor = cursors.get(scope)
         }
         syncStates.push({ scope, syncedAt: syncedAt.get(scope), cursor })

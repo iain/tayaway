@@ -52,11 +52,11 @@ vi.mock('@/api/poolDb', () => ({
   writeObjects: vi.fn().mockResolvedValue([]),
   replaceScope: vi.fn().mockResolvedValue(undefined),
   clearScope: vi.fn().mockResolvedValue(undefined),
-  storedCopies: vi.fn(async () => new Map()),
+  storedCopy: vi.fn(async () => undefined),
   claimCopy: vi.fn(async () => {}),
-  ownsCopy: vi.fn(async () => true),
   loadMeta: vi.fn().mockResolvedValue({
     syncedAt: new Map(),
+    copies: new Map(),
     cursors: new Map(),
   }),
   timesCacheClosed: () => 0,
@@ -708,6 +708,7 @@ describe('poolPersistence — progressive cache loading', () => {
         syncedAt: new Map([
           [Scope.workspace('ws-1'), new Date().toISOString()],
         ]),
+        copies: new Map(),
         cursors: new Map(),
       })
     vi.mocked(poolDb.loadObjectsByType).mockReset().mockResolvedValue([])
@@ -865,6 +866,7 @@ describe('poolPersistence — progressive cache loading', () => {
     ).toISOString()
     vi.mocked(poolDb.loadMeta).mockResolvedValue({
       syncedAt: new Map([[Scope.workspace('ws-1'), monthAgo]]),
+      copies: new Map(),
       cursors: new Map(),
     })
     const eventObj = {
@@ -941,6 +943,7 @@ describe('poolPersistence — progressive cache loading', () => {
   it('restores the pull cursors of the scopes it loaded', async () => {
     vi.mocked(poolDb.loadMeta).mockResolvedValue({
       syncedAt: new Map(),
+      copies: new Map(),
       cursors: new Map([
         [Scope.personal(), 'c-user'],
         [Scope.workspace('ws-1'), 'c-ws'],
@@ -970,6 +973,7 @@ describe('poolPersistence — progressive cache loading', () => {
     const syncedAt = new Date().toISOString()
     vi.mocked(poolDb.loadMeta).mockResolvedValue({
       syncedAt: new Map([[Scope.workspace('ws-1'), syncedAt]]),
+      copies: new Map(),
       cursors: new Map(),
     })
     vi.mocked(poolDb.loadObjectsByType).mockResolvedValue([

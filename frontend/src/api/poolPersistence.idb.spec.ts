@@ -29,6 +29,8 @@ interface FakeSocketStore {
   leaveWorkspace(workspaceId: string): void
   arrived: Set<Scope>
   hasArrived(scope: Scope): boolean
+  state: string
+  caughtUpScopes: Scope[]
 }
 
 function fakeSocketStore(): FakeSocketStore {
@@ -53,6 +55,8 @@ function fakeSocketStore(): FakeSocketStore {
     hasArrived(scope) {
       return this.arrived.has(scope)
     },
+    state: 'authenticated',
+    caughtUpScopes: [Scope.personal(), Scope.workspace('ws-1')],
   }
 }
 
@@ -218,6 +222,7 @@ describe('poolPersistence against IndexedDB', () => {
       const pool = objectPool.useObjectPoolStore()
       expect(pool.getServer('event', 'evt-1')).toBeDefined()
       expect(ws.appShown).toBe(true)
+      expect(ws.cursors.get('workspace:ws-1')).toBe('c1')
     })
 
     it('[SYNC-G-316] is the only tab to add to what it loaded', async () => {
@@ -228,9 +233,40 @@ describe('poolPersistence against IndexedDB', () => {
       const newTab = await import('./poolPersistence')
       await newTab.poolPersistence.loadFromCache()
 
-      expect(await poolDb.ownsCopy(WORKSPACE)).toBe(false)
+      const change = (scope: Scope) =>
+        poolDb.writeObjects([], [{ scope, cursor: 'c2' }])
+      expect(await change(WORKSPACE)).toEqual([WORKSPACE])
       // Not loaded, so still the other tab's
-      expect(await poolDb.ownsCopy(other)).toBe(true)
+      expect(await change(other)).toEqual([])
+    })
+
+    it('leaves the copy to the tab that has it when the server was first', async () => {
+      await poolDb.replaceScope(WORKSPACE, [makeEvent()], OLD, 'c1')
+      ws.arrived.add(WORKSPACE)
+      vi.resetModules()
+      const newTab = await import('./poolPersistence')
+      await newTab.poolPersistence.loadFromCache()
+
+      expect(
+        await poolDb.writeObjects([], [{ scope: WORKSPACE, cursor: 'c2' }])
+      ).toEqual([])
+    })
+
+    it('[SYNC-G-319] goes on from the cache in two tabs that start at once', async () => {
+      await poolDb.replaceScope(WORKSPACE, [makeEvent()], OLD, 'c1')
+      const cursors: unknown[] = []
+      ws.restoreScope = ({ scope, cursor }) => {
+        if (scope === WORKSPACE) cursors.push(cursor)
+      }
+      vi.resetModules()
+      const newTab = await import('./poolPersistence')
+
+      await Promise.all([
+        poolPersistence.loadFromCache(),
+        newTab.poolPersistence.loadFromCache(),
+      ])
+
+      expect(cursors).toEqual(['c1', 'c1'])
     })
 
     async function seed() {
@@ -840,7 +876,7 @@ describe('poolPersistence against IndexedDB', () => {
         expect(await stored()).toEqual({ ids: ['e-2', 'e-mine'], cursor: 'c2' })
         expect((await poolDb.loadMeta()).syncedAt.get(WORKSPACE)).toBe(NEW)
 
-        const replace = vi.spyOn(poolDb, 'replaceScope')
+        const replace = vi.spyOn(poolDb, 'replaceCopy')
         await changeArrives('e-3', 'c3')
         expect(await stored()).toEqual({
           ids: ['e-2', 'e-3', 'e-mine'],
@@ -863,26 +899,36 @@ describe('poolPersistence against IndexedDB', () => {
         await changeArrives('e-2', 'c2')
         expect(await stored()).toEqual({ ids: [], cursor: 'c1' })
 
+        // The user can come to close it, so without waiting for a change
         hasFocus = true
-        await changeArrives('e-3', 'c3')
-        expect(await stored()).toEqual({
-          ids: ['e-2', 'e-3', 'e-mine'],
-          cursor: 'c3',
-        })
+        window.dispatchEvent(new Event('focus'))
+        await writesDone()
+        expect(await stored()).toEqual({ ids: ['e-2', 'e-mine'], cursor: 'c2' })
       })
 
-      // The queue forgets the deletion once it is stored
-      it('[SYNC-G-601] has stored an accepted deletion once the write is done', async () => {
-        ws.cursors.set('workspace:ws-1', 'c1')
-        const event = makeEvent({ id: 'e-deleted' })
-        await otherTab.replaceScope(WORKSPACE, [event], OLD, 'c1')
-        pool().importObjects([event], { scope: WORKSPACE, fromCache: true })
-        pool().hide([event])
+      it.each([
+        ['is not connected', () => (ws.state = 'connecting')],
+        ['has not caught up yet', () => (ws.caughtUpScopes = [])],
+      ])(
+        'leaves it alone while this page %s, as it can be newer',
+        async (_, set) => {
+          set()
+          await changeArrives('e-2', 'c2')
 
-        pool().acceptDeletion([{ object: event, scopes: [WORKSPACE] }])
-        await writesDone()
+          expect(await stored()).toEqual({ ids: [], cursor: 'c1' })
+        }
+      )
 
-        expect((await stored()).ids).toEqual(['e-mine'])
+      it("[SYNC-G-106] leaves it alone once the storage is another user's", async () => {
+        const write = poolDb.writeObjects
+        vi.spyOn(poolDb, 'writeObjects').mockImplementation(async (...args) => {
+          const others = await write(...args)
+          localStorage.setItem(STORAGE_NAMES.queueOwnerKey, 'someone-else')
+          return others
+        })
+        await changeArrives('e-2', 'c2')
+
+        expect(await stored()).toEqual({ ids: [], cursor: 'c1' })
       })
 
       it('[SYNC-G-316] leaves it alone while this page has the workspace in part', async () => {
@@ -903,11 +949,26 @@ describe('poolPersistence against IndexedDB', () => {
         expect(await stored()).toEqual({ ids: [], cursor: 'c1' })
       })
 
+      it('does not take what it did store for behind when it can not store the rest', async () => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {})
+        vi.spyOn(poolDb, 'replaceCopy').mockRejectedValueOnce(new Error('full'))
+        ws.cursors.set('personal', 'p2')
+        pool().importObjects([makeMember({ id: 'm-1' })], {
+          scope: Scope.personal(),
+        })
+        await changeArrives('e-2', 'c2')
+
+        ws.cursors.set('personal', 'p3')
+        applied(Scope.personal())
+        await settle()
+
+        const { cursors } = await poolDb.loadMeta()
+        expect(cursors.get(Scope.personal())).toBe('p3')
+      })
+
       it('goes on writing when it can not store it', async () => {
         const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-        vi.spyOn(poolDb, 'replaceScope').mockRejectedValueOnce(
-          new Error('full')
-        )
+        vi.spyOn(poolDb, 'replaceCopy').mockRejectedValueOnce(new Error('full'))
         await changeArrives('e-2', 'c2')
         expect(warn).toHaveBeenCalledOnce()
 

@@ -79,7 +79,7 @@ async function expectStoredToMatch(model: Model) {
       expect(sortById(stored)).toEqual(sortById(expected))
     }
   }
-  expect(await poolDb.loadMeta()).toEqual({
+  expect(await poolDb.loadMeta()).toMatchObject({
     syncedAt: model.syncedAt,
     cursors: model.cursors,
   })
