@@ -3,7 +3,7 @@
 require "roda"
 
 # The operator-only maintenance site (doc/admin.md). Runs as its own
-# falcon-host process (admin/falcon.rb) behind an mTLS-gated Caddy vhost —
+# falcon-host process (admin/falcon.rb) behind a VPN-only Caddy vhost —
 # it is never routed from the main app, and the main app never routes here.
 #
 # Server-rendered on purpose: no build step, no service worker, no offline

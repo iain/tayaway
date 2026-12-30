@@ -56,9 +56,9 @@ follow-up.
 
 | Layer                                                                           | Stops                                                                                                      |
 | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| mTLS at the edge                                                                | Everyone without the operator client cert — the TLS handshake fails before HTTP, so scanners see nothing   |
+| VPN only, checked at the edge                                                   | Everyone who isn't on the operator's VPN — the edge drops the connection before it reaches the app         |
 | Separate process/vhost                                                          | Main-app vulnerabilities leaking into admin surfaces                                                       |
-| Admin-local passkey login                                                       | A stolen or borrowed device that has the client cert installed                                             |
+| Admin-local passkey login                                                       | Other devices on the VPN, and a stolen or borrowed one                                                     |
 | `admin_sessions` (12 h TTL, digested tokens, `__Host-` cookie, SameSite=Strict) | Session theft/fixation, cross-site request forgery (plus the `X-CSRF-Protection` header on every mutation) |
 | Read-only DB role (`ADMIN_DATABASE_URL`)                                        | Injection or logic bugs in dashboard queries — the role physically cannot write                            |
 
@@ -76,12 +76,14 @@ passkeys, enrolled on the admin site. Two things follow:
 
 Enrollment is the authorization gate (there is no email allowlist):
 registration is open only while the credential store is empty — i.e.
-first boot, still behind mTLS — and afterwards only from a signed-in
+first boot, still behind the VPN — and afterwards only from a signed-in
 admin session (Security → "Add passkey"). The empty-store check re-runs
 inside the insert transaction, so two racing first-boot tabs cannot both
-enroll. Losing every enrolled device = delete the SQLite file on the
-admin volume and enroll again; the store holds only auth material, so
-there is nothing to back up.
+enroll. Losing every enrolled device = stop the admin container, delete
+the SQLite file on the admin volume with its `-wal` and `-shm` files,
+start it and enroll again; the store holds only auth material, so there is
+nothing to back up. While the store is empty, any device on the
+VPN can enroll the first passkey, so do it right after a rebuild.
 
 ## CSP violations
 
@@ -150,37 +152,19 @@ stayed quiet for a week or two. `script-src` has never had an
 | `ADMIN_DATABASE_URL` | `.env.production.yaml` (sops) | Read-only role for dashboard queries; falls back to `DATABASE_URL` when unset                |
 | `ADMIN_FALCON_URL`   | quadlet                       | Bind URL; `http://0.0.0.0:9393` in the container                                             |
 
-## Operator CA and client cert
+## VPN access
 
-The edge requires a client certificate signed by a tiny personal CA
-(`require_and_verify` in `vps/host/admin.caddy`, private infra repo). The
-minted CA lives there too: `vps/admin-ca/ca.pem` (public, plain) and
-`vps/admin-ca/secrets.yaml` (sops, operator-recipient only — holds
-`ca_key`, `client_key`, `client_pem`; see that repo's `.sops.yaml`).
-Plaintext key files in that directory are gitignored. To mint from scratch:
+The edge checks that the visitor's address is on the operator's VPN, the
+tailnet (`vps/host/admin.caddy`, private infra repo). Devices on it find
+the server through the VPN's own DNS (`tailnet/` in the same repo).
 
-```sh
-# CA (10 years). ca.key goes into secrets.yaml (sops) — it can mint admin access.
-openssl ecparam -genkey -name prime256v1 -out ca.key
-openssl req -x509 -new -key ca.key -sha256 -days 3650 \
-  -subj "/CN=Tayaway admin CA" -out ca.pem
+If the connection is dropped, check that the device is connected to the
+VPN and uses its DNS. If it happens to every device, check that the server
+joined with `mise run vps:join` in `tailnet/`, as the edge needs the flags
+that sets to see who is visiting.
 
-# Client cert (1 year), then a PKCS#12 bundle for browser/phone import.
-openssl ecparam -genkey -name prime256v1 -out client.key
-openssl req -new -key client.key -subj "/CN=iain" -out client.csr
-openssl x509 -req -in client.csr -CA ca.pem -CAkey ca.key -CAcreateserial \
-  -sha256 -days 365 -out client.pem
-openssl pkcs12 -export -inkey client.key -in client.pem -name "tayaway-admin" \
-  -out tayaway-admin.p12
-```
-
-Import `tayaway-admin.p12` into the OS keychain (macOS: Keychain Access;
-iOS: AirDrop → Settings → Profile; Android: Settings → Security →
-Install a certificate). Only `ca.pem` (the public half) goes to the server.
-
-Renewal = mint a new client cert from the same CA; nothing server-side
-changes. Losing a device = mint a new CA, replace `ca.pem`, re-provision —
-the old cert stops working at the next edge restart.
+Losing a device = remove it from the VPN. The site can't revoke a single
+passkey, but without the VPN there is nothing to use it on.
 
 ## Read-only DB role
 
@@ -207,26 +191,26 @@ sign-count bumps all live in the admin's own SQLite store.
 
 The site has been live since July 2026; this is for rebuilding it.
 
-1. `tofu apply` in `vps/` (private infra repo) — creates the `admin` A/AAAA records.
-2. Mint the CA + client cert (above); import the `.p12` on your devices.
-3. Copy the CA to the box:
-   `scp ca.pem tayaway@tayaway.nl:/tmp/ && ssh … 'sudo install -m 0644 -o root -g root /tmp/ca.pem /etc/tayaway/caddy-admin/ca.pem && rm /tmp/ca.pem'`
-   (create the dir first if provision hasn't run yet).
-4. Create the read-only role + add `ADMIN_DATABASE_URL` to the sops env.
-5. Re-run provision (`mise run vm:provision …`) — syncs the admin quadlet
-   and its state volume, installs `admin.caddy` (now that ca.pem exists),
-   and updates self-deploy.
-6. Deploy (`mise run deploy …`) — starts the admin container (the SQLite
-   store migrates itself at boot), restarts the edge.
-7. First visit: `https://admin.tayaway.nl` without the client cert must
-   fail the TLS handshake; with it, you land on `/enroll` — enroll this
-   device's passkey (the store is empty, so enrollment is open behind the
-   mTLS gate), then sign in with it. Add further devices from `/security`
-   while signed in.
+1. Bring up the server and then the VPN, as the private infra repo
+   describes (`vps/README.md`, then "Rebuilding on a new VPS" in
+   `tailnet/README.md`). That includes the public DNS records.
+2. Check that the VPN address of the server is still the one in
+   `tailnet/config/extra-records.json` and `vps/host/admin.caddy`, as a
+   new VPN hands them out again. When it isn't, update both, then run
+   `mise run provision` in `tailnet/` and `mise run vm:provision …` in
+   `vps/`.
+3. Unless the database was restored from a backup, create the read-only
+   role (above), with the password that `ADMIN_DATABASE_URL` already has
+   in the sops env.
+4. Check that a device that isn't on the VPN has its connection dropped.
+5. Deploy (`mise run deploy …` in `vps/`), which starts the admin
+   container. Its SQLite store migrates itself at boot.
+6. Enroll a passkey right away: `https://admin.tayaway.nl` leads to
+   `/enroll`. Then sign in with it, and add further devices from
+   `/security`.
 
-Until every step is done the site fails closed: no DNS → unreachable, no
-ca.pem → no vhost, and enrollment shuts the moment the first credential
-exists.
+From outside the server, the site can only be reached over the VPN. There,
+enrollment is open until the first passkey exists.
 
 ## Development
 
@@ -240,7 +224,7 @@ No configuration needed: `ADMIN_ORIGIN` defaults to
 exception, so plain http works) and the store defaults to
 `tmp/admin_state.development.db`. First visit redirects to `/enroll` —
 enroll a passkey right there; it is independent of any main-app passkey.
-No mTLS locally — that layer exists only at the production edge. To
+No VPN locally — that layer exists only at the production edge. To
 start over, delete the `tmp/admin_state.development.db*` files.
 
 Specs live in `spec/admin/` (request specs against `AdminApp`) and

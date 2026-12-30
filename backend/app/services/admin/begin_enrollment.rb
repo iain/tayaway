@@ -2,7 +2,7 @@
 
 module Admin
   # Passkey enrollment for the admin site. Open only while the credential
-  # store is empty (first boot, still behind the edge's mTLS gate) or to a
+  # store is empty (first boot, still behind the VPN) or to a
   # logged-in operator adding another device.
   module BeginEnrollment
     class << self
