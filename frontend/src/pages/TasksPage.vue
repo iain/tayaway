@@ -144,8 +144,8 @@ const timesOpened = ref(0)
 // Opened from a row here, rather than arriving by link: closing goes Back
 const openedHere = ref(false)
 
-// Such as after going Forward to one. Its list isn't on the page, to tick it in
-// or go to, so it doesn't open there.
+// Such as after going Forward to one. The sheet ticks a task in its list
+// and links to it, and that list isn't on the page, so it doesn't open.
 const isTaskElsewhere = computed(() => {
   const item = pool.get('taskItem', openTaskId.value ?? '')
   const list = pool.get('taskList', item?.taskListId ?? '')

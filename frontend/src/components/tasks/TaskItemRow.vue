@@ -48,12 +48,15 @@ const { now } = useMinuteTicker()
 
 const hasNote = computed(() => Boolean(props.item.description?.trim()))
 
+// Apart from the due date, which then isn't formatted again for a change to
+// any list
+const timeZone = computed(() => taskTimeZone(props.item, pool))
+
 const due = computed(() => {
   if (props.item.due) {
     const task = { ...props.item, due: props.item.due }
-    const timeZone = taskTimeZone(props.item, pool)
     const viewerZone = authStore.user?.timezone ?? deviceTimezone()
-    const label = dueLabel(task, timeZone, now.value, locale.value)
+    const label = dueLabel(task, timeZone.value, now.value, locale.value)
     let text: string | null = label.text
     if (props.planned) {
       text = props.planned.dueText
@@ -61,7 +64,7 @@ const due = computed(() => {
     return {
       text,
       overdue: label.overdue,
-      tooltip: dueTooltip(task, timeZone, viewerZone, locale.value),
+      tooltip: dueTooltip(task, timeZone.value, viewerZone, locale.value),
     }
   } else {
     return null

@@ -109,9 +109,10 @@ whole.
       the sheet and the schedule form take the time zone and the members from
       the task's workspace. The page still doesn't open a task of another
       workspace, as its list isn't there to tick it in or go to.
-   3. **Show them all,** and open any of them. "Today" in Planned is the viewer's: one list needs one
-      today, and it's the day the viewer is living in. A task with a set time
-      is still due at that moment in its own workspace's time zone.
+   3. **Show them all, and open any of them.** "Today" in Planned is the
+      viewer's: one list needs one today, and it's the day the viewer is living
+      in. A task with a set time is still due at that moment in its own
+      workspace's time zone.
 
 5. **Home and Events across workspaces,** with the same labels. Home (called
    Dashboard in the app) is what you see on opening it, so it goes before

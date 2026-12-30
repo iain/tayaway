@@ -74,6 +74,12 @@ describe('TaskSheet', () => {
     return vi.spyOn(useTaskItemsStore(), 'updateItem').mockResolvedValue()
   }
 
+  function stubReminder(offset: string) {
+    vi.spyOn(useTaskAlertsStore(), 'alertFor').mockReturnValue({
+      trigger: { offset },
+    } as ReturnType<ReturnType<typeof useTaskAlertsStore>['alertFor']>)
+  }
+
   it('shows the task’s title and note', () => {
     const sheet = open({ content: 'Milk', description: 'The oat one' })
 
@@ -638,9 +644,7 @@ describe('TaskSheet', () => {
     it('reads its time in the zone of its own', async () => {
       vi.useFakeTimers({ now: new Date('2027-01-21T12:00:00Z') })
       try {
-        vi.spyOn(useTaskAlertsStore(), 'alertFor').mockReturnValue({
-          trigger: { offset: '-PT15M' },
-        } as ReturnType<ReturnType<typeof useTaskAlertsStore>['alertFor']>)
+        stubReminder('-PT15M')
         // Still to come in Amsterdam, hours ago in Tokyo
         const sheet = open({ due: '2027-01-21T13:30:00' })
 
@@ -663,17 +667,15 @@ describe('TaskSheet', () => {
   })
 
   it('claims no delete when the task went with its workspace, which you lost', async () => {
-    const workspaces = useWorkspaceStore()
-    workspaces.currentWorkspaceId = 'ws-other'
     const showInfo = vi.spyOn(useNotificationsStore(), 'showInfo')
     const sheet = open()
 
-    workspaces.markLost(taskList.workspaceId)
+    useWorkspaceStore().markLost(taskList.workspaceId)
     useObjectPoolStore().remove('taskItem', 'item-1')
     await flushPromises()
 
     expect(showInfo).not.toHaveBeenCalled()
-    expect(sheet.emitted('close')).toBeUndefined()
+    expect(sheet.emitted('close')).toHaveLength(1)
   })
 
   it('names who deleted it, when that was someone else', async () => {
@@ -809,9 +811,7 @@ describe('TaskSheet', () => {
       const setAlert = vi
         .spyOn(useTaskAlertsStore(), 'setAlert')
         .mockResolvedValue(undefined)
-      vi.spyOn(useTaskAlertsStore(), 'alertFor').mockReturnValue({
-        trigger: { offset: '-PT15M' },
-      } as ReturnType<ReturnType<typeof useTaskAlertsStore>['alertFor']>)
+      stubReminder('-PT15M')
       const sheet = open({ due: '2099-05-04T09:30:00', showWithoutTime: false })
 
       const clear = sheet

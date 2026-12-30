@@ -6,8 +6,8 @@ import { createRef, destroyOf } from './optimisticChanges'
 import type { OptimisticRef } from '@/api/commandDb'
 import { useAuthStore } from './auth'
 import { positionBetween } from '@/utils/position'
-import { DateTime } from 'luxon'
 import { taskTimeZone } from '@/utils/taskTimeZone'
+import { zonedDateString } from '@/utils/timezone'
 import { nextDue } from '@/components/tasks/taskRepeat'
 import type {
   PoolApiResponse,
@@ -183,7 +183,7 @@ export const useTaskItemsStore = defineStore('taskItems', () => {
   // Its reminders move to it on the server.
   function nextOccurrence(item: PoolTaskItem): PoolTaskItem {
     const pool = useObjectPoolStore()
-    const today = DateTime.now().setZone(taskTimeZone(item, pool)).toISODate()!
+    const today = zonedDateString(Date.now(), taskTimeZone(item, pool))
     const now = nowIso()
     return {
       ...item,

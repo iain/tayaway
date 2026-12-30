@@ -31,7 +31,7 @@ import { useNotificationsStore } from '@/stores/notifications'
 import { useLocale } from '@/composables/useLocale'
 import { useMinuteTicker } from '@/composables/useMinuteTicker'
 import { taskTimeZone } from '@/utils/taskTimeZone'
-import { deviceTimezone } from '@/utils/timezone'
+import { deviceTimezone, zonedDateString } from '@/utils/timezone'
 import { DateTime } from 'luxon'
 import type {
   PoolTaskItem,
@@ -223,7 +223,7 @@ const idPrefix = computed(() => `task-due-${props.item.id}`)
 
 // Without a date yet, the presets read as if from today
 function todayDate(): string {
-  return DateTime.now().setZone(timeZone.value).toISODate()!
+  return zonedDateString(Date.now(), timeZone.value)
 }
 
 // The day the presets read: the series' own when the date is where it fell
