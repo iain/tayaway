@@ -193,20 +193,24 @@ The site has been live since July 2026; this is for rebuilding it.
 
 1. Bring up the server and then the VPN, as the private infra repo
    describes (`vps/README.md`, then "Rebuilding on a new VPS" in
-   `tailnet/README.md`). That includes the public DNS records and the
-   admin container, whose SQLite store migrates itself at boot.
+   `tailnet/README.md`). That includes the public DNS records.
 2. Check that the VPN address of the server is still the one in
    `tailnet/config/extra-records.json` and `vps/host/admin.caddy`, as a
-   new VPN hands them out again. Update both when it isn't.
-3. Enroll a passkey right away: `https://admin.tayaway.nl` leads to
+   new VPN hands them out again. When it isn't, update both, then run
+   `mise run provision` in `tailnet/` and `mise run vm:provision …` in
+   `vps/`.
+3. Unless the database was restored from a backup, create the read-only
+   role (above), with the password that `ADMIN_DATABASE_URL` already has
+   in the sops env.
+4. Check that a device that isn't on the VPN has its connection dropped.
+5. Deploy (`mise run deploy …` in `vps/`), which starts the admin
+   container. Its SQLite store migrates itself at boot.
+6. Enroll a passkey right away: `https://admin.tayaway.nl` leads to
    `/enroll`. Then sign in with it, and add further devices from
    `/security`.
-4. Check that a device that isn't on the VPN has its connection dropped.
-5. Create the read-only role, add `ADMIN_DATABASE_URL` to the sops env, and
-   provision again (`mise run vm:provision …`).
 
-The site is never open to anyone outside the VPN. Inside it, enrollment is
-open until the first passkey exists.
+From outside the server, the site can only be reached over the VPN. There,
+enrollment is open until the first passkey exists.
 
 ## Development
 
