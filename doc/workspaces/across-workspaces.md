@@ -105,11 +105,11 @@ whole.
       it out from what the change touches, instead of taking the current
       workspace. This goes for every change, so also for events (step 5) and
       for the settings of a workspace that isn't the current one.
-   2. **Open and edit a task of any workspace.** The sheet takes its members
-      and time zone from the current workspace, so a task of another one
-      doesn't open. The task rows and the schedule form use that time zone
-      too, and need that of the task's workspace.
-   3. **Show them all.** "Today" in Planned is the viewer's: one list needs one
+   2. **Show and edit a task by its own workspace.** _(Built.)_ The task rows,
+      the sheet and the schedule form take the time zone and the members from
+      the task's workspace. The page still doesn't open a task of another
+      workspace, as its list isn't there to tick it in or go to.
+   3. **Show them all,** and open any of them. "Today" in Planned is the viewer's: one list needs one
       today, and it's the day the viewer is living in. A task with a set time
       is still due at that moment in its own workspace's time zone.
 

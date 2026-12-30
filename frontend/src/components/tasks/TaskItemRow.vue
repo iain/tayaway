@@ -10,11 +10,11 @@ import {
 } from '@heroicons/vue/16/solid'
 import { repeatSummary } from './taskRepeat'
 import { useObjectPoolStore } from '@/stores/objectPool'
-import { useWorkspaceStore } from '@/stores/workspace'
 import { useAuthStore } from '@/stores/auth'
 import { useTaskAlertsStore } from '@/stores/taskAlerts'
 import { useLocale } from '@/composables/useLocale'
 import { useMinuteTicker } from '@/composables/useMinuteTicker'
+import { taskTimeZone } from '@/utils/taskTimeZone'
 import { deviceTimezone } from '@/utils/timezone'
 import { dueLabel, dueTooltip } from './taskDue'
 import { getMemberName } from '@/utils/member'
@@ -41,7 +41,6 @@ const emit = defineEmits<{
 }>()
 
 const pool = useObjectPoolStore()
-const workspaceStore = useWorkspaceStore()
 const authStore = useAuthStore()
 const taskAlertsStore = useTaskAlertsStore()
 const { locale } = useLocale()
@@ -52,8 +51,7 @@ const hasNote = computed(() => Boolean(props.item.description?.trim()))
 const due = computed(() => {
   if (props.item.due) {
     const task = { ...props.item, due: props.item.due }
-    const timeZone =
-      workspaceStore.currentWorkspace?.timezone ?? deviceTimezone()
+    const timeZone = taskTimeZone(props.item, pool)
     const viewerZone = authStore.user?.timezone ?? deviceTimezone()
     const label = dueLabel(task, timeZone, now.value, locale.value)
     let text: string | null = label.text

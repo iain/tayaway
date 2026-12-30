@@ -25,11 +25,12 @@ import {
   type CustomRepeat,
   type RepeatChoice,
 } from './taskRepeat'
-import { useWorkspaceStore } from '@/stores/workspace'
+import { useObjectPoolStore } from '@/stores/objectPool'
 import { useAuthStore } from '@/stores/auth'
 import { useNotificationsStore } from '@/stores/notifications'
 import { useLocale } from '@/composables/useLocale'
 import { useMinuteTicker } from '@/composables/useMinuteTicker'
+import { taskTimeZone } from '@/utils/taskTimeZone'
 import { deviceTimezone } from '@/utils/timezone'
 import { DateTime } from 'luxon'
 import type {
@@ -60,6 +61,9 @@ const props = defineProps<{
   // Tells whether this device could store all of it
   save: (changes: DueChanges, seen: PoolTaskItem) => Promise<boolean>
 }>()
+
+const pool = useObjectPoolStore()
+const timeZone = computed(() => taskTimeZone(props.item, pool))
 
 const notifications = useNotificationsStore()
 
@@ -185,7 +189,6 @@ const remindOptions = computed(() => {
   return [{ value: NO_REMINDER, label: 'No reminder' }, ...options]
 })
 
-const workspaceStore = useWorkspaceStore()
 const authStore = useAuthStore()
 const { locale } = useLocale()
 const { now } = useMinuteTicker()
@@ -218,15 +221,9 @@ const chosenOffset = computed(() => {
 
 const idPrefix = computed(() => `task-due-${props.item.id}`)
 
-const timeZone = computed(
-  () => workspaceStore.currentWorkspace?.timezone ?? deviceTimezone()
-)
-
 // Without a date yet, the presets read as if from today
 function todayDate(): string {
-  const zone =
-    useWorkspaceStore().currentWorkspace?.timezone ?? deviceTimezone()
-  return DateTime.now().setZone(zone).toISODate()!
+  return DateTime.now().setZone(timeZone.value).toISODate()!
 }
 
 // The day the presets read: the series' own when the date is where it fell

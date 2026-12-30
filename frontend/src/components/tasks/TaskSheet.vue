@@ -124,14 +124,20 @@ watch(
 )
 
 // Gone from under the sheet: deleted here, by a partner, or with its list,
-// or left behind in the workspace switched away from. A delete made on
-// this device says so in its own toast; the page drops a switched-away task.
+// or gone with its workspace, when you lost access to that. A delete made on
+// this device says so in its own toast, and so does a workspace you lost.
 const listIdOnOpen = item.value?.taskListId
 const workspaceStore = useWorkspaceStore()
-const workspaceOnOpen = workspaceStore.currentWorkspaceId
+let lastWorkspaceId = taskList.value?.workspaceId
+watch(taskList, (list) => {
+  if (list) {
+    lastWorkspaceId = list.workspaceId
+  }
+})
 watch(item, (current) => {
-  const switchedAway = workspaceStore.currentWorkspaceId !== workspaceOnOpen
-  if (!current && !switchedAway) {
+  const lostWorkspace =
+    lastWorkspaceId !== undefined && !workspaceStore.isYours(lastWorkspaceId)
+  if (!current && !lostWorkspace) {
     const deleter = syncStatus.objectState('taskItem', props.itemId).changedBy
     if (deletingHere || deletedOnThisDevice()) {
       // Its own toast says so
@@ -727,6 +733,7 @@ onBeforeUnmount(() => {
         </button>
         <div v-if="assigneeOpen" ref="assigneeList" class="mt-1">
           <TaskAssigneeChooser
+            :workspace-id="taskList?.workspaceId ?? ''"
             :assignee-user-id="item.assigneeUserId"
             @pick="pickAssignee"
           />

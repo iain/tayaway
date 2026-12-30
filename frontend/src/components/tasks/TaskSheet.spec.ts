@@ -22,6 +22,7 @@ import {
   makeMember,
   makeTaskItem,
   makeTaskList,
+  makeWorkspace,
   seedPool,
 } from '@/test/factories'
 import { showingChange } from '@/test/fakeQueue'
@@ -58,6 +59,7 @@ describe('TaskSheet', () => {
   ) {
     seedPool(
       useObjectPoolStore(),
+      makeWorkspace({ id: taskList.workspaceId }),
       taskList,
       makeTaskItem({ id: 'item-1', taskListId: taskList.id, ...item })
     )
@@ -606,6 +608,51 @@ describe('TaskSheet', () => {
     expect(sheet.emitted('close')).toHaveLength(2)
   })
 
+  describe('of a workspace that isn’t the current one', () => {
+    beforeEach(() => {
+      seedPool(
+        useObjectPoolStore(),
+        makeWorkspace({ id: 'ws-tokyo', timezone: 'Asia/Tokyo' }),
+        makeMember({ id: 'm-here', userId: 'user-2', name: 'Alex' }),
+        makeMember({
+          id: 'm-there',
+          workspaceId: 'ws-tokyo',
+          userId: 'user-3',
+          name: 'Kim',
+        })
+      )
+      useWorkspaceStore().currentWorkspaceId = 'ws-tokyo'
+    })
+
+    it('offers the members of its own', async () => {
+      const sheet = open()
+
+      await sheet.get('[data-testid="task-sheet-assignee"]').trigger('click')
+
+      const names = sheet
+        .findAll('[data-testid="assignee-name"]')
+        .map((name) => name.text())
+      expect(names).toEqual(['Nobody', 'Alex'])
+    })
+
+    it('reads its time in the zone of its own', async () => {
+      vi.useFakeTimers({ now: new Date('2027-01-21T12:00:00Z') })
+      try {
+        vi.spyOn(useTaskAlertsStore(), 'alertFor').mockReturnValue({
+          trigger: { offset: '-PT15M' },
+        } as ReturnType<ReturnType<typeof useTaskAlertsStore>['alertFor']>)
+        // Still to come in Amsterdam, hours ago in Tokyo
+        const sheet = open({ due: '2027-01-21T13:30:00' })
+
+        expect(sheet.get('[data-testid="remind-hint"]').text()).not.toContain(
+          'already past'
+        )
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+  })
+
   it('closes, and says so, when the task is deleted from under it', async () => {
     const sheet = open()
 
@@ -615,13 +662,13 @@ describe('TaskSheet', () => {
     expect(sheet.emitted('close')).toHaveLength(1)
   })
 
-  it('claims no delete when the task went with a switch of workspace', async () => {
+  it('claims no delete when the task went with its workspace, which you lost', async () => {
     const workspaces = useWorkspaceStore()
-    workspaces.currentWorkspaceId = taskList.workspaceId
+    workspaces.currentWorkspaceId = 'ws-other'
     const showInfo = vi.spyOn(useNotificationsStore(), 'showInfo')
     const sheet = open()
 
-    workspaces.currentWorkspaceId = 'ws-other'
+    workspaces.markLost(taskList.workspaceId)
     useObjectPoolStore().remove('taskItem', 'item-1')
     await flushPromises()
 
