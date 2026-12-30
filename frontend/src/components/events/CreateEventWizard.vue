@@ -329,7 +329,7 @@ const submitLabel = computed(() => {
           id="event-timezone"
           v-model="timezone"
           label="Time zone"
-          auto-label="Automatic (from location)"
+          auto-label="Automatic"
           :effective-zone="effectiveTimezone"
           :disabled="form.saving"
         />

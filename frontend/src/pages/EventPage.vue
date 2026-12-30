@@ -171,7 +171,8 @@ const locationEditor = useEditor({
       await update(place, seen)
     } else {
       // Another place moves the zone with it, when it has one
-      await update({ ...place, timezone: zoneOf(latitude, longitude) }, seen)
+      const timezone = timezoneForCoordinates(latitude, longitude) ?? undefined
+      await update({ ...place, timezone }, seen)
       if (!timezoneEditor.isChanged()) {
         // It shows the zone from before
         timezoneEditor.cancel()
@@ -183,27 +184,17 @@ const locationEditor = useEditor({
 const timezoneEditor = useEditor({
   values: () => ({ timezone: event.value?.timezone ?? '' }),
   isSearch: true,
-  // "" is "Automatic": the zone of the current location
+  // "" is "Automatic": the zone its hint shows
   save: ({ timezone }, seen) =>
     update(
-      {
-        timezone:
-          timezone || zoneOf(event.value?.latitude, event.value?.longitude),
-      },
+      { timezone: timezone || editEffectiveTimezone.value || undefined },
       seen
     ),
   focus: () => timezoneInput.value?.focus(),
 })
 
-function zoneOf(
-  latitude: number | null | undefined,
-  longitude: number | null | undefined
-): string | undefined {
-  return timezoneForCoordinates(latitude, longitude) ?? undefined
-}
-
-// The zone the event would derive from its current location, shown as the hint
-// behind the "Automatic" option.
+// The zone of the event's current location, or else of its workspace: what the
+// "Automatic" option stands for, also shown as its hint.
 const editEffectiveTimezone = computed(() =>
   effectiveEventZone(
     event.value?.latitude,
@@ -605,7 +596,7 @@ function handleDownloadIcs(): void {
           ref="timezoneInput"
           v-model="timezoneEditor.draft.timezone"
           label="Time zone"
-          auto-label="Automatic (from location)"
+          auto-label="Automatic"
           :effective-zone="editEffectiveTimezone"
           :disabled="timezoneEditor.saving"
         />

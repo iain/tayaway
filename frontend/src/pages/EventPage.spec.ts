@@ -10,7 +10,7 @@ import { useObjectPoolStore } from '@/stores/objectPool'
 import { useEventsStore } from '@/stores'
 import { useCommandQueueStore } from '@/stores/commandQueue'
 import { useWebSocketStore } from '@/stores/websocket'
-import { makeEvent, seedPool } from '@/test/factories'
+import { makeEvent, makeWorkspace, seedPool } from '@/test/factories'
 import CalendarMonth from '@/components/calendar/CalendarMonth.vue'
 import LocationInput from '@/components/form/LocationInput.vue'
 import TimezoneSelect from '@/components/form/TimezoneSelect.vue'
@@ -148,6 +148,62 @@ describe('EventPage', () => {
     expect(page.find<HTMLInputElement>(name).element.value).toBe(
       'Beach weekend'
     )
+    page.unmount()
+  })
+
+  it('sets the time zone of the workspace when it is automatic without a location', async () => {
+    seedPool(
+      useObjectPoolStore(),
+      makeWorkspace({ id: 'ws-1', timezone: 'Europe/Amsterdam' }),
+      makeEvent({
+        id: 'evt-1',
+        workspaceId: 'ws-1',
+        timezone: 'Asia/Makassar',
+        permissions: { edit: { allowed: true } },
+        updatedAt: '2030-01-01T00:00:00Z',
+      })
+    )
+    const update = vi.spyOn(useEventsStore(), 'updateEvent').mockResolvedValue()
+    const page = mountPage()
+
+    await page.find('[data-testid="edit-timezone-button"]').trigger('click')
+    page.getComponent(TimezoneSelect).vm.$emit('update:modelValue', '')
+    await flushPromises()
+    await saveButton(page).trigger('click')
+    await flushPromises()
+
+    expect(update).toHaveBeenCalledWith(
+      'evt-1',
+      { timezone: 'Europe/Amsterdam' },
+      expect.anything()
+    )
+    page.unmount()
+  })
+
+  it('keeps a search for a time zone when someone else sets the location', async () => {
+    const event = makeEvent({
+      id: 'evt-1',
+      workspaceId: 'ws-1',
+      permissions: { edit: { allowed: true } },
+      updatedAt: '2030-01-01T00:00:00Z',
+    })
+    seedPool(useObjectPoolStore(), makeWorkspace({ id: 'ws-1' }), event)
+    const page = mountPage()
+    await page.find('[data-testid="edit-timezone-button"]').trigger('click')
+    page.getComponent(TimezoneSelect).vm.$emit('update:modelValue', '')
+    await flushPromises()
+    const input = page.get<HTMLInputElement>('#event-edit-timezone')
+    await input.setValue('Auck')
+
+    seedPool(useObjectPoolStore(), {
+      ...event,
+      latitude: -8.4,
+      longitude: 115.2,
+      updatedAt: '2030-01-02T00:00:00Z',
+    })
+    await flushPromises()
+
+    expect(input.element.value).toBe('Auck')
     page.unmount()
   })
 
