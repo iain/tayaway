@@ -614,6 +614,16 @@ describe('TaskSheet', () => {
     expect(sheet.emitted('close')).toHaveLength(2)
   })
 
+  it('can’t be assigned while its list isn’t known', async () => {
+    const sheet = open()
+
+    useObjectPoolStore().remove('taskList', taskList.id)
+    await flushPromises()
+
+    const toggle = sheet.get('[data-testid="task-sheet-assignee"]')
+    expect(toggle.attributes('disabled')).toBeDefined()
+  })
+
   describe('of a workspace that isn’t the current one', () => {
     beforeEach(() => {
       seedPool(

@@ -411,6 +411,7 @@ describe('every workspace of the user', () => {
     server.reconnect()
 
     expect(pool.get('taskList', 'list-of-ws-b')).toBeUndefined()
+    expect(workspaces.isYours('ws-b')).toBe(false)
     expect(socket.follows(B)).toBe(false)
     expect(pool.get('taskList', 'list-of-ws-a')).toBeDefined()
     await vi.waitFor(async () =>

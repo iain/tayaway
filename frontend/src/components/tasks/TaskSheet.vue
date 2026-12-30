@@ -713,6 +713,7 @@ onBeforeUnmount(() => {
           data-testid="task-sheet-assignee"
           :aria-label="`Assigned to ${assigneeName}`"
           :aria-expanded="assigneeOpen ? 'true' : 'false'"
+          :disabled="!workspaceId"
           class="hover:bg-surface-sunken text-ink focus-visible:outline-focus -mx-2 mt-1 flex min-h-[44px] w-[calc(100%+1rem)] items-center gap-2 rounded-md px-2 text-left text-base focus-visible:outline-2"
           @click="toggleAssignees"
         >

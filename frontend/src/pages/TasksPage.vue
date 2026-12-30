@@ -206,6 +206,8 @@ watch(currentWorkspaceId, (now, before) => {
     const query = { ...route.query }
     delete query.task
     openedHere.value = false
+    // Its place among the tasks there means nothing here
+    lastOpenIndex = null
     void router.replace({ query })
   }
 })

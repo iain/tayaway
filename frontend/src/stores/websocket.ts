@@ -1093,9 +1093,10 @@ export const useWebSocketStore = defineStore('websocket', () => {
   // From storage too (SYNC-G-701): the user's own data, when it comes whole,
   // doesn't say which workspaces they lost
   function forgetAllBut(workspaceIds: string[]): void {
-    const theirs = workspaceIds.map((id) => Scope.workspace(id))
     for (const scope of scopes.workspaceScopes()) {
-      if (!theirs.includes(scope)) {
+      const workspaceId = Scope.workspaceId(scope)
+      if (workspaceId !== null && !workspaceIds.includes(workspaceId)) {
+        useWorkspaceStore().markDropped(workspaceId)
         useObjectPoolStore().forgetScope(scope)
         forgetCopy(scope)
       }
