@@ -2709,7 +2709,7 @@ describe('useWebSocketStore — pulling scopes', () => {
     reporter.flushSyncReports.mockClear()
     queue.reportBacklog.mockClear()
 
-    for (let i = 0; i < 7; i++) {
+    for (let i = 0; i < 6; i++) {
       await vi.advanceTimersByTimeAsync(10_000)
       receive({ type: 'pong' })
     }
@@ -2729,7 +2729,7 @@ describe('useWebSocketStore — pulling scopes', () => {
     reporter.flushSyncReports.mockClear()
     queue.reportBacklog.mockRejectedValueOnce(new Error('Closed'))
 
-    for (let i = 0; i < 7; i++) {
+    for (let i = 0; i < 6; i++) {
       await vi.advanceTimersByTimeAsync(10_000)
       receive({ type: 'pong' })
     }
@@ -4312,15 +4312,36 @@ describe('useWebSocketStore — while connected', () => {
     expect(lastSocket).toBe(socket)
   })
 
-  it('[SYNC-G-1102] sends its reports a minute after authenticating, under its client', async () => {
+  it('[SYNC-G-1102] sends its reports soon after connecting, under its client', async () => {
     store.setClientId('client-1')
     await connected()
 
-    await vi.advanceTimersByTimeAsync(50_000)
-    expect(reporter.flushSyncReports).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(10_000)
 
     expect(reporter.flushSyncReports).toHaveBeenCalledWith('client-1')
+  })
+
+  it('[SYNC-G-1102] sends its reports once a minute, also when it reconnects', async () => {
+    const socket = await connected()
+    await vi.advanceTimersByTimeAsync(10_000)
+    socket.onclose!({ code: 1006, reason: '' } as CloseEvent)
+    await connected()
+
+    await vi.advanceTimersByTimeAsync(50_000)
+    expect(reporter.flushSyncReports).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    expect(reporter.flushSyncReports).toHaveBeenCalledTimes(2)
+  })
+
+  it('[SYNC-G-1102] keeps sending its reports when the clock is set back', async () => {
+    await connected()
+    await vi.advanceTimersByTimeAsync(10_000)
+    vi.setSystemTime(Date.now() - 60 * 60_000)
+
+    await vi.advanceTimersByTimeAsync(60_000)
+
+    expect(reporter.flushSyncReports).toHaveBeenCalledTimes(2)
   })
 
   it('[SYNC-G-312] pulls on a quiet minute, to the millisecond of the tick', async () => {

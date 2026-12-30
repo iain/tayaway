@@ -821,7 +821,6 @@ export const useWebSocketStore = defineStore('websocket', () => {
       }
     }
     lastSyncMessageAt = Date.now()
-    lastReportFlushAt = Date.now()
     if (lastVerifyAt === 0) lastVerifyAt = Date.now()
     pullFollowedScopes()
     openInTurn(message.workspaceIds)
@@ -1218,13 +1217,16 @@ export const useWebSocketStore = defineStore('websocket', () => {
     }
   }
 
-  // Sync health reports go out on the ping tick, at most this often
+  // Sync health reports go out on the ping tick, at most this often. The first
+  // tick after a start sends them, as the app may not stay open for long.
   const REPORT_FLUSH_INTERVAL_MS = 60_000
-  let lastReportFlushAt = 0
+  let lastReportFlushAt = -Infinity
 
   function flushReportsIfDue(): void {
-    if (Date.now() - lastReportFlushAt >= REPORT_FLUSH_INTERVAL_MS) {
-      lastReportFlushAt = Date.now()
+    // Not Date.now(), as the device's clock can be set back
+    const now = performance.now()
+    if (now - lastReportFlushAt >= REPORT_FLUSH_INTERVAL_MS) {
+      lastReportFlushAt = now
       void reportBacklogAndFlush()
     }
   }
