@@ -39,7 +39,6 @@ jobs:
       matrix:
         package:
           - tayaway-backend
-          - tayaway-edge
           - tayaway-static
           - tayaway-geoip
           - tayaway-db

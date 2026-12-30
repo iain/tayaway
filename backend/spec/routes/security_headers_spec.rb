@@ -2,12 +2,9 @@
 
 require "spec_helper"
 
-# These headers used to come from the edge's Caddy vhost, which set them once
-# for the whole site — proxied API responses included. That vhost is being
-# split: routing and TLS become the platform's, while application policy
-# headers move into tayaway's own containers (the SPA's are in
-# containers/Caddyfile.static). Without this middleware the API half would
-# quietly lose them at the cutover.
+# The edge in front of the app doesn't set these headers, so without the
+# middleware API responses wouldn't have them. The SPA's are in
+# containers/Caddyfile.static.
 RSpec.describe "Security headers" do
   shared_examples "a hardened response" do
     it "refuses MIME sniffing" do
