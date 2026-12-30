@@ -4,6 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useMembersStore } from '@/stores/members'
+import { stubSynced } from '@/test/stubSynced'
 import { useWebSocketStore } from '@/stores/websocket'
 import { useNotificationsStore } from '@/stores/notifications'
 import { queueClosed } from '@/api/storageClosed'
@@ -67,6 +68,7 @@ describe('SettingsWorkspaceMembersPage', () => {
     const fetchInvites = vi
       .spyOn(store, 'fetchInvites')
       .mockResolvedValue(undefined)
+    const hasSynced = stubSynced(false)
     mount(SettingsWorkspaceMembersPage)
     expect(fetchMembers).toHaveBeenCalledTimes(1)
 
@@ -75,7 +77,7 @@ describe('SettingsWorkspaceMembersPage', () => {
     await flushPromises()
     expect(fetchMembers).toHaveBeenCalledTimes(1)
 
-    socket.hasSynced = true
+    hasSynced.value = true
     await flushPromises()
 
     expect(fetchMembers).toHaveBeenCalledTimes(2)

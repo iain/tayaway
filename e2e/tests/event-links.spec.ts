@@ -33,8 +33,7 @@ test.describe('Links to events in another workspace', () => {
 
   test.beforeAll(async ({ playwright }) => {
     userContext = await newApiContext(playwright)
-    sessionToken = (await getTestSession(userContext, USER_EMAIL, 'User'))
-      .token
+    sessionToken = (await getTestSession(userContext, USER_EMAIL, 'User')).token
     workspaceA = await getWorkspaceId(userContext)
 
     otherContext = await newApiContext(playwright)
@@ -126,7 +125,7 @@ test.describe('Links to events in another workspace', () => {
     await expectEventInB(page)
 
     await switchToWorkspace(page, workspaceA)
-    await expect(page.getByText('Event not found')).toBeVisible()
+    await expect(page).toHaveURL('/events')
     await expect(
       page.getByTestId('current-workspace-name').first()
     ).not.toContainText(`Beta-${RUN_TAG}`)
@@ -159,7 +158,7 @@ test.describe('Links to events in another workspace', () => {
     }
   })
 
-  test('a link followed offline opens the event once back online', async ({
+  test('a link followed offline opens the event too', async ({
     page,
     playwright,
   }) => {
@@ -172,15 +171,14 @@ test.describe('Links to events in another workspace', () => {
     await expect(page.getByTestId('page-title')).toContainText('Members', {
       timeout: PAGE_LOAD_TIMEOUT,
     })
-    // Its page's code is here already
-    await followLink(page, `/events/${crypto.randomUUID()}`)
+    // Its page's code and its workspace are here once it has been open
+    await followLink(page, `/events/${eventInB}`)
+    await expectEventInB(page)
+    await switchToWorkspace(page, tasksOnly)
     await expect(page).toHaveURL('/tasks')
 
     await page.context().setOffline(true)
     await followLink(page, `/events/${eventInB}`)
-    await expect(page.getByText('Event not found')).toBeVisible()
-
-    await page.context().setOffline(false)
     await expectEventInB(page)
     await context.dispose()
   })

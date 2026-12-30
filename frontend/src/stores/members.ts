@@ -62,7 +62,9 @@ export const useMembersStore = defineStore('members', () => {
     if (!workspaceId) return
 
     try {
-      await api.get(`/members?workspace_id=${workspaceId}`)
+      await api.get(`/members?workspace_id=${workspaceId}`, {
+        workspaceId,
+      })
     } catch (err) {
       console.warn('Failed to fetch members', err)
     }
@@ -72,7 +74,9 @@ export const useMembersStore = defineStore('members', () => {
     if (!workspaceId) return
 
     try {
-      await api.get(`/invites?workspace_id=${workspaceId}`)
+      await api.get(`/invites?workspace_id=${workspaceId}`, {
+        workspaceId,
+      })
     } catch (err) {
       if (statusOf(err) === 403) {
         // Silently fail — user may not be admin

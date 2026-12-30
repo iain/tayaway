@@ -2,6 +2,7 @@ import { useSyncStatusStore } from '@/stores/syncStatus'
 import { useCommandQueueStore } from '@/stores/commandQueue'
 import { useWebSocketStore } from '@/stores/websocket'
 import { useWorkspaceStore } from '@/stores/workspace'
+import { useObjectPoolStore } from '@/stores/objectPool'
 import { poolPersistence } from '@/api/poolPersistence'
 import { watchForSessionChange } from '@/api/signIns'
 
@@ -40,7 +41,25 @@ export async function startSync(): Promise<void> {
   // The session may have ended meanwhile, and a new sign-in starts itself
   if (!sessionChangedSince()) {
     await startWithCache()
+    // Not before the queue has started, as they show what waits in it. With a
+    // connection, the server's list opens them too.
+    void cacheLoaded.then(() => {
+      if (!sessionChangedSince()) {
+        openCachedWorkspaces()
+      }
+    })
   }
+}
+
+// The start itself only waits for the workspace that is showing
+function openCachedWorkspaces(): void {
+  const pool = useObjectPoolStore()
+  const workspaces = useWorkspaceStore()
+  const known = workspaces.allWorkspaces.filter(
+    // The server doesn't have one that is still to be created
+    ({ id }) => workspaces.isYours(id) && !pool.isTemp(id)
+  )
+  useWebSocketStore().openInTurn(known.map(({ id }) => id))
 }
 
 async function startWithCache(): Promise<void> {

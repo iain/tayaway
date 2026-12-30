@@ -758,7 +758,7 @@ One-way doors already taken, deliberately. Adding any of these would mean revisi
 Not needed now, and kept possible by the guarantee in brackets.
 
 - **Character-level collaborative text editing.** Concurrent edits to a text field merge by the field's rule (`OQ-5`), not character by character. If a rich-text field ever needs it, that field gets a dedicated CRDT merge rule, outside the engine core (as Linear and Notion did). (`SYNC-G-510`, `SYNC-G-408`)
-- **Partial offline availability.** A client eventually holds everything it may see in the current workspace. Choosing what to keep offline (Notion-style) is not needed at Tayaway's scale. Prioritizing _what arrives first_ (`SYNC-G-204`) is in scope; it changes the order, not the end result. (`SYNC-G-206`, `SYNC-G-318`)
+- **Partial offline availability.** A client eventually holds everything its user may see, in every workspace they belong to. Choosing what to keep offline (Notion-style) is not needed at Tayaway's scale. Prioritizing _what arrives first_ (`SYNC-G-204`) is in scope; it changes the order, not the end result. (`SYNC-G-206`, `SYNC-G-318`)
 - **First use offline.** Signing in, accepting an invite, or opening a workspace for the first time on a device needs a connection. Creating a new workspace offline is not ruled out. (`SYNC-G-203`, `SYNC-G-706`)
 - **Data export.** Exporting a user's data in a standard format. (Objects are already self-describing.)
 - **Undo history.** The engine doesn't provide undo/redo. A feature can build it from mutations, because each mutation records the values it replaced; an undo is then a new mutation, validated like any other. (`SYNC-G-408`)

@@ -725,6 +725,7 @@ describe('poolPersistence — progressive cache loading', () => {
       getSyncedAt: vi.fn(() => undefined),
       restoreScope: vi.fn(),
       leaveWorkspace,
+      follows,
       hasArrived: vi.fn(() => false),
     } as unknown as ReturnType<typeof useWebSocketStore>)
   })
@@ -736,6 +737,7 @@ describe('poolPersistence — progressive cache loading', () => {
   })
 
   const leaveWorkspace = vi.fn()
+  const follows = vi.fn(() => false)
 
   function selecting(chosen: Partial<typeof selection>): void {
     const before = { ...selection }
@@ -764,7 +766,7 @@ describe('poolPersistence — progressive cache loading', () => {
     selecting({ current: null, linked: 'ws-2', toRestore: null })
     const socket = useWebSocketStore()
     vi.mocked(poolDb.loadObjectsByType).mockImplementation(async () => {
-      socket.hasSynced = true
+      Object.assign(socket, { hasSynced: true })
       return [{ id: 'ws-1', objectType: 'workspace' }] as never
     })
 
@@ -783,6 +785,17 @@ describe('poolPersistence — progressive cache loading', () => {
     await loadPromise
 
     expect(leaveWorkspace).toHaveBeenCalledWith('ws-1')
+  })
+
+  it('leaves it to the socket when the server chose another workspace but this one is still theirs', async () => {
+    selecting({ current: 'ws-2', toRestore: 'ws-1' })
+    follows.mockReturnValueOnce(true)
+
+    const loadPromise = poolPersistence.loadFromCache()
+    await vi.runAllTimersAsync()
+    await loadPromise
+
+    expect(leaveWorkspace).not.toHaveBeenCalled()
   })
 
   it('drops what it loaded for another workspace when reading fails too', async () => {

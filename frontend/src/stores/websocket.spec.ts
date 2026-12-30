@@ -606,7 +606,16 @@ describe('useWebSocketStore — authentication', () => {
     vi.resetModules()
   })
 
-  it('flips hasSynced on authentication when the user has no workspaces', () => {
+  it('flips hasSynced on authentication when the user has no workspaces', async () => {
+    const { useWorkspaceStore } = await import('./workspace')
+    const original = vi.mocked(useWorkspaceStore).getMockImplementation()!
+    onTestFinished(() => {
+      vi.mocked(useWorkspaceStore).mockImplementation(original)
+    })
+    vi.mocked(useWorkspaceStore).mockReturnValue({
+      currentWorkspaceId: null,
+      initialize: vi.fn(),
+    } as unknown as ReturnType<typeof useWorkspaceStore>)
     lastSocket.onmessage!({
       data: JSON.stringify({
         type: 'authenticated',
@@ -1652,12 +1661,23 @@ describe('useWebSocketStore — pulling scopes', () => {
     )
   })
 
-  // Followed, every change there would still cost the server a pull
-  it('stops following the workspace it leaves', async () => {
+  it('goes on following the workspace the user came from', async () => {
     await store.connect()
     authenticate()
 
     store.openWorkspace('ws-2')
+
+    expect(sent('unfollow')).toEqual([])
+    expect(store.follows('workspace:ws-1')).toBe(true)
+    expect(store.follows('workspace:ws-2')).toBe(true)
+  })
+
+  // Followed, every change there would still cost the server a pull
+  it('stops following a workspace it leaves', async () => {
+    await store.connect()
+    authenticate()
+
+    store.leaveWorkspace('ws-1')
 
     expect(sent('unfollow')).toEqual([
       { type: 'unfollow', scope: 'workspace:ws-1' },
@@ -3984,14 +4004,14 @@ describe('useWebSocketStore — while connected', () => {
   )
 
   it('[SYNC-G-1013] shows the app from its first sync, also while another workspace loads', async () => {
+    await viewing('ws-1')
     await connected()
-    store.openWorkspace('ws-1')
     expect(store.appShown).toBe(false)
     receive(pull({}))
+    expect(store.appShown).toBe(true)
 
     store.openWorkspace('ws-2')
 
-    expect(store.hasSynced).toBe(false)
     expect(store.appShown).toBe(true)
   })
 
@@ -4213,18 +4233,13 @@ describe('useWebSocketStore — while connected', () => {
 
   it('[SYNC-G-305] stops following each workspace it leaves, once', async () => {
     const socket = await connected()
-    store.hasSynced = true
-
-    store.openWorkspace('ws-1')
-    expect(sentBy(socket, 'unfollow')).toEqual([])
-    expect(store.hasSynced).toBe(false)
-
     store.openWorkspace('ws-2')
     await vi.advanceTimersByTimeAsync(0)
-    store.openWorkspace('ws-3')
+
+    store.leaveWorkspace('ws-2')
+    store.leaveWorkspace('ws-2')
 
     expect(sentBy(socket, 'unfollow')).toEqual([
-      { type: 'unfollow', scope: 'workspace:ws-1' },
       { type: 'unfollow', scope: 'workspace:ws-2' },
     ])
   })

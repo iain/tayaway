@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { ref } from 'vue'
+import type { Ref } from 'vue'
 import { rawApi } from '@/api/client'
 import { Scope } from '@/api/scope'
 import { makeEvent, makeWorkspace } from '@/test/factories'
 import { useEventLinkStore } from './eventLink'
 import { useObjectPoolStore } from './objectPool'
+import { stubSynced } from '@/test/stubSynced'
 import { useWebSocketStore } from './websocket'
 import { useWorkspaceStore } from './workspace'
 
@@ -24,16 +25,12 @@ function serverHasEventIn(workspaceId: string): void {
   })
 }
 
-// Stands in for the store's own, which only sync messages change
-const caughtUpScopes = ref<Scope[]>([])
+let hasSynced: Ref<boolean>
 
 function connect(): void {
   const socket = useWebSocketStore()
   socket.state = 'authenticated'
-  socket.hasSynced = true
-  caughtUpScopes.value = [
-    Scope.workspace(useWorkspaceStore().currentWorkspaceId!),
-  ]
+  hasSynced.value = true
 }
 
 describe('eventLink store', () => {
@@ -45,9 +42,7 @@ describe('eventLink store', () => {
     setActivePinia(createPinia())
     get.mockReset()
     const workspaces = useWorkspaceStore()
-    const socket = useWebSocketStore()
-    caughtUpScopes.value = []
-    Object.assign(socket, { caughtUpScopes })
+    hasSynced = stubSynced(false)
     workspaces.currentWorkspaceId = 'ws-1'
     useObjectPoolStore().importObjects(
       ['ws-1', 'ws-2', 'ws-3'].map((id) => makeWorkspace({ id })),
@@ -59,7 +54,7 @@ describe('eventLink store', () => {
       .mockImplementation(async (id) => {
         workspaces.currentWorkspaceId = id
         await new Promise((resolve) => setTimeout(resolve, 0))
-        socket.hasSynced = false
+        hasSynced.value = false
       }) as never
     catchUp = vi
       .spyOn(useWebSocketStore(), 'catchUp')
@@ -110,36 +105,30 @@ describe('eventLink store', () => {
 
     expect(switchWorkspace).toHaveBeenCalledWith('ws-2')
     expect(link.isFinding('evt-1')).toBe(true)
-    await vi.waitFor(() => expect(useWebSocketStore().hasSynced).toBe(false))
+    await vi.waitFor(() => expect(hasSynced.value).toBe(false))
 
     useObjectPoolStore().importObjects([makeEvent({ workspaceId: 'ws-2' })], {
       scope: Scope.workspace('ws-2'),
     })
-    useWebSocketStore().hasSynced = true
+    hasSynced.value = true
     await flushPromises()
     expect(link.isFinding('evt-1')).toBe(false)
     expect(catchUp).not.toHaveBeenCalled()
   })
 
-  // Start-up may still be loading another workspace, whose late data would
-  // end up in this one
-  it('opens the workspace only once start-up has settled on one', async () => {
+  it('opens the workspace once start-up has chosen one', async () => {
     const workspaces = useWorkspaceStore()
-    const socket = useWebSocketStore()
     workspaces.currentWorkspaceId = null
     serverHasEventIn('ws-2')
     const link = useEventLinkStore()
 
     link.open('evt-1')
-    await flushPromises()
-    workspaces.currentWorkspaceId = 'ws-1'
-    socket.state = 'authenticated'
-    socket.hasSynced = true
+    useWebSocketStore().state = 'authenticated'
     await flushPromises()
     expect(switchWorkspace).not.toHaveBeenCalled()
     expect(link.isFinding('evt-1')).toBe(true)
 
-    caughtUpScopes.value = [Scope.workspace('ws-1')]
+    workspaces.currentWorkspaceId = 'ws-1'
     await flushPromises()
     expect(switchWorkspace).toHaveBeenCalledWith('ws-2')
   })
@@ -188,20 +177,72 @@ describe('eventLink store', () => {
     expect(switchWorkspace).not.toHaveBeenCalled()
   })
 
-  it('does not wait forever for a workspace that never finishes loading', async () => {
-    vi.useFakeTimers()
-    try {
-      serverHasEventIn('ws-2')
-      useEventLinkStore().open('evt-1')
-      useWebSocketStore().state = 'authenticated'
-      await vi.advanceTimersByTimeAsync(1_000)
-      expect(switchWorkspace).not.toHaveBeenCalled()
-
-      await vi.advanceTimersByTimeAsync(5_000)
-      expect(switchWorkspace).toHaveBeenCalledWith('ws-2')
-    } finally {
-      vi.useRealTimers()
+  describe('for an event this device has, in another workspace', () => {
+    function haveEvent(): void {
+      useObjectPoolStore().importObjects([makeEvent({ workspaceId: 'ws-2' })], {
+        scope: Scope.workspace('ws-2'),
+      })
     }
+
+    it('opens its workspace, without asking the server', () => {
+      haveEvent()
+      useEventLinkStore().open('evt-1')
+
+      expect(switchWorkspace).toHaveBeenCalledExactlyOnceWith('ws-2')
+      expect(get).not.toHaveBeenCalled()
+    })
+
+    it('leaves its workspace to start-up, when that has yet to choose one', () => {
+      haveEvent()
+      const workspaces = useWorkspaceStore()
+      workspaces.currentWorkspaceId = null
+
+      useEventLinkStore().open('evt-1')
+
+      expect(switchWorkspace).not.toHaveBeenCalled()
+      expect(workspaces.linkedWorkspaceId).toBe('ws-2')
+    })
+
+    it('opens its workspace when the event comes from the cache, offline', async () => {
+      get.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      const link = useEventLinkStore()
+      link.open('evt-1')
+      await flushPromises()
+
+      haveEvent()
+      await flushPromises()
+
+      expect(switchWorkspace).toHaveBeenCalledExactlyOnceWith('ws-2')
+      expect(link.isPending('evt-1')).toBe(false)
+    })
+
+    it('says so when the user goes to another workspace', async () => {
+      haveEvent()
+      const link = useEventLinkStore()
+      link.open('evt-1')
+      await flushPromises()
+      expect(link.switchedAwayFrom).toBeNull()
+
+      useWorkspaceStore().currentWorkspaceId = 'ws-3'
+      await flushPromises()
+
+      expect(link.switchedAwayFrom).toBe('evt-1')
+      link.open('evt-1')
+      expect(link.switchedAwayFrom).toBeNull()
+    })
+
+    it('says nothing of a switch once the page is left', async () => {
+      haveEvent()
+      const link = useEventLinkStore()
+      link.open('evt-1')
+      await flushPromises()
+      link.leave()
+
+      useWorkspaceStore().currentWorkspaceId = 'ws-3'
+      await flushPromises()
+
+      expect(link.switchedAwayFrom).toBeNull()
+    })
   })
 
   it('stops saying it is finding the event when the connection drops', async () => {
@@ -308,5 +349,6 @@ describe('eventLink store', () => {
 
     expect(switchWorkspace).not.toHaveBeenCalled()
     expect(link.isFinding('evt-1')).toBe(false)
+    expect(link.switchedAwayFrom).toBe('evt-1')
   })
 })

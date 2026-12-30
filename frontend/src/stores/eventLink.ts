@@ -8,10 +8,10 @@ import { useWebSocketStore } from './websocket'
 import { useWorkspaceStore } from './workspace'
 import type { PoolEvent } from '@/types/pool'
 
-// A link to an event doesn't say which workspace it's in, and this device
-// only holds the current one's events. For an event it lacks, the server
-// says where it is, and that workspace is opened.
-// See doc/workspaces/across-workspaces.md.
+// A link to an event doesn't say which workspace it's in. The event does, and
+// for one this device lacks, the server says where it is. That workspace is
+// opened: while an event's page is open, its workspace is the current one, as
+// changes are filed under that. See doc/workspaces/across-workspaces.md.
 
 // asking:     the server has yet to say which workspace the event is in
 // waiting:    known, but start-up has yet to settle on a workspace
@@ -25,8 +25,6 @@ interface EventLink {
   answered: boolean
 }
 
-const START_UP_LIMIT_MS = 5_000
-
 // 410: an event deleted not long ago
 const NOT_THERE = [403, 404, 410]
 
@@ -37,8 +35,12 @@ export const useEventLinkStore = defineStore('eventLink', () => {
   const socket = useWebSocketStore()
   const workspaces = useWorkspaceStore()
 
+  // The event whose page is open
+  const openEventId = ref<string | null>(null)
   // Null once there is nothing left to find
   const current = ref<EventLink | null>(null)
+  // The event whose page is open while the user went to another workspace
+  const switchedAwayFrom = ref<string | null>(null)
 
   function has(eventId: string): boolean {
     return pool.get('event', eventId) !== undefined
@@ -54,16 +56,53 @@ export const useEventLinkStore = defineStore('eventLink', () => {
   }
 
   function open(eventId: string): void {
+    openEventId.value = eventId
+    switchedAwayFrom.value = null
     if (has(eventId)) {
-      current.value = null
+      arrive(eventId)
     } else if (!isFinding(eventId)) {
       void find(eventId)
     }
   }
 
   function leave(): void {
+    openEventId.value = null
+    switchedAwayFrom.value = null
     current.value = null
   }
+
+  // The event is on this device: there is nothing left to find
+  function arrive(eventId: string): void {
+    const event = pool.get('event', eventId)
+    current.value = null
+    if (event && workspaces.currentWorkspaceId === null) {
+      // Start-up takes it along in its choice
+      void workspaces.openFromLink(event.workspaceId)
+    } else if (event && event.workspaceId !== workspaces.currentWorkspaceId) {
+      void workspaces.switchWorkspace(event.workspaceId)
+    }
+  }
+
+  // Such as from the cache, offline
+  function foundEventId(): string | null {
+    const link = current.value
+    // Start-up chooses a workspace first
+    if (
+      link !== null &&
+      has(link.eventId) &&
+      workspaces.currentWorkspaceId !== null
+    ) {
+      return link.eventId
+    } else {
+      return null
+    }
+  }
+
+  watch(foundEventId, (eventId) => {
+    if (eventId !== null) {
+      arrive(eventId)
+    }
+  })
 
   async function find(eventId: string): Promise<void> {
     current.value = {
@@ -116,33 +155,10 @@ export const useEventLinkStore = defineStore('eventLink', () => {
     }
   }
 
-  const waitedLongEnough = ref(false)
-  let waitTimer: ReturnType<typeof setTimeout> | undefined
-
-  // The workspace being left may never finish loading
-  watch(
-    () =>
-      current.value?.state === 'waiting' && socket.state === 'authenticated',
-    (waiting) => {
-      clearTimeout(waitTimer)
-      waitedLongEnough.value = false
-      if (waiting) {
-        waitTimer = setTimeout(() => {
-          waitedLongEnough.value = true
-        }, START_UP_LIMIT_MS)
-      }
-    }
-  )
-
-  // Start-up may still move to another workspace, or be loading one whose
-  // late data would end up in the workspace opened here
+  // Start-up may still move to another workspace
   function startUpHasSettled(): boolean {
-    const showing = workspaces.currentWorkspaceId
     return (
-      socket.state === 'authenticated' &&
-      showing !== null &&
-      (waitedLongEnough.value ||
-        socket.caughtUpScopes.includes(Scope.workspace(showing)))
+      socket.state === 'authenticated' && workspaces.currentWorkspaceId !== null
     )
   }
 
@@ -207,14 +223,24 @@ export const useEventLinkStore = defineStore('eventLink', () => {
     )
   }
 
-  // The user picking another workspace goes before the link
+  // The user picking another workspace goes before the link, and before an
+  // event that is open
   watch(
     () => workspaces.currentWorkspaceId,
     (now, before) => {
       const link = current.value
-      if (link !== null && before !== null && now !== link.workspaceId) {
+      const event = pool.get('event', openEventId.value ?? '')
+      if (before === null || now === null) return
+
+      if (event) {
+        if (event.workspaceId !== now) {
+          current.value = null
+          switchedAwayFrom.value = event.id
+        }
+      } else if (link !== null && now !== link.workspaceId) {
         if (before === link.workspaceId || isStillTheirs(before)) {
           current.value = null
+          switchedAwayFrom.value = link.eventId
         }
       }
     }
@@ -234,5 +260,5 @@ export const useEventLinkStore = defineStore('eventLink', () => {
     }
   )
 
-  return { open, leave, isFinding, isPending }
+  return { open, leave, isFinding, isPending, switchedAwayFrom }
 })

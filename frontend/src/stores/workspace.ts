@@ -83,9 +83,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   //
   // Deliberately derived from our own membership rows rather than from
   // `workspace.permissions`: the personal sync serializes workspaces without
-  // a viewer, so only the *active* workspace carries permissions. Membership
-  // rows for every workspace do arrive on the personal channel, and they
-  // carry the role.
+  // a viewer, so a workspace has none until its own sync has arrived.
+  // Membership rows for every workspace come on the personal channel, and
+  // they carry the role.
   const administeredWorkspaces = computed<PoolWorkspace[]>(() => {
     const userId = useAuthStore().currentUserId
     if (!userId) return []
@@ -101,7 +101,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   let serverHasAnswered = false
 
   // The server's answer to which workspaces we belong to, on every connect.
-  // The socket, which calls this, leaves the previous one and opens the new.
+  // The socket, which calls this, opens them all.
   // This tab's own selection goes before the stored one, which another tab
   // may have changed.
   function initialize(workspaceIds: string[]): void {
@@ -153,22 +153,14 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     }
   }
 
-  // Single entry point for "user wants to be in workspace X." Updates local
-  // state, leaves the previous workspace, and has the socket open the new one:
-  // from the cache, so the UI shows something at once on switch-back, and then
-  // from the server. The previous one leaves memory at once, so the UI never
-  // shows its objects in the new one; those also in personal scope survive
-  // (the workspace selector, own memberships, notifications).
-  // Callers in components don't need to coordinate these steps themselves.
+  // Single entry point for "user wants to be in workspace X." Every workspace
+  // is loaded already, or on its way; the socket only sees to it that this one
+  // doesn't wait for the others.
   async function switchWorkspace(id: string): Promise<void> {
-    const previousId = currentWorkspaceId.value
     forgetLink()
     leftAtStartUp.value = null
     currentWorkspaceId.value = id
     localStorage.setItem(STORAGE_KEY, id)
-    if (previousId && previousId !== id) {
-      useWebSocketStore().leaveWorkspace(previousId)
-    }
 
     // After the message that is being applied, when that took the previous
     // workspace away

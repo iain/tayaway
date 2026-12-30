@@ -92,7 +92,6 @@ const CONNECTION_HISTORY_LIMIT = 50
 // Stryker disable next-line StringLiteral: the id only names the store in devtools
 export const useWebSocketStore = defineStore('websocket', () => {
   const state = ref<ConnectionState>('disconnected')
-  const hasSynced = ref(false)
   // Server changes this client couldn't apply (SYNC-G-317), for
   // diagnostics; while any remain, local state may be out of date
   const syncProblems = ref<
@@ -123,7 +122,19 @@ export const useWebSocketStore = defineStore('websocket', () => {
     ].slice(-CONNECTION_HISTORY_LIMIT)
   }
 
+  // A record for every workspace the user is in, whichever is showing
   const scopes = createScopeStates()
+  // Whether the server said the user is in no workspace
+  const isInNone = ref(false)
+  // Whether the server sent any of the workspace that is showing
+  const hasSynced = computed(() => {
+    const workspaceId = useWorkspaceStore().currentWorkspaceId
+    if (workspaceId === null) {
+      return isInNone.value
+    } else {
+      return scopes.find(Scope.workspace(workspaceId))?.hasSynced ?? false
+    }
+  })
   const userId = ref<string | null>(null)
   // Whose page this was when it connected
   let connectingAs: string | null = null
@@ -147,13 +158,47 @@ export const useWebSocketStore = defineStore('websocket', () => {
   // long it comes from the server, whole
   const CACHE_LOAD_LIMIT_MS = 5_000
 
+  // Workspaces that wait for their turn to load from the cache
+  let waitingToLoad: string[] = []
+  let isLoadingInTurn = false
+
+  // Loads the workspaces this client doesn't hold yet, one after the other, so
+  // that many of them don't get in the way of the one that is showing. They
+  // are followed from now on, and their pulls wait until they are loaded.
+  function openInTurn(workspaceIds: string[]): void {
+    for (const id of workspaceIds) {
+      const scope = Scope.workspace(id)
+      if (!scopes.find(scope)) {
+        scopes.startCacheLoad(scope)
+        waitingToLoad.push(id)
+      }
+    }
+    void loadInTurn()
+  }
+
+  async function loadInTurn(): Promise<void> {
+    if (!isLoadingInTurn) {
+      isLoadingInTurn = true
+      let next = waitingToLoad.shift()
+      while (next !== undefined) {
+        await loadThenPull(next)
+        next = waitingToLoad.shift()
+      }
+      isLoadingInTurn = false
+    }
+  }
+
+  function stopWaiting(workspaceId: string): void {
+    waitingToLoad = waitingToLoad.filter((id) => id !== workspaceId)
+  }
+
   // Shows a workspace from the cache, then pulls what changed since. The
   // cursor belongs to the objects in memory, so it comes from the cache with
   // them, and pulls wait for it: an answer that came before the objects
   // could not remove those deleted meanwhile (SYNC-G-303).
   async function loadThenPull(workspaceId: string): Promise<void> {
     const scope = Scope.workspace(workspaceId)
-    const load = scopes.startCacheLoad(scope)
+    const load = scopes.find(scope)?.cacheLoad ?? scopes.startCacheLoad(scope)
     let limit: ReturnType<typeof setTimeout> | undefined
     await Promise.race([
       loadWorkspaceFromCache(workspaceId, load),
@@ -220,7 +265,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     }
   }
 
-  // The user goes elsewhere: the workspace leaves memory, and stays cached.
+  // The workspace leaves memory, and stays cached.
   // Its objects go first, as those that still have to be stored are stored
   // with the cursor (see poolPersistence).
   function leaveScope(scope: Scope): void {
@@ -238,6 +283,10 @@ export const useWebSocketStore = defineStore('websocket', () => {
     if (state?.cacheLoad) {
       state.cacheLoad.overtaken = true
       state.cacheLoad.requestIds.forEach(caughtUpWith)
+    }
+    const workspaceId = Scope.workspaceId(scope)
+    if (workspaceId !== null) {
+      stopWaiting(workspaceId)
     }
     scopes.forget(scope)
   }
@@ -360,12 +409,14 @@ export const useWebSocketStore = defineStore('websocket', () => {
     return followedScopes().includes(scope)
   }
 
+  // The workspace that is showing comes first, as the server answers in order
   function followedScopes(): Scope[] {
-    const scopes: Scope[] = []
-    if (userId.value) scopes.push(Scope.personal())
+    const followed = new Set<Scope>()
+    if (userId.value) followed.add(Scope.personal())
     const wsId = useWorkspaceStore().currentWorkspaceId
-    if (wsId) scopes.push(Scope.workspace(wsId))
-    return scopes
+    if (wsId) followed.add(Scope.workspace(wsId))
+    scopes.workspaceScopes().forEach((scope) => followed.add(scope))
+    return [...followed]
   }
 
   // Repair (SYNC-G-804): forget every cursor, so each followed scope comes
@@ -377,7 +428,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     pullFollowedScopes()
   }
 
-  // Checks the current workspace against the server now
+  // Checks the workspace that is showing against the server now
   function verifyWorkspace(): void {
     const wsId = useWorkspaceStore().currentWorkspaceId
     if (wsId) pull(Scope.workspace(wsId), true)
@@ -742,7 +793,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     // No workspaces → no workspace sync will ever arrive; the personal
     // sync is all there is, so don't hold the loading screen for more.
     if (message.workspaceIds.length === 0) {
-      markSynced()
+      markInNone()
     }
 
     // Initialize workspace selection, then bring every followed scope up
@@ -752,19 +803,16 @@ export const useWebSocketStore = defineStore('websocket', () => {
     workspaces.initialize(message.workspaceIds)
     const after = workspaces.currentWorkspaceId
     userId.value = message.userId
-    if (before !== after) {
-      if (before === null) {
-        // A start, which has loaded the cache already
-        hasSynced.value = false
-      } else {
-        leaveScope(Scope.workspace(before))
-        if (after !== null) openWorkspace(after)
-      }
+    leaveAllBut(message.workspaceIds)
+    // At a start, which has read the cache already, it is only pulled
+    if (before !== null && after !== null && before !== after) {
+      openWorkspace(after)
     }
     lastSyncMessageAt = Date.now()
     lastReportFlushAt = Date.now()
     if (lastVerifyAt === 0) lastVerifyAt = Date.now()
     pullFollowedScopes()
+    openInTurn(message.workspaceIds)
 
     // Start ping interval to keep connection alive. Arm a pong timeout on
     // each ping so we detect half-open connections where the server is dead
@@ -790,7 +838,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
   function handlePull(message: PullMessage): void {
     lastSyncMessageAt = Date.now()
     const scope = scopeOf(message)
-    // On its way when the user left that workspace
+    // On its way when the user lost that workspace
     if (scope === null || !follows(scope)) {
       if (message.requestId) {
         caughtUpWith(message.requestId)
@@ -892,14 +940,22 @@ export const useWebSocketStore = defineStore('websocket', () => {
       pool.forgetProcessedCreates(scope, Math.max(upTo, ...confirmed))
     }
     if (wsId) {
-      markSynced()
+      scopes.update(scope, { hasSynced: true })
+      appShown.value = true
     }
     for (const [lostId, name] of lostNames) {
       loseAccess(lostId, name, message.changedBy?.[lostId] === userId.value)
     }
     // Left in no workspace, so no workspace sync is coming to wait for
     if (!wsId && useWorkspaceStore().currentWorkspaceId === null) {
-      markSynced()
+      markInNone()
+    }
+    // One the user was added to, or created
+    if (!wsId) {
+      const theirs = message.objects.filter(
+        (object) => object.objectType === 'workspace'
+      )
+      openInTurn(theirs.map((workspace) => workspace.id))
     }
     if (message.checksum) {
       void verifyChecksum(scope, message.checksum)
@@ -1005,8 +1061,8 @@ export const useWebSocketStore = defineStore('websocket', () => {
     ]
   }
 
-  function markSynced(): void {
-    hasSynced.value = true
+  function markInNone(): void {
+    isInNone.value = true
     appShown.value = true
   }
 
@@ -1014,24 +1070,19 @@ export const useWebSocketStore = defineStore('websocket', () => {
     syncProblems.value = syncProblems.value.filter((p) => p.scope !== scope)
   }
 
-  // The user moved to a workspace: stops following any other
+  // The user goes to a workspace: when it still waits to load, it goes first
   function openWorkspace(workspaceId: string): void {
-    hasSynced.value = false
-    const next = Scope.workspace(workspaceId)
-    leaveOtherWorkspaces(next)
-    if (scopes.find(next)?.cacheLoad || scopes.hasArrived(next)) {
-      // Never left, so it is in memory or on its way there
-      pull(next)
-    } else {
+    const isWaiting = waitingToLoad.includes(workspaceId)
+    if (isWaiting || !scopes.find(Scope.workspace(workspaceId))) {
+      stopWaiting(workspaceId)
       void loadThenPull(workspaceId)
     }
   }
 
-  // The user has left the previous one already, except when they moved on twice
-  // at once, or lost it with every other workspace
-  function leaveOtherWorkspaces(current: Scope): void {
+  function leaveAllBut(workspaceIds: string[]): void {
+    const theirs = workspaceIds.map((id) => Scope.workspace(id))
     for (const scope of scopes.workspaceScopes()) {
-      if (scope !== current) {
+      if (!theirs.includes(scope)) {
         leaveScope(scope)
       }
     }
@@ -1208,7 +1259,8 @@ export const useWebSocketStore = defineStore('websocket', () => {
     stopConnecting()
     cleanup()
 
-    hasSynced.value = false
+    scopes.forgetSynced()
+    isInNone.value = false
   }
 
   function $reset(): void {
@@ -1234,6 +1286,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     reconnect,
     disconnect,
     openWorkspace,
+    openInTurn,
     leaveWorkspace: (id: string) => leaveScope(Scope.workspace(id)),
     // A start that is still reading the cache asks this before it adds a
     // scope: then the server was first, and what the cache holds is older

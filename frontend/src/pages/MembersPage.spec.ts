@@ -3,7 +3,7 @@ import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useWorkspaceStore } from '@/stores/workspace'
-import { useWebSocketStore } from '@/stores/websocket'
+import { stubSynced } from '@/test/stubSynced'
 import { makeMember, makeWorkspace, seedPool } from '@/test/factories'
 import MembersPage from './MembersPage.vue'
 
@@ -56,7 +56,7 @@ describe('MembersPage', () => {
 
   it('says so, and offers to create one, when the user has no workspace', () => {
     useWorkspaceStore().currentWorkspaceId = null
-    useWebSocketStore().hasSynced = true
+    stubSynced(true)
 
     const page = mountPage()
 

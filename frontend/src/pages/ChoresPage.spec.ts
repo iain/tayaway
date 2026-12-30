@@ -2,6 +2,7 @@ import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import { enableAutoUnmount, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { useObjectPoolStore } from '@/stores/objectPool'
+import { stubSynced } from '@/test/stubSynced'
 import { useWebSocketStore } from '@/stores/websocket'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { makeEvent, seedPool } from '@/test/factories'
@@ -47,7 +48,7 @@ describe('ChoresPage', () => {
   it('shows the empty state to someone in no workspace', () => {
     vi.spyOn(useWebSocketStore(), 'isComplete').mockReturnValue(false)
     useWorkspaceStore().currentWorkspaceId = null
-    useWebSocketStore().hasSynced = true
+    stubSynced(true)
 
     expect(mountPage().text()).toContain('No active event')
   })

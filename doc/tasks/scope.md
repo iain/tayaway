@@ -42,7 +42,7 @@ All built.
 - Dated tasks on the calendar: on Tayaway's own calendar, or a subscribable iCalendar feed per workspace for Google, Apple or Outlook calendars
 - My Day and other personal state on shared tasks (per-user rows, the same way as reminders below)
 - A personal workspace for every user by default: Tayaway's answer to private lists
-- Planned and "Assigned to me" across all of a user's workspaces: under way, see [across-workspaces.md](../workspaces/across-workspaces.md). Not free: the client follows only its user scope and the open workspace (`followedScopes()` in `frontend/src/stores/websocket.ts`), so this needs either following every workspace at once or copying what the view needs into the user scope
+- Planned and "Assigned to me" across all of a user's workspaces: under way, see [across-workspaces.md](../workspaces/across-workspaces.md). The client has the data: it follows every workspace of the user
 - Moving a list to another workspace, which is how "share this list" would look for us (the list changes scope; its assignees may not be members there)
 - Taking turns on a repeating task
 - Typing dates in plain language, including Dutch

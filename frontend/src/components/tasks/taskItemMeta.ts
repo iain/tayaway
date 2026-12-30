@@ -38,12 +38,15 @@ export function taskItemMeta(
   return lines
 }
 
-// Who checked it off, while they're still a member: someone who left is no
-// longer in the pool, and "Completed by Unknown" says less than nothing
+// Who checked it off, while they're still a member of the task's workspace:
+// for someone who left, "Completed by Unknown" says less than nothing
 function completer(item: PoolTaskItem, pool: Pool): PoolMember | undefined {
-  if (item.completedByUserId) {
-    return pool.findBy('member', 'userId', item.completedByUserId)
-  } else {
-    return undefined
-  }
+  const list = pool.get('taskList', item.taskListId)
+  return pool
+    .getAll('member')
+    .find(
+      (member) =>
+        member.userId === item.completedByUserId &&
+        member.workspaceId === list?.workspaceId
+    )
 }

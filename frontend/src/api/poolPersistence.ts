@@ -210,7 +210,8 @@ async function loadFromCache(): Promise<void> {
     // up gets a reset from the server (SYNC-G-309, SYNC-S-007)
 
     // When loading outlasts the start-up time limit, the server may have
-    // chosen another workspace, and this one's data doesn't belong then
+    // chosen another workspace. Then the socket loads this one, if it's still
+    // the user's.
     const hasMovedOn = () =>
       workspaces.currentWorkspaceId !== null &&
       workspaces.currentWorkspaceId !== workspaceId
@@ -233,7 +234,9 @@ async function loadFromCache(): Promise<void> {
         syncStates.forEach((state) => wsStore.restoreScope(state))
       }
     } finally {
-      if (hasMovedOn()) wsStore.leaveWorkspace(workspaceId)
+      if (hasMovedOn() && !wsStore.follows(Scope.workspace(workspaceId))) {
+        wsStore.leaveWorkspace(workspaceId)
+      }
     }
   } catch {
     // IndexedDB might be unavailable — proceed without cache
@@ -363,9 +366,9 @@ function startPersisting(): void {
     } else if (change.type === 'forgetScope') {
       persistForgetScope(change.scope)
     } else if (change.type === 'clearScope') {
-      // A workspace switch only frees the memory. Coming back shows the
-      // workspace from the cache, so what is buffered goes there now, while
-      // the socket still has the cursor that goes with it.
+      // Only the memory is freed. Should the workspace open again, it shows
+      // from the cache, so what is buffered goes there now, while the socket
+      // still has the cursor that goes with it.
       flushWrites()
     }
   }
