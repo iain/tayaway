@@ -126,8 +126,8 @@ module RateLimiter
         req.ip if req.post? && req.path.start_with?("/api/auth/passkeys/register")
       end
 
-      # Sync health reports are batched by the client (one call a minute at
-      # most), so anything beyond this is a loop or a script
+      # Sync health reports are batched by the client (at most one call a minute
+      # for each open tab), so anything beyond this is a loop or a script
       Rack::Attack.throttle("sync/reports", limit: 20, period: 60) do |req|
         req.ip if req.post? && req.path == "/api/sync/reports"
       end

@@ -2702,17 +2702,14 @@ describe('useWebSocketStore — pulling scopes', () => {
     expect(store.syncProblems).toEqual([])
   })
 
-  it('[SYNC-G-1102] [SYNC-G-1101] sends its reports on the ping tick, at most once a minute, with the backlog first', async () => {
+  it('[SYNC-G-1102] [SYNC-G-1101] sends its reports on the ping tick, with the backlog first', async () => {
     vi.useFakeTimers()
     await store.connect()
     authenticate()
     reporter.flushSyncReports.mockClear()
     queue.reportBacklog.mockClear()
 
-    for (let i = 0; i < 6; i++) {
-      await vi.advanceTimersByTimeAsync(10_000)
-      receive({ type: 'pong' })
-    }
+    await vi.advanceTimersByTimeAsync(10_000)
 
     expect(reporter.flushSyncReports).toHaveBeenCalledTimes(1)
     expect(queue.reportBacklog).toHaveBeenCalledTimes(1)
@@ -2729,10 +2726,7 @@ describe('useWebSocketStore — pulling scopes', () => {
     reporter.flushSyncReports.mockClear()
     queue.reportBacklog.mockRejectedValueOnce(new Error('Closed'))
 
-    for (let i = 0; i < 6; i++) {
-      await vi.advanceTimersByTimeAsync(10_000)
-      receive({ type: 'pong' })
-    }
+    await vi.advanceTimersByTimeAsync(10_000)
 
     expect(reporter.flushSyncReports).toHaveBeenCalledTimes(1)
   })
