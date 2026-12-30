@@ -131,14 +131,20 @@ const workspaceStore = useWorkspaceStore()
 const workspaceId = computed(() => taskList.value?.workspaceId)
 watch([item, workspaceId], ([current], [before, lastWorkspaceId]) => {
   if (before && !current) {
-    const lostWorkspace =
-      lastWorkspaceId !== undefined && !workspaceStore.isYours(lastWorkspaceId)
-    if (!lostWorkspace && !deletingHere && !deletedOnThisDevice()) {
+    const wentWithWorkspace =
+      lastWorkspaceId !== undefined && isOutOfReach(lastWorkspaceId)
+    if (!wentWithWorkspace && !deletingHere && !deletedOnThisDevice()) {
       sayWhoDeletedIt()
     }
     emit('close')
   }
 })
+
+// Lost, or made here and not known to the server yet: what's in that one
+// leaves on connecting, until the server has it
+function isOutOfReach(id: string): boolean {
+  return !workspaceStore.isYours(id) || pool.isTemp(id)
+}
 
 function sayWhoDeletedIt(): void {
   const deleter = syncStatus.objectState('taskItem', props.itemId).changedBy

@@ -688,6 +688,20 @@ describe('TaskSheet', () => {
     expect(sheet.emitted('close')).toHaveLength(1)
   })
 
+  it('claims no delete when the task went with a workspace the server doesn’t have yet', async () => {
+    const showInfo = vi.spyOn(useNotificationsStore(), 'showInfo')
+    const sheet = open()
+
+    vi.spyOn(useObjectPoolStore(), 'isTemp').mockImplementation(
+      (id) => id === taskList.workspaceId
+    )
+    useObjectPoolStore().remove('taskItem', 'item-1')
+    await flushPromises()
+
+    expect(showInfo).not.toHaveBeenCalled()
+    expect(sheet.emitted('close')).toHaveLength(1)
+  })
+
   it('names who deleted it, when that was someone else', async () => {
     const showInfo = vi.spyOn(useNotificationsStore(), 'showInfo')
     seedPool(
