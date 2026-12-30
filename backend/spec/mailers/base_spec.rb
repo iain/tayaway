@@ -86,6 +86,17 @@ RSpec.describe Mailers::Base do
       expect(message[:from].formatted).to eq(["Tayaway <noreply@tayaway.nl>"])
     end
 
+    it "sets a unique Message-ID at the sender's domain" do
+      other = Mail.new(to: "user@example.com", subject: "Test")
+      APP_CONFIG.with(smtp_from_email: "noreply@example.org") do
+        described_class.apply_sender_headers(message)
+        described_class.apply_sender_headers(other)
+      end
+
+      expect(message.message_id).to end_with("@example.org")
+      expect(message.message_id).not_to eq(other.message_id)
+    end
+
     it "sets Reply-To when configured" do
       APP_CONFIG.with(smtp_reply_to_email: "support@tayaway.nl") do
         described_class.apply_sender_headers(message)

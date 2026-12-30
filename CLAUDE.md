@@ -34,7 +34,7 @@ Run `mise tasks ls --all` for the full task surface.
 - **Serializers** (`app/serializers/`): `PoolSerializer` normalizes all objects into a flat pool format `{ objects: [{ id, objectType, ...fields }] }`
 - **WebSocket** (`app/websocket/`): change-log poke (PostgreSQL NOTIFY) → per-worker Listener fiber → pulls from each following connection's cursor
 - **Object Registry** (`app/object_registry.rb`): Central registry mapping object types to their models/serializers
-- **Admin site** (`admin/`): Operator-only maintenance dashboard — separate Roda app and process, mTLS at the edge. See `doc/admin.md`
+- **Admin site** (`admin/`): Operator-only maintenance dashboard — separate Roda app and process, reachable over the VPN only. See `doc/admin.md`
 
 ### Frontend (`frontend/`)
 

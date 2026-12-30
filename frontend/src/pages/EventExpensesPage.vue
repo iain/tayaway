@@ -17,6 +17,7 @@ import AppButton from '@/components/common/AppButton.vue'
 import TextButton from '@/components/common/TextButton.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
+import EventNotFound from '@/components/events/EventNotFound.vue'
 import { BanknotesIcon, CurrencyEuroIcon } from '@heroicons/vue/24/outline'
 import { useExpenseActions } from '@/composables/useExpenseActions'
 import type { PoolApiResponse, PoolExpense } from '@/types/pool'
@@ -98,7 +99,7 @@ useWhenEventArrives(
 <template>
   <div>
     <div v-if="isLoading" class="text-ink-muted">Loading…</div>
-    <div v-else-if="!event" class="text-ink-muted">Event not found</div>
+    <EventNotFound v-else-if="!event" :event-id="eventId" />
 
     <div v-else>
       <PageHeader title="Expenses" size="sm" :icon="BanknotesIcon">

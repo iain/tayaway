@@ -158,7 +158,7 @@ test.describe('Links to events in another workspace', () => {
     }
   })
 
-  test('a link followed offline opens the event too', async ({
+  test('a link followed offline opens the event, once back online if it is new', async ({
     page,
     playwright,
   }) => {
@@ -180,6 +180,23 @@ test.describe('Links to events in another workspace', () => {
     await page.context().setOffline(true)
     await followLink(page, `/events/${eventInB}`)
     await expectEventInB(page)
+
+    // One made since then isn't here yet
+    await switchToWorkspace(page, tasksOnly)
+    await expect(page).toHaveURL('/tasks')
+    const madeSince = await createDatedEvent(
+      otherContext,
+      'Beta picnic',
+      offsetDate(20),
+      offsetDate(21)
+    )
+    await followLink(page, `/events/${madeSince}`)
+    await expect(page.getByText('Waiting for a connection…')).toBeVisible()
+
+    await page.context().setOffline(false)
+    await expect(page.getByTestId('event-name')).toHaveText('Beta picnic', {
+      timeout: PAGE_LOAD_TIMEOUT,
+    })
     await context.dispose()
   })
 

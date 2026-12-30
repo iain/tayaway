@@ -55,6 +55,15 @@ export const useEventLinkStore = defineStore('eventLink', () => {
     return current.value?.eventId === eventId
   }
 
+  // The server can fail to answer while connected too
+  function isWaitingForConnection(eventId: string): boolean {
+    return (
+      isPending(eventId) &&
+      current.value?.state === 'unanswered' &&
+      socket.state !== 'authenticated'
+    )
+  }
+
   function open(eventId: string): void {
     openEventId.value = eventId
     switchedAwayFrom.value = null
@@ -260,5 +269,12 @@ export const useEventLinkStore = defineStore('eventLink', () => {
     }
   )
 
-  return { open, leave, isFinding, isPending, switchedAwayFrom }
+  return {
+    open,
+    leave,
+    isFinding,
+    isPending,
+    isWaitingForConnection,
+    switchedAwayFrom,
+  }
 })
