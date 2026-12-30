@@ -9,9 +9,8 @@ class App
     require_auth
 
     # GET /api/members?workspace_id=X - List the workspace's memberships.
-    # The workspace channel already carries these for whichever workspace a
-    # client is subscribed to; this is for the ones it isn't — settings
-    # administers every workspace you own, not just the active one.
+    # Clients get these by syncing. Only older ones, which sync a single
+    # workspace, still ask for those of another.
     r.is do
       r.get do
         workspace_id = r.params["workspace_id"]

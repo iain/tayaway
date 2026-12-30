@@ -1,7 +1,6 @@
 // A user moving between two workspaces while their other device changes
-// both, against the real server: whichever workspace shows, it holds what
-// the server holds, however the messages arrive and whenever the app
-// crashes.
+// both, against the real server: both hold what the server holds, whichever
+// is showing, however the messages arrive and whenever the app crashes.
 import { describe, expect, it } from 'vitest'
 import * as fc from 'fast-check'
 import { Scope } from '@/api/scope'
@@ -78,9 +77,18 @@ async function checkHistory(steps: Step[]): Promise<void> {
 
   const other = () => workspaces.find((id) => id !== showing(client))!
 
-  // Shows what the server has, in the workspace that is showing
+  // The other one can still be loading, after a start
   const expectInStep = async () => {
-    const id = showing(client)
+    for (const id of workspaces) {
+      const scope = Scope.workspace(id)
+      const isCaughtUp = client.app.websocket.caughtUpScopes.includes(scope)
+      if (id === showing(client) || isCaughtUp) {
+        await expectAsOnServer(id)
+      }
+    }
+  }
+
+  const expectAsOnServer = async (id: string) => {
     const server = await scopeState(user, Scope.workspace(id))
     expect(byKey(client.app.pool.serverObjectsIn(Scope.workspace(id)))).toEqual(
       byKey(server)
@@ -140,15 +148,14 @@ async function checkHistory(steps: Step[]): Promise<void> {
   }
 
   // A new start connects, whatever the history left of the connection, and
-  // then shows each workspace from what the device stored of it
+  // then has each workspace from what the device stored of it
   await client.crash()
-  await client.untilCaughtUp(showing(client))
-  await expectInStep()
-  for (let visit = 0; visit < 2; visit += 1) {
-    await switchTo(client, other())
-    await client.untilCaughtUp(showing(client))
-    await expectInStep()
+  for (const id of workspaces) {
+    await client.untilCaughtUp(id)
+    await expectAsOnServer(id)
   }
+  await switchTo(client, other())
+  await expectAsOnServer(showing(client))
 }
 
 describe('switching workspaces against the real server', () => {

@@ -5,10 +5,10 @@ import type {
 } from '@/api/commandDb'
 import { activeScopeId } from '@/api/activeScope'
 import { Scope } from '@/api/scope'
-import { emitCursorDropped } from '@/api/syncEvents'
 import type { ObjectType, PoolObject } from '@/types/pool'
 import { plainCopy } from '@/utils/plainCopy'
 import { useObjectPoolStore, type RemovedEntry } from './objectPool'
+import { useWebSocketStore } from './websocket'
 
 type DestroyRef = Extract<OptimisticRef, { kind: 'destroy' }>
 
@@ -141,31 +141,39 @@ export function showCreationsOf({
   }
 }
 
-// Not into another workspace, whose cache can have a newer version. Opening
-// that one shows its waiting changes again.
+// Not into a workspace still to be loaded, whose cache can have a newer
+// version. Opening that one shows its waiting changes again.
 function importRemoved(removed: RemovedEntry[]): void {
   for (const { object, scopes } of removed) {
     useObjectPoolStore().addIfMissing(
       object,
-      scopes.filter((scope) => !isOfClosedWorkspace(scope))
+      scopes.filter((scope) => !isStillToOpen(scope))
     )
   }
 }
 
-function isOfClosedWorkspace(scope: Scope): boolean {
-  const open = activeScopeId()
+function isStillToOpen(scope: Scope): boolean {
+  const showing = activeScopeId()
   const workspaceId = Scope.workspaceId(scope)
-  return open !== null && workspaceId !== null && workspaceId !== open
+  return (
+    showing !== null &&
+    workspaceId !== null &&
+    !useWebSocketStore().follows(scope)
+  )
 }
 
 // An older build took these out of the cache, and its cursor is past them:
-// their workspace has to load whole when it opens
-function reloadClosedWorkspaces(removed: RemovedEntry[]): void {
-  const closed = removed
+// their workspace has to load whole, unless it did already
+function reloadWorkspacesToLoad(removed: RemovedEntry[]): void {
+  const toLoad = removed
     .flatMap(({ scopes }) => scopes)
-    .filter(isOfClosedWorkspace)
-  for (const scope of new Set(closed)) {
-    emitCursorDropped(scope)
+    .filter(
+      (scope) =>
+        Scope.workspaceId(scope) !== null &&
+        !useWebSocketStore().hasArrived(scope)
+    )
+  for (const scope of new Set(toLoad)) {
+    useWebSocketStore().dropCursor(scope)
   }
 }
 
@@ -181,7 +189,7 @@ export function undoChange(ref: OptimisticRef): void {
   } else {
     pool.unhide(idsOf(ref.removed))
     if (!ref.cached) {
-      reloadClosedWorkspaces(ref.removed)
+      reloadWorkspacesToLoad(ref.removed)
     }
   }
 }

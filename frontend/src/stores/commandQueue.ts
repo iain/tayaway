@@ -694,7 +694,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
         CONFIRMATION_WAIT_MS
       )
     } else if (waits === 1) {
-      // A scope left since (a workspace switch) never confirms it, and
+      // A scope left since (a workspace the user lost) never confirms it, and
       // pulling it would follow it again
       const websocket = useWebSocketStore()
       for (const scope of awaiting.scopes) {
@@ -1202,8 +1202,8 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     showPending(commands)
   }
 
-  // Leaving a workspace takes what was shown of its waiting changes out of
-  // memory, and its cache doesn't say which those were
+  // For a workspace about to load from the cache, which doesn't say which of
+  // its changes wait to be sent
   async function showWaiting(workspaceId: string): Promise<void> {
     if (outcomesHeldNow()) {
       await showStoredIn(workspaceId)
@@ -1215,8 +1215,9 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   async function showStoredIn(workspaceId: string): Promise<void> {
     const startedIn = session
     const commands = await getPendingCommandsIn(workspaceId)
-    // Not when the user went on to another workspace meanwhile
-    if (startedIn === session && activeScopeId() === workspaceId) {
+    // Not when the user lost the workspace meanwhile
+    const isOpen = useWebSocketStore().follows(Scope.workspace(workspaceId))
+    if (startedIn === session && isOpen) {
       for (const command of commands) {
         if (!hasOutcome(command)) {
           showOptimistic(command)

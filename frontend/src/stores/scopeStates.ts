@@ -3,6 +3,8 @@ import { Scope } from '@/api/scope'
 
 // A workspace on its way from the cache into the pool
 export interface CacheLoad {
+  // For its turn, after other workspaces
+  isWaiting: boolean
   holdsPulls: boolean
   // What the server sent is newer, or the user left: nothing more goes in
   overtaken: boolean
@@ -30,6 +32,8 @@ interface ScopeState {
   isLoaded: boolean
   // While the rest of its first load is still on its way
   firstPart: FirstPart | null
+  // Whether the server sent any of it since the user opened the app
+  hasSynced: boolean
   // Whether it has arrived whole on this connection (SYNC-G-1005)
   isCaughtUp: boolean
   // Whether the server follows it on this connection, until told otherwise
@@ -56,6 +60,7 @@ export function createScopeStates() {
         syncedAt: null,
         isLoaded: false,
         firstPart: null,
+        hasSynced: false,
         isCaughtUp: false,
         isFollowed: false,
         cacheLoad: null,
@@ -67,6 +72,7 @@ export function createScopeStates() {
   function startCacheLoad(scope: Scope): CacheLoad {
     // Raw, as it is compared to tell whether it is still the current one
     const load = markRaw<CacheLoad>({
+      isWaiting: false,
       holdsPulls: true,
       overtaken: false,
       needsWhole: false,
@@ -113,6 +119,12 @@ export function createScopeStates() {
     }
   }
 
+  function forgetSynced(): void {
+    for (const state of states.values()) {
+      state.hasSynced = false
+    }
+  }
+
   function forgetFollowed(): void {
     for (const state of states.values()) {
       state.isFollowed = false
@@ -146,6 +158,7 @@ export function createScopeStates() {
     isEventComplete,
     caughtUpScopes,
     forgetCaughtUp,
+    forgetSynced,
     forgetFollowed,
     workspaceScopes,
     cursorEntries,

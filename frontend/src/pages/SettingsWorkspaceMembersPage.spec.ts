@@ -2,9 +2,9 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { useObjectPoolStore } from '@/stores/objectPool'
+import { useWebSocketStore } from '@/stores/websocket'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useMembersStore } from '@/stores/members'
-import { useWebSocketStore } from '@/stores/websocket'
 import { useNotificationsStore } from '@/stores/notifications'
 import { queueClosed } from '@/api/storageClosed'
 import {
@@ -34,6 +34,7 @@ describe('SettingsWorkspaceMembersPage', () => {
     localStorage.clear()
     pool = useObjectPoolStore()
     useWorkspaceStore().currentWorkspaceId = 'ws-1'
+    vi.spyOn(useWebSocketStore(), 'isComplete').mockReturnValue(true)
   })
 
   it('administers the workspace in the route, not the active one', async () => {
@@ -43,44 +44,38 @@ describe('SettingsWorkspaceMembersPage', () => {
       makeMember({ id: 'mem-here', workspaceId: 'ws-1', name: 'Alice' }),
       makeMember({ id: 'mem-there', workspaceId: 'ws-2', name: 'Bob' })
     )
-    const store = useMembersStore()
-    const fetchMembers = vi
-      .spyOn(store, 'fetchMembers')
-      .mockResolvedValue(undefined)
-    vi.spyOn(store, 'fetchInvites').mockResolvedValue(undefined)
 
     const page = mount(SettingsWorkspaceMembersPage)
     await flushPromises()
 
     expect(page.text()).toContain('Bob')
     expect(page.text()).not.toContain('Alice')
-    // The pool only carries our own membership for a workspace we aren't
-    // subscribed to, so the page has to ask for the rest.
-    expect(fetchMembers).toHaveBeenCalledWith('ws-2')
   })
 
-  it('asks again after the first sync, which drops what came before it', async () => {
-    const store = useMembersStore()
-    const fetchMembers = vi
-      .spyOn(store, 'fetchMembers')
-      .mockResolvedValue(undefined)
-    const fetchInvites = vi
-      .spyOn(store, 'fetchInvites')
-      .mockResolvedValue(undefined)
-    mount(SettingsWorkspaceMembersPage)
-    expect(fetchMembers).toHaveBeenCalledTimes(1)
+  // Inviting from a list of one, an owner would ask people who are in already
+  it.each(['member', 'workspaceInvite'])(
+    'says it is loading, and offers no invitation, until its %s rows are in',
+    (missing) => {
+      seedPool(
+        pool,
+        makeWorkspace({ id: 'ws-2' }),
+        makeMember({ id: 'mem-me', workspaceId: 'ws-2' })
+      )
+      vi.spyOn(useWebSocketStore(), 'isComplete').mockImplementation(
+        (scope, type) => scope === 'workspace:ws-2' && type !== missing
+      )
 
-    const socket = useWebSocketStore()
-    socket.state = 'authenticated'
-    await flushPromises()
-    expect(fetchMembers).toHaveBeenCalledTimes(1)
+      const page = mount(SettingsWorkspaceMembersPage)
 
-    socket.hasSynced = true
-    await flushPromises()
-
-    expect(fetchMembers).toHaveBeenCalledTimes(2)
-    expect(fetchInvites).toHaveBeenCalledTimes(2)
-  })
+      expect(page.find('[role="status"]').text()).toBe('Loading members…')
+      expect(
+        page.find('[data-testid="workspace-member-mem-me"]').exists()
+      ).toBe(true)
+      expect(page.find('[data-testid="invite-member-button"]').exists()).toBe(
+        false
+      )
+    }
+  )
 
   it('changes a role through the store', async () => {
     seedPool(
@@ -97,8 +92,6 @@ describe('SettingsWorkspaceMembersPage', () => {
       })
     )
     const store = useMembersStore()
-    vi.spyOn(store, 'fetchMembers').mockResolvedValue(undefined)
-    vi.spyOn(store, 'fetchInvites').mockResolvedValue(undefined)
     const updateMemberRole = vi
       .spyOn(store, 'updateMemberRole')
       .mockResolvedValue({ queued: false, data: {} })
@@ -122,9 +115,6 @@ describe('SettingsWorkspaceMembersPage', () => {
         },
       })
     )
-    const store = useMembersStore()
-    vi.spyOn(store, 'fetchMembers').mockResolvedValue(undefined)
-    vi.spyOn(store, 'fetchInvites').mockResolvedValue(undefined)
 
     const page = mount(SettingsWorkspaceMembersPage)
 
@@ -138,8 +128,6 @@ describe('SettingsWorkspaceMembersPage', () => {
   ])('says what became of an email: %o', (result, outcome) => {
     function mountPage() {
       const store = useMembersStore()
-      vi.spyOn(store, 'fetchMembers').mockResolvedValue(undefined)
-      vi.spyOn(store, 'fetchInvites').mockResolvedValue(undefined)
       vi.spyOn(store, 'createInvite').mockResolvedValue(result)
       vi.spyOn(store, 'sendReminder').mockResolvedValue(result)
       seedPool(
@@ -185,10 +173,7 @@ describe('SettingsWorkspaceMembersPage', () => {
   it.each(['Send reminder', 'Cancel invitation'])(
     'leaves it to the general message when this device can’t store “%s”',
     async (label) => {
-      const store = useMembersStore()
       const notStored = new ChangeNotStoredError(new Error('Disk full'))
-      vi.spyOn(store, 'fetchMembers').mockResolvedValue(undefined)
-      vi.spyOn(store, 'fetchInvites').mockResolvedValue(undefined)
       vi.spyOn(useCommandQueueStore(), 'enqueue').mockRejectedValue(notStored)
       const showError = vi.spyOn(useNotificationsStore(), 'showError')
       seedPool(

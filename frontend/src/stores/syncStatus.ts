@@ -179,7 +179,16 @@ export const useSyncStatusStore = defineStore('syncStatus', () => {
       !hasPendingChanges.value &&
       queue.rejections.length === 0 &&
       measured.value !== 'offline' &&
-      !possiblyOutOfDate.value
+      !possiblyOutOfDate.value &&
+      socket.isAllCaughtUp
+  )
+
+  // What is showing is up to date, and the rest is on its way
+  const stillDownloading = computed(
+    () =>
+      measured.value !== 'offline' &&
+      !possiblyOutOfDate.value &&
+      !socket.isAllCaughtUp
   )
 
   function waitUntilSaved(): Promise<void> {
@@ -337,6 +346,7 @@ export const useSyncStatusStore = defineStore('syncStatus', () => {
     possiblyOutOfDate,
     outOfDate,
     everythingSaved,
+    stillDownloading,
     waitUntilSaved,
     objectState,
     markViewed,

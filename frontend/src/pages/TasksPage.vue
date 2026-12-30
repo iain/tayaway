@@ -144,8 +144,16 @@ const timesOpened = ref(0)
 // Opened from a row here, rather than arriving by link: closing goes Back
 const openedHere = ref(false)
 
+// Such as after going Forward to one. The sheet takes its members and time zone
+// from the current workspace, so it doesn't open there.
+const isTaskElsewhere = computed(() => {
+  const item = pool.get('taskItem', openTaskId.value ?? '')
+  const list = pool.get('taskList', item?.taskListId ?? '')
+  return list !== undefined && list.workspaceId !== currentWorkspaceId.value
+})
+
 const openItem = computed(() => {
-  if (openTaskId.value) {
+  if (openTaskId.value && !isTaskElsewhere.value) {
     return pool.get('taskItem', openTaskId.value)
   } else {
     return undefined
@@ -178,7 +186,9 @@ watch(
   () => {
     const known = tasksReady.value && caughtUp.value
     if (openTaskId.value && known && !openItem.value) {
-      useNotificationsStore().showInfo('That task isn’t here any more.')
+      if (!isTaskElsewhere.value) {
+        useNotificationsStore().showInfo('That task isn’t here any more.')
+      }
       const query = { ...route.query }
       delete query.task
       openedHere.value = false
@@ -796,7 +806,7 @@ const collectionReady = useCollectionReady('taskList')
     </VueDraggable>
 
     <TaskSheet
-      v-if="openTaskId"
+      v-if="openTaskId && !isTaskElsewhere"
       :key="`${openTaskId}:${timesOpened}`"
       :item-id="openTaskId"
       :section="openTaskSection"

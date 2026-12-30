@@ -1,8 +1,6 @@
 import { computed } from 'vue'
 import { defineStore } from 'pinia'
 import { useMutation } from '@/composables/useMutation'
-import { api } from '@/api/client'
-import { statusOf } from '@/api/networkError'
 import { useObjectPoolStore } from './objectPool'
 import { useWorkspaceStore } from './workspace'
 import type {
@@ -18,7 +16,7 @@ interface UpdateRoleResponse {
 export const useMembersStore = defineStore('members', () => {
   // Every read and write below takes the workspace it applies to. The
   // directory works off the active one, but settings administers any
-  // workspace you own — including ones no client is subscribed to.
+  // workspace you own.
   function activeWorkspaceId(): string | null {
     return useWorkspaceStore().currentWorkspaceId
   }
@@ -55,32 +53,6 @@ export const useMembersStore = defineStore('members', () => {
   const pendingInvites = computed((): PoolWorkspaceInvite[] =>
     pendingInvitesIn(activeWorkspaceId())
   )
-
-  // The workspace channel already carries the roster for the workspace a
-  // client is subscribed to; this fills in the ones it isn't.
-  async function fetchMembers(workspaceId = activeWorkspaceId()) {
-    if (!workspaceId) return
-
-    try {
-      await api.get(`/members?workspace_id=${workspaceId}`)
-    } catch (err) {
-      console.warn('Failed to fetch members', err)
-    }
-  }
-
-  async function fetchInvites(workspaceId = activeWorkspaceId()) {
-    if (!workspaceId) return
-
-    try {
-      await api.get(`/invites?workspace_id=${workspaceId}`)
-    } catch (err) {
-      if (statusOf(err) === 403) {
-        // Silently fail — user may not be admin
-        return
-      }
-      console.warn('Failed to fetch invites', err)
-    }
-  }
 
   async function createInvite(
     email: string,
@@ -146,8 +118,6 @@ export const useMembersStore = defineStore('members', () => {
     pendingInvites,
     membersIn,
     pendingInvitesIn,
-    fetchMembers,
-    fetchInvites,
     createInvite,
     cancelInvite,
     sendReminder,

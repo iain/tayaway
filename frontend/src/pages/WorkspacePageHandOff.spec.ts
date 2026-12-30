@@ -3,6 +3,7 @@ import { enableAutoUnmount, mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { useWorkspaceStore } from '@/stores/workspace'
+import { stubSynced } from '@/test/stubSynced'
 import { useWebSocketStore } from '@/stores/websocket'
 import WorkspacePageHandOff from './WorkspacePageHandOff.vue'
 
@@ -33,10 +34,11 @@ describe('WorkspacePageHandOff', () => {
   })
 
   it('says so when start-up chose no workspace', async () => {
+    const hasSynced = stubSynced(false)
     const page = mount(WorkspacePageHandOff, { props: { page: 'members' } })
     expect(page.text()).not.toContain('No workspace')
 
-    useWebSocketStore().hasSynced = true
+    hasSynced.value = true
     await nextTick()
 
     expect(page.text()).toContain('No workspace')

@@ -224,6 +224,22 @@ describe('poolDb', () => {
       expect((await poolDb.loadMeta()).cursors.get(ws)).toBe('c2')
     })
 
+    // Or tabs would replace each other's copy of every workspace in turn
+    it('leaves a copy that is as new as this one, and stores when that was', async () => {
+      await poolDb.replaceScope(ws, [], 'c1', 'c1')
+      await otherTab.replaceScope(ws, [], '2026-01-01T00:00:00Z', 'c2')
+
+      const others = await poolDb.writeObjects(
+        [],
+        [{ scope: ws, syncedAt: '2026-01-02T00:00:00Z', cursor: 'c2' }]
+      )
+
+      expect(others).toEqual([])
+      const { syncedAt, cursors } = await poolDb.loadMeta()
+      expect(syncedAt.get(ws)).toBe('2026-01-02T00:00:00Z')
+      expect(cursors.get(ws)).toBe('c2')
+    })
+
     it('does not say so of a first part', async () => {
       await poolDb.replaceScope(ws, [], 'c1', 'c1')
       await otherTab.replaceScope(ws, [])

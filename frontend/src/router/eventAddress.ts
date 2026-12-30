@@ -1,8 +1,11 @@
+import { watch } from 'vue'
 import type { RouteLocationNormalized, Router } from 'vue-router'
 
 export interface EventLinks {
   open: (eventId: string) => void
   leave: () => void
+  // The event whose page is open while the user went to another workspace
+  switchedAwayFrom: string | null
 }
 
 // The event a page is about: /events/:id and the pages below it
@@ -27,4 +30,16 @@ export function installEventAddress(router: Router, links: EventLinks): void {
       links.open(eventId)
     }
   })
+
+  watch(
+    () => links.switchedAwayFrom,
+    (eventId) => {
+      if (
+        eventId !== null &&
+        eventId === eventInPath(router.currentRoute.value)
+      ) {
+        void router.push('/events')
+      }
+    }
+  )
 }

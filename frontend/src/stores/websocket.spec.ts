@@ -606,7 +606,16 @@ describe('useWebSocketStore — authentication', () => {
     vi.resetModules()
   })
 
-  it('flips hasSynced on authentication when the user has no workspaces', () => {
+  it('flips hasSynced on authentication when the user has no workspaces', async () => {
+    const { useWorkspaceStore } = await import('./workspace')
+    const original = vi.mocked(useWorkspaceStore).getMockImplementation()!
+    onTestFinished(() => {
+      vi.mocked(useWorkspaceStore).mockImplementation(original)
+    })
+    vi.mocked(useWorkspaceStore).mockReturnValue({
+      currentWorkspaceId: null,
+      initialize: vi.fn(),
+    } as unknown as ReturnType<typeof useWorkspaceStore>)
     lastSocket.onmessage!({
       data: JSON.stringify({
         type: 'authenticated',
@@ -1652,12 +1661,23 @@ describe('useWebSocketStore — pulling scopes', () => {
     )
   })
 
-  // Followed, every change there would still cost the server a pull
-  it('stops following the workspace it leaves', async () => {
+  it('goes on following the workspace the user came from', async () => {
     await store.connect()
     authenticate()
 
     store.openWorkspace('ws-2')
+
+    expect(sent('unfollow')).toEqual([])
+    expect(store.follows('workspace:ws-1')).toBe(true)
+    expect(store.follows('workspace:ws-2')).toBe(true)
+  })
+
+  // Followed, every change there would still cost the server a pull
+  it('stops following a workspace it leaves', async () => {
+    await store.connect()
+    authenticate()
+
+    store.leaveWorkspace('ws-1')
 
     expect(sent('unfollow')).toEqual([
       { type: 'unfollow', scope: 'workspace:ws-1' },
@@ -3246,6 +3266,46 @@ describe('useWebSocketStore — pong timeout', () => {
     expect(lastSocket).toBe(secondSocket)
   })
 
+  it('[SYNC-G-1006] keeps a slow connection on which other messages still arrive', async () => {
+    const { useWebSocketStore } = await import('./websocket')
+    const store = useWebSocketStore()
+    await store.connect()
+    lastSocket.onopen!(new Event('open'))
+    lastSocket.onmessage!({
+      data: JSON.stringify({
+        type: 'authenticated',
+        userId: 'u1',
+        workspaceIds: ['ws-1'],
+      }),
+    } as MessageEvent)
+    const closeSpy = vi.spyOn(lastSocket, 'close')
+
+    // The server answers in order, so the pong waits behind a large download
+    await vi.advanceTimersByTimeAsync(12_000)
+    lastSocket.onmessage!({
+      data: JSON.stringify({
+        type: 'sync',
+        scope: 'workspace:ws-1',
+        reset: true,
+        to: '1',
+        objects: [],
+        deleted: [],
+      }),
+    } as MessageEvent)
+    await vi.advanceTimersByTimeAsync(9_000)
+    expect(closeSpy).not.toHaveBeenCalled()
+
+    // The pong to the first ping, after 11 seconds, not to the second one
+    lastSocket.onmessage!({
+      data: JSON.stringify({ type: 'pong' }),
+    } as MessageEvent)
+    expect(store.roundTripMs).toBe(11_000)
+
+    // Nothing more comes, so the next ping finds out
+    await vi.advanceTimersByTimeAsync(14_000)
+    expect(closeSpy).toHaveBeenCalled()
+  })
+
   it('does not force a reconnect when a pong arrives before the timeout', async () => {
     const { useWebSocketStore } = await import('./websocket')
     const store = useWebSocketStore()
@@ -3984,14 +4044,14 @@ describe('useWebSocketStore — while connected', () => {
   )
 
   it('[SYNC-G-1013] shows the app from its first sync, also while another workspace loads', async () => {
+    await viewing('ws-1')
     await connected()
-    store.openWorkspace('ws-1')
     expect(store.appShown).toBe(false)
     receive(pull({}))
+    expect(store.appShown).toBe(true)
 
     store.openWorkspace('ws-2')
 
-    expect(store.hasSynced).toBe(false)
     expect(store.appShown).toBe(true)
   })
 
@@ -4213,18 +4273,13 @@ describe('useWebSocketStore — while connected', () => {
 
   it('[SYNC-G-305] stops following each workspace it leaves, once', async () => {
     const socket = await connected()
-    store.hasSynced = true
-
-    store.openWorkspace('ws-1')
-    expect(sentBy(socket, 'unfollow')).toEqual([])
-    expect(store.hasSynced).toBe(false)
-
     store.openWorkspace('ws-2')
     await vi.advanceTimersByTimeAsync(0)
-    store.openWorkspace('ws-3')
+
+    store.leaveWorkspace('ws-2')
+    store.leaveWorkspace('ws-2')
 
     expect(sentBy(socket, 'unfollow')).toEqual([
-      { type: 'unfollow', scope: 'workspace:ws-1' },
       { type: 'unfollow', scope: 'workspace:ws-2' },
     ])
   })

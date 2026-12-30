@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import {
   UsersIcon,
@@ -8,6 +8,7 @@ import {
   XMarkIcon,
   ArrowPathIcon,
 } from '@heroicons/vue/24/outline'
+import { Scope } from '@/api/scope'
 import { useMembersStore, useNotificationsStore } from '@/stores'
 import { ChangeNotStoredError } from '@/stores/commandQueue'
 import { useObjectPoolStore } from '@/stores/objectPool'
@@ -39,6 +40,14 @@ const members = computed(() => membersStore.membersIn(workspaceId.value))
 const pendingInvites = computed(() =>
   membersStore.pendingInvitesIn(workspaceId.value)
 )
+// Until then there is only the user's own row, which comes with their own data
+const isLoaded = computed(() => {
+  const scope = Scope.workspace(workspaceId.value)
+  return (
+    socket.isComplete(scope, 'member') &&
+    socket.isComplete(scope, 'workspaceInvite')
+  )
+})
 
 const isModalOpen = ref(false)
 const isSubmitting = ref(false)
@@ -46,25 +55,6 @@ const remindingInviteId = ref<string | null>(null)
 const cancellingInviteId = ref<string | null>(null)
 const formError = ref<string | null>(null)
 const roleError = ref<string | null>(null)
-
-// Settings reaches workspaces this client isn't subscribed to, whose roster
-// the pool therefore only knows us from. Ask for the rest.
-function load(): void {
-  void membersStore.fetchMembers(workspaceId.value)
-  void membersStore.fetchInvites(workspaceId.value)
-}
-
-onMounted(load)
-// Before the first sync there may be no connection to ask over, and the sync
-// drops members and invitations of a workspace this client doesn't follow
-watch(
-  () => socket.hasSynced,
-  (synced) => {
-    if (synced) {
-      load()
-    }
-  }
-)
 
 function canChangeRole(member: PoolMember): boolean {
   return can(member.permissions, 'change_role')
@@ -201,7 +191,7 @@ function invitedByName(invite: PoolWorkspaceInvite): string | null {
   <div>
     <SectionHeading :icon="UsersIcon" title="Members">
       <AppButton
-        v-if="workspace"
+        v-if="workspace && isLoaded"
         variant="secondary"
         size="sm"
         data-testid="invite-member-button"
@@ -220,6 +210,10 @@ function invitedByName(invite: PoolWorkspaceInvite): string | null {
     />
 
     <template v-else>
+      <p v-if="!isLoaded" role="status" class="text-ink-muted mb-4 text-sm">
+        Loading members…
+      </p>
+
       <AlertBox v-if="formError" class="mb-4">
         {{ formError }}
       </AlertBox>

@@ -341,10 +341,8 @@ export const api = {
     path: string,
     options?: { signal?: AbortSignal }
   ): Promise<ApiResponse<T>> {
-    // Snapshot the workspace at request time so a switch mid-flight doesn't
-    // route the response into the new workspace's scope. Without this, a
-    // stale GET for workspace A landing after switch to B would tag A's
-    // objects with workspace:B and orphan them when B's scope is cleared.
+    // As it is at request time: a switch meanwhile must not file the answer
+    // under another workspace
     const wsId = activeScopeId()
     const scope = wsId ? Scope.workspace(wsId) : undefined
     const sessionChangedSince = watchForSessionChange()

@@ -3,6 +3,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { rawApi } from '@/api/client'
 import { useEventLinkStore } from '@/stores/eventLink'
+import { stubSynced } from '@/test/stubSynced'
 import { useWebSocketStore } from '@/stores/websocket'
 import { useWorkspaceStore } from '@/stores/workspace'
 import EventNotFound from './EventNotFound.vue'
@@ -53,7 +54,7 @@ describe('EventNotFound', () => {
     const workspaces = useWorkspaceStore()
     workspaces.currentWorkspaceId = 'ws-1'
     socket.state = 'authenticated'
-    socket.hasSynced = true
+    stubSynced(true)
     vi.spyOn(socket, 'catchUp').mockResolvedValue()
     get.mockRejectedValue({ status: 500, message: 'Oops' })
 

@@ -1,9 +1,10 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { useObjectPoolStore } from '@/stores/objectPool'
-import { useWorkspaceStore } from '@/stores/workspace'
 import { useWebSocketStore } from '@/stores/websocket'
+import { useWorkspaceStore } from '@/stores/workspace'
+import { stubSynced } from '@/test/stubSynced'
 import { makeMember, makeWorkspace, seedPool } from '@/test/factories'
 import MembersPage from './MembersPage.vue'
 
@@ -28,6 +29,7 @@ describe('MembersPage', () => {
     localStorage.clear()
     pool = useObjectPoolStore()
     useWorkspaceStore().currentWorkspaceId = 'ws-1'
+    vi.spyOn(useWebSocketStore(), 'isComplete').mockReturnValue(true)
   })
 
   it('shows roles as badges, never as editors', () => {
@@ -48,15 +50,27 @@ describe('MembersPage', () => {
   })
 
   it("doesn't call the workspace empty before its members are in", () => {
+    vi.spyOn(useWebSocketStore(), 'isComplete').mockReturnValue(false)
     const page = mountPage()
 
     expect(page.text()).not.toContain('No members yet')
     expect(page.find('[role="status"]').text()).toContain('Loading members')
   })
 
+  it("doesn't take the user's own row for all of them before the rest is in", () => {
+    seedPool(pool, makeWorkspace({ id: 'ws-1' }), makeMember({ id: 'mem-1' }))
+    vi.spyOn(useWebSocketStore(), 'isComplete').mockReturnValue(false)
+
+    const page = mountPage()
+
+    expect(page.find('[role="status"]').text()).toContain('Loading members')
+    // Offline, what the device has may be all there will be
+    expect(page.find('[data-testid="member-item-mem-1"]').exists()).toBe(true)
+  })
+
   it('says so, and offers to create one, when the user has no workspace', () => {
     useWorkspaceStore().currentWorkspaceId = null
-    useWebSocketStore().hasSynced = true
+    stubSynced(true)
 
     const page = mountPage()
 

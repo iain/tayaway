@@ -4,6 +4,7 @@ import { addRejection, clearAll, type StoredCommand } from '@/api/commandDb'
 import { useCommandQueueStore } from '@/stores/commandQueue'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useSyncStatusStore, type SyncDiagnostics } from '@/stores/syncStatus'
+import { stubSynced } from '@/test/stubSynced'
 import { useWebSocketStore } from '@/stores/websocket'
 
 // SYNC-G-806: puts the state a bug report's diagnostic snapshot describes
@@ -35,7 +36,7 @@ export async function loadDiagnostics(
   socket.gitSha = snapshot.gitSha
   socket.lastContactAt = snapshot.lastContactAt
   socket.roundTripMs = snapshot.roundTripMs
-  socket.hasSynced = snapshot.hasSynced
+  stubSynced(snapshot.hasSynced)
   useObjectPoolStore().corrections = snapshot.counts.corrections
 
   await useCommandQueueStore().initialize()

@@ -6,6 +6,7 @@ import { Scope } from '@/api/scope'
 import CommandPalette from '@/components/common/CommandPalette.vue'
 import { useCommandPalette } from '@/composables/useCommandPalette'
 import { useAuthStore } from '@/stores/auth'
+import { useNotificationsStore } from '@/stores/notifications'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useWebSocketStore } from '@/stores/websocket'
 import { useWorkspaceStore } from '@/stores/workspace'
@@ -32,10 +33,11 @@ import { daysFromNow, mountPage, signedInPages } from '@/test/pages'
 
 const params: Record<string, string> = { workspaceId: 'ws-1' }
 let query: Record<string, string> = {}
+const { replace } = vi.hoisted(() => ({ replace: vi.fn() }))
 vi.mock('vue-router', async (importOriginal) => ({
   ...(await importOriginal<typeof import('vue-router')>()),
   useRoute: () => ({ params, query, path: '/', fullPath: '/', hash: '' }),
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),
+  useRouter: () => ({ push: vi.fn(), replace, back: vi.fn() }),
 }))
 vi.mock('@/api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/client')>()),
@@ -249,6 +251,24 @@ describe('with another workspace loaded too, it shows the same', () => {
     setUp({ otherLoaded: false, empty: false })
     expect(await shownBy(tasks)).toContain('Milk 1')
     await expectSameWithOtherLoaded(() => shownBy(tasks))
+  })
+
+  // Such as one gone Forward to, after a switch
+  it("with the address of the other's task", async () => {
+    query = { task: 'task-2' }
+    const tasks = signedInPages.find((page) => page.name === 'tasks')!
+    await expectSameWithOtherLoaded(() => shownBy(tasks))
+
+    // It is still there, so no message says otherwise
+    vi.spyOn(useWebSocketStore(), 'caughtUpScopes', 'get').mockReturnValue([
+      Scope.personal(),
+      Scope.workspace('ws-1'),
+    ])
+    useWebSocketStore().state = 'authenticated'
+    const showInfo = vi.spyOn(useNotificationsStore(), 'showInfo')
+    await shownBy(tasks)
+    expect(showInfo).not.toHaveBeenCalled()
+    expect(replace).toHaveBeenCalledWith({ query: {} })
   })
 
   it('in the command palette', async () => {

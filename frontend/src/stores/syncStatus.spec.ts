@@ -9,6 +9,7 @@ const ws = vi.hoisted(() => ({
   roundTripMs: 100 as number | null,
   lastContactAt: 0 as number | null,
   hasSynced: true,
+  isAllCaughtUp: true,
   possiblyStale: false,
   reconnect: vi.fn(),
   rebuildFromServer: vi.fn(),
@@ -83,6 +84,7 @@ describe('syncStatus store', () => {
     socket.state = 'authenticated'
     socket.roundTripMs = 100
     socket.hasSynced = true
+    socket.isAllCaughtUp = true
     socket.possiblyStale = false
     socket.syncProblems = []
     socket.caughtUpScopes = ['workspace:ws-1', 'personal']
@@ -385,6 +387,27 @@ describe('syncStatus store', () => {
       useWebSocketStore().state = 'disconnected'
 
       expect(status.everythingSaved).toBe(false)
+    })
+
+    it('does not hold while another workspace is still loading', () => {
+      const status = useSyncStatusStore()
+
+      useWebSocketStore().isAllCaughtUp = false
+
+      expect(status.everythingSaved).toBe(false)
+      expect(status.possiblyOutOfDate).toBe(false)
+      expect(status.stillDownloading).toBe(true)
+    })
+
+    it('says one thing at a time', () => {
+      const status = useSyncStatusStore()
+      const socket = useWebSocketStore()
+      expect(status.stillDownloading).toBe(false)
+
+      socket.isAllCaughtUp = false
+      socket.hasSynced = false
+      expect(status.possiblyOutOfDate).toBe(true)
+      expect(status.stillDownloading).toBe(false)
     })
 
     it('can be waited for when it already holds', async () => {

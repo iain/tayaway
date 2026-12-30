@@ -3,6 +3,7 @@ import { flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import type { RouteRecordNormalized } from 'vue-router'
 import { useObjectPoolStore } from '@/stores/objectPool'
+import { stubSynced } from '@/test/stubSynced'
 import { useWebSocketStore } from '@/stores/websocket'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useAuthStore } from '@/stores/auth'
@@ -123,7 +124,7 @@ describe('Home without a current workspace', () => {
   async function homeText(serverAnswered: boolean): Promise<string> {
     setUp({}, true)
     useWorkspaceStore().currentWorkspaceId = null
-    useWebSocketStore().hasSynced = serverAnswered
+    stubSynced(serverAnswered)
     const home = signedInPages.find((route) => route.name === 'home')!
     const page = await mountPage(home)
     await flushPromises()

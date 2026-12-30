@@ -432,6 +432,7 @@ describe('what the queue shows of its changes', () => {
 
     it('[SYNC-G-601] can show it again', async () => {
       vi.spyOn(activeScope, 'activeScopeId').mockReturnValue('ws-1')
+      vi.spyOn(useWebSocketStore(), 'follows').mockReturnValue(true)
       const queue = useCommandQueueStore()
       await queue.initialize()
       const [stored] = await commandDb.getPendingCommands()
@@ -441,7 +442,7 @@ describe('what the queue shows of its changes', () => {
       expect(useObjectPoolStore().get('taskList', 'old')).toBeDefined()
     })
 
-    it('[SYNC-G-601] loads its workspace whole when it is taken back from another', async () => {
+    it('[SYNC-G-601] loads its workspace whole when it is taken back before that opened', async () => {
       vi.spyOn(activeScope, 'activeScopeId').mockReturnValue('ws-2')
       const dropped: string[] = []
       const stopListening = onCursorDropped((scope) => dropped.push(scope))
@@ -455,7 +456,22 @@ describe('what the queue shows of its changes', () => {
       expect(dropped).toEqual(['workspace:ws-1'])
     })
 
-    it("[SYNC-G-303] leaves another workspace's cache alone, which can be newer", async () => {
+    it('[SYNC-G-601] loads its workspace whole when it is taken back while that waits for its turn to load', async () => {
+      vi.spyOn(activeScope, 'activeScopeId').mockReturnValue('ws-2')
+      const dropped: string[] = []
+      const stopListening = onCursorDropped((scope) => dropped.push(scope))
+      const queue = useCommandQueueStore()
+      await queue.initialize()
+      vi.spyOn(useWebSocketStore(), 'follows').mockReturnValue(true)
+      const [stored] = await commandDb.getPendingCommands()
+
+      await queue.cancelHeld(stored!.id)
+      stopListening()
+
+      expect(dropped).toEqual(['workspace:ws-1'])
+    })
+
+    it('[SYNC-G-303] leaves the cache of a workspace still to open alone, which can be newer', async () => {
       vi.spyOn(activeScope, 'activeScopeId').mockReturnValue('ws-2')
 
       await useCommandQueueStore().initialize()

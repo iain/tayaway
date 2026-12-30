@@ -29,8 +29,8 @@ them — it never computes permissions from user IDs.
 `permissions` are computed for _one_ viewer membership, so they only exist on
 objects delivered in a workspace context. `Sync::PersonalSync` serializes the
 user's whole workspace list with no membership — one payload can't carry a
-different viewer per row — so every workspace except the active one arrives
-without `permissions`.
+different viewer per row — so a workspace has no `permissions` until its own
+sync has arrived too.
 
 UI that spans workspaces (the settings sidebar's per-workspace groups) therefore
 derives the role from the user's own `member` rows, which the personal sync does

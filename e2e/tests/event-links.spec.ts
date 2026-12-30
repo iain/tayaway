@@ -125,7 +125,7 @@ test.describe('Links to events in another workspace', () => {
     await expectEventInB(page)
 
     await switchToWorkspace(page, workspaceA)
-    await expect(page.getByText('Event not found')).toBeVisible()
+    await expect(page).toHaveURL('/events')
     await expect(
       page.getByTestId('current-workspace-name').first()
     ).not.toContainText(`Beta-${RUN_TAG}`)
@@ -158,7 +158,7 @@ test.describe('Links to events in another workspace', () => {
     }
   })
 
-  test('a link followed offline opens the event once back online', async ({
+  test('a link followed offline opens the event, once back online if it is new', async ({
     page,
     playwright,
   }) => {
@@ -171,16 +171,32 @@ test.describe('Links to events in another workspace', () => {
     await expect(page.getByTestId('page-title')).toContainText('Members', {
       timeout: PAGE_LOAD_TIMEOUT,
     })
-    // Its page's code is here already
-    await followLink(page, `/events/${crypto.randomUUID()}`)
+    // Its page's code and its workspace are here once it has been open
+    await followLink(page, `/events/${eventInB}`)
+    await expectEventInB(page)
+    await switchToWorkspace(page, tasksOnly)
     await expect(page).toHaveURL('/tasks')
 
     await page.context().setOffline(true)
     await followLink(page, `/events/${eventInB}`)
+    await expectEventInB(page)
+
+    // One made since then isn't here yet
+    await switchToWorkspace(page, tasksOnly)
+    await expect(page).toHaveURL('/tasks')
+    const madeSince = await createDatedEvent(
+      otherContext,
+      'Beta picnic',
+      offsetDate(20),
+      offsetDate(21)
+    )
+    await followLink(page, `/events/${madeSince}`)
     await expect(page.getByText('Waiting for a connection…')).toBeVisible()
 
     await page.context().setOffline(false)
-    await expectEventInB(page)
+    await expect(page.getByTestId('event-name')).toHaveText('Beta picnic', {
+      timeout: PAGE_LOAD_TIMEOUT,
+    })
     await context.dispose()
   })
 
@@ -201,6 +217,11 @@ test.describe('Links to events in another workspace', () => {
 
     await expectEventInB(page)
     await expect(page).toHaveURL(`/events/${eventInB}`)
+
+    await switchToWorkspace(page, tasksOnly)
+    await expect(page).toHaveURL('/tasks')
+    await page.goBack()
+    await expectEventInB(page)
     await context.dispose()
   })
 })

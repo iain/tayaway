@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
+import { reactive } from 'vue'
+import { flushPromises } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { installEventAddress } from './eventAddress'
 
@@ -14,7 +16,11 @@ function setUp() {
       { path: '/events/:id/chores', name: 'event-chores', component: page },
     ],
   })
-  const link = { open: vi.fn(), leave: vi.fn() }
+  const link = reactive({
+    open: vi.fn(),
+    leave: vi.fn(),
+    switchedAwayFrom: null as string | null,
+  })
   installEventAddress(router, link)
   return { router, link }
 }
@@ -34,5 +40,25 @@ describe('installEventAddress', () => {
     await router.push(path)
     expect(link.open).not.toHaveBeenCalled()
     expect(link.leave).toHaveBeenCalled()
+  })
+
+  it('leaves the page of an event when the user goes to another workspace', async () => {
+    const { router, link } = setUp()
+    await router.push('/events/evt-1/chores')
+
+    link.switchedAwayFrom = 'evt-1'
+    await flushPromises()
+
+    expect(router.currentRoute.value.path).toBe('/events')
+  })
+
+  it('stays on another page the user went to meanwhile', async () => {
+    const { router, link } = setUp()
+    await router.push('/')
+
+    link.switchedAwayFrom = 'evt-1'
+    await flushPromises()
+
+    expect(router.currentRoute.value.path).toBe('/')
   })
 })
