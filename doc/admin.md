@@ -56,7 +56,7 @@ follow-up.
 
 | Layer                                                                           | Stops                                                                                                      |
 | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| VPN only, checked at the edge                                                   | Everyone who isn't on the operator's VPN — the edge drops the connection without an answer                 |
+| VPN only, checked at the edge                                                   | Everyone who isn't on the operator's VPN — the edge drops the connection before it reaches the app         |
 | Separate process/vhost                                                          | Main-app vulnerabilities leaking into admin surfaces                                                       |
 | Admin-local passkey login                                                       | Other devices on the VPN, and a stolen or borrowed one                                                     |
 | `admin_sessions` (12 h TTL, digested tokens, `__Host-` cookie, SameSite=Strict) | Session theft/fixation, cross-site request forgery (plus the `X-CSRF-Protection` header on every mutation) |
@@ -79,9 +79,10 @@ registration is open only while the credential store is empty — i.e.
 first boot, still behind the VPN — and afterwards only from a signed-in
 admin session (Security → "Add passkey"). The empty-store check re-runs
 inside the insert transaction, so two racing first-boot tabs cannot both
-enroll. Losing every enrolled device = delete the SQLite file on the
-admin volume and enroll again; the store holds only auth material, so
-there is nothing to back up. While the store is empty, any device on the
+enroll. Losing every enrolled device = stop the admin container, delete
+the SQLite file on the admin volume with its `-wal` and `-shm` files,
+start it and enroll again; the store holds only auth material, so there is
+nothing to back up. While the store is empty, any device on the
 VPN can enroll the first passkey, so do it right after a rebuild.
 
 ## CSP violations
@@ -158,9 +159,12 @@ tailnet (`vps/host/admin.caddy`, private infra repo). Devices on it find
 the server through the VPN's own DNS (`tailnet/` in the same repo).
 
 If the connection is dropped, check that the device is connected to the
-VPN and uses its DNS. Losing a device = remove it from the VPN. The site
-can't revoke a single passkey, but without the VPN there is nothing to
-use it on.
+VPN and uses its DNS. If it happens to every device, check that the server
+joined with `mise run vps:join` in `tailnet/`, as the edge needs the flags
+that sets to see who is visiting.
+
+Losing a device = remove it from the VPN. The site can't revoke a single
+passkey, but without the VPN there is nothing to use it on.
 
 ## Read-only DB role
 
@@ -187,21 +191,22 @@ sign-count bumps all live in the admin's own SQLite store.
 
 The site has been live since July 2026; this is for rebuilding it.
 
-1. `tofu apply` in `vps/` (private infra repo) — creates the `admin` A/AAAA records.
-2. Put the server and your devices on the VPN (`tailnet/` in the same repo).
-   A new server needs a first provision before it can join.
-3. Create the read-only role + add `ADMIN_DATABASE_URL` to the sops env.
-4. Re-run provision (`mise run vm:provision …`) — syncs the admin quadlet
-   and its state volume, installs `admin.caddy`, and updates self-deploy.
-5. Deploy (`mise run deploy …`) — starts the admin container (the SQLite
-   store migrates itself at boot), restarts the edge.
-6. First visit, right after the deploy: `https://admin.tayaway.nl` must
-   drop the connection from a device that isn't on the VPN. From one that
-   is, you land on `/enroll` — enroll this device's passkey, then sign in
-   with it. Add further devices from `/security` while signed in.
+1. Bring up the server and then the VPN, as the private infra repo
+   describes (`vps/README.md`, then "Rebuilding on a new VPS" in
+   `tailnet/README.md`). That includes the public DNS records and the
+   admin container, whose SQLite store migrates itself at boot.
+2. Check that the VPN address of the server is still the one in
+   `tailnet/config/extra-records.json` and `vps/host/admin.caddy`, as a
+   new VPN hands them out again. Update both when it isn't.
+3. Enroll a passkey right away: `https://admin.tayaway.nl` leads to
+   `/enroll`. Then sign in with it, and add further devices from
+   `/security`.
+4. Check that a device that isn't on the VPN has its connection dropped.
+5. Create the read-only role, add `ADMIN_DATABASE_URL` to the sops env, and
+   provision again (`mise run vm:provision …`).
 
-Until every step is done the site fails closed: no DNS → unreachable, and
-enrollment shuts the moment the first credential exists.
+The site is never open to anyone outside the VPN. Inside it, enrollment is
+open until the first passkey exists.
 
 ## Development
 
