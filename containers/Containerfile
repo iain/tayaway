@@ -186,15 +186,12 @@ ENTRYPOINT ["mise", "exec", "--"]
 CMD ["bundle", "exec", "falcon-host", "falcon.rb"]
 
 # ── edge ────────────────────────────────────────────────────────────────────
-# Caddy fronts the stack: serves the built SPA, reverse-proxies /api and /ws
-# to the backend container, terminates TLS via ACME in production.
+# Caddy in front of the local container stack (compose.yaml) and CI's
+# containerised e2e run: serves the built SPA and reverse-proxies /api and /ws
+# to the backend container.
 #
-# On its way out. The box's shared edge terminates TLS for tayaway, headscale
-# and Gatus alike, so it is the platform's and moves to a stock caddy image
-# with an infra-owned config; the SPA half of this stage becomes `static`
-# below. This stage stays until that cutover lands, because the running box
-# still self-deploys ghcr.io/iain/tayaway-edge:<sha> on every main commit —
-# retiring it before the box stops pulling it would break every deploy.
+# Production doesn't use it. There the shared edge is a stock caddy image with
+# a config from the private infra repo, and the SPA comes from `static` below.
 FROM caddy:2-alpine AS edge
 
 # Pull alpine security fixes for the base packages the image scan gates on,

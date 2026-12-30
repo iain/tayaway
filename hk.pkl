@@ -96,7 +96,7 @@ local linters = new Mapping<String, Step> {
   // actionlint — GitHub Actions workflow validation. Shells out to ShellCheck
   // (also a mise tool, on the same mise-provided PATH) to lint `run:` blocks.
   // Check-only. The glob mirrors actionlint's own scope so it never fires on
-  // unrelated YAML (e.g. the sops-encrypted secrets files).
+  // unrelated YAML.
   ["actionlint"] {
     glob = List(".github/workflows/*.yml", ".github/workflows/*.yaml")
     check = "mise exec -- actionlint {{files}}"
