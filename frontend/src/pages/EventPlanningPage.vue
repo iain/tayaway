@@ -19,6 +19,7 @@ import OpenPollModal from '@/components/events/OpenPollModal.vue'
 import AppButton from '@/components/common/AppButton.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
+import EventNotFound from '@/components/events/EventNotFound.vue'
 import { useLeaving } from '@/composables/useLeaving'
 import { can } from '@/composables/usePermission'
 
@@ -83,7 +84,7 @@ async function handlePollModalConfirm(deadline: string): Promise<void> {
 <template>
   <div>
     <div v-if="isLoading" class="text-ink-muted">Loading…</div>
-    <div v-else-if="!event" class="text-ink-muted">Event not found</div>
+    <EventNotFound v-else-if="!event" :event-id="eventId" />
 
     <div v-else>
       <PageHeader title="Planning" size="sm" :icon="CalendarDaysIcon" />

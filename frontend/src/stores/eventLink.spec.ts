@@ -257,13 +257,14 @@ describe('eventLink store', () => {
     expect(link.isFinding('evt-1')).toBe(false)
   })
 
-  it('offline, an event it lacks is just missing, and is asked for again once connected', async () => {
+  it('offline, an event it lacks waits for a connection, and is asked for again then', async () => {
     get.mockRejectedValueOnce(new TypeError('Failed to fetch'))
     const link = useEventLinkStore()
 
     link.open('evt-1')
     await flushPromises()
     expect(link.isFinding('evt-1')).toBe(false)
+    expect(link.isWaitingForConnection('evt-1')).toBe(true)
 
     serverHasEventIn('ws-2')
     connect()
