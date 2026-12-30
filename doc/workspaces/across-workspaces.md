@@ -74,7 +74,9 @@ whole.
 
       While an event's page is open, its workspace is the current one, as
       changes are still filed under that. So switching away from an event goes
-      to Events.
+      to Events. The address of Events doesn't name a workspace, so going Back
+      to the event and then Forward shows Events of the event's workspace,
+      until step 5 shows them together.
 
       **Measured** (2026-12-30, Chromium on a laptop with a local server, 300
       tasks in each workspace):
@@ -99,7 +101,10 @@ whole.
    - **Filing:** a change to a task has to be filed under its list's
      workspace. The queue files every change under the current one, ticking,
      editing and deleting included, and so does the device with a new task,
-     which has no workspace of its own.
+     which has no workspace of its own. Settings does the same with the
+     invitations, roles and settings of a workspace that isn't the current one.
+   - **Opening a task:** the sheet takes its members and time zone from the
+     current workspace, so a task of another one doesn't open.
    - **Time zones:** Planned, the task rows and the schedule form use the
      current workspace's time zone, and need that of the task's workspace.
      Planned also needs a rule for "today" when the zones differ (see the

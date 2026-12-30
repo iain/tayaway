@@ -217,6 +217,11 @@ test.describe('Links to events in another workspace', () => {
 
     await expectEventInB(page)
     await expect(page).toHaveURL(`/events/${eventInB}`)
+
+    await switchToWorkspace(page, tasksOnly)
+    await expect(page).toHaveURL('/tasks')
+    await page.goBack()
+    await expectEventInB(page)
     await context.dispose()
   })
 })

@@ -119,6 +119,7 @@ vi.mock('./websocket', () => ({
     disconnect: vi.fn(),
     follows: (scope: string) => websocketMocks.followed.includes(scope),
     hasArrived: (scope: string) => websocketMocks.followed.includes(scope),
+    dropCursor: vi.fn(),
     pullScope: websocketMocks.pullScope,
     setClientId: websocketMocks.setClientId,
   }),

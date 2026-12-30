@@ -653,6 +653,9 @@ export const useWebSocketStore = defineStore('websocket', () => {
 
   function handleMessage(raw: string): void {
     lastContactAt.value = Date.now()
+    // The server is there. On a slow connection its pong can be behind
+    // others, as it answers in order.
+    clearTimeout(pongTimeout)
     let message: ServerMessage
     try {
       message = JSON.parse(raw) as ServerMessage
@@ -732,10 +735,6 @@ export const useWebSocketStore = defineStore('websocket', () => {
   }
 
   function handlePong(message: PongMessage): void {
-    // Server is alive — clear any armed pong timeout before doing anything
-    // else, so a slow gitSha handler can't accidentally let the timeout fire.
-    clearTimeout(pongTimeout)
-    pongTimeout = undefined
     if (pingSentAt !== null) {
       roundTripMs.value = Date.now() - pingSentAt
       pingSentAt = null
@@ -812,10 +811,14 @@ export const useWebSocketStore = defineStore('websocket', () => {
     workspaces.initialize(message.workspaceIds)
     const after = workspaces.currentWorkspaceId
     userId.value = message.userId
-    leaveAllBut(message.workspaceIds)
-    // At a start, which has read the cache already, it is only pulled
-    if (before !== null && after !== null && before !== after) {
-      openWorkspace(after)
+    forgetAllBut(message.workspaceIds)
+    // At a start, which has read the cache already, it is only pulled, unless
+    // it still waits for others to load
+    if (after !== null) {
+      const hasMoved = before !== null && before !== after
+      if (hasMoved || isWaitingToLoad(Scope.workspace(after))) {
+        openWorkspace(after)
+      }
     }
     lastSyncMessageAt = Date.now()
     lastReportFlushAt = Date.now()
@@ -1087,11 +1090,14 @@ export const useWebSocketStore = defineStore('websocket', () => {
     }
   }
 
-  function leaveAllBut(workspaceIds: string[]): void {
+  // From storage too (SYNC-G-701): the user's own data, when it comes whole,
+  // doesn't say which workspaces they lost
+  function forgetAllBut(workspaceIds: string[]): void {
     const theirs = workspaceIds.map((id) => Scope.workspace(id))
     for (const scope of scopes.workspaceScopes()) {
       if (!theirs.includes(scope)) {
-        leaveScope(scope)
+        useObjectPoolStore().forgetScope(scope)
+        forgetCopy(scope)
       }
     }
   }
@@ -1321,6 +1327,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     verifyWorkspace,
     rebuildFromServer,
     isComplete: scopes.isComplete,
+    dropCursor,
     isEventComplete: scopes.isEventComplete,
     $reset,
   }

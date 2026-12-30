@@ -88,9 +88,15 @@ async function copyDiagnostics(): Promise<void> {
         What you see may be out of date until the app catches up.
       </p>
 
-      <p v-if="status.everythingSaved" class="text-ink">
-        All changes are saved, and everything is downloaded.
-      </p>
+      <!-- Always there, so that a screen reader hears it change -->
+      <div role="status">
+        <p v-if="status.everythingSaved" class="text-ink">
+          All changes are saved, and everything is downloaded.
+        </p>
+        <p v-else-if="status.stillDownloading" class="text-ink-muted">
+          Not everything is downloaded yet.
+        </p>
+      </div>
 
       <p v-if="queue.progress" class="text-ink-muted text-xs">
         {{ progressText(queue.progress) }}

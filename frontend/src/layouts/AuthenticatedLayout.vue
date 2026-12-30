@@ -193,15 +193,26 @@ function navHref(item: { href: string; routeName: string }): string {
 // events area lands there too; the same the other way round. It waits for the
 // sync, because the copy on this device may be from before an area came back
 // on, and a link sent about it would be lost. An event still to be found may
-// be in another workspace, which has events.
+// be in another workspace, which has events. One that is known to be is left
+// for the list of events first, so that Back returns to it.
 const eventLinkStore = useEventLinkStore()
 const eventPending = computed(() =>
   eventLinkStore.isPending(String(route.params?.id))
 )
+const isEventElsewhere = computed(() => {
+  const event = objectPoolStore.get('event', String(route.params?.id))
+  return event !== undefined && event.workspaceId !== currentWorkspace.value?.id
+})
 watch(
-  [eventsOn, tasksOn, () => route.name, hasSynced, eventPending],
-  ([events, tasks, routeName, synced, pending]) => {
-    if (typeof routeName !== 'string' || !synced || pending) return
+  [
+    eventsOn,
+    tasksOn,
+    () => route.name,
+    hasSynced,
+    () => eventPending.value || isEventElsewhere.value,
+  ],
+  ([events, tasks, routeName, synced, isLeftAlone]) => {
+    if (typeof routeName !== 'string' || !synced || isLeftAlone) return
     if (!events && isEventsRoute(routeName)) {
       void router.replace('/tasks')
     } else if (!tasks && routeName === 'tasks') {

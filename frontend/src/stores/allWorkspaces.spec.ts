@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
 import { createPinia, setActivePinia } from 'pinia'
+import { PROTOCOL_VERSION } from '@/api/protocolVersion'
 import { Scope } from '@/api/scope'
 import { STORAGE_NAMES } from '@/api/storageNames'
 import { FakeServer, leaveApp } from '@/test/fakeServer'
@@ -226,6 +227,9 @@ describe('every workspace of the user', () => {
   it('[SYNC-G-701] drops one the user was taken out of while offline', async () => {
     await start()
     await untilLoaded(A, B)
+    await leaveApp()
+    const { loadObjectsByType } = await import('@/api/poolDb')
+    expect(await loadObjectsByType(B, 'taskList')).toHaveLength(1)
 
     server.workspaceIds = ['ws-a']
     server.reconnect()
@@ -233,6 +237,89 @@ describe('every workspace of the user', () => {
     expect(pool.get('taskList', 'list-of-ws-b')).toBeUndefined()
     expect(socket.follows(B)).toBe(false)
     expect(pool.get('taskList', 'list-of-ws-a')).toBeDefined()
+    await vi.waitFor(async () =>
+      expect(await loadObjectsByType(B, 'taskList')).toEqual([])
+    )
+  })
+
+  describe('while one that loads from the cache first is slow', () => {
+    const SLOW = Scope.workspace('ws-aa')
+    let proceed: () => void
+
+    // Offline, with B waiting for its turn
+    async function startWithSlowCache(): Promise<void> {
+      const { loadObjectsByType: load } = await import('@/api/poolDb')
+      const isRead = new Promise<void>((resolve) => (proceed = resolve))
+      vi.doMock('@/api/poolDb', async (importOriginal) => ({
+        ...(await importOriginal<typeof import('@/api/poolDb')>()),
+        loadObjectsByType: async (...args: Parameters<typeof load>) => {
+          if (args[0] === SLOW) await isRead
+          return load(...args)
+        },
+      }))
+      server.online = false
+      await restart()
+      await vi.waitFor(() => expect(socket.follows(B)).toBe(true))
+      expect(socket.isComplete(B)).toBe(false)
+    }
+
+    beforeEach(async () => {
+      const workspace = makeWorkspace({ id: 'ws-aa', name: 'ws-aa' })
+      server.put('user:user-1', workspace)
+      server.put(SLOW, workspace)
+      server.workspaceIds = ['ws-a', 'ws-aa', 'ws-b']
+      await start()
+      await untilLoaded(A, SLOW, B)
+      await leaveApp()
+    })
+
+    afterEach(() => {
+      proceed()
+      vi.doUnmock('@/api/poolDb')
+    })
+
+    it('loads the one the server chooses at the start before it', async () => {
+      localStorage.setItem('current_workspace_id', 'ws-gone')
+      server.workspaceIds = ['ws-b', 'ws-aa', 'ws-a']
+      await startWithSlowCache()
+      expect(workspaces.currentWorkspaceId).toBeNull()
+
+      server.online = true
+      socket.reconnect()
+
+      await vi.waitFor(() => expect(workspaces.currentWorkspaceId).toBe('ws-b'))
+      await untilLoaded(B)
+    })
+
+    it('[SYNC-G-601] loads one whole where a deletion of an older build is taken back', async () => {
+      const list = pool.get('taskList', 'list-of-ws-b')!
+      const { writeObjects } = await import('@/api/poolDb')
+      await writeObjects([
+        { kind: 'delete', scope: B, objectType: 'taskList', id: list.id },
+      ])
+      const { addCommand, getPendingCommands } = await import('@/api/commandDb')
+      await addCommand({
+        method: 'DELETE',
+        path: '/x',
+        protocolVersion: PROTOCOL_VERSION,
+        notBefore: Date.now() + 60_000,
+        optimistic: {
+          kind: 'destroy',
+          removed: [{ object: { ...list }, scopes: [B] }],
+        },
+      })
+      await startWithSlowCache()
+
+      const [deletion] = await getPendingCommands()
+      await queue.cancelHeld(deletion!.id)
+      proceed()
+      server.online = true
+      socket.reconnect()
+
+      await vi.waitFor(() =>
+        expect(pool.get('taskList', 'list-of-ws-b')).toBeDefined()
+      )
+    })
   })
 
   it('loads the one the user goes to before the others that wait', async () => {

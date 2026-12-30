@@ -396,6 +396,18 @@ describe('syncStatus store', () => {
 
       expect(status.everythingSaved).toBe(false)
       expect(status.possiblyOutOfDate).toBe(false)
+      expect(status.stillDownloading).toBe(true)
+    })
+
+    it('says one thing at a time', () => {
+      const status = useSyncStatusStore()
+      const socket = useWebSocketStore()
+      expect(status.stillDownloading).toBe(false)
+
+      socket.isAllCaughtUp = false
+      socket.hasSynced = false
+      expect(status.possiblyOutOfDate).toBe(true)
+      expect(status.stillDownloading).toBe(false)
     })
 
     it('can be waited for when it already holds', async () => {

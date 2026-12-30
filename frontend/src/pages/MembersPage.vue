@@ -81,11 +81,7 @@ function handleDownloadVCard(member: PoolMember): void {
 
     <NoWorkspace v-if="noWorkspace" />
 
-    <p
-      v-else-if="members.length === 0 && !membersReady"
-      role="status"
-      class="text-ink-muted text-sm"
-    >
+    <p v-else-if="!membersReady" role="status" class="text-ink-muted text-sm">
       Loading members…
     </p>
 

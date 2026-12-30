@@ -251,6 +251,13 @@ describe('with another workspace loaded too, it shows the same', () => {
     await expectSameWithOtherLoaded(() => shownBy(tasks))
   })
 
+  // Such as one gone Forward to, after a switch
+  it("with the address of the other's task", async () => {
+    query = { task: 'task-2' }
+    const tasks = signedInPages.find((page) => page.name === 'tasks')!
+    await expectSameWithOtherLoaded(() => shownBy(tasks))
+  })
+
   it('in the command palette', async () => {
     setUp({ otherLoaded: false, empty: false })
     expect((await offeredByPalette()).join()).toContain('planning of 1')

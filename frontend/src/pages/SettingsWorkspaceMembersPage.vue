@@ -8,9 +8,11 @@ import {
   XMarkIcon,
   ArrowPathIcon,
 } from '@heroicons/vue/24/outline'
+import { Scope } from '@/api/scope'
 import { useMembersStore, useNotificationsStore } from '@/stores'
 import { ChangeNotStoredError } from '@/stores/commandQueue'
 import { useObjectPoolStore } from '@/stores/objectPool'
+import { useWebSocketStore } from '@/stores/websocket'
 import InviteMemberModal from '@/components/members/InviteMemberModal.vue'
 import FormSelect from '@/components/form/FormSelect.vue'
 import SectionHeading from '@/components/common/SectionHeading.vue'
@@ -30,6 +32,7 @@ import { getInitials } from '@/utils/member'
 const route = useRoute()
 const membersStore = useMembersStore()
 const pool = useObjectPoolStore()
+const socket = useWebSocketStore()
 
 const workspaceId = computed(() => String(route.params.id ?? ''))
 const workspace = computed(() => pool.get('workspace', workspaceId.value))
@@ -37,6 +40,14 @@ const members = computed(() => membersStore.membersIn(workspaceId.value))
 const pendingInvites = computed(() =>
   membersStore.pendingInvitesIn(workspaceId.value)
 )
+// Until then there is only the user's own row, which comes with their own data
+const isLoaded = computed(() => {
+  const scope = Scope.workspace(workspaceId.value)
+  return (
+    socket.isComplete(scope, 'member') &&
+    socket.isComplete(scope, 'workspaceInvite')
+  )
+})
 
 const isModalOpen = ref(false)
 const isSubmitting = ref(false)
@@ -180,7 +191,7 @@ function invitedByName(invite: PoolWorkspaceInvite): string | null {
   <div>
     <SectionHeading :icon="UsersIcon" title="Members">
       <AppButton
-        v-if="workspace"
+        v-if="workspace && isLoaded"
         variant="secondary"
         size="sm"
         data-testid="invite-member-button"
@@ -197,6 +208,10 @@ function invitedByName(invite: PoolWorkspaceInvite): string | null {
       heading="Workspace not found"
       description="You may no longer be a member of it."
     />
+
+    <p v-else-if="!isLoaded" role="status" class="text-ink-muted text-sm">
+      Loading members…
+    </p>
 
     <template v-else>
       <AlertBox v-if="formError" class="mb-4">

@@ -7,6 +7,7 @@ const status = reactive({
   lastContactAt: Date.now() as number | null,
   possiblyOutOfDate: false,
   everythingSaved: true,
+  stillDownloading: false,
   storageAtRisk: false,
   retryNow: vi.fn(),
   repair: vi.fn(),
@@ -43,6 +44,7 @@ describe('SyncStatusPanel', () => {
     superseded.mockReset().mockReturnValue(false)
     status.connection = 'connected'
     status.possiblyOutOfDate = false
+    status.stillDownloading = false
     status.everythingSaved = true
     queue.pendingList = []
     queue.rejections = []
@@ -70,6 +72,23 @@ describe('SyncStatusPanel', () => {
   it('[SYNC-G-1009] says when everything is saved', () => {
     expect(render().text()).toContain(
       'All changes are saved, and everything is downloaded.'
+    )
+  })
+
+  it('[SYNC-G-1009] says when other workspaces are still on their way', async () => {
+    status.everythingSaved = false
+    status.stillDownloading = true
+    const panel = render()
+
+    expect(panel.get('[role="status"]').text()).toBe(
+      'Not everything is downloaded yet.'
+    )
+
+    status.everythingSaved = true
+    status.stillDownloading = false
+    await flushPromises()
+    expect(panel.get('[role="status"]').text()).toContain(
+      'everything is downloaded'
     )
   })
 

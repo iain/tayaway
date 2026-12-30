@@ -3266,6 +3266,40 @@ describe('useWebSocketStore — pong timeout', () => {
     expect(lastSocket).toBe(secondSocket)
   })
 
+  it('[SYNC-G-1006] keeps a slow connection on which other messages still arrive', async () => {
+    const { useWebSocketStore } = await import('./websocket')
+    const store = useWebSocketStore()
+    await store.connect()
+    lastSocket.onopen!(new Event('open'))
+    lastSocket.onmessage!({
+      data: JSON.stringify({
+        type: 'authenticated',
+        userId: 'u1',
+        workspaceIds: ['ws-1'],
+      }),
+    } as MessageEvent)
+    const closeSpy = vi.spyOn(lastSocket, 'close')
+
+    // The server answers in order, so the pong waits behind a large download
+    await vi.advanceTimersByTimeAsync(12_000)
+    lastSocket.onmessage!({
+      data: JSON.stringify({
+        type: 'sync',
+        scope: 'workspace:ws-1',
+        reset: true,
+        to: '1',
+        objects: [],
+        deleted: [],
+      }),
+    } as MessageEvent)
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(closeSpy).not.toHaveBeenCalled()
+
+    // Nothing more comes, so the next ping finds out
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(closeSpy).toHaveBeenCalled()
+  })
+
   it('does not force a reconnect when a pong arrives before the timeout', async () => {
     const { useWebSocketStore } = await import('./websocket')
     const store = useWebSocketStore()

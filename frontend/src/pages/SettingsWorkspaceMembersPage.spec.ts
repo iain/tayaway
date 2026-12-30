@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { useObjectPoolStore } from '@/stores/objectPool'
+import { useWebSocketStore } from '@/stores/websocket'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useMembersStore } from '@/stores/members'
 import { useNotificationsStore } from '@/stores/notifications'
@@ -33,6 +34,7 @@ describe('SettingsWorkspaceMembersPage', () => {
     localStorage.clear()
     pool = useObjectPoolStore()
     useWorkspaceStore().currentWorkspaceId = 'ws-1'
+    vi.spyOn(useWebSocketStore(), 'isComplete').mockReturnValue(true)
   })
 
   it('administers the workspace in the route, not the active one', async () => {
@@ -49,6 +51,31 @@ describe('SettingsWorkspaceMembersPage', () => {
     expect(page.text()).toContain('Bob')
     expect(page.text()).not.toContain('Alice')
   })
+
+  // Inviting from a list of one, an owner would ask people who are in already
+  it.each(['member', 'workspaceInvite'])(
+    'shows no list to invite from until its %s rows are in',
+    (missing) => {
+      seedPool(
+        pool,
+        makeWorkspace({ id: 'ws-2' }),
+        makeMember({ id: 'mem-me', workspaceId: 'ws-2' })
+      )
+      vi.spyOn(useWebSocketStore(), 'isComplete').mockImplementation(
+        (scope, type) => scope === 'workspace:ws-2' && type !== missing
+      )
+
+      const page = mount(SettingsWorkspaceMembersPage)
+
+      expect(page.find('[role="status"]').text()).toBe('Loading members…')
+      expect(page.find('[data-testid="workspace-members"]').exists()).toBe(
+        false
+      )
+      expect(page.find('[data-testid="invite-member-button"]').exists()).toBe(
+        false
+      )
+    }
+  )
 
   it('changes a role through the store', async () => {
     seedPool(

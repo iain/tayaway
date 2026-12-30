@@ -5,7 +5,6 @@ import type {
 } from '@/api/commandDb'
 import { activeScopeId } from '@/api/activeScope'
 import { Scope } from '@/api/scope'
-import { emitCursorDropped } from '@/api/syncEvents'
 import type { ObjectType, PoolObject } from '@/types/pool'
 import { plainCopy } from '@/utils/plainCopy'
 import { useObjectPoolStore, type RemovedEntry } from './objectPool'
@@ -174,7 +173,7 @@ function reloadWorkspacesToLoad(removed: RemovedEntry[]): void {
         !useWebSocketStore().hasArrived(scope)
     )
   for (const scope of new Set(toLoad)) {
-    emitCursorDropped(scope)
+    useWebSocketStore().dropCursor(scope)
   }
 }
 
