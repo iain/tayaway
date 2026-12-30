@@ -482,9 +482,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
 
   // The workspace an object is in; none for one that is only the user's own
   function workspaceIdOf(id: string): string | undefined {
-    return scopesOf(id)
-      .map(Scope.workspaceId)
-      .find((workspaceId) => workspaceId !== null)
+    return Scope.firstWorkspaceId(scopesOf(id))
   }
 
   // Per-type version counters to limit reactivity invalidation scope
@@ -883,8 +881,8 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
   // Set an object directly. Scope resolution mirrors `importObjects`:
   // opts.scope from sync paths overrides; otherwise the pool keeps the
   // object in whatever scopes it already lives in (so marking a personal-
-  // scope notification read doesn't move it), and falls back to deriving a
-  // fresh scope from `obj.workspaceId` or the active workspace.
+  // scope notification read doesn't move it), and falls back to
+  // `deriveScope`.
   //
   // Pass `isTemp: true` when the object is an optimistic placeholder for a
   // create command still in the queue. This records the ID in tempObjectIds

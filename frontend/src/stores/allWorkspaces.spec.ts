@@ -85,6 +85,12 @@ describe('every workspace of the user', () => {
     })
   }
 
+  async function filedUnder(): Promise<(string | null | undefined)[]> {
+    const { getPendingCommands } = await import('@/api/commandDb')
+    const commands = await getPendingCommands()
+    return commands.map(({ workspaceId }) => workspaceId)
+  }
+
   beforeEach(async () => {
     change.mockReset()
     vi.stubGlobal('indexedDB', new IDBFactory())
@@ -186,12 +192,6 @@ describe('every workspace of the user', () => {
   })
 
   describe('a change in one that is not showing', () => {
-    async function filedUnder(): Promise<(string | null | undefined)[]> {
-      const { getPendingCommands } = await import('@/api/commandDb')
-      const commands = await getPendingCommands()
-      return commands.map(({ workspaceId }) => workspaceId)
-    }
-
     beforeEach(async () => {
       server.put(B, makeEvent({ id: 'event-of-ws-b', workspaceId: 'ws-b' }))
       server.put(
@@ -251,6 +251,13 @@ describe('every workspace of the user', () => {
 
     // These show nothing until the server answers
     it.each([
+      [
+        'a poll',
+        async () => {
+          const { useDatePollsStore } = await import('./datePolls')
+          await useDatePollsStore().createPoll('event-of-ws-b', '2099-01-15')
+        },
+      ],
       [
         'a settlement',
         async () => {
@@ -316,8 +323,7 @@ describe('every workspace of the user', () => {
     const { useInboxStore } = await import('./inbox')
     await useInboxStore().markRead('notification-1')
 
-    const { getPendingCommands } = await import('@/api/commandDb')
-    expect(await getPendingCommands()).toMatchObject([{ workspaceId: 'ws-a' }])
+    expect(await filedUnder()).toEqual(['ws-a'])
   })
 
   it('[SYNC-G-206] is synced per workspace', async () => {

@@ -61,7 +61,7 @@ import {
   removedBy,
   showChange,
   undoChange,
-  workspaceOf,
+  workspaceIdOfChange,
 } from './optimisticChanges'
 
 type OutcomeMessage = Extract<TabMessage, { type: 'outcome' }>
@@ -1048,7 +1048,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       method,
       path,
       body,
-      workspaceId: workspaceOf(optimistic),
+      workspaceId: workspaceIdOfChange(optimistic),
       optimistic,
       notBefore: Date.now() + delayMs,
     })
@@ -1344,7 +1344,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       workspaceId?: string | null
     } = {}
   ): Promise<ApiResponse<T>> {
-    let workspaceId = workspaceOf(optimistic)
+    let workspaceId = workspaceIdOfChange(optimistic)
     if (queueOptions.workspaceId !== undefined) {
       workspaceId = queueOptions.workspaceId
     }

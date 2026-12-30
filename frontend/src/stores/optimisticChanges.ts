@@ -84,13 +84,11 @@ export function idsOf(removed: RemovedEntry[]): string[] {
 
 // The workspace a command belongs to: that of the first thing it changes that
 // is in one. The one the user is in when that says nothing.
-export function workspaceOf(
+export function workspaceIdOfChange(
   optimistic: OptimisticRef | OptimisticRef[] | undefined
 ): string | null {
-  const workspaceIds = optimisticRefs(optimistic)
-    .flatMap(scopesOfRef)
-    .map(Scope.workspaceId)
-  return workspaceIds.find((id) => id !== null) ?? activeScopeId()
+  const scopes = optimisticRefs(optimistic).flatMap(scopesOfRef)
+  return Scope.firstWorkspaceId(scopes) ?? activeScopeId()
 }
 
 function scopesOfRef(ref: OptimisticRef): Scope[] {
