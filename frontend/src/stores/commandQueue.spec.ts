@@ -4648,15 +4648,6 @@ describe('commandQueue store — several tabs', () => {
     await vi.waitFor(() => expect(store.isProcessing).toBe(false))
   })
 
-  it('[SYNC-G-1101] leaves reporting what waits to the sender', async () => {
-    sender = false
-    vi.mocked(getPendingCommands).mockResolvedValue([queuedPut])
-
-    await useCommandQueueStore().reportBacklog()
-
-    expect(reporter.reportSyncEvent).not.toHaveBeenCalled()
-  })
-
   it('[SYNC-G-901] leaves what another tab queued to the sender', async () => {
     sender = false
     useCommandQueueStore()
@@ -5714,6 +5705,48 @@ describe('commandQueue store — health reports', () => {
     expect(reporter.reportSyncEvent).toHaveBeenCalledWith('queue', {
       count: 2,
       ms: 60_000,
+    })
+  })
+
+  describe('with several tabs, which share the queue', () => {
+    const start = Date.parse('2026-12-01T12:00:00Z')
+
+    beforeEach(() => {
+      localStorage.clear()
+      vi.mocked(getPendingCommands).mockResolvedValue([
+        {
+          id: 'a',
+          method: 'PUT',
+          path: '/api/events/a',
+          body: {},
+          createdAt: start,
+          protocolVersion: 3,
+        },
+      ])
+    })
+
+    async function reportFromTabAt(seconds: number): Promise<void> {
+      setActivePinia(createPinia())
+      vi.spyOn(Date, 'now').mockReturnValue(start + seconds * 1000)
+      await useCommandQueueStore().reportBacklog()
+    }
+
+    it('[SYNC-G-1101] reports what waits once a minute, not once per tab', async () => {
+      await reportFromTabAt(0)
+      await reportFromTabAt(20)
+      await reportFromTabAt(40)
+      expect(reporter.reportSyncEvent).toHaveBeenCalledTimes(1)
+
+      // A tab's own next turn can come a little early
+      await reportFromTabAt(59.9)
+      expect(reporter.reportSyncEvent).toHaveBeenCalledTimes(2)
+    })
+
+    it('[SYNC-G-1101] goes on reporting when the clock is set back', async () => {
+      await reportFromTabAt(0)
+      await reportFromTabAt(-3600)
+
+      expect(reporter.reportSyncEvent).toHaveBeenCalledTimes(2)
     })
   })
 

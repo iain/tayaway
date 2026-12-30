@@ -17,6 +17,8 @@ export const STORAGE_NAMES = {
   sessionEndedKey: `${APP}_session_ended`,
   syncReportsKey: `${APP}_sync_reports`,
   syncReportsLockName: `${APP}-sync-reports`,
+  // When a tab last reported how many changes wait
+  backlogReportedKey: `${APP}_backlog_reported`,
   storageMarkerKey: `${APP}_storage_marker`,
   // When a start couldn't open the pool cache, if none could since
   cacheFailedKey: `${APP}_cache_failed`,
