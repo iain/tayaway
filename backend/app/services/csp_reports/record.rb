@@ -62,6 +62,8 @@ module CspReports
     # this is the whole of the app's path cardinality.
     UUID_SEGMENT = /\h{8}-\h{4}-\h{4}-\h{4}-\h{12}/
 
+    # A host name has at most 253 characters, so this only cuts off forged ones.
+    MAX_ORIGIN_LENGTH = 300
     MAX_PATH_LENGTH = 200
     MAX_SAMPLE_TEXT_LENGTH = 200
 
@@ -127,7 +129,13 @@ module CspReports
       # Reads a field under any of its spellings — the Reporting API's
       # camelCase name or the legacy hyphenated one — in the order given.
       def field(payload, *names)
-        names.filter_map { |name| payload[name] }.first
+        clean(names.filter_map { |name| payload[name] }.first)
+      end
+
+      # Text that Postgres accepts: valid UTF-8 without NUL characters. JSON.parse
+      # lets both through, and a header has no encoding of its own.
+      def clean(value)
+        value.to_s.dup.force_encoding(Encoding::UTF_8).scrub.delete("\0")
       end
 
       # `violated-directive` historically carried the whole source list
@@ -154,7 +162,7 @@ module CspReports
         elsif BLOCKED_URI_KEYWORDS.include?(value)
           value
         else
-          origin(value)
+          truncate(origin(value), MAX_ORIGIN_LENGTH)
         end
       end
 
@@ -172,7 +180,7 @@ module CspReports
         else
           "#{scheme}://#{uri.host.downcase}"
         end
-      rescue URI::InvalidURIError
+      rescue URI::Error
         "unknown"
       end
 
@@ -185,7 +193,7 @@ module CspReports
         uri = URI.parse(raw.to_s.strip)
         path = uri.path.to_s.gsub(UUID_SEGMENT, ":id")
         path.empty? ? "/" : truncate(path, MAX_PATH_LENGTH)
-      rescue URI::InvalidURIError
+      rescue URI::Error
         "unknown"
       end
 
@@ -198,7 +206,7 @@ module CspReports
           columnNumber: integer(field(payload, "columnNumber", "column-number")),
           statusCode: integer(field(payload, "statusCode", "status-code")),
           scriptSample: truncate(field(payload, "sample", "script-sample"), MAX_SAMPLE_TEXT_LENGTH),
-          userAgent: truncate(payload["user-agent"] || user_agent, MAX_SAMPLE_TEXT_LENGTH)
+          userAgent: truncate(clean(payload["user-agent"] || user_agent), MAX_SAMPLE_TEXT_LENGTH)
         }.compact
       end
 

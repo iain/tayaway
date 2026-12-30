@@ -124,6 +124,41 @@ RSpec.describe CspReports::Record do
     expect(DB[:csp_reports].first[:blocked_uri]).to eq("inline")
   end
 
+  # Postgres refuses NUL characters in text and jsonb.
+  it "removes NUL characters" do
+    described_class.call(body: csp_report_body("script-sample" => "al\u0000ert(1)"))
+
+    expect(DB[:csp_reports].first[:sample]["scriptSample"]).to eq("alert(1)")
+  end
+
+  it "replaces invalid UTF-8 in any field" do
+    body = csp_report_body(
+      "effective-directive" => "img-src BAD",
+      "blocked-uri" => "https://evil.example/BAD",
+      "document-uri" => "https://tayaway.nl/BAD",
+      "script-sample" => "alert(BAD)"
+    ).gsub("BAD", "\xFF")
+
+    described_class.call(body: body.b, user_agent: "Mozilla \xFF".b)
+
+    row = DB[:csp_reports].first
+    expect(row).to include(directive: "img-src")
+    expect(row[:sample].to_h).to include("scriptSample" => "alert(\uFFFD)", "userAgent" => "Mozilla \uFFFD")
+  end
+
+  # The violation is part of a unique index, which can't hold a very long value.
+  it "cuts off a very long origin" do
+    described_class.call(body: csp_report_body("blocked-uri" => "https://#{"a" * 10_000}.example/x.js"))
+
+    expect(DB[:csp_reports].first[:blocked_uri].length).to be <= described_class::MAX_ORIGIN_LENGTH + 1
+  end
+
+  it "stores a URL it can't parse as unknown" do
+    described_class.call(body: csp_report_body("blocked-uri" => "mailto:x", "document-uri" => "mailto:x"))
+
+    expect(DB[:csp_reports].first).to include(blocked_uri: "unknown", document_uri: "unknown")
+  end
+
   it "rejects a malformed body" do
     result = described_class.call(body: "not json")
 
