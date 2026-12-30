@@ -180,6 +180,34 @@ describe('EventPage', () => {
     page.unmount()
   })
 
+  it.each([
+    ['workspace', {}],
+    ['location', { latitude: -8.4, longitude: 115.2 }],
+  ])(
+    'says that an automatic time zone comes from the %s',
+    async (source, place) => {
+      seedPool(
+        useObjectPoolStore(),
+        makeWorkspace({ id: 'ws-1' }),
+        makeEvent({
+          id: 'evt-1',
+          workspaceId: 'ws-1',
+          permissions: { edit: { allowed: true } },
+          updatedAt: '2030-01-01T00:00:00Z',
+          ...place,
+        })
+      )
+      const page = mountPage()
+
+      await page.find('[data-testid="edit-timezone-button"]').trigger('click')
+
+      expect(page.getComponent(TimezoneSelect).props('autoLabel')).toBe(
+        `Automatic (from ${source})`
+      )
+      page.unmount()
+    }
+  )
+
   describe('with the location and the time zone open together', () => {
     let page: VueWrapper
 

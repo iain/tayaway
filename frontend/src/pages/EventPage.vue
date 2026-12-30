@@ -27,7 +27,11 @@ import LocationInput from '@/components/form/LocationInput.vue'
 import TimezoneSelect from '@/components/form/TimezoneSelect.vue'
 import EventNotFound from '@/components/events/EventNotFound.vue'
 import { useEventsStore } from '@/stores'
-import { timezoneForCoordinates, effectiveEventZone } from '@/utils/geoTimezone'
+import {
+  automaticZoneLabel,
+  effectiveEventZone,
+  timezoneForCoordinates,
+} from '@/utils/geoTimezone'
 import type { UpdateEventRequest } from '@/types'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { localIsoDate } from '@/utils/date'
@@ -596,7 +600,7 @@ function handleDownloadIcs(): void {
           ref="timezoneInput"
           v-model="timezoneEditor.draft.timezone"
           label="Time zone"
-          auto-label="Automatic (from location)"
+          :auto-label="automaticZoneLabel(event.latitude, event.longitude)"
           :effective-zone="editEffectiveTimezone"
           :disabled="timezoneEditor.saving"
         />

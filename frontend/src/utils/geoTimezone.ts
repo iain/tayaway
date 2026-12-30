@@ -31,3 +31,15 @@ export function effectiveEventZone(
 ): string | null {
   return timezoneForCoordinates(lat, lng) ?? workspaceZone ?? null
 }
+
+/** Names the Automatic option after where effectiveEventZone gets its zone. */
+export function automaticZoneLabel(
+  lat: number | null | undefined,
+  lng: number | null | undefined
+): string {
+  if (timezoneForCoordinates(lat, lng)) {
+    return 'Automatic (from location)'
+  } else {
+    return 'Automatic (from workspace)'
+  }
+}
