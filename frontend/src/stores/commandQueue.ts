@@ -36,6 +36,7 @@ import {
   type StoredCommand,
 } from '@/api/commandDb'
 import { PROTOCOL_VERSION } from '@/api/protocolVersion'
+import { STORAGE_NAMES } from '@/api/storageNames'
 import { storageOwner } from '@/api/storageOwner'
 import {
   emitProfileChangeAccepted,
@@ -326,6 +327,8 @@ export interface PendingSummary extends SentChange {
 
 const STUCK_AFTER_ATTEMPTS = 5
 const STUCK_AFTER_MS = 2 * 60 * 1000
+// A little under a minute, as a tab's turn can come early
+const BACKLOG_REPORT_GAP_MS = 50_000
 
 // How long a confirmed request may wait for the sync message that includes
 // it before the scope is pulled again (SYNC-G-407); after a second wait the
@@ -1265,16 +1268,28 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   }
 
   // For operators: how many changes wait, and how long the oldest has
-  // (SYNC-G-1101)
+  // (SYNC-G-1101). The tabs share one queue, so one report a minute is enough.
+  // Any tab can make it, as the sending tab can be frozen (SYNC-G-1103).
   async function reportBacklog(): Promise<void> {
     const commands = await getPendingCommands()
-    if (commands.length > 0) {
+    if (commands.length > 0 && !backlogReportedLately()) {
       const oldest = Math.min(...commands.map((command) => command.createdAt))
       reportSyncEvent('queue', {
         count: commands.length,
-        ms: Date.now() - oldest,
+        // Not below 0 when the clock was set back
+        ms: Math.max(0, Date.now() - oldest),
       })
+      localStorage.setItem(STORAGE_NAMES.backlogReportedKey, String(Date.now()))
     }
+  }
+
+  function backlogReportedLately(): boolean {
+    const reportedAt = Number(
+      localStorage.getItem(STORAGE_NAMES.backlogReportedKey)
+    )
+    // A clock that was set back would otherwise stop the reports until it
+    // catches up
+    return Math.abs(Date.now() - reportedAt) < BACKLOG_REPORT_GAP_MS
   }
 
   async function resyncPendingCount(): Promise<void> {

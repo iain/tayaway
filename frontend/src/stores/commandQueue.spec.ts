@@ -5616,6 +5616,19 @@ describe('commandQueue store — health reports', () => {
     vi.clearAllMocks()
     vi.mocked(getPendingCommands).mockReset().mockResolvedValue([])
     mockedApi.put.mockReset()
+    localStorage.clear()
+  })
+
+  // Some tests set the clock
+  afterEach(() => vi.mocked(Date.now).mockRestore?.())
+
+  const waiting = (id: string, createdAt: number) => ({
+    id,
+    method: 'PUT' as const,
+    path: `/api/events/${id}`,
+    body: {},
+    createdAt,
+    protocolVersion: 3,
   })
 
   it('[SYNC-G-1102] reports a rejection, without its content', async () => {
@@ -5686,14 +5699,6 @@ describe('commandQueue store — health reports', () => {
   })
 
   it('[SYNC-G-1101] reports how many changes wait, and how long the oldest has', async () => {
-    const waiting = (id: string, createdAt: number) => ({
-      id,
-      method: 'PUT' as const,
-      path: `/api/events/${id}`,
-      body: {},
-      createdAt,
-      protocolVersion: 3,
-    })
     vi.spyOn(Date, 'now').mockReturnValue(100_000)
     vi.mocked(getPendingCommands).mockResolvedValueOnce([
       waiting('a', 40_000),
@@ -5705,6 +5710,42 @@ describe('commandQueue store — health reports', () => {
     expect(reporter.reportSyncEvent).toHaveBeenCalledWith('queue', {
       count: 2,
       ms: 60_000,
+    })
+  })
+
+  describe('with several tabs, which share the queue', () => {
+    const start = Date.parse('2026-12-01T12:00:00Z')
+
+    beforeEach(() => {
+      vi.mocked(getPendingCommands).mockResolvedValue([waiting('a', start)])
+    })
+
+    async function reportFromTabAt(seconds: number): Promise<void> {
+      setActivePinia(createPinia())
+      vi.spyOn(Date, 'now').mockReturnValue(start + seconds * 1000)
+      await useCommandQueueStore().reportBacklog()
+    }
+
+    it('[SYNC-G-1101] reports what waits once a minute, not once per tab', async () => {
+      await reportFromTabAt(0)
+      await reportFromTabAt(20)
+      await reportFromTabAt(40)
+      expect(reporter.reportSyncEvent).toHaveBeenCalledTimes(1)
+
+      // A tab's own next turn can come a little early
+      await reportFromTabAt(59.9)
+      expect(reporter.reportSyncEvent).toHaveBeenCalledTimes(2)
+    })
+
+    it('[SYNC-G-1101] goes on reporting when the clock is set back', async () => {
+      await reportFromTabAt(0)
+      await reportFromTabAt(-3600)
+
+      expect(reporter.reportSyncEvent).toHaveBeenCalledTimes(2)
+      expect(reporter.reportSyncEvent).toHaveBeenLastCalledWith('queue', {
+        count: 1,
+        ms: 0,
+      })
     })
   })
 

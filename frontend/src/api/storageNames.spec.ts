@@ -15,6 +15,7 @@ describe('storage names', () => {
       queueOwnerKey: 'tayaway_last_user_id',
       sessionEndedKey: 'tayaway_session_ended',
       syncReportsKey: 'tayaway_sync_reports',
+      backlogReportedKey: 'tayaway_backlog_reported',
       syncReportsLockName: 'tayaway-sync-reports',
       storageMarkerKey: 'tayaway_storage_marker',
       cacheFailedKey: 'tayaway_cache_failed',
