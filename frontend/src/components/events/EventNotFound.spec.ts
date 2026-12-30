@@ -4,6 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { rawApi } from '@/api/client'
 import { useEventLinkStore } from '@/stores/eventLink'
 import { useWebSocketStore } from '@/stores/websocket'
+import { useWorkspaceStore } from '@/stores/workspace'
 import EventNotFound from './EventNotFound.vue'
 
 vi.mock('@/api/client', async (importOriginal) => ({
@@ -55,13 +56,18 @@ describe('EventNotFound', () => {
   })
 
   it('does not blame the connection when there is one', async () => {
+    const socket = useWebSocketStore()
+    const workspaces = useWorkspaceStore()
+    workspaces.currentWorkspaceId = 'ws-1'
+    socket.state = 'authenticated'
+    socket.hasSynced = true
+    vi.spyOn(socket, 'catchUp').mockResolvedValue()
     get.mockRejectedValue({ status: 500, message: 'Oops' })
+
     const page = await followLink()
 
-    useWebSocketStore().state = 'authenticated'
-    get.mockReturnValue(new Promise(() => {}))
-    await flushPromises()
-
+    expect(useEventLinkStore().isPending('evt-1')).toBe(true)
+    expect(useEventLinkStore().isFinding('evt-1')).toBe(false)
     expect(page.text()).toBe('Event not found')
   })
 })
