@@ -15,6 +15,7 @@ import { useNotificationsStore } from '@/stores/notifications'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useWebSocketStore } from '@/stores/websocket'
 import LocationInput from '@/components/form/LocationInput.vue'
+import TimezoneSelect from '@/components/form/TimezoneSelect.vue'
 import EditChoreTimePopover from '@/components/chores/EditChoreTimePopover.vue'
 import TaskListCard from '@/components/tasks/TaskListCard.vue'
 import TaskSheet from '@/components/tasks/TaskSheet.vue'
@@ -192,6 +193,18 @@ describe('[SYNC-G-408] an editor that was open while someone else saved', () => 
           timezone: 'Europe/Amsterdam',
         },
         base: { ...place, timezone: 'Europe/Amsterdam' },
+      })
+    })
+
+    it('sets an automatic time zone its user saw over the one they changed it to', async () => {
+      await click('[data-testid="edit-timezone-button"]')
+      theirs({ timezone: 'Europe/London' })
+      page!.getComponent(TimezoneSelect).vm.$emit('update:modelValue', '')
+      await save()
+
+      expect(saved()).toEqual({
+        fields: { timezone: 'Europe/Amsterdam' },
+        base: { timezone: 'Europe/Amsterdam' },
       })
     })
 
