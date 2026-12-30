@@ -125,10 +125,22 @@ RSpec.describe CspReports::Record do
   end
 
   # Postgres refuses NUL characters in text and jsonb.
-  it "removes NUL characters" do
+  it "replaces NUL characters" do
     described_class.call(body: csp_report_body("script-sample" => "al\u0000ert(1)"))
 
-    expect(DB[:csp_reports].first[:sample]["scriptSample"]).to eq("alert(1)")
+    expect(DB[:csp_reports].first[:sample]["scriptSample"]).to eq("al\uFFFDert(1)")
+  end
+
+  it "doesn't take a host with a NUL character for another host" do
+    described_class.call(body: csp_report_body("blocked-uri" => "https://evil\u0000.example/x.js"))
+
+    expect(DB[:csp_reports].first[:blocked_uri]).to eq("unknown")
+  end
+
+  it "uses the violated directive when the effective one is empty" do
+    described_class.call(body: csp_report_body("effective-directive" => "", "violated-directive" => "img-src"))
+
+    expect(DB[:csp_reports].first[:directive]).to eq("img-src")
   end
 
   it "replaces invalid UTF-8 in any field" do
@@ -149,7 +161,7 @@ RSpec.describe CspReports::Record do
   it "cuts off a very long origin" do
     described_class.call(body: csp_report_body("blocked-uri" => "https://#{"a" * 10_000}.example/x.js"))
 
-    expect(DB[:csp_reports].first[:blocked_uri].length).to be <= described_class::MAX_ORIGIN_LENGTH + 1
+    expect(DB[:csp_reports].first[:blocked_uri]).to eq("https://#{"a" * 292}…")
   end
 
   it "stores a URL it can't parse as unknown" do

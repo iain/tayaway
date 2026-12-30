@@ -128,15 +128,17 @@ module CspReports
       end
 
       # Reads a field under any of its spellings — the Reporting API's
-      # camelCase name or the legacy hyphenated one — in the order given.
+      # camelCase name or the legacy hyphenated one — in the order given. An
+      # empty one doesn't count.
       def field(payload, *names)
-        clean(names.filter_map { |name| payload[name] }.first)
+        names.map { |name| clean(payload[name]) }.find { |value| !value.empty? }.to_s
       end
 
       # Text that Postgres accepts: valid UTF-8 without NUL characters. JSON.parse
-      # lets both through, and a header has no encoding of its own.
+      # lets both through, and a header has no encoding of its own. They're
+      # replaced, not removed, as what's left could be another valid host.
       def clean(value)
-        value.to_s.dup.force_encoding(Encoding::UTF_8).scrub.delete("\0")
+        value.to_s.dup.force_encoding(Encoding::UTF_8).scrub.tr("\0", "\uFFFD")
       end
 
       # `violated-directive` historically carried the whole source list

@@ -54,4 +54,19 @@ RSpec.describe "CSP report endpoint" do
 
     expect(last_response.status).to eq(400)
   end
+
+  it "rejects a request without a body" do
+    post "/api/csp-report", nil, { "CONTENT_TYPE" => "application/csp-report", "rack.input" => nil }
+
+    expect(last_response.status).to eq(400)
+  end
+
+  it "doesn't read the rest of a body that is too large" do
+    input = StringIO.new("x" * 100_000)
+
+    post "/api/csp-report", nil, { "CONTENT_TYPE" => "application/csp-report", "rack.input" => input }
+
+    expect(last_response.status).to eq(400)
+    expect(input.pos).to be < 20_000
+  end
 end

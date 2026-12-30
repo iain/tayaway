@@ -24,9 +24,11 @@ class App
       disposition = r.GET["d"]
       # Read the body directly: the report content types (application/csp-report,
       # application/reports+json) are not what Roda's json_parser handles, and
-      # the payload is a fixed browser-generated shape, not user params.
+      # the payload is a fixed browser-generated shape, not user params. One
+      # byte over the limit is enough for the service to refuse it, and there
+      # is no body at all when the request has none.
       result = CspReports::Record.call(
-        body: r.body.read,
+        body: r.body&.read(CspReports::Record::MAX_BODY_BYTES + 1),
         user_agent: r.env["HTTP_USER_AGENT"],
         disposition: disposition
       )
