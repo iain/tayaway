@@ -5616,6 +5616,19 @@ describe('commandQueue store — health reports', () => {
     vi.clearAllMocks()
     vi.mocked(getPendingCommands).mockReset().mockResolvedValue([])
     mockedApi.put.mockReset()
+    localStorage.clear()
+  })
+
+  // Some tests set the clock
+  afterEach(() => vi.mocked(Date.now).mockRestore?.())
+
+  const waiting = (id: string, createdAt: number) => ({
+    id,
+    method: 'PUT' as const,
+    path: `/api/events/${id}`,
+    body: {},
+    createdAt,
+    protocolVersion: 3,
   })
 
   it('[SYNC-G-1102] reports a rejection, without its content', async () => {
@@ -5686,14 +5699,6 @@ describe('commandQueue store — health reports', () => {
   })
 
   it('[SYNC-G-1101] reports how many changes wait, and how long the oldest has', async () => {
-    const waiting = (id: string, createdAt: number) => ({
-      id,
-      method: 'PUT' as const,
-      path: `/api/events/${id}`,
-      body: {},
-      createdAt,
-      protocolVersion: 3,
-    })
     vi.spyOn(Date, 'now').mockReturnValue(100_000)
     vi.mocked(getPendingCommands).mockResolvedValueOnce([
       waiting('a', 40_000),
@@ -5712,17 +5717,7 @@ describe('commandQueue store — health reports', () => {
     const start = Date.parse('2026-12-01T12:00:00Z')
 
     beforeEach(() => {
-      localStorage.clear()
-      vi.mocked(getPendingCommands).mockResolvedValue([
-        {
-          id: 'a',
-          method: 'PUT',
-          path: '/api/events/a',
-          body: {},
-          createdAt: start,
-          protocolVersion: 3,
-        },
-      ])
+      vi.mocked(getPendingCommands).mockResolvedValue([waiting('a', start)])
     })
 
     async function reportFromTabAt(seconds: number): Promise<void> {
@@ -5747,6 +5742,10 @@ describe('commandQueue store — health reports', () => {
       await reportFromTabAt(-3600)
 
       expect(reporter.reportSyncEvent).toHaveBeenCalledTimes(2)
+      expect(reporter.reportSyncEvent).toHaveBeenLastCalledWith('queue', {
+        count: 1,
+        ms: 0,
+      })
     })
   })
 

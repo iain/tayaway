@@ -327,8 +327,7 @@ export interface PendingSummary extends SentChange {
 
 const STUCK_AFTER_ATTEMPTS = 5
 const STUCK_AFTER_MS = 2 * 60 * 1000
-// Under the minute between two reports of one tab, as those can come a little
-// early
+// A little under a minute, as a tab's turn can come early
 const BACKLOG_REPORT_GAP_MS = 50_000
 
 // How long a confirmed request may wait for the sync message that includes
@@ -1269,18 +1268,18 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   }
 
   // For operators: how many changes wait, and how long the oldest has
-  // (SYNC-G-1101). Every connected tab calls this each minute, about the queue
-  // they share. Any of them can report it, not just the sender: when that one
-  // is frozen, nothing else shows that the queue is stuck (SYNC-G-1103).
+  // (SYNC-G-1101). The tabs share one queue, so one report a minute is enough.
+  // Any tab can make it, as the sending tab can be frozen (SYNC-G-1103).
   async function reportBacklog(): Promise<void> {
     const commands = await getPendingCommands()
     if (commands.length > 0 && !backlogReportedLately()) {
-      localStorage.setItem(STORAGE_NAMES.backlogReportedKey, String(Date.now()))
       const oldest = Math.min(...commands.map((command) => command.createdAt))
       reportSyncEvent('queue', {
         count: commands.length,
-        ms: Date.now() - oldest,
+        // Not below 0 when the clock was set back
+        ms: Math.max(0, Date.now() - oldest),
       })
+      localStorage.setItem(STORAGE_NAMES.backlogReportedKey, String(Date.now()))
     }
   }
 
@@ -1288,7 +1287,8 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     const reportedAt = Number(
       localStorage.getItem(STORAGE_NAMES.backlogReportedKey)
     )
-    // Either way, as the clock can be set back
+    // A clock that was set back would otherwise stop the reports until it
+    // catches up
     return Math.abs(Date.now() - reportedAt) < BACKLOG_REPORT_GAP_MS
   }
 
