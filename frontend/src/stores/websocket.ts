@@ -158,8 +158,6 @@ export const useWebSocketStore = defineStore('websocket', () => {
   // long it comes from the server, whole
   const CACHE_LOAD_LIMIT_MS = 5_000
 
-  // Workspaces that wait for their turn to load from the cache
-  let waitingToLoad: string[] = []
   let isLoadingInTurn = false
 
   // Loads the workspaces this client doesn't hold yet, one after the other, so
@@ -169,8 +167,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     for (const id of workspaceIds) {
       const scope = Scope.workspace(id)
       if (!scopes.find(scope)) {
-        scopes.startCacheLoad(scope)
-        waitingToLoad.push(id)
+        scopes.startCacheLoad(scope).isWaiting = true
       }
     }
     void loadInTurn()
@@ -179,17 +176,26 @@ export const useWebSocketStore = defineStore('websocket', () => {
   async function loadInTurn(): Promise<void> {
     if (!isLoadingInTurn) {
       isLoadingInTurn = true
-      let next = waitingToLoad.shift()
-      while (next !== undefined) {
+      let next = nextToLoad()
+      while (next !== null) {
         await loadThenPull(next)
-        next = waitingToLoad.shift()
+        next = nextToLoad()
       }
       isLoadingInTurn = false
     }
   }
 
-  function stopWaiting(workspaceId: string): void {
-    waitingToLoad = waitingToLoad.filter((id) => id !== workspaceId)
+  function nextToLoad(): string | null {
+    const next = scopes.workspaceScopes().find(isWaitingToLoad)
+    if (next) {
+      return Scope.workspaceId(next)
+    } else {
+      return null
+    }
+  }
+
+  function isWaitingToLoad(scope: Scope): boolean {
+    return scopes.find(scope)?.cacheLoad?.isWaiting ?? false
   }
 
   // Shows a workspace from the cache, then pulls what changed since. The
@@ -199,6 +205,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
   async function loadThenPull(workspaceId: string): Promise<void> {
     const scope = Scope.workspace(workspaceId)
     const load = scopes.find(scope)?.cacheLoad ?? scopes.startCacheLoad(scope)
+    load.isWaiting = false
     let limit: ReturnType<typeof setTimeout> | undefined
     await Promise.race([
       loadWorkspaceFromCache(workspaceId, load),
@@ -283,10 +290,6 @@ export const useWebSocketStore = defineStore('websocket', () => {
     if (state?.cacheLoad) {
       state.cacheLoad.overtaken = true
       state.cacheLoad.requestIds.forEach(caughtUpWith)
-    }
-    const workspaceId = Scope.workspaceId(scope)
-    if (workspaceId !== null) {
-      stopWaiting(workspaceId)
     }
     scopes.forget(scope)
   }
@@ -418,6 +421,12 @@ export const useWebSocketStore = defineStore('websocket', () => {
     scopes.workspaceScopes().forEach((scope) => followed.add(scope))
     return [...followed]
   }
+
+  // Whether everything the user may see has arrived (SYNC-G-1009), and not only
+  // the workspace that is showing
+  const isAllCaughtUp = computed(() =>
+    followedScopes().every((scope) => scopes.find(scope)?.isCaughtUp)
+  )
 
   // Repair (SYNC-G-804): forget every cursor, so each followed scope comes
   // back whole and replaces the local copy
@@ -1072,9 +1081,8 @@ export const useWebSocketStore = defineStore('websocket', () => {
 
   // The user goes to a workspace: when it still waits to load, it goes first
   function openWorkspace(workspaceId: string): void {
-    const isWaiting = waitingToLoad.includes(workspaceId)
-    if (isWaiting || !scopes.find(Scope.workspace(workspaceId))) {
-      stopWaiting(workspaceId)
+    const scope = Scope.workspace(workspaceId)
+    if (!scopes.find(scope) || isWaitingToLoad(scope)) {
       void loadThenPull(workspaceId)
     }
   }
@@ -1297,6 +1305,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     connectionHistory,
     overwrites,
     caughtUpScopes: scopes.caughtUpScopes,
+    isAllCaughtUp,
     catchUp,
     lastContactAt,
     roundTripMs,

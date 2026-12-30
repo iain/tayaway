@@ -48,12 +48,10 @@ describe('eventLink store', () => {
       ['ws-1', 'ws-2', 'ws-3'].map((id) => makeWorkspace({ id })),
       { scope: Scope.personal() }
     )
-    // As the store does it: the socket hears of it a moment later
     switchWorkspace = vi
       .spyOn(workspaces, 'switchWorkspace')
       .mockImplementation(async (id) => {
         workspaces.currentWorkspaceId = id
-        await new Promise((resolve) => setTimeout(resolve, 0))
         hasSynced.value = false
       }) as never
     catchUp = vi

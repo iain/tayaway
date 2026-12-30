@@ -116,8 +116,8 @@ export interface PoolChangeClearScope {
   scope: Scope
 }
 
-// The user lost the scope (SYNC-G-701): unlike a cleared scope, which a
-// workspace switch only sets aside, its stored copy goes too
+// The user lost the scope (SYNC-G-701): unlike that of a cleared scope, its
+// stored copy goes too
 export interface PoolChangeForgetScope {
   type: 'forgetScope'
   scope: Scope
@@ -426,7 +426,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
   // multi-scope union: clearing a scope removes that scope from every
   // object's set; the object itself is only removed when its set is empty.
   // This is how the user's own member row (delivered via both the personal
-  // channel and a workspace channel) naturally survives a workspace switch.
+  // channel and a workspace channel) stays when that workspace goes.
   //
   // Keyed by object id alone — IDs are UUIDs and globally unique across
   // object types, so no type prefix is needed.
@@ -1046,10 +1046,9 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
 
   // Remove `scope` from every object that carries it. Objects that also
   // belong to another scope stay in the pool with their remaining scope
-  // set; objects whose only scope was this one are dropped. Used during a
-  // workspace switch: clearing `workspace:<previous>` keeps personally-
-  // scoped data (the workspace selector, own memberships, notifications)
-  // in place because those objects also live in `personal`.
+  // set; objects whose only scope was this one are dropped. For a workspace
+  // that leaves memory: personally-scoped data (the workspace selector, own
+  // memberships, notifications) stays, as it also lives in `personal`.
   function clearScope(scope: Scope): void {
     dropScope(scope)
     notifyChange({ type: 'clearScope', scope })

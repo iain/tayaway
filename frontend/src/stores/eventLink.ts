@@ -181,14 +181,11 @@ export const useEventLinkStore = defineStore('eventLink', () => {
 
   // The server only names the workspace to its members, so it can be opened
   // before the user's own list of workspaces has it
-  watch(linkToOpen, async (link) => {
+  watch(linkToOpen, (link) => {
     if (link !== null && link.workspaceId !== null) {
+      link.state = 'arriving'
       if (link.workspaceId !== workspaces.currentWorkspaceId) {
-        await workspaces.switchWorkspace(link.workspaceId)
-      }
-      // Only now does the socket count the workspace as still to sync
-      if (link.state === 'waiting') {
-        link.state = 'arriving'
+        void workspaces.switchWorkspace(link.workspaceId)
       }
     }
   })
@@ -232,25 +229,27 @@ export const useEventLinkStore = defineStore('eventLink', () => {
     )
   }
 
+  // Whether going to another workspace leaves the event whose page is open
+  function leavesEvent(before: string, now: string): boolean {
+    const event = pool.get('event', openEventId.value ?? '')
+    const link = current.value
+    if (event) {
+      return event.workspaceId !== now
+    } else if (link !== null && link.workspaceId !== now) {
+      return link.workspaceId === before || isStillTheirs(before)
+    } else {
+      return false
+    }
+  }
+
   // The user picking another workspace goes before the link, and before an
   // event that is open
   watch(
     () => workspaces.currentWorkspaceId,
     (now, before) => {
-      const link = current.value
-      const event = pool.get('event', openEventId.value ?? '')
-      if (before === null || now === null) return
-
-      if (event) {
-        if (event.workspaceId !== now) {
-          current.value = null
-          switchedAwayFrom.value = event.id
-        }
-      } else if (link !== null && now !== link.workspaceId) {
-        if (before === link.workspaceId || isStillTheirs(before)) {
-          current.value = null
-          switchedAwayFrom.value = link.eventId
-        }
+      if (before !== null && now !== null && leavesEvent(before, now)) {
+        current.value = null
+        switchedAwayFrom.value = openEventId.value
       }
     }
   )

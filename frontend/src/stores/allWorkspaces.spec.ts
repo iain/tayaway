@@ -6,7 +6,7 @@ import { IDBFactory } from 'fake-indexeddb'
 import { createPinia, setActivePinia } from 'pinia'
 import { Scope } from '@/api/scope'
 import { STORAGE_NAMES } from '@/api/storageNames'
-import { FakeServer } from '@/test/fakeServer'
+import { FakeServer, leaveApp } from '@/test/fakeServer'
 import { makeTaskList, makeWorkspace } from '@/test/factories'
 
 const { change } = vi.hoisted(() => ({ change: vi.fn() }))
@@ -43,7 +43,6 @@ describe('every workspace of the user', () => {
     (typeof import('./commandQueue'))['useCommandQueueStore']
   >
   let persistence: typeof import('@/api/poolPersistence').poolPersistence
-  let online: boolean
 
   // As the app starts, with new stores
   async function start(): Promise<void> {
@@ -64,14 +63,8 @@ describe('every workspace of the user', () => {
     queue.$reset()
   }
 
-  // Leaving the app stores what is buffered
   async function restart(): Promise<void> {
-    const visible = vi
-      .spyOn(document, 'visibilityState', 'get')
-      .mockReturnValue('hidden')
-    window.dispatchEvent(new Event('pagehide'))
-    visible.mockRestore()
-    await new Promise((resolve) => setTimeout(resolve, 50))
+    await leaveApp()
     stop()
     await start()
   }
@@ -85,29 +78,12 @@ describe('every workspace of the user', () => {
   }
 
   beforeEach(async () => {
-    online = true
     change.mockReset()
     vi.stubGlobal('indexedDB', new IDBFactory())
     localStorage.setItem(STORAGE_NAMES.queueOwnerKey, 'user-1')
     localStorage.setItem('current_workspace_id', 'ws-a')
     server = new FakeServer()
-    vi.stubGlobal(
-      'WebSocket',
-      class {
-        static OPEN = 1
-        readyState = 1
-        onmessage = null
-        constructor() {
-          setTimeout(() => {
-            if (online) server.connect(this as unknown as WebSocket)
-          })
-        }
-        send(raw: string) {
-          if (online) server.receive(raw)
-        }
-        close() {}
-      }
-    )
+    server.install()
     for (const id of ['ws-a', 'ws-b']) {
       const workspace = makeWorkspace({ id, name: id })
       server.put('user:user-1', workspace)
@@ -165,7 +141,7 @@ describe('every workspace of the user', () => {
   it('[SYNC-G-201] shows them all from the cache when starting offline', async () => {
     await start()
     await untilLoaded(A, B)
-    online = false
+    server.online = false
     await restart()
     await untilLoaded(A, B)
 
@@ -213,6 +189,24 @@ describe('every workspace of the user', () => {
 
     await workspaces.switchWorkspace('ws-b')
     expect(socket.hasSynced).toBe(true)
+  })
+
+  it('[SYNC-G-1009] has downloaded everything only once they all arrived', async () => {
+    await start()
+    await untilLoaded(A, B)
+    expect(socket.isAllCaughtUp).toBe(true)
+
+    server.stopAnswering()
+    server.reconnect()
+    expect(socket.isAllCaughtUp).toBe(false)
+
+    // The personal data and the current workspace
+    server.held!.splice(0, 2).forEach((answer) => answer())
+    expect(socket.caughtUpScopes).toContain(A)
+    expect(socket.isAllCaughtUp).toBe(false)
+
+    server.release()
+    expect(socket.isAllCaughtUp).toBe(true)
   })
 
   it('[SYNC-G-704] loads one the user is added to', async () => {

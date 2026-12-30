@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import {
   UsersIcon,
@@ -11,7 +11,6 @@ import {
 import { useMembersStore, useNotificationsStore } from '@/stores'
 import { ChangeNotStoredError } from '@/stores/commandQueue'
 import { useObjectPoolStore } from '@/stores/objectPool'
-import { useWebSocketStore } from '@/stores/websocket'
 import InviteMemberModal from '@/components/members/InviteMemberModal.vue'
 import FormSelect from '@/components/form/FormSelect.vue'
 import SectionHeading from '@/components/common/SectionHeading.vue'
@@ -31,7 +30,6 @@ import { getInitials } from '@/utils/member'
 const route = useRoute()
 const membersStore = useMembersStore()
 const pool = useObjectPoolStore()
-const socket = useWebSocketStore()
 
 const workspaceId = computed(() => String(route.params.id ?? ''))
 const workspace = computed(() => pool.get('workspace', workspaceId.value))
@@ -46,25 +44,6 @@ const remindingInviteId = ref<string | null>(null)
 const cancellingInviteId = ref<string | null>(null)
 const formError = ref<string | null>(null)
 const roleError = ref<string | null>(null)
-
-// Settings reaches workspaces this client isn't subscribed to, whose roster
-// the pool therefore only knows us from. Ask for the rest.
-function load(): void {
-  void membersStore.fetchMembers(workspaceId.value)
-  void membersStore.fetchInvites(workspaceId.value)
-}
-
-onMounted(load)
-// Before the first sync there may be no connection to ask over, and the sync
-// drops members and invitations of a workspace this client doesn't follow
-watch(
-  () => socket.hasSynced,
-  (synced) => {
-    if (synced) {
-      load()
-    }
-  }
-)
 
 function canChangeRole(member: PoolMember): boolean {
   return can(member.permissions, 'change_role')

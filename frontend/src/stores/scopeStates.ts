@@ -3,6 +3,8 @@ import { Scope } from '@/api/scope'
 
 // A workspace on its way from the cache into the pool
 export interface CacheLoad {
+  // For its turn, after other workspaces
+  isWaiting: boolean
   holdsPulls: boolean
   // What the server sent is newer, or the user left: nothing more goes in
   overtaken: boolean
@@ -70,6 +72,7 @@ export function createScopeStates() {
   function startCacheLoad(scope: Scope): CacheLoad {
     // Raw, as it is compared to tell whether it is still the current one
     const load = markRaw<CacheLoad>({
+      isWaiting: false,
       holdsPulls: true,
       overtaken: false,
       needsWhole: false,

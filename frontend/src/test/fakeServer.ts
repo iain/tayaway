@@ -1,3 +1,4 @@
+import { vi } from 'vitest'
 import type { PoolObject } from '@/types/pool'
 
 type Change = { object?: PoolObject; deleted?: PoolObject }
@@ -12,8 +13,33 @@ export class FakeServer {
   // Scopes a checksum was asked for
   readonly verified: string[] = []
   workspaceIds = ['ws-a', 'ws-b']
+  // Whether clients can reach it
+  online = true
   // Answers wait here while held
   held: (() => void)[] | null = null
+
+  // Every socket the app opens connects to this server
+  install(): void {
+    // eslint-disable-next-line @typescript-eslint/no-this-alias
+    const server = this
+    vi.stubGlobal(
+      'WebSocket',
+      class {
+        static OPEN = 1
+        readyState = 1
+        onmessage = null
+        constructor() {
+          setTimeout(() => {
+            if (server.online) server.connect(this as unknown as WebSocket)
+          })
+        }
+        send(raw: string) {
+          if (server.online) server.receive(raw)
+        }
+        close() {}
+      }
+    )
+  }
 
   // As when the connection is lost without the client knowing yet
   stopAnswering(): void {
@@ -110,4 +136,14 @@ export class FakeServer {
     const data = JSON.stringify(message)
     this.socket?.onmessage?.({ data } as MessageEvent)
   }
+}
+
+// Leaving the app stores what is buffered
+export async function leaveApp(): Promise<void> {
+  const visible = vi
+    .spyOn(document, 'visibilityState', 'get')
+    .mockReturnValue('hidden')
+  window.dispatchEvent(new Event('pagehide'))
+  visible.mockRestore()
+  await new Promise((resolve) => setTimeout(resolve, 50))
 }

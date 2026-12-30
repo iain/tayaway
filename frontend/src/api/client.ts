@@ -339,15 +339,11 @@ export const rawApi = new RawApiClient()
 export const api = {
   async get<T>(
     path: string,
-    {
-      workspaceId,
-      ...options
-    }: { signal?: AbortSignal; workspaceId?: string } = {}
+    options?: { signal?: AbortSignal }
   ): Promise<ApiResponse<T>> {
-    // The caller can say whose data it asks for. Otherwise it is that of the
-    // current workspace, as it is at request time: a switch meanwhile must
-    // not file the answer under another one.
-    const wsId = workspaceId ?? activeScopeId()
+    // As it is at request time: a switch meanwhile must not file the answer
+    // under another workspace
+    const wsId = activeScopeId()
     const scope = wsId ? Scope.workspace(wsId) : undefined
     const sessionChangedSince = watchForSessionChange()
     const response = await rawApi.get<T>(path, options)

@@ -179,7 +179,8 @@ export const useSyncStatusStore = defineStore('syncStatus', () => {
       !hasPendingChanges.value &&
       queue.rejections.length === 0 &&
       measured.value !== 'offline' &&
-      !possiblyOutOfDate.value
+      !possiblyOutOfDate.value &&
+      socket.isAllCaughtUp
   )
 
   function waitUntilSaved(): Promise<void> {
