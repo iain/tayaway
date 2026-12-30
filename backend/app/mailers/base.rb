@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 require "mail"
-require "securerandom"
 
 module Mailers
   # Shared mail configuration and delivery helper.
