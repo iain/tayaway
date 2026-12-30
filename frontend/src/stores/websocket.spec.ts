@@ -4338,6 +4338,27 @@ describe('useWebSocketStore — while connected', () => {
     expect(reporter.flushSyncReports).toHaveBeenCalledTimes(2)
   })
 
+  it('[SYNC-G-1102] sends its reports on the first tick after the device slept', async () => {
+    await connected()
+    await vi.advanceTimersByTimeAsync(10_000)
+    vi.setSystemTime(Date.now() + 60 * 60_000)
+
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    expect(reporter.flushSyncReports).toHaveBeenCalledTimes(2)
+  })
+
+  it('[SYNC-G-1102] sends the reports of a new session soon after connecting', async () => {
+    await connected()
+    await vi.advanceTimersByTimeAsync(10_000)
+    store.$reset()
+    await connected()
+
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    expect(reporter.flushSyncReports).toHaveBeenCalledTimes(2)
+  })
+
   it('[SYNC-G-312] pulls on a quiet minute, to the millisecond of the tick', async () => {
     const socket = await connected()
     socket.send.mockClear()
