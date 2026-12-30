@@ -69,15 +69,16 @@ export const useEventsStore = defineStore('events', () => {
     return { eventId, workspaceId, queued: result.queued }
   }
 
-  // `seen` holds the values the user had in front of them
+  // `seen` holds the values the user had in front of them. Pass it only with
+  // fields the user set: one they left alone would undo what others changed.
   async function updateEvent(
     id: string,
     data: UpdateEventRequest,
     seen: UpdateEventRequest | undefined = useObjectPoolStore().get('event', id)
   ) {
     const current = useObjectPoolStore().get('event', id)
-    // Leaves out what the user didn't change, so concurrent edits to other
-    // fields survive (SYNC-G-502). Picking the value they saw still counts
+    // Leaves out what is the same as before, so concurrent edits to other
+    // fields survive (SYNC-G-502). Setting the value they saw still counts
     // when someone else has changed it since.
     const changed = {
       ...changedFields(seen, data, EVENT_FIELD_GROUPS),

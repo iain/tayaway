@@ -167,7 +167,10 @@ const locationEditor = useEditor({
   isSearch: true,
   save: async ({ locationName, latitude, longitude }, seen) => {
     const place = { locationName: locationName || null, latitude, longitude }
-    if (latitude === seen.latitude && longitude === seen.longitude) {
+    const isSamePlace = [seen, event.value].every(
+      (known) => known?.latitude === latitude && known?.longitude === longitude
+    )
+    if (isSamePlace) {
       await update(place, seen)
     } else {
       // Another place moves the zone with it, when it has one
