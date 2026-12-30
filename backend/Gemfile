@@ -1,6 +1,6 @@
 source "https://rubygems.org"
 
-ruby "~> 4.0.0"
+ruby "~> 4.1.0"
 
 # Web framework
 gem "falcon"
@@ -20,11 +20,9 @@ gem "sequel_pg", require: "sequel"
 # so operator login survives main-DB incidents.
 gem "sqlite3"
 
-# JSON. Floored past CVE-2026-33210 (fixed in 2.19.2) because ruby 4.0.7's
-# default copy is 2.18.0 and containers/Containerfile deletes it, leaving this
-# the only json in the image. Capped below the next major because majors remove
-# options that gems may still pass: json 3 broke sequel's jsonb parsing that way.
-gem "json", ">= 2.19.2", "< 4"
+# JSON. Capped below the next major because majors remove options that gems may
+# still pass: json 3 broke sequel's jsonb parsing that way.
+gem "json", "< 4"
 gem "jwt"
 
 # Email
