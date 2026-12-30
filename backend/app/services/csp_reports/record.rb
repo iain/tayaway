@@ -62,6 +62,9 @@ module CspReports
     # this is the whole of the app's path cardinality.
     UUID_SEGMENT = /\h{8}-\h{4}-\h{4}-\h{4}-\h{12}/
 
+    # The unique index can't hold a very long origin. A host name has at most 253
+    # characters, so this only cuts off forged ones.
+    MAX_ORIGIN_LENGTH = 300
     MAX_PATH_LENGTH = 200
     MAX_SAMPLE_TEXT_LENGTH = 200
 
@@ -125,15 +128,23 @@ module CspReports
       end
 
       # Reads a field under any of its spellings — the Reporting API's
-      # camelCase name or the legacy hyphenated one — in the order given.
+      # camelCase name or the legacy hyphenated one — in the order given. An
+      # empty one doesn't count.
       def field(payload, *names)
-        names.filter_map { |name| payload[name] }.first
+        names.map { |name| clean(payload[name]) }.find { |value| !value.empty? }.to_s
+      end
+
+      # Text that Postgres accepts: valid UTF-8 without NUL characters. JSON.parse
+      # lets both through, and a header has no encoding of its own. They're
+      # replaced, not removed, as what's left could be another valid host.
+      def clean(value)
+        value.to_s.dup.force_encoding(Encoding::UTF_8).scrub.tr("\0", "\uFFFD")
       end
 
       # `violated-directive` historically carried the whole source list
       # ("script-src 'self' https://…"); the directive name is the first token.
       def normalize_directive(raw)
-        name = raw.to_s.strip.split(/\s+/).first.to_s.downcase
+        name = raw.strip.split(/\s+/).first.to_s.downcase
         name if DIRECTIVES.include?(name)
       end
 
@@ -148,13 +159,13 @@ module CspReports
       # keeping the path would multiply rows per offending script and leak
       # whatever a hostile reporter cared to put in a query string.
       def normalize_blocked_uri(raw)
-        value = raw.to_s.strip
+        value = raw.strip
         if value.empty?
           "unknown"
         elsif BLOCKED_URI_KEYWORDS.include?(value)
           value
         else
-          origin(value)
+          truncate(origin(value), MAX_ORIGIN_LENGTH)
         end
       end
 
@@ -172,7 +183,7 @@ module CspReports
         else
           "#{scheme}://#{uri.host.downcase}"
         end
-      rescue URI::InvalidURIError
+      rescue URI::Error
         "unknown"
       end
 
@@ -182,10 +193,10 @@ module CspReports
       # bug, not one per event, and the aggregate has to key off the route
       # rather than the instance for that to hold.
       def normalize_document_uri(raw)
-        uri = URI.parse(raw.to_s.strip)
+        uri = URI.parse(raw.strip)
         path = uri.path.to_s.gsub(UUID_SEGMENT, ":id")
         path.empty? ? "/" : truncate(path, MAX_PATH_LENGTH)
-      rescue URI::InvalidURIError
+      rescue URI::Error
         "unknown"
       end
 
@@ -198,16 +209,16 @@ module CspReports
           columnNumber: integer(field(payload, "columnNumber", "column-number")),
           statusCode: integer(field(payload, "statusCode", "status-code")),
           scriptSample: truncate(field(payload, "sample", "script-sample"), MAX_SAMPLE_TEXT_LENGTH),
-          userAgent: truncate(payload["user-agent"] || user_agent, MAX_SAMPLE_TEXT_LENGTH)
+          userAgent: truncate(clean(payload["user-agent"] || user_agent), MAX_SAMPLE_TEXT_LENGTH)
         }.compact
       end
 
       def strip_query(value)
-        value.to_s.split(/[?#]/).first
+        value.split(/[?#]/).first
       end
 
       def integer(value)
-        Integer(value.to_s, 10, exception: false)
+        Integer(value, 10, exception: false)
       end
 
       def truncate(value, length)

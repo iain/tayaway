@@ -227,7 +227,7 @@ jobs:
       # v0.0.0-<date> pseudo-version, which Trivy reads as older. Gating either
       # would mean suppressing CVE IDs globally to get there.
       # The gated images accept no findings: what we can't fix we remove (the
-      # superseded default gems in containers/Containerfile). A finding we ever
+      # unused tools in containers/Containerfile). A finding we ever
       # did choose to accept would go in a .trivyignore at the repo root.
       - name: Install Trivy
         if: github.event_name == 'pull_request'
