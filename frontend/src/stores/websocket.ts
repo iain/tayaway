@@ -1109,7 +1109,8 @@ export const useWebSocketStore = defineStore('websocket', () => {
   }
 
   function sendPingWithWatchdog(): void {
-    pingSentAt = Date.now()
+    // Pongs come in order, so the next one answers the oldest ping
+    pingSentAt ??= Date.now()
     send({ type: 'ping' })
     clearTimeout(pongTimeout)
     pongTimeout = setTimeout(() => {
@@ -1130,6 +1131,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     pingInterval = undefined
     clearTimeout(pongTimeout)
     pongTimeout = undefined
+    pingSentAt = null
   }
 
   // Also gives up an attempt still waiting for its ticket

@@ -54,7 +54,7 @@ describe('SettingsWorkspaceMembersPage', () => {
 
   // Inviting from a list of one, an owner would ask people who are in already
   it.each(['member', 'workspaceInvite'])(
-    'shows no list to invite from until its %s rows are in',
+    'says it is loading, and offers no invitation, until its %s rows are in',
     (missing) => {
       seedPool(
         pool,
@@ -68,9 +68,9 @@ describe('SettingsWorkspaceMembersPage', () => {
       const page = mount(SettingsWorkspaceMembersPage)
 
       expect(page.find('[role="status"]').text()).toBe('Loading members…')
-      expect(page.find('[data-testid="workspace-members"]').exists()).toBe(
-        false
-      )
+      expect(
+        page.find('[data-testid="workspace-member-mem-me"]').exists()
+      ).toBe(true)
       expect(page.find('[data-testid="invite-member-button"]').exists()).toBe(
         false
       )

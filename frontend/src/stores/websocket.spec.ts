@@ -3292,11 +3292,17 @@ describe('useWebSocketStore — pong timeout', () => {
         deleted: [],
       }),
     } as MessageEvent)
-    await vi.advanceTimersByTimeAsync(5_000)
+    await vi.advanceTimersByTimeAsync(9_000)
     expect(closeSpy).not.toHaveBeenCalled()
 
+    // The pong to the first ping, after 11 seconds, not to the second one
+    lastSocket.onmessage!({
+      data: JSON.stringify({ type: 'pong' }),
+    } as MessageEvent)
+    expect(store.roundTripMs).toBe(11_000)
+
     // Nothing more comes, so the next ping finds out
-    await vi.advanceTimersByTimeAsync(10_000)
+    await vi.advanceTimersByTimeAsync(14_000)
     expect(closeSpy).toHaveBeenCalled()
   })
 

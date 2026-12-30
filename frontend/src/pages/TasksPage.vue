@@ -186,7 +186,9 @@ watch(
   () => {
     const known = tasksReady.value && caughtUp.value
     if (openTaskId.value && known && !openItem.value) {
-      useNotificationsStore().showInfo('That task isn’t here any more.')
+      if (!isTaskElsewhere.value) {
+        useNotificationsStore().showInfo('That task isn’t here any more.')
+      }
       const query = { ...route.query }
       delete query.task
       openedHere.value = false

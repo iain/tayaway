@@ -209,11 +209,11 @@ function invitedByName(invite: PoolWorkspaceInvite): string | null {
       description="You may no longer be a member of it."
     />
 
-    <p v-else-if="!isLoaded" role="status" class="text-ink-muted text-sm">
-      Loading members…
-    </p>
-
     <template v-else>
+      <p v-if="!isLoaded" role="status" class="text-ink-muted mb-4 text-sm">
+        Loading members…
+      </p>
+
       <AlertBox v-if="formError" class="mb-4">
         {{ formError }}
       </AlertBox>

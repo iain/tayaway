@@ -64,7 +64,8 @@ describe('MembersPage', () => {
     const page = mountPage()
 
     expect(page.find('[role="status"]').text()).toContain('Loading members')
-    expect(page.find('[data-testid="members-list"]').exists()).toBe(false)
+    // Offline, what the device has may be all there will be
+    expect(page.find('[data-testid="member-item-mem-1"]').exists()).toBe(true)
   })
 
   it('says so, and offers to create one, when the user has no workspace', () => {
