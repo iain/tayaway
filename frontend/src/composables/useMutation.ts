@@ -125,7 +125,8 @@ export function useMutation() {
    * Optimistic create: shows a temp object until the server's arrives.
    *
    * Accepts an array when one command creates several objects at once (an
-   * attendance plus its inline guest): they show and roll back together.
+   * attendance plus its inline guest): they show and roll back together, in
+   * the same workspace.
    */
   async function create<T>(
     errorMessage: string,
@@ -139,9 +140,9 @@ export function useMutation() {
     const temps = Array.isArray(tempObject) ? tempObject : [tempObject]
 
     return mutate(errorMessage, () => {
-      const refs = temps.map((temp) =>
-        createRef(temp, options.scopes ?? [pool.deriveScope(temp)])
-      )
+      // The others can belong to the first, which the pool doesn't have yet
+      const scopes = options.scopes ?? [pool.deriveScope(temps[0]!)]
+      const refs = temps.map((temp) => createRef(temp, scopes))
       if (refs.length === 1) {
         return fn(withOptimistic(refs[0]!))
       } else {

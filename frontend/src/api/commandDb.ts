@@ -121,8 +121,8 @@ export interface Rejection {
   objectId?: string
   // The rejected command's number, if it was sent (SYNC-G-1104)
   mutationId?: number
-  // Where it was made, and whether it was shown as not certain, so a
-  // retry goes the same way
+  // The workspace it belongs to, and whether it was shown as not certain, so
+  // a retry goes the same way
   workspaceId?: string | null
   contested?: boolean
   rejectedAt: number

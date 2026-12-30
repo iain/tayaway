@@ -235,6 +235,22 @@ describe('every workspace of the user', () => {
       expect(await filedUnder()).toEqual(['ws-b'])
     })
 
+    it('keeps together what it creates at once', async () => {
+      const { useExpensesStore } = await import('./expenses')
+      const { expenseId } = await useExpensesStore().createExpense(
+        'event-of-ws-b',
+        'Food',
+        10,
+        '2026-07-01',
+        '2026-07-02',
+        [{ userId: 'user-2', factor: 1 }]
+      )
+
+      const [participant] = pool.getAll('expenseParticipant')
+      expect(pool.scopesOf(expenseId)).toEqual([B])
+      expect(pool.scopesOf(participant!.id)).toEqual([B])
+    })
+
     it('[SYNC-G-101] still shows there after a restart', async () => {
       const { useTaskItemsStore } = await import('./taskItems')
       const { itemId } = await useTaskItemsStore().addItem(
@@ -312,6 +328,18 @@ describe('every workspace of the user', () => {
 
       expect(await filedUnder()).toEqual(['ws-b'])
     })
+  })
+
+  it("files a change to a workspace of which only the user's own data arrived under it", async () => {
+    server.put('user:user-1', makeWorkspace({ id: 'ws-c', name: 'Club' }))
+    await start()
+    await untilLoaded(A, B)
+    expect(pool.scopesOf('ws-c')).toEqual([Scope.personal()])
+    change.mockRejectedValue({ status: 503, message: 'Down' })
+
+    await workspaces.updateWorkspace('ws-c', { name: 'Team' })
+
+    expect(await filedUnder()).toEqual(['ws-c'])
   })
 
   it("files a change that is only the user's own under the current one", async () => {
