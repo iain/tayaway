@@ -187,7 +187,7 @@ const timezoneEditor = useEditor({
   // "" is "Automatic": the zone its hint shows
   save: ({ timezone }, seen) =>
     update(
-      { timezone: timezone || (editEffectiveTimezone.value ?? undefined) },
+      { timezone: timezone || editEffectiveTimezone.value || undefined },
       seen
     ),
   focus: () => timezoneInput.value?.focus(),
