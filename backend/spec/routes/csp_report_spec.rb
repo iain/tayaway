@@ -61,12 +61,15 @@ RSpec.describe "CSP report endpoint" do
     expect(last_response.status).to eq(400)
   end
 
-  it "doesn't read the rest of a body that is too large" do
+  # Falcon keeps the connection open until the body is read to the end or closed.
+  it "closes a body that is too large without reading the rest" do
     input = StringIO.new("x" * 100_000)
+    allow(input).to receive(:read).and_call_original
 
     post "/api/csp-report", nil, { "CONTENT_TYPE" => "application/csp-report", "rack.input" => input }
 
     expect(last_response.status).to eq(400)
-    expect(input.pos).to be < 20_000
+    expect(input).to have_received(:read).once.with(CspReports::Record::MAX_BODY_BYTES + 1)
+    expect(input).to be_closed
   end
 end
