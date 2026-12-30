@@ -69,20 +69,19 @@ export const useEventsStore = defineStore('events', () => {
     return { eventId, workspaceId, queued: result.queued }
   }
 
-  // `seen` holds the values the user had in front of them. Someone else can
-  // have changed the event since, so a value counts as changed when it differs
-  // from what they saw, or from what the event has now.
+  // `seen` holds the values the user had in front of them
   async function updateEvent(
     id: string,
     data: UpdateEventRequest,
-    seen?: UpdateEventRequest
+    seen: UpdateEventRequest | undefined = useObjectPoolStore().get('event', id)
   ) {
     const current = useObjectPoolStore().get('event', id)
-    // Only what the user changed, so concurrent edits to other fields
-    // survive (SYNC-G-502)
+    // Leaves out what the user didn't change, so concurrent edits to other
+    // fields survive (SYNC-G-502). Picking the value they saw still counts
+    // when someone else has changed it since.
     const changed = {
+      ...changedFields(seen, data, EVENT_FIELD_GROUPS),
       ...changedFields(current, data, EVENT_FIELD_GROUPS),
-      ...(seen && changedFields(seen, data, EVENT_FIELD_GROUPS)),
     }
     if (Object.keys(changed).length === 0) return
     await update(
