@@ -3993,6 +3993,7 @@ describe('useWebSocketStore — while connected', () => {
       markLost: losses.markLost,
       markDropped: losses.markDropped,
       markRegained: losses.markRegained,
+      isYours: losses.isYours,
     } as unknown as ReturnType<typeof useWorkspaceStore>)
   }
 

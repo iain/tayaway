@@ -419,6 +419,44 @@ describe('every workspace of the user', () => {
     )
   })
 
+  it('[SYNC-G-701] says so when the user’s own data then comes whole, naming no losses', async () => {
+    await start()
+    await untilLoaded(A, B)
+    const { useNotificationsStore } = await import('./notifications')
+    const showInfo = vi.spyOn(useNotificationsStore(), 'showInfo')
+
+    server.workspaceIds = ['ws-a']
+    server.stopAnswering()
+    server.reconnect()
+    server.send({
+      scope: 'user:user-1',
+      from: null,
+      to: '9',
+      reset: true,
+      syncedAt: new Date().toISOString(),
+      objects: [makeWorkspace({ id: 'ws-a', name: 'ws-a' })],
+    })
+
+    expect(showInfo.mock.calls).toEqual([
+      ['You no longer have access to ws-b.'],
+    ])
+  })
+
+  it('keeps one made offline as the user’s, though the server doesn’t know it yet', async () => {
+    await start()
+    await untilLoaded(A, B)
+    change.mockReturnValue(new Promise(() => {}))
+    void workspaces.createWorkspace('Club', 'Europe/Amsterdam', [])
+    await vi.waitFor(() => expect(workspaces.allWorkspaces).toHaveLength(3))
+    const club = workspaces.allWorkspaces.find(({ name }) => name === 'Club')!
+    await workspaces.switchWorkspace(club.id)
+    expect(socket.follows(Scope.workspace(club.id))).toBe(true)
+
+    server.reconnect()
+
+    expect(workspaces.isYours(club.id)).toBe(true)
+  })
+
   describe('while one that loads from the cache first is slow', () => {
     const SLOW = Scope.workspace('ws-aa')
     let proceed: () => void
