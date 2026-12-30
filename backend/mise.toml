@@ -12,13 +12,11 @@ OBJC_DISABLE_INITIALIZE_FORK_SAFETY = "YES"
 # RACK_ENV is mirrored for Rack itself and any gem that still keys off
 # it; the Config schema reads MISE_ENV directly.
 #
-# Production loads two files: the plain dotenv (non-secret config) and a
-# sops-encrypted yaml (DATABASE_URL, APP_SECRET, VAPID_PRIVATE_KEY, etc.).
-# Both live in vps/env/ in the private infra repo, and the quadlets mount
-# them here at runtime. For dev/test/e2e the `.yaml` half doesn't exist and
-# mise silently skips it. Decryption happens via the age key at
-# /etc/tayaway/age.key on the VPS (set via MISE_SOPS_AGE_KEY_FILE in the
-# production quadlets).
+# Production's files live in vps/env/ in the private infra repo. The quadlets
+# mount the plain dotenv (non-secret config) here at runtime. The secrets
+# (DATABASE_URL, APP_SECRET, VAPID_PRIVATE_KEY, etc.) are in a sops-encrypted
+# yaml, which the host decrypts and passes on as environment variables. mise
+# silently skips the `.yaml` below when it doesn't exist.
 _.file = [
   ".env.{{env.MISE_ENV | default(value='development')}}",
   ".env.{{env.MISE_ENV | default(value='development')}}.yaml",
