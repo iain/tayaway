@@ -34,9 +34,11 @@ test.describe('Design system gallery', () => {
     // wider system sans, every text block reflows taller, and the full-page
     // snapshot drifts in a way that's easy to misread as an intentional change
     // (and to wrongly rebaseline). Assert the font is actually loaded so the
-    // failure is explicit and points at the font, not the pixels.
+    // failure is explicit and points at the font, not the pixels. Check a letter
+    // that only the Latin subset has: the default is a space, which subsets
+    // this page never downloads also cover.
     const interLoaded = await page.evaluate(() =>
-      document.fonts.check('16px "Inter Variable"'),
+      document.fonts.check('16px "Inter Variable"', 'A'),
     )
     expect(
       interLoaded,
