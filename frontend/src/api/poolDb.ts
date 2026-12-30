@@ -347,6 +347,11 @@ export async function writeObjects(
   const rows = await meta.getAll()
   const isOurs = ({ scope }: { scope: Scope }) =>
     copyRowOf(rows, scope)?.owner === THIS_PAGE
+  // Both tabs have caught up to the same point, so either copy will do
+  const isAsNewAsOurs = ({ scope, cursor }: SyncState) =>
+    cursor !== undefined &&
+    cursor !== null &&
+    cursorRowOf(rows, scope)?.cursor === cursor
   const takesWrite = (write: ObjectWrite) => {
     const isAccepted = write.kind === 'delete' && write.upTo !== undefined
     return isOurs(write) || (isAccepted && cursorRowOf(rows, write.scope))
@@ -366,7 +371,9 @@ export async function writeObjects(
       }
     }
   }
-  for (const { scope, syncedAt, cursor } of syncStates.filter(isOurs)) {
+  for (const { scope, syncedAt, cursor } of syncStates.filter(
+    (state) => isOurs(state) || isAsNewAsOurs(state)
+  )) {
     if (syncedAt) {
       void meta.put({ key: `${SYNCED_AT_META_PREFIX}${scope}`, syncedAt })
     }
@@ -375,7 +382,8 @@ export async function writeObjects(
     }
   }
   await tx.done
-  const ofOthers = [...writes, ...syncStates].filter(
+  const statesToStore = syncStates.filter((state) => !isAsNewAsOurs(state))
+  const ofOthers = [...writes, ...statesToStore].filter(
     (change) => !isOurs(change) && cursorRowOf(rows, change.scope)?.cursor
   )
   return [...new Set(ofOthers.map(({ scope }) => scope))]
