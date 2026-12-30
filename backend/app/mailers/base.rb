@@ -51,11 +51,18 @@ module Mailers
       # gets a List-Unsubscribe header.
       def apply_sender_headers(message, unsubscribable: false)
         message.from from_header
+        message.message_id generate_message_id
         message.reply_to reply_to_address if reply_to_address
         message["List-Unsubscribe"] = unsubscribe_mailto if unsubscribable && unsubscribe_mailto
       end
 
       private
+
+      # The mail gem would make one up with the container's hostname
+      def generate_message_id
+        domain = from_address.split("@").last
+        "<#{SecureRandom.uuid}@#{domain}>"
+      end
 
       # Masks email addresses for logging: "iain@example.com" -> "i***@example.com"
       def mask_recipients(addresses)
