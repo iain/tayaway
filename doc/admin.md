@@ -153,15 +153,9 @@ stayed quiet for a week or two. `script-src` has never had an
 
 ## VPN access
 
-The site is only for devices on the operator's VPN (the tailnet), so a
-device that is on it needs nothing else installed. The edge checks the
-visitor's address (`vps/host/admin.caddy`, private infra repo) and drops
-every other connection.
-
-Devices on the VPN have to reach the server through it, so the VPN's own
-DNS gives them the server's VPN address for `admin.tayaway.nl` (`tailnet/`
-in the same repo). The public DNS records stay, because Let's Encrypt
-needs them to renew the certificate.
+The edge checks that the visitor's address is on the operator's VPN, the
+tailnet (`vps/host/admin.caddy`, private infra repo). Devices on it find
+the server through the VPN's own DNS (`tailnet/` in the same repo).
 
 If the connection is dropped, check that the device is connected to the
 VPN and uses its DNS. Losing a device = remove it from the VPN. The site
@@ -195,6 +189,7 @@ The site has been live since July 2026; this is for rebuilding it.
 
 1. `tofu apply` in `vps/` (private infra repo) — creates the `admin` A/AAAA records.
 2. Put the server and your devices on the VPN (`tailnet/` in the same repo).
+   A new server needs a first provision before it can join.
 3. Create the read-only role + add `ADMIN_DATABASE_URL` to the sops env.
 4. Re-run provision (`mise run vm:provision …`) — syncs the admin quadlet
    and its state volume, installs `admin.caddy`, and updates self-deploy.
@@ -202,13 +197,11 @@ The site has been live since July 2026; this is for rebuilding it.
    store migrates itself at boot), restarts the edge.
 6. First visit, right after the deploy: `https://admin.tayaway.nl` must
    drop the connection from a device that isn't on the VPN. From one that
-   is, you land on `/enroll` — enroll this device's passkey (the store is
-   empty, so enrollment is open to the whole VPN), then sign in with it.
-   Add further devices from `/security` while signed in.
+   is, you land on `/enroll` — enroll this device's passkey, then sign in
+   with it. Add further devices from `/security` while signed in.
 
-Until every step is done the site fails closed: no DNS → unreachable, not
-on the VPN → connection dropped, and enrollment shuts the moment the first
-credential exists.
+Until every step is done the site fails closed: no DNS → unreachable, and
+enrollment shuts the moment the first credential exists.
 
 ## Development
 
