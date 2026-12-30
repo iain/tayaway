@@ -1,6 +1,6 @@
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
-import '@fontsource-variable/inter'
+import '@fontsource-variable/commissioner'
 import App from './App.vue'
 import router from './router'
 import { installEventAddress } from './router/eventAddress'

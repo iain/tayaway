@@ -28,7 +28,7 @@ importers:
 
   frontend:
     dependencies:
-      '@fontsource-variable/inter':
+      '@fontsource-variable/commissioner':
         specifier: ^6.0.1
         version: 6.0.1
       '@headlessui/vue':
@@ -908,8 +908,8 @@ packages:
       '@noble/hashes':
         optional: true
 
-  '@fontsource-variable/inter@6.0.1':
-    resolution: {integrity: sha512-VFakf7imBMTVCdtuReS2pq/Bg7oD+aN6iEl50LgA9Xtw8+IiI94JDRfTNhzbtSrOB5a30GddSB0xLOxqvaa8Hw==}
+  '@fontsource-variable/commissioner@6.0.1':
+    resolution: {integrity: sha512-LYe7UY1g1UJ/oi25oN+fHmvcLeM/18v8rqrYVHDxOXDz0q0oey0WXW5F2WU+wGWNxFse4/y+yUIx3fXtb6OrTw==}
 
   '@headlessui/vue@1.7.23':
     resolution: {integrity: sha512-JzdCNqurrtuu0YW6QaDtR2PIYCKPUWq28csDyMvN4zmGccmE7lz40Is6hc3LA4HFeCI7sekZ/PQMTNmn9I/4Wg==}
@@ -4703,7 +4703,7 @@ snapshots:
 
   '@exodus/bytes@1.16.0': {}
 
-  '@fontsource-variable/inter@6.0.1': {}
+  '@fontsource-variable/commissioner@6.0.1': {}
 
   '@headlessui/vue@1.7.23(vue@3.5.48(typescript@6.0.3))':
     dependencies:

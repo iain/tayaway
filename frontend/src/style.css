@@ -7,20 +7,23 @@
 
 @theme {
   --font-sans:
-    'Inter Variable', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji',
-    'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
+    'Commissioner Variable', ui-sans-serif, system-ui, sans-serif,
+    'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
+
+  /* Commissioner is narrower than most, so Tailwind's -0.025em cramps it. */
+  --tracking-tight: -0.01em;
 
   /* Typography ramp. Each tier bundles size + line-height + weight + tracking
      so a single `text-{tier}` utility lands the doctrine's intent in one
      class. */
   --text-page-title: 1.875rem;
   --text-page-title--line-height: 2.25rem;
-  --text-page-title--letter-spacing: -0.025em;
+  --text-page-title--letter-spacing: var(--tracking-tight);
   --text-page-title--font-weight: 700;
 
   --text-page-title-sm: 1.5rem;
   --text-page-title-sm--line-height: 2rem;
-  --text-page-title-sm--letter-spacing: -0.025em;
+  --text-page-title-sm--letter-spacing: var(--tracking-tight);
   --text-page-title-sm--font-weight: 700;
 
   --text-section-heading: 1.125rem;
@@ -269,6 +272,21 @@
  * otherwise-dark tree (the side-by-side gallery in /design is the one
  * place this happens today) renders with light tokens even when the app
  * is globally dark. */
+@layer base {
+  /* Commissioner's space is 0.19em wide, which runs words together at small
+     sizes. This brings it to a regular quarter em. It's set on every element
+     because form controls don't inherit it. */
+  * {
+    word-spacing: 0.06em;
+  }
+
+  code,
+  pre,
+  .font-mono {
+    word-spacing: normal;
+  }
+}
+
 @custom-variant dark (&:where(.dark, .dark *):not(:where(.light, .light *)));
 
 /* `color-scheme` drives `light-dark()` resolution in @theme above. Setting

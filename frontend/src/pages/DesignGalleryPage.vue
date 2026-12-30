@@ -223,7 +223,7 @@ function openModal(size: ModalSize): void {
             <GallerySection
               id="foundations-typography"
               title="Typography"
-              description="Inter Variable from page title to footnote. Hierarchy through scale and weight, never family."
+              description="Commissioner Variable from page title to footnote. Hierarchy through scale and weight, never family."
             >
               <TypographySpecimen />
             </GallerySection>

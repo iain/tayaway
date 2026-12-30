@@ -54,43 +54,43 @@ colors:
   state-neutral-ink: 'oklch(0.448 0.0078 85)'
 typography:
   page-title:
-    fontFamily: 'Inter Variable, ui-sans-serif, system-ui, sans-serif'
+    fontFamily: 'Commissioner Variable, ui-sans-serif, system-ui, sans-serif'
     fontSize: '1.875rem'
     fontWeight: 700
     lineHeight: '2.25rem'
-    letterSpacing: '-0.025em'
+    letterSpacing: '-0.01em'
   page-title-sm:
-    fontFamily: 'Inter Variable, ui-sans-serif, system-ui, sans-serif'
+    fontFamily: 'Commissioner Variable, ui-sans-serif, system-ui, sans-serif'
     fontSize: '1.5rem'
     fontWeight: 700
     lineHeight: '2rem'
-    letterSpacing: '-0.025em'
+    letterSpacing: '-0.01em'
   section-heading:
-    fontFamily: 'Inter Variable, ui-sans-serif, system-ui, sans-serif'
+    fontFamily: 'Commissioner Variable, ui-sans-serif, system-ui, sans-serif'
     fontSize: '1.125rem'
     fontWeight: 600
     lineHeight: '1.75rem'
     letterSpacing: 'normal'
   body:
-    fontFamily: 'Inter Variable, ui-sans-serif, system-ui, sans-serif'
+    fontFamily: 'Commissioner Variable, ui-sans-serif, system-ui, sans-serif'
     fontSize: '1rem'
     fontWeight: 400
     lineHeight: '1.5rem'
     letterSpacing: 'normal'
   label:
-    fontFamily: 'Inter Variable, ui-sans-serif, system-ui, sans-serif'
+    fontFamily: 'Commissioner Variable, ui-sans-serif, system-ui, sans-serif'
     fontSize: '0.875rem'
     fontWeight: 500
     lineHeight: '1.5rem'
     letterSpacing: 'normal'
   meta:
-    fontFamily: 'Inter Variable, ui-sans-serif, system-ui, sans-serif'
+    fontFamily: 'Commissioner Variable, ui-sans-serif, system-ui, sans-serif'
     fontSize: '0.875rem'
     fontWeight: 400
     lineHeight: '1.25rem'
     letterSpacing: 'normal'
   eyebrow:
-    fontFamily: 'Inter Variable, ui-sans-serif, system-ui, sans-serif'
+    fontFamily: 'Commissioner Variable, ui-sans-serif, system-ui, sans-serif'
     fontSize: '0.75rem'
     fontWeight: 600
     lineHeight: '1rem'
@@ -206,7 +206,7 @@ components:
 
 Tayaway is the friend who hands the group exactly what they need, exactly when they need it. The interface is not a place to hang out; it is a place to settle a question, file an expense, or check whose turn it is — then leave. Every screen is a hand-off. Most of the surface stays calm and quiet so the actionable thing reads loudly: a soft paper field, a hairline ring, muted body text, and then a single warm-and-bright punctuation — the red button, the amber nav, the cyan link — that tells you what to do next.
 
-The system is **Restrained** as a color strategy with a deliberate **bright-action exception**: 90%+ of any screen is hushed neutrals, and the remaining slice is intentionally vivid. Layout is flat at rest with thin rings and small ambient shadows; depth shows up only when something is acting (a hover, a modal, a pending pill). Typography is Inter Variable used at body size by default — small text is a deliberate choice, not a default. Light and dark mode are equal citizens, both designed for the same hand-off feel.
+The system is **Restrained** as a color strategy with a deliberate **bright-action exception**: 90%+ of any screen is hushed neutrals, and the remaining slice is intentionally vivid. Layout is flat at rest with thin rings and small ambient shadows; depth shows up only when something is acting (a hover, a modal, a pending pill). Typography is Commissioner Variable used at body size by default — small text is a deliberate choice, not a default. Light and dark mode are equal citizens, both designed for the same hand-off feel.
 
 This system explicitly rejects engagement-driven social aesthetics (no likes, no comments, no activity feed visuals), enterprise/configuration-heavy chrome (no dense sidebars, no view-builder shells, no gradient-and-card SaaS templates), and the hero-metric / identical-card-grid clichés.
 
@@ -214,7 +214,7 @@ This system explicitly rejects engagement-driven social aesthetics (no likes, no
 
 - Restrained surface, bright-action punctuation
 - Flat at rest, lifts only on interaction
-- Inter Variable, body-size-by-default
+- Commissioner Variable, body-size-by-default
 - Light and dark mode equally first-class
 - Mobile and desktop equally first-class
 
@@ -291,9 +291,11 @@ Where the code falls short of these rules. Don't copy them; remove an entry when
 
 ## Typography
 
-**Display / Body / Label Font:** Inter Variable (with `ui-sans-serif, system-ui, sans-serif` fallback).
+**Display / Body / Label Font:** Commissioner Variable (with `ui-sans-serif, system-ui, sans-serif` fallback).
 
-**Character:** A single voice, sized for clarity, weighted for hierarchy. No display serif, no monospace numerics, no custom-fitted display face — Inter Variable carries everything because the system is about _information_, not _atmosphere_. The pairing is itself: Inter from page title to footnote, distinguished by weight and scale, not family.
+**Character:** A single voice, sized for clarity, weighted for hierarchy. No display serif, no monospace numerics, no custom-fitted display face — Commissioner Variable carries everything because the system is about _information_, not _atmosphere_. The pairing is itself: Commissioner from page title to footnote, distinguished by weight and scale, not family.
+
+**Spacing:** Commissioner is narrow, with tight word spaces. `style.css` widens the space to a quarter em everywhere except in monospace text, and `tracking-tight` is -0.01em instead of Tailwind's -0.025em.
 
 ### Hierarchy
 
@@ -312,7 +314,7 @@ Each tier ships as a single Tailwind utility (`text-{tier}`) that bundles size, 
 **The Body-Size-By-Default Rule.** Primary content uses 16px. `text-sm` and `text-xs` are intentional choices for secondary metadata, never reflexive defaults. If the user has to squint to read it, it isn't body content; if it is body content, it isn't `text-sm`.
 
 <a id="single-family-rule"></a>
-**The Single-Family Rule.** Inter Variable for everything. No display face for marketing flourishes. No monospace for data — Inter has tabular figures (`font-feature: tnum`) when alignment matters.
+**The Single-Family Rule.** Commissioner Variable for everything. No display face for marketing flourishes. No monospace for data — Commissioner has tabular figures (`font-feature: tnum`) when alignment matters.
 
 ## Layout
 
@@ -522,7 +524,7 @@ Theme is deliberately _not_ in this bar. It's a set-once preference and lives in
 
 - **Do** keep ≥90% of any screen in neutrals. The bright voices (CRT Amber, Attention Red, Navigator Cyan) earn their saturation by being rare.
 - **Do** put `focus-visible:outline-focus` on every interactive element. The Attention Red ring is the system-wide focus signal — one token, one place to change.
-- **Do** use Inter Variable at 16px for primary content. Reach for `text-sm` / `text-xs` only for secondary metadata that the user does not need to read first.
+- **Do** use Commissioner Variable at 16px for primary content. Reach for `text-sm` / `text-xs` only for secondary metadata that the user does not need to read first.
 - **Do** lead each screen region with a `SectionHeading` — `text-section-heading` plus a CRT Amber Landmark icon. This is the only mandatory color use in the body of a page.
 - **Do** design dark mode at the same time as light mode. Both are first-class. Both use the same warm neutrals from opposite ends of the ramp; a new token picks a step for each.
 - **Do** respect `prefers-reduced-motion`. The modal already collapses its 200ms entrance to 0.01ms; new motion must do the same.
