@@ -61,11 +61,13 @@ export const useMembersStore = defineStore('members', () => {
   ) {
     const { mutate } = useMutation()
     return await mutate('Failed to send invite', (commandQueue) =>
-      commandQueue.enqueue('POST', '/invites', {
-        email,
-        name,
-        workspace_id: workspaceId,
-      })
+      commandQueue.enqueue(
+        'POST',
+        '/invites',
+        { email, name, workspace_id: workspaceId },
+        undefined,
+        { workspaceId }
+      )
     )
   }
 
@@ -88,7 +90,10 @@ export const useMembersStore = defineStore('members', () => {
     return await mutate('Failed to send reminder', (commandQueue) =>
       commandQueue.enqueue(
         'POST',
-        `/invites/${id}/remind?workspace_id=${workspaceId}`
+        `/invites/${id}/remind?workspace_id=${workspaceId}`,
+        undefined,
+        undefined,
+        { workspaceId }
       )
     )
   }

@@ -8,7 +8,14 @@ import { PROTOCOL_VERSION } from '@/api/protocolVersion'
 import { Scope } from '@/api/scope'
 import { STORAGE_NAMES } from '@/api/storageNames'
 import { FakeServer, leaveApp } from '@/test/fakeServer'
-import { makeTaskList, makeWorkspace } from '@/test/factories'
+import {
+  makeChoreRoster,
+  makeEvent,
+  makeExpense,
+  makeNotification,
+  makeTaskList,
+  makeWorkspace,
+} from '@/test/factories'
 
 const { change } = vi.hoisted(() => ({ change: vi.fn() }))
 vi.mock('@/api/client', () => ({
@@ -176,6 +183,141 @@ describe('every workspace of the user', () => {
 
     expect(workspaces.currentWorkspaceId).toBe('ws-a')
     expect(pool.get('taskList', 'list-of-ws-b')?.name).toBe('Renamed')
+  })
+
+  describe('a change in one that is not showing', () => {
+    async function filedUnder(): Promise<(string | null | undefined)[]> {
+      const { getPendingCommands } = await import('@/api/commandDb')
+      const commands = await getPendingCommands()
+      return commands.map(({ workspaceId }) => workspaceId)
+    }
+
+    beforeEach(async () => {
+      server.put(B, makeEvent({ id: 'event-of-ws-b', workspaceId: 'ws-b' }))
+      server.put(
+        B,
+        makeExpense({ id: 'expense-of-ws-b', eventId: 'event-of-ws-b' })
+      )
+      server.put(
+        B,
+        makeChoreRoster({ id: 'roster-of-ws-b', eventId: 'event-of-ws-b' })
+      )
+      await start()
+      await untilLoaded(A, B)
+      change.mockRejectedValue({ status: 503, message: 'Down' })
+    })
+
+    it('is filed under the workspace of what it updates', async () => {
+      const { useTaskListsStore } = await import('./taskLists')
+      await useTaskListsStore().updateTaskList('list-of-ws-b', 'Renamed')
+
+      expect(await filedUnder()).toEqual(['ws-b'])
+    })
+
+    it('is filed under the workspace of what it adds to', async () => {
+      const { useTaskItemsStore } = await import('./taskItems')
+      await useTaskItemsStore().addItem('list-of-ws-b', 'New')
+
+      expect(await filedUnder()).toEqual(['ws-b'])
+      const added = pool.getAll('taskItem').find((i) => i.content === 'New')!
+      expect(pool.scopesOf(added.id)).toEqual([B])
+    })
+
+    it('is filed under the workspace of what it deletes, held for Undo', async () => {
+      const { useUndoDelete } = await import('@/composables/useUndoDelete')
+      await useUndoDelete().undoableDelete({
+        objectType: 'taskList',
+        objectId: 'list-of-ws-b',
+        message: 'Deleted',
+        apiPath: '/task-lists/list-of-ws-b',
+      })
+
+      expect(await filedUnder()).toEqual(['ws-b'])
+    })
+
+    it('[SYNC-G-101] still shows there after a restart', async () => {
+      const { useTaskItemsStore } = await import('./taskItems')
+      const { itemId } = await useTaskItemsStore().addItem(
+        'list-of-ws-b',
+        'New'
+      )
+
+      await restart()
+      await untilLoaded(A, B)
+
+      expect(pool.get('taskItem', itemId)?.content).toBe('New')
+      expect(pool.scopesOf(itemId)).toEqual([B])
+    })
+
+    // These show nothing until the server answers
+    it.each([
+      [
+        'a settlement',
+        async () => {
+          const { useSettlementsStore } = await import('./settlements')
+          await useSettlementsStore().createSettlement('event-of-ws-b')
+        },
+      ],
+      [
+        'a reverted expense',
+        async () => {
+          const { useExpensesStore } = await import('./expenses')
+          await useExpensesStore().revertExpense('expense-of-ws-b')
+        },
+      ],
+      [
+        'an autofilled roster',
+        async () => {
+          const { useChoreRostersStore } = await import('./choreRosters')
+          await useChoreRostersStore().autofill('roster-of-ws-b')
+        },
+      ],
+      [
+        'reassigned chores',
+        async () => {
+          const { useChoreRostersStore } = await import('./choreRosters')
+          await useChoreRostersStore().reassignStale('roster-of-ws-b')
+        },
+      ],
+      [
+        'a cleared roster',
+        async () => {
+          const { useChoreRostersStore } = await import('./choreRosters')
+          await useChoreRostersStore().clearUnpinned('roster-of-ws-b')
+        },
+      ],
+      [
+        'an invitation',
+        async () => {
+          const { useMembersStore } = await import('./members')
+          await useMembersStore().createInvite('a@example.com', 'A', 'ws-b')
+        },
+      ],
+      [
+        'a reminder of an invitation',
+        async () => {
+          const { useMembersStore } = await import('./members')
+          await useMembersStore().sendReminder('invite-1', 'ws-b')
+        },
+      ],
+    ])('is filed under its workspace: %s', async (_name, make) => {
+      await make()
+
+      expect(await filedUnder()).toEqual(['ws-b'])
+    })
+  })
+
+  it("files a change that is only the user's own under the current one", async () => {
+    server.put('user:user-1', makeNotification({ id: 'notification-1' }))
+    await start()
+    await untilLoaded(A, B)
+    change.mockRejectedValue({ status: 503, message: 'Down' })
+
+    const { useInboxStore } = await import('./inbox')
+    await useInboxStore().markRead('notification-1')
+
+    const { getPendingCommands } = await import('@/api/commandDb')
+    expect(await getPendingCommands()).toMatchObject([{ workspaceId: 'ws-a' }])
   })
 
   it('[SYNC-G-206] is synced per workspace', async () => {

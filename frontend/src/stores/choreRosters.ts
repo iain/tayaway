@@ -238,7 +238,10 @@ export const useChoreRostersStore = defineStore('choreRosters', () => {
     await mutate('Failed to autofill roster', (commandQueue) =>
       commandQueue.enqueue<PoolApiResponse>(
         'POST',
-        `/chore-rosters/${rosterId}/autofill`
+        `/chore-rosters/${rosterId}/autofill`,
+        undefined,
+        undefined,
+        { workspaceId: useObjectPoolStore().workspaceIdOf(rosterId) }
       )
     )
   }
@@ -247,7 +250,10 @@ export const useChoreRostersStore = defineStore('choreRosters', () => {
     await mutate('Failed to reassign chores', (commandQueue) =>
       commandQueue.enqueue<PoolApiResponse>(
         'POST',
-        `/chore-rosters/${rosterId}/reassign-stale`
+        `/chore-rosters/${rosterId}/reassign-stale`,
+        undefined,
+        undefined,
+        { workspaceId: useObjectPoolStore().workspaceIdOf(rosterId) }
       )
     )
   }
@@ -256,7 +262,10 @@ export const useChoreRostersStore = defineStore('choreRosters', () => {
     await mutate('Failed to clear assignments', (commandQueue) =>
       commandQueue.enqueue<PoolApiResponse>(
         'POST',
-        `/chore-rosters/${rosterId}/clear-unpinned`
+        `/chore-rosters/${rosterId}/clear-unpinned`,
+        undefined,
+        undefined,
+        { workspaceId: useObjectPoolStore().workspaceIdOf(rosterId) }
       )
     )
   }

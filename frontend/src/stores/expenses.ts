@@ -266,7 +266,13 @@ export const useExpensesStore = defineStore('expenses', () => {
 
   async function revertExpense(id: string) {
     return await mutate('Failed to revert expense', (commandQueue) =>
-      commandQueue.enqueue<PoolApiResponse>('POST', `/expenses/${id}/revert`)
+      commandQueue.enqueue<PoolApiResponse>(
+        'POST',
+        `/expenses/${id}/revert`,
+        undefined,
+        undefined,
+        { workspaceId: useObjectPoolStore().workspaceIdOf(id) }
+      )
     )
   }
 

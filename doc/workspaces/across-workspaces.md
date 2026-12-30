@@ -1,7 +1,8 @@
 # Across workspaces
 
 **Status (2026-12-30):** steps 1, 2 and 3 are built: the app holds every
-workspace, and still shows one at a time. Next: Tasks across workspaces.
+workspace, and still shows one at a time. Step 4, Tasks across workspaces, is
+under way.
 
 Today the app has a current workspace: you pick one in the switcher and
 everything you see belongs to it. We want to drop that. You see what you can
@@ -73,10 +74,10 @@ whole.
       instead of once for the app. Ends with the measurement above.
 
       While an event's page is open, its workspace is the current one, as
-      changes are still filed under that. So switching away from an event goes
-      to Events. The address of Events doesn't name a workspace, so going Back
-      to the event and then Forward shows Events of the event's workspace,
-      until step 5 shows them together.
+      what the page fetches is filed under that. So switching away from an
+      event goes to Events. The address of Events doesn't name a workspace, so
+      going Back to the event and then Forward shows Events of the event's
+      workspace, until step 5 shows them together.
 
       **Measured** (2026-12-30, Chromium on a laptop with a local server, 300
       tasks in each workspace):
@@ -98,17 +99,19 @@ whole.
    workspace used last, with a choice only when there is one. This is the
    personal overview.
 
-   - **Filing:** a change to a task has to be filed under its list's
-     workspace. The queue files every change under the current one, ticking,
-     editing and deleting included, and so does the device with a new task,
-     which has no workspace of its own. Settings does the same with the
-     invitations, roles and settings of a workspace that isn't the current one.
-   - **Opening a task:** the sheet takes its members and time zone from the
-     current workspace, so a task of another one doesn't open.
-   - **Time zones:** Planned, the task rows and the schedule form use the
-     current workspace's time zone, and need that of the task's workspace.
-     Planned also needs a rule for "today" when the zones differ (see the
-     open questions).
+   In three PRs:
+
+   1. **File each change under its own workspace.** _(Built.)_ The queue works
+      it out from what the change touches, instead of taking the current
+      workspace. This goes for every change, so also for events (step 5) and
+      for the settings of a workspace that isn't the current one.
+   2. **Open and edit a task of any workspace.** The sheet takes its members
+      and time zone from the current workspace, so a task of another one
+      doesn't open. The task rows and the schedule form use that time zone
+      too, and need that of the task's workspace.
+   3. **Show them all.** "Today" in Planned is the viewer's: one list needs one
+      today, and it's the day the viewer is living in. A task with a set time
+      is still due at that moment in its own workspace's time zone.
 
 5. **Home and Events across workspaces,** with the same labels. Home (called
    Dashboard in the app) is what you see on opening it, so it goes before
@@ -139,5 +142,3 @@ better than a label on every row.
   event? Up to ten, syncing all of them is fine (step 3).
 - Should hiding a workspace also mute its reminders and notifications, or
   only take it out of view?
-- Whose "today" groups the tasks in Planned when workspaces are in different
-  time zones: each task's workspace's, or the viewer's (step 4)?

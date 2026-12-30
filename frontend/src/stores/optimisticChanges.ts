@@ -82,6 +82,27 @@ export function idsOf(removed: RemovedEntry[]): string[] {
   return removed.map(({ object }) => object.id)
 }
 
+// The workspace a command belongs to: that of the first thing it changes that
+// is in one. The one the user is in when that says nothing.
+export function workspaceOf(
+  optimistic: OptimisticRef | OptimisticRef[] | undefined
+): string | null {
+  const workspaceIds = optimisticRefs(optimistic)
+    .flatMap(scopesOfRef)
+    .map(Scope.workspaceId)
+  return workspaceIds.find((id) => id !== null) ?? activeScopeId()
+}
+
+function scopesOfRef(ref: OptimisticRef): Scope[] {
+  if (ref.kind === 'create') {
+    return ref.scopes ?? []
+  } else if (ref.kind === 'update') {
+    return useObjectPoolStore().scopesOf(ref.objectId)
+  } else {
+    return ref.removed.flatMap(({ scopes }) => scopes)
+  }
+}
+
 // Shows what a command did, once it is stored (SYNC-G-101). Again too: what
 // is still shown stays as it is. `mutationId` is the number a creation was
 // sent with, if it was (SYNC-G-304).

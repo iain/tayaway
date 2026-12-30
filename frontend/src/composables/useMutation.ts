@@ -32,7 +32,7 @@ export interface CommandEnqueuer {
     optimistic?: OptimisticRef | OptimisticRef[],
     // contested: the change can be refused for someone else's change to
     // another object, so it shows as not certain until confirmed (SYNC-G-508)
-    // workspaceId: the one the change was made in, for a retry
+    // workspaceId: the one the change belongs to, when `optimistic` can't tell
     queueOptions?: {
       onStored?: () => void
       contested?: boolean

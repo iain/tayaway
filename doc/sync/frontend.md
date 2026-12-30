@@ -14,6 +14,7 @@ How the client works offline and catches up: changes go into a queue stored in I
 
 1. A store calls `useMutation().create()`, `update()` or `destroy()`.
 2. The command queue stores the command with what it needs to show, replay or undo the change, then shows it in the pool.
+   It files the command under the workspace of what the change touches, whichever one the user is in, and a change that shows nothing yet passes its `workspaceId`. When that workspace loads, its waiting changes show, and what the answer returns without naming a scope goes there. A change to only the user's own data is filed under the current workspace.
 3. If nothing else is waiting, it is sent at once; otherwise it queues behind the rest. The caller gets `{ queued: false, data }` or `{ queued: true }`.
 4. The response's objects are imported into the pool.
 5. The change counts as confirmed once a sync message for each scope it touched includes it, not on the response alone (`SYNC-G-407`).
