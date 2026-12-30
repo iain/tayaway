@@ -180,33 +180,32 @@ describe('EventPage', () => {
     page.unmount()
   })
 
-  it.each([
-    ['workspace', {}],
-    ['location', { latitude: -8.4, longitude: 115.2 }],
-  ])(
-    'says that an automatic time zone comes from the %s',
-    async (source, place) => {
-      seedPool(
-        useObjectPoolStore(),
-        makeWorkspace({ id: 'ws-1' }),
-        makeEvent({
-          id: 'evt-1',
-          workspaceId: 'ws-1',
-          permissions: { edit: { allowed: true } },
-          updatedAt: '2030-01-01T00:00:00Z',
-          ...place,
-        })
-      )
-      const page = mountPage()
+  it('keeps a search for a time zone when someone else sets the location', async () => {
+    const event = makeEvent({
+      id: 'evt-1',
+      workspaceId: 'ws-1',
+      permissions: { edit: { allowed: true } },
+      updatedAt: '2030-01-01T00:00:00Z',
+    })
+    seedPool(useObjectPoolStore(), makeWorkspace({ id: 'ws-1' }), event)
+    const page = mountPage()
+    await page.find('[data-testid="edit-timezone-button"]').trigger('click')
+    page.getComponent(TimezoneSelect).vm.$emit('update:modelValue', '')
+    await flushPromises()
+    const input = page.get<HTMLInputElement>('#event-edit-timezone')
+    await input.setValue('Auck')
 
-      await page.find('[data-testid="edit-timezone-button"]').trigger('click')
+    seedPool(useObjectPoolStore(), {
+      ...event,
+      latitude: -8.4,
+      longitude: 115.2,
+      updatedAt: '2030-01-02T00:00:00Z',
+    })
+    await flushPromises()
 
-      expect(page.getComponent(TimezoneSelect).props('autoLabel')).toBe(
-        `Automatic (from ${source})`
-      )
-      page.unmount()
-    }
-  )
+    expect(input.element.value).toBe('Auck')
+    page.unmount()
+  })
 
   describe('with the location and the time zone open together', () => {
     let page: VueWrapper

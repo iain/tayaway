@@ -2,8 +2,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import CalendarMonth from '@/components/calendar/CalendarMonth.vue'
-import LocationInput from '@/components/form/LocationInput.vue'
-import TimezoneSelect from '@/components/form/TimezoneSelect.vue'
 import {
   useDatePollsStore,
   useEventsStore,
@@ -62,19 +60,6 @@ describe('CreateEventWizard', () => {
       .findAll('button')
       .find((found) => found.text().toLowerCase().includes(text))!
   }
-
-  it('names where an automatic time zone comes from', async () => {
-    const wizard = mount(CreateEventWizard, { props: { open: true } })
-    const label = () => wizard.getComponent(TimezoneSelect).props('autoLabel')
-    expect(label()).toBe('Automatic (from workspace)')
-
-    const location = wizard.getComponent(LocationInput)
-    location.vm.$emit('update:latitude', -8.4)
-    location.vm.$emit('update:longitude', 115.2)
-    await flushPromises()
-
-    expect(label()).toBe('Automatic (from location)')
-  })
 
   it('opens the poll of a new event', async () => {
     const { wizard, createPoll } = await createWithPoll({ queued: false })

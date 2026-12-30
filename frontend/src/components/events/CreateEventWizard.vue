@@ -29,11 +29,7 @@ import { useSyncStatusStore } from '@/stores/syncStatus'
 import { useSubmit } from '@/composables/useSubmit'
 import { useCalendar } from '@/composables/useCalendar'
 import { datetimeLocalToIso, localIsoDate } from '@/utils/date'
-import {
-  automaticZoneLabel,
-  effectiveEventZone,
-  timezoneForCoordinates,
-} from '@/utils/geoTimezone'
+import { timezoneForCoordinates, effectiveEventZone } from '@/utils/geoTimezone'
 
 const props = defineProps<{
   open: boolean
@@ -333,7 +329,7 @@ const submitLabel = computed(() => {
           id="event-timezone"
           v-model="timezone"
           label="Time zone"
-          :auto-label="automaticZoneLabel(latitude, longitude)"
+          auto-label="Automatic"
           :effective-zone="effectiveTimezone"
           :disabled="form.saving"
         />
