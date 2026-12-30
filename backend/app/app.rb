@@ -6,8 +6,7 @@ class App < Roda
   include ResultHandler
 
   # Outermost of the app's own middleware, so it also covers the `request.halt`
-  # triplets every auth / CSRF / protocol-version refusal returns. See
-  # lib/security_headers.rb for why these moved out of the edge's vhost.
+  # triplets every auth / CSRF / protocol-version refusal returns.
   use SecurityHeaders
   use ApiCacheControl
 

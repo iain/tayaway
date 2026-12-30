@@ -35,9 +35,8 @@ export default defineConfig({
     vue(),
     tailwindcss(),
     // Emit dist/assets/*.{br,gz} siblings alongside the originals so the
-    // edge (Caddy `file_server { precompressed }`) can serve already-
-    // compressed bytes without per-request CPU. The legacy nginx ignores
-    // the siblings — they're just unused files on disk until cutover.
+    // `static` container (Caddy `file_server { precompressed }`) can serve
+    // already-compressed bytes without per-request CPU.
     // 1 KB threshold skips files where HTTP overhead would dominate.
     compression({ algorithms: ['brotliCompress', 'gzip'], threshold: 1024 }),
     VitePWA({

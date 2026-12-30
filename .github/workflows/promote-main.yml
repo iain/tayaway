@@ -62,13 +62,13 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       # images.yml runs in parallel with CI, so the :<sha> images may not be
-      # pushed yet when CI finishes. Wait for all three before retagging.
+      # pushed yet when CI finishes. Wait for all of them before retagging.
       - name: Wait for the :<sha> images
         env:
           OWNER: ${{ github.repository_owner }}
           SHA: ${{ steps.sha.outputs.sha }}
         run: |
-          for img in tayaway-backend tayaway-edge tayaway-static tayaway-geoip; do
+          for img in tayaway-backend tayaway-static tayaway-geoip; do
             ref="ghcr.io/${OWNER}/${img}:${SHA}"
             ok=
             for i in $(seq 1 60); do
@@ -89,7 +89,7 @@ jobs:
           OWNER: ${{ github.repository_owner }}
           SHA: ${{ steps.sha.outputs.sha }}
         run: |
-          for img in tayaway-backend tayaway-edge tayaway-static tayaway-geoip; do
+          for img in tayaway-backend tayaway-static tayaway-geoip; do
             echo "promoting ${img}:main -> ${SHA}"
             docker buildx imagetools create \
               --tag "ghcr.io/${OWNER}/${img}:main" \

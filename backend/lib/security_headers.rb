@@ -3,12 +3,8 @@
 # Rack middleware that stamps tayaway's application security headers onto
 # backend responses.
 #
-# These used to come from the edge's Caddy vhost, which set them once for the
-# whole site — proxied API responses included. That vhost is splitting: the
-# shared edge is the platform's and keeps routing, TLS and HSTS, while
-# application policy headers move into tayaway's own containers, next to the
-# builds that determine them. The SPA's half lives in
-# containers/Caddyfile.static; this is the API's.
+# The edge in front of the app sets none of these, only HSTS. The SPA's come
+# from containers/Caddyfile.static; these are the API's.
 #
 # Middleware rather than Roda's :default_headers plugin (which the admin site
 # uses) because every auth, CSRF and protocol-version refusal in App is a
