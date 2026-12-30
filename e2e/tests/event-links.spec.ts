@@ -33,8 +33,7 @@ test.describe('Links to events in another workspace', () => {
 
   test.beforeAll(async ({ playwright }) => {
     userContext = await newApiContext(playwright)
-    sessionToken = (await getTestSession(userContext, USER_EMAIL, 'User'))
-      .token
+    sessionToken = (await getTestSession(userContext, USER_EMAIL, 'User')).token
     workspaceA = await getWorkspaceId(userContext)
 
     otherContext = await newApiContext(playwright)
@@ -178,7 +177,7 @@ test.describe('Links to events in another workspace', () => {
 
     await page.context().setOffline(true)
     await followLink(page, `/events/${eventInB}`)
-    await expect(page.getByText('Event not found')).toBeVisible()
+    await expect(page.getByText('Waiting for a connection…')).toBeVisible()
 
     await page.context().setOffline(false)
     await expectEventInB(page)

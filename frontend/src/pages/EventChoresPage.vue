@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import { useEventLinkStore } from '@/stores/eventLink'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import ChoreRosterSection from '@/components/chores/ChoreRosterSection.vue'
+import EventNotFound from '@/components/events/EventNotFound.vue'
 
 const route = useRoute()
 
@@ -19,5 +20,5 @@ const isFinding = computed(() => eventLinkStore.isFinding(eventId.value))
   <!-- The roster says itself when it's still loading -->
   <ChoreRosterSection v-if="event" :event-id="eventId" title="Chores" />
   <div v-else-if="isFinding" class="text-ink-muted">Loading…</div>
-  <div v-else class="text-ink-muted">Event not found</div>
+  <EventNotFound v-else :event-id="eventId" />
 </template>

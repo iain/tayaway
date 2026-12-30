@@ -19,6 +19,7 @@ import BaseCard from '@/components/common/BaseCard.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import DateRangeDisplay from '@/components/common/DateRangeDisplay.vue'
+import EventNotFound from '@/components/events/EventNotFound.vue'
 import { useDateRangeActions } from '@/composables/useDateRangeActions'
 import { can } from '@/composables/usePermission'
 
@@ -104,7 +105,7 @@ async function deleteRange(dateRangeId: string): Promise<void> {
 <template>
   <div>
     <div v-if="isLoading" class="text-ink-muted">Loading…</div>
-    <div v-else-if="!event" class="text-ink-muted">Event not found</div>
+    <EventNotFound v-else-if="!event" :event-id="eventId" />
 
     <div v-else-if="!event.datePoll" class="text-ink-muted">
       No date poll found for this event.

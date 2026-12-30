@@ -25,6 +25,7 @@ import StaticMap from '@/components/common/StaticMap.vue'
 import EditorError from '@/components/form/EditorError.vue'
 import LocationInput from '@/components/form/LocationInput.vue'
 import TimezoneSelect from '@/components/form/TimezoneSelect.vue'
+import EventNotFound from '@/components/events/EventNotFound.vue'
 import { useEventsStore } from '@/stores'
 import { timezoneForCoordinates, effectiveEventZone } from '@/utils/geoTimezone'
 import type { UpdateEventRequest } from '@/types'
@@ -336,7 +337,7 @@ function handleDownloadIcs(): void {
 
 <template>
   <div v-if="isLoading" class="text-ink-muted">Loading…</div>
-  <div v-else-if="!event" class="text-ink-muted">Event not found</div>
+  <EventNotFound v-else-if="!event" :event-id="eventId" />
 
   <div v-else class="flex flex-col lg:flex-row lg:gap-8">
     <!-- Left column: event details -->

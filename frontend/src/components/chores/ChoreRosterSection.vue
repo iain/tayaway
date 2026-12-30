@@ -924,6 +924,4 @@ onMounted(async () => {
       </div>
     </BaseModal>
   </div>
-
-  <div v-else class="text-ink-muted">Event not found</div>
 </template>
