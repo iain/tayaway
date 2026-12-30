@@ -1,4 +1,4 @@
-# Builds the backend and edge images from the unified containers/Containerfile,
+# Builds the backend and static images from the unified containers/Containerfile,
 # plus the standalone geoip-loader from containers/Containerfile.geoip, and
 # pushes them to GHCR tagged by git SHA on a main push.
 #
@@ -7,9 +7,10 @@
 # after CI passes on main, so a built-but-test-failing commit can't deploy.
 #
 # The two targets pull disjoint internal stages out of the same Containerfile
-# (backend via gem-build, edge via frontend-build), so building them as two
+# (backend via gem-build, static via frontend-build), so building them as two
 # steps does not duplicate work. Registry layer cache via :buildcache keeps
-# the common-path build at ~30s.
+# the common-path build at ~30s. Saving that cache may fail (ignore-error): the
+# next build is slower then, but this one still gets deployed.
 #
 # PRs build without pushing — catches Containerfile breakage at review time
 # without giving forked-PR runs write access to GHCR. On PRs the images are
@@ -129,34 +130,10 @@ jobs:
           # gem-build / frontend-build stages still cache normally.
           no-cache-filters: backend
           cache-from: type=registry,ref=ghcr.io/${{ github.repository_owner }}/tayaway-backend:buildcache
-          cache-to: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && format('type=registry,ref=ghcr.io/{0}/tayaway-backend:buildcache,mode=max', github.repository_owner) || '' }}
+          cache-to: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && format('type=registry,ref=ghcr.io/{0}/tayaway-backend:buildcache,mode=max,ignore-error=true', github.repository_owner) || '' }}
 
-      - name: Build and push edge
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          file: containers/Containerfile
-          target: edge
-          push: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
-          # PR-only: load into the local daemon so the Trivy step can scan it
-          # (nothing is pushed on PRs). push and load are mutually exclusive but
-          # never overlap — push is main-only, load is PR-only.
-          load: ${{ github.event_name == 'pull_request' }}
-          # Only :<sha> here; :main is moved by promote-main.yml after CI.
-          tags: ghcr.io/${{ github.repository_owner }}/tayaway-edge:${{ github.sha }}
-          labels: |
-            org.opencontainers.image.revision=${{ github.sha }}
-          build-args: |
-            TOOLCHAIN_IMAGE=ghcr.io/${{ github.repository_owner }}/tayaway-toolchain:${{ steps.toolchain.outputs.tag }}
-          # Same reason as backend: `apk upgrade` must not be served from cache.
-          no-cache-filters: edge
-          cache-from: type=registry,ref=ghcr.io/${{ github.repository_owner }}/tayaway-edge:buildcache
-          cache-to: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && format('type=registry,ref=ghcr.io/{0}/tayaway-edge:buildcache,mode=max', github.repository_owner) || '' }}
-
-      # tayaway's SPA as its own image, so the platform's shared edge stops
-      # being rebuilt and redeployed every time this app ships a frontend
-      # change. Pulls the same frontend-build stage the edge does, so building
-      # both duplicates no work.
+      # tayaway's SPA as its own image, so the platform's shared edge isn't
+      # redeployed every time this app ships a frontend change.
       - name: Build and push static
         uses: docker/build-push-action@v7
         with:
@@ -176,7 +153,7 @@ jobs:
           # Same reason as backend: `apk upgrade` must not be served from cache.
           no-cache-filters: static
           cache-from: type=registry,ref=ghcr.io/${{ github.repository_owner }}/tayaway-static:buildcache
-          cache-to: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && format('type=registry,ref=ghcr.io/{0}/tayaway-static:buildcache,mode=max', github.repository_owner) || '' }}
+          cache-to: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && format('type=registry,ref=ghcr.io/{0}/tayaway-static:buildcache,mode=max,ignore-error=true', github.repository_owner) || '' }}
 
       # Standalone single-stage image (FROM alpine, no toolchain dependency),
       # so no build-args and no toolchain wait. Shares the per-commit SHA with
@@ -199,7 +176,7 @@ jobs:
           # Same reason as backend: `apk upgrade` must not be served from cache.
           no-cache-filters: geoip
           cache-from: type=registry,ref=ghcr.io/${{ github.repository_owner }}/tayaway-geoip:buildcache
-          cache-to: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && format('type=registry,ref=ghcr.io/{0}/tayaway-geoip:buildcache,mode=max', github.repository_owner) || '' }}
+          cache-to: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && format('type=registry,ref=ghcr.io/{0}/tayaway-geoip:buildcache,mode=max,ignore-error=true', github.repository_owner) || '' }}
 
       # Custom Postgres image: postgres:18 + wal-g compiled from source with
       # libsodium (the prebuilt wal-g binaries omit it). No toolchain dep; the
@@ -223,7 +200,7 @@ jobs:
           # cache. Only the runtime stage — the slow cgo wal-g build still caches.
           no-cache-filters: db
           cache-from: type=registry,ref=ghcr.io/${{ github.repository_owner }}/tayaway-db:buildcache
-          cache-to: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && format('type=registry,ref=ghcr.io/{0}/tayaway-db:buildcache,mode=max', github.repository_owner) || '' }}
+          cache-to: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && format('type=registry,ref=ghcr.io/{0}/tayaway-db:buildcache,mode=max,ignore-error=true', github.repository_owner) || '' }}
 
       # The SPA's headers, cache policy and client-side-routing fallback are
       # tayaway's half of a vhost whose other half now lives in a private repo,
@@ -244,7 +221,7 @@ jobs:
       # base-image bump can always fix. backend and geoip additionally gate on
       # their language/binary findings — those images hold our code.
       #
-      # edge, static and db keep their binary findings report-only. Caddy's deps
+      # static and db keep their binary findings report-only. Caddy's deps
       # need an upstream Caddy release, and wal-g self-reports a 2021 advisory
       # fixed in its own 1.1: the build is far past that, but it stamps a
       # v0.0.0-<date> pseudo-version, which Trivy reads as older. Gating either
@@ -274,7 +251,7 @@ jobs:
               --exit-code 0 --no-progress "$ref"
             echo "::endgroup::"
           done
-          for img in tayaway-edge tayaway-static tayaway-db; do
+          for img in tayaway-static tayaway-db; do
             ref="ghcr.io/${OWNER}/${img}:${SHA}"
             echo "::group::${img} — OS packages, HIGH/CRITICAL (gating)"
             trivy image --severity HIGH,CRITICAL --ignore-unfixed --pkg-types os \
@@ -363,7 +340,7 @@ jobs:
         if: github.event_name == 'pull_request' && steps.changes.outputs.e2e == 'true'
         env:
           BACKEND_IMAGE: ghcr.io/${{ github.repository_owner }}/tayaway-backend:${{ github.sha }}
-          EDGE_IMAGE: ghcr.io/${{ github.repository_owner }}/tayaway-edge:${{ github.sha }}
+          STATIC_IMAGE: ghcr.io/${{ github.repository_owner }}/tayaway-static:${{ github.sha }}
           DB_IMAGE: ghcr.io/${{ github.repository_owner }}/tayaway-db:${{ github.sha }}
           ENV_FILE: ${{ github.workspace }}/backend/.env.e2e
         run: bash e2e/containerised-up.sh
@@ -378,7 +355,7 @@ jobs:
       - name: Dump container logs
         if: failure() && github.event_name == 'pull_request' && steps.changes.outputs.e2e == 'true'
         run: |
-          for c in tayaway-e2e-db tayaway-e2e-web tayaway-e2e-edge; do
+          for c in tayaway-e2e-db tayaway-e2e-web tayaway-e2e-static tayaway-e2e-edge; do
             echo "::group::logs $c"
             docker logs "$c" 2>&1 | tail -200 || true
             echo "::endgroup::"

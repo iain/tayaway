@@ -2,14 +2,14 @@
 # Brings the production images up as a local stack for the containerised e2e
 # run, then leaves it running for Playwright (PLAYWRIGHT_BASE_URL=:8080).
 #
-# The trick that keeps it simple: db, web, and edge share ONE network namespace
+# The trick that keeps it simple: db, web, static, and edge share ONE network namespace
 # (docker --network container:<db>), so every service is reachable at
 # `localhost` — exactly what the committed .env.e2e (DATABASE_URL=…@localhost)
 # and the e2e harness (helpers.ts / global-setup.ts hardcode localhost:9293)
 # already assume. No per-service DATABASE_URL/host rewriting.
 #
 # Ports are published on the db container because it owns the shared netns:
-#   :8080 -> edge (Caddy)   — the Playwright baseURL
+#   :8080 -> edge (Caddy on :8000, as `static` has :8080) — the Playwright baseURL
 #   :9293 -> web  (Falcon)  — where the e2e harness POSTs /api/test/*
 #
 # No geoip container: GeoIP.lookup returns nil when the mmdb is absent, which
@@ -17,10 +17,11 @@
 set -euo pipefail
 
 BACKEND_IMAGE="${BACKEND_IMAGE:?set BACKEND_IMAGE}"
-EDGE_IMAGE="${EDGE_IMAGE:?set EDGE_IMAGE}"
+STATIC_IMAGE="${STATIC_IMAGE:?set STATIC_IMAGE}"
 DB_IMAGE="${DB_IMAGE:?set DB_IMAGE}"
 ENV_FILE="${ENV_FILE:?set ENV_FILE (path to .env.e2e to mount)}"
 
+REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DB=tayaway-e2e-db
 NETNS="container:${DB}"
 
@@ -45,7 +46,7 @@ docker run -d --name "$DB" \
   -e POSTGRES_USER=postgres \
   -e POSTGRES_PASSWORD=postgres \
   -e POSTGRES_DB=tayaway_e2e \
-  -p 127.0.0.1:8080:8080 \
+  -p 127.0.0.1:8080:8000 \
   -p 127.0.0.1:9293:9292 \
   "$DB_IMAGE"
 
@@ -68,12 +69,17 @@ docker run -d --name tayaway-e2e-web --network "$NETNS" \
 
 wait_for "web /health" curl -fsS http://localhost:9293/health
 
-log "starting edge (Caddy :8080 -> localhost:9292)"
+log "starting static (the built SPA)"
+docker run -d --name tayaway-e2e-static --network "$NETNS" "$STATIC_IMAGE"
+
+log "starting edge (stock Caddy in front of web and static, like production)"
 docker run -d --name tayaway-e2e-edge --network "$NETNS" \
-  -e SITE_ADDRESS="http://:8080" \
   -e BACKEND_UPSTREAM="localhost:9292" \
-  "$EDGE_IMAGE"
+  -e STATIC_UPSTREAM="localhost:8080" \
+  -v "$REPO_ROOT/containers/Caddyfile.edge":/etc/caddy/Caddyfile:ro \
+  caddy:2-alpine
 
 wait_for "edge /health" curl -fsS http://localhost:8080/health
+wait_for "static through the edge" curl -fsS http://localhost:8080/
 
 log "stack up — edge http://localhost:8080, backend http://localhost:9293"

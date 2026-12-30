@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 #
-# Smoke-tests the static container's Caddy config — the SPA-serving half that
-# used to live inside the edge image (containers/Caddyfile).
+# Smoke-tests the static container's Caddy config (containers/Caddyfile.static).
 #
 # The split that makes this file necessary: the shared edge is the platform's
 # and is a stock caddy image with an infra-owned config, so tayaway's routing

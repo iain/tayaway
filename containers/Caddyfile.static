@@ -1,10 +1,10 @@
 # Caddy config for the `static` container — tayaway's built SPA, served on
 # plain HTTP behind the platform's shared edge.
 #
-# Why this file exists separately from containers/Caddyfile: the edge that
-# terminates TLS for this box is the platform's, not tayaway's, and lives in
-# the private infra repo. It routes /api, /ws and /health to the backend and
-# everything else here. What stays tayaway's is what only tayaway's build can
+# The edge that terminates TLS for this box is the platform's, not tayaway's,
+# and lives in the private infra repo (Caddyfile.edge stands in for it locally
+# and in CI). It routes /api, /ws and /health to the backend and everything
+# else here. What stays tayaway's is what only tayaway's build can
 # know — the Content-Security-Policy the frontend bundle actually needs, the
 # cache policy for the filenames Vite emits, and the SPA fallback. Those move
 # with the artefact rather than drifting from it in someone else's repo.

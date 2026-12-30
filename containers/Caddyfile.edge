@@ -1,0 +1,50 @@
+# Stands in for production's edge in the local container stack (compose.yaml)
+# and CI's containerised e2e run. A stock caddy image mounts this file.
+#
+# Production's edge is configured in the private infra repo. This copies its
+# routing: the backend gets /ws, /api and /health, and the `static` container
+# gets the rest.
+#
+# Set no application headers here, such as the Content-Security-Policy. They
+# come from `static` (Caddyfile.static) and the backend
+# (lib/security_headers.rb), and the browser would get them twice.
+{
+	# Live WebSockets never drain by themselves, so without this a stop hangs
+	# until the container is killed.
+	grace_period 5s
+}
+
+# Not :8080, as `static` listens there and the e2e containers share one network
+# namespace.
+:8000 {
+	encode zstd gzip
+
+	log {
+		output stdout
+		format json
+	}
+
+	# Keeps live subscriptions open: Caddy's own timeouts would end them, and a
+	# config reload would cut them off.
+	@ws path /ws /ws/*
+	handle @ws {
+		reverse_proxy {$BACKEND_UPSTREAM:web:9292} {
+			stream_timeout 24h
+			stream_close_delay 5m
+		}
+	}
+
+	handle /api/* {
+		reverse_proxy {$BACKEND_UPSTREAM:web:9292}
+	}
+
+	# Not under /api, so without this the SPA would answer it with a 200, also
+	# when the backend is down.
+	handle /health {
+		reverse_proxy {$BACKEND_UPSTREAM:web:9292}
+	}
+
+	handle {
+		reverse_proxy {$STATIC_UPSTREAM:static:8080}
+	}
+}

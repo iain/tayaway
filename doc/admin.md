@@ -123,9 +123,7 @@ directions:
 - **`enforce`** — the browser **blocked** this. Either an attack the
   policy stopped, or one of ours that needs the policy widened. Fix the
   code, or add the origin to the directive in both policies of
-  `containers/Caddyfile.static`. Make the same change in
-  `containers/Caddyfile`, the copy for the local container stack and CI's
-  containerised e2e run.
+  `containers/Caddyfile.static`.
 - **`report`** — the candidate policy **would have** blocked it. This is
   the tightening that isn't ready. Fix the cause, or drop that directive
   from the candidate and note why.
@@ -142,7 +140,7 @@ Two tightenings are in flight in the candidate policy:
   reject `StaticMap`'s dynamic import and the event map would never
   appear. Promoting it needs a Trusted Types policy shim first.
 
-Promote each by editing the enforced policy line, in both Caddyfiles, once
+Promote each by editing the enforced policy line once
 its bucket has stayed quiet for a week or two. `script-src` has never had an
 `'unsafe-inline'` escape hatch and must not grow one.
 
