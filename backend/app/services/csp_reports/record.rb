@@ -17,8 +17,8 @@ module CspReports
   # (`{"csp-report": {...}}`, hyphenated keys) that `report-uri` sends, and
   # the Reporting API's `application/reports+json` batch (an array of
   # `{"type": "csp-violation", "body": {...}}`, camelCase keys) that
-  # `report-to` sends. Browsers disagree on which they support, so the edge
-  # advertises both and this normalises the two into one row shape.
+  # `report-to` sends. Browsers disagree on which they support, so the policy
+  # names both and this normalises the two into one row shape.
   module Record
     # Generous for a batch of reports, small enough that a flood of oversized
     # bodies can't tie up a worker. Anything larger is dropped unparsed.

@@ -13,11 +13,11 @@
 }
 
 # Co-hosted side projects drop their own site blocks in /etc/caddy/sites/
-# (mounted from the host — see ops/co-hosting.md). Each file is a full site
-# block for its own domain and gets its own cert. The glob matches nothing in
-# production until a tenant is added, which Caddy treats as a no-op. A broken
-# snippet fails the whole config load, so tenant deploys must `caddy validate`
-# before reloading.
+# (mounted from the host — see vps/co-hosting.md in the private infra repo).
+# Each file is a full site block for its own domain and gets its own cert. The
+# glob matches nothing in production until a tenant is added, which Caddy treats
+# as a no-op. A broken snippet fails the whole config load, so tenant deploys
+# must `caddy validate` before reloading.
 import /etc/caddy/sites/*.caddy
 
 # The operator-only admin vhost, reachable over the VPN only (see

@@ -5,7 +5,8 @@
 # exception to the project-wide `# typed: true` convention. See CLAUDE.md.
 
 class App
-  # Where the edge's CSP `report-uri` / `report-to` point (containers/Caddyfile).
+  # Where the frontend's CSP `report-uri` / `report-to` point
+  # (containers/Caddyfile.static).
   #
   # A hash_path rather than a branch under "api" for the same reason /health
   # is one: this is infrastructure, not part of the versioned client API. It
