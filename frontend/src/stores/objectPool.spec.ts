@@ -54,6 +54,20 @@ describe('objectPool store', () => {
       expect(pool.scopesOf('evt-1')).toEqual([Scope.workspace('ws-home')])
     })
 
+    it('files an object that names no workspace under that of the one it belongs to', async () => {
+      const { useWorkspaceStore } = await import('./workspace')
+      useWorkspaceStore().initialize(['ws-current'])
+      const pool = useObjectPoolStore()
+      const scopes = [Scope.personal(), Scope.workspace('ws-other')]
+      for (const scope of scopes) {
+        pool.set(makeTaskList({ id: 'list-1' }), { scope })
+      }
+
+      const item = makeTaskItem({ id: 'item-1', taskListId: 'list-1' })
+
+      expect(pool.deriveScope(item)).toBe(Scope.workspace('ws-other'))
+    })
+
     it("files an object that names no workspace under the user's current one", async () => {
       const { useWorkspaceStore } = await import('./workspace')
       useWorkspaceStore().initialize(['ws-current'])

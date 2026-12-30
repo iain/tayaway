@@ -288,7 +288,10 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         commandQueue.enqueue<PoolApiResponse>(
           'PATCH',
           `/workspaces/${id}`,
-          changes
+          changes,
+          undefined,
+          // Before its own sync arrives, the pool has it as the user's own
+          { workspaceId: id }
         ),
       { seen }
     )

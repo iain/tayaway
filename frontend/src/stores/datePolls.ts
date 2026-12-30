@@ -20,7 +20,10 @@ export const useDatePollsStore = defineStore('datePolls', () => {
         `/events/${eventId}/poll`,
         { deadline },
         undefined,
-        { workspaceId }
+        {
+          workspaceId:
+            workspaceId ?? useObjectPoolStore().workspaceIdOf(eventId),
+        }
       )
     )
   }

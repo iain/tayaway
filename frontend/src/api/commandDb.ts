@@ -62,9 +62,9 @@ export interface StoredCommand {
   method: 'POST' | 'PUT' | 'PATCH' | 'DELETE'
   path: string
   body?: unknown
-  // The workspace the user was in when this command was enqueued. Carried
-  // through replay so cross-workspace queued mutations don't get attributed
-  // to whatever workspace happens to be active at the moment they go out.
+  // The workspace the change belongs to, whichever one the user was in. What
+  // the server answers goes there, where the answer doesn't say. For a change
+  // that isn't in any workspace: the one the user was in.
   workspaceId?: string | null
   createdAt: number
   // Tie-breaker for commands enqueued in the same millisecond: createdAt
@@ -121,8 +121,8 @@ export interface Rejection {
   objectId?: string
   // The rejected command's number, if it was sent (SYNC-G-1104)
   mutationId?: number
-  // Where it was made, and whether it was shown as not certain, so a
-  // retry goes the same way
+  // The workspace it belongs to, and whether it was shown as not certain, so
+  // a retry goes the same way
   workspaceId?: string | null
   contested?: boolean
   rejectedAt: number

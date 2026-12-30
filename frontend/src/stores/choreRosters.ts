@@ -235,28 +235,34 @@ export const useChoreRostersStore = defineStore('choreRosters', () => {
   }
 
   async function autofill(rosterId: string) {
-    await mutate('Failed to autofill roster', (commandQueue) =>
-      commandQueue.enqueue<PoolApiResponse>(
-        'POST',
-        `/chore-rosters/${rosterId}/autofill`
-      )
-    )
+    await changeRoster('Failed to autofill roster', rosterId, 'autofill')
   }
 
   async function reassignStale(rosterId: string) {
-    await mutate('Failed to reassign chores', (commandQueue) =>
-      commandQueue.enqueue<PoolApiResponse>(
-        'POST',
-        `/chore-rosters/${rosterId}/reassign-stale`
-      )
-    )
+    await changeRoster('Failed to reassign chores', rosterId, 'reassign-stale')
   }
 
   async function clearUnpinned(rosterId: string) {
-    await mutate('Failed to clear assignments', (commandQueue) =>
+    await changeRoster(
+      'Failed to clear assignments',
+      rosterId,
+      'clear-unpinned'
+    )
+  }
+
+  // One that only the server can work out
+  async function changeRoster(
+    errorMessage: string,
+    rosterId: string,
+    action: string
+  ) {
+    await mutate(errorMessage, (commandQueue) =>
       commandQueue.enqueue<PoolApiResponse>(
         'POST',
-        `/chore-rosters/${rosterId}/clear-unpinned`
+        `/chore-rosters/${rosterId}/${action}`,
+        undefined,
+        undefined,
+        { workspaceId: useObjectPoolStore().workspaceIdOf(rosterId) }
       )
     )
   }

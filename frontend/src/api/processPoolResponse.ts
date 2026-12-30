@@ -19,7 +19,7 @@ import type { DeletedObject } from '@/types/poolUpdate'
  * channel the matching WebSocket broadcasts will arrive on, so the REST-
  * delivered copy and the WS-delivered copy share a scope. Callers that
  * know the originating workspace (api.get snapshots it at request time;
- * the command queue carries the workspaceId the command was enqueued in)
+ * the command queue carries the workspaceId the change belongs to)
  * pass `scope` explicitly so a workspace switch mid-flight doesn't
  * misroute the response. Without an explicit scope we fall back to the
  * current workspace. A mutation's response names the scopes the server

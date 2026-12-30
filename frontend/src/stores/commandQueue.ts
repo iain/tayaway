@@ -48,7 +48,6 @@ import { reportSyncEvent } from '@/api/syncReporter'
 import type { PoolApiResponse } from '@/types/pool'
 import { useAuthStore } from './auth'
 import { useWebSocketStore } from './websocket'
-import { activeScopeId } from '@/api/activeScope'
 import { EarlierSessionError, watchForSessionChange } from '@/api/signIns'
 import { useObjectPoolStore, type RemovedEntry } from './objectPool'
 import {
@@ -62,6 +61,7 @@ import {
   removedBy,
   showChange,
   undoChange,
+  workspaceIdOfChange,
 } from './optimisticChanges'
 
 type OutcomeMessage = Extract<TabMessage, { type: 'outcome' }>
@@ -1048,7 +1048,7 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
       method,
       path,
       body,
-      workspaceId: activeScopeId(),
+      workspaceId: workspaceIdOfChange(optimistic),
       optimistic,
       notBefore: Date.now() + delayMs,
     })
@@ -1336,15 +1336,15 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
     body?: unknown,
     optimistic?: OptimisticRef | OptimisticRef[],
     // onStored runs as soon as the command is stored, before it is sent.
-    // workspaceId: the one the change was made in, for a retry made from
-    // another.
+    // workspaceId: the one the change belongs to, when `optimistic` can't
+    // tell
     queueOptions: {
       contested?: boolean
       onStored?: () => void
       workspaceId?: string | null
     } = {}
   ): Promise<ApiResponse<T>> {
-    let workspaceId = activeScopeId()
+    let workspaceId = workspaceIdOfChange(optimistic)
     if (queueOptions.workspaceId !== undefined) {
       workspaceId = queueOptions.workspaceId
     }
@@ -1928,9 +1928,8 @@ async function executeRequest<T>(
   // Successful mutations hydrate the pool explicitly here instead of as a
   // hidden side effect inside the HTTP client, so rawApi stays pure and
   // the coupling is visible at the only layer that actually needs it. The
-  // workspaceId snapshot from enqueue time is threaded through so a
-  // workspace switch between enqueue and replay doesn't misroute the
-  // response into the new workspace's scope.
+  // workspace the command is filed under is threaded through, as the user
+  // can be in another one, now or when the command is sent later.
   const scope = workspaceId ? Scope.workspace(workspaceId) : undefined
   if (!sessionChangedSince()) {
     handleAnswer('answer', () =>

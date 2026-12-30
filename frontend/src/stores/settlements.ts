@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { nowIso } from '@/utils/date'
 import { useMutation } from '@/composables/useMutation'
 import { useAuthStore } from './auth'
+import { useObjectPoolStore } from './objectPool'
 import { overlayRef } from './optimisticChanges'
 import type { PoolApiResponse } from '@/types/pool'
 
@@ -10,9 +11,13 @@ export const useSettlementsStore = defineStore('settlements', () => {
 
   async function createSettlement(eventId: string) {
     return await mutate('Failed to create settlement', (commandQueue) =>
-      commandQueue.enqueue<PoolApiResponse>('POST', '/settlements', {
-        event_id: eventId,
-      })
+      commandQueue.enqueue<PoolApiResponse>(
+        'POST',
+        '/settlements',
+        { event_id: eventId },
+        undefined,
+        { workspaceId: useObjectPoolStore().workspaceIdOf(eventId) }
+      )
     )
   }
 

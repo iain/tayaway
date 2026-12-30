@@ -480,6 +480,11 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     return set ? Array.from(set) : []
   }
 
+  // The workspace an object is in; none for one that is only the user's own
+  function workspaceIdOf(id: string): string | undefined {
+    return Scope.firstWorkspaceId(scopesOf(id))
+  }
+
   // Per-type version counters to limit reactivity invalidation scope
   const typeVersions = ref(new Map<ObjectType, number>())
 
@@ -538,8 +543,9 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
   //      (so an update to a notification already in `personal` stays there)
   //   2. `obj.workspaceId` if present — fresh insert into the object's home
   //      workspace, resilient to a workspace switch mid-flight
-  //   3. the active workspace — last resort for scope-less objects like
-  //      dateRange / vote whose own row doesn't carry workspaceId
+  //   3. the workspace of the object it belongs to, for one whose own row
+  //      doesn't carry workspaceId, such as a taskItem or a vote
+  //   4. the active workspace — last resort, when that one isn't here either
   // Throws if none of the above is available — better loud than misrouting.
   function deriveScope(obj: PoolObject): Scope {
     // The pool drops an object's scope set once it empties
@@ -549,13 +555,22 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     }
     const objWsId = (obj as { workspaceId?: string | null }).workspaceId
     if (objWsId) return Scope.workspace(objWsId)
-    const wsId = useWorkspaceStore().currentWorkspaceId
+    const wsId =
+      workspaceIdOfParent(obj) ?? useWorkspaceStore().currentWorkspaceId
     if (!wsId) {
       throw new Error(
         `objectPool: no scope could be derived for ${obj.objectType}:${obj.id} — pass opts.scope, set obj.workspaceId, or ensure a workspace is active`
       )
     }
     return Scope.workspace(wsId)
+  }
+
+  function workspaceIdOfParent(obj: PoolObject): string | undefined {
+    const raw = obj as unknown as Record<string, unknown>
+    const refs = CHILD_RULE_REFS[obj.objectType] ?? []
+    return refs
+      .map(({ foreignKey }) => workspaceIdOf(raw[foreignKey] as string))
+      .find((workspaceId) => workspaceId !== undefined)
   }
 
   // Stores an object in place of the copy there was, and indexes its parents
@@ -866,8 +881,8 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
   // Set an object directly. Scope resolution mirrors `importObjects`:
   // opts.scope from sync paths overrides; otherwise the pool keeps the
   // object in whatever scopes it already lives in (so marking a personal-
-  // scope notification read doesn't move it), and falls back to deriving a
-  // fresh scope from `obj.workspaceId` or the active workspace.
+  // scope notification read doesn't move it), and falls back to
+  // `deriveScope`.
   //
   // Pass `isTemp: true` when the object is an optimistic placeholder for a
   // create command still in the queue. This records the ID in tempObjectIds
@@ -1274,6 +1289,7 @@ export const useObjectPoolStore = defineStore('objectPool', () => {
     forgetScope,
     applyUpdate,
     scopesOf,
+    workspaceIdOf,
     deriveScope,
     $reset,
   }

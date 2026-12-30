@@ -35,6 +35,8 @@ Components read the pool as usual: `pool.get()` returns the server's copy with p
 
 `stores/commandQueue.ts`, `api/commandDb.ts`
 
+**Its workspace.** A command is filed under the workspace of what it changes, whichever one the user is in. A change that shows nothing until the server answers has to pass its `workspaceId`. A change to only the user's own data goes under the current workspace. When a workspace loads from the cache, the queue shows the changes filed under it. An answer's objects go there too, unless the server names their scopes.
+
 **Mutation numbers.** A command gets a number right before its first send and keeps it on every resend, so the server recognises a repeat however late it comes. Commands are never merged.
 
 **When it drains.** When the WebSocket authenticates, when the browser comes online, after a retry delay, and when a held command's time is up. Not while the app starts (`beginStart()` until the end of `initialize()`), when it reads the cache and then the queue: a new change would overtake the stored ones, and a refused one couldn't be undone. What asks for it then makes it drain right after. A signed-out tab does drain, as it can still be the one that sends for the others.

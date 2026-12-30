@@ -78,4 +78,12 @@ export const Scope = {
       ? scope.slice(WORKSPACE_PREFIX.length)
       : null
   },
+
+  // The workspace of something in these scopes, which can include the
+  // personal one
+  firstWorkspaceId(scopes: Scope[]): string | undefined {
+    return scopes
+      .map(Scope.workspaceId)
+      .find((workspaceId) => workspaceId !== null)
+  },
 } as const
