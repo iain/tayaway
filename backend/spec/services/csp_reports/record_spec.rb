@@ -142,11 +142,10 @@ RSpec.describe CspReports::Record do
     described_class.call(body: body.b, user_agent: "Mozilla \xFF".b)
 
     row = DB[:csp_reports].first
-    expect(row).to include(directive: "img-src")
+    expect(row).to include(directive: "img-src", blocked_uri: "unknown", document_uri: "unknown")
     expect(row[:sample].to_h).to include("scriptSample" => "alert(\uFFFD)", "userAgent" => "Mozilla \uFFFD")
   end
 
-  # The violation is part of a unique index, which can't hold a very long value.
   it "cuts off a very long origin" do
     described_class.call(body: csp_report_body("blocked-uri" => "https://#{"a" * 10_000}.example/x.js"))
 
