@@ -1265,15 +1265,17 @@ export const useCommandQueueStore = defineStore('commandQueue', () => {
   }
 
   // For operators: how many changes wait, and how long the oldest has
-  // (SYNC-G-1101)
+  // (SYNC-G-1101). The tabs share one queue, so only the sending tab reports it.
   async function reportBacklog(): Promise<void> {
-    const commands = await getPendingCommands()
-    if (commands.length > 0) {
-      const oldest = Math.min(...commands.map((command) => command.createdAt))
-      reportSyncEvent('queue', {
-        count: commands.length,
-        ms: Date.now() - oldest,
-      })
+    if (tabs.isSender()) {
+      const commands = await getPendingCommands()
+      if (commands.length > 0) {
+        const oldest = Math.min(...commands.map((command) => command.createdAt))
+        reportSyncEvent('queue', {
+          count: commands.length,
+          ms: Date.now() - oldest,
+        })
+      }
     }
   }
 

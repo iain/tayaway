@@ -4648,6 +4648,15 @@ describe('commandQueue store — several tabs', () => {
     await vi.waitFor(() => expect(store.isProcessing).toBe(false))
   })
 
+  it('[SYNC-G-1101] leaves reporting what waits to the sender', async () => {
+    sender = false
+    vi.mocked(getPendingCommands).mockResolvedValue([queuedPut])
+
+    await useCommandQueueStore().reportBacklog()
+
+    expect(reporter.reportSyncEvent).not.toHaveBeenCalled()
+  })
+
   it('[SYNC-G-901] leaves what another tab queued to the sender', async () => {
     sender = false
     useCommandQueueStore()
