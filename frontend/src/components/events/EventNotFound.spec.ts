@@ -29,21 +29,14 @@ describe('EventNotFound', () => {
     return mount(EventNotFound, { props: { eventId: 'evt-1' } })
   }
 
-  it('waits for a connection when the server could not be asked', async () => {
+  it('waits for a connection, also while it tries to connect', async () => {
     get.mockRejectedValue(new TypeError('Failed to fetch'))
 
     const page = await followLink()
-
     expect(page.text()).toBe('Waiting for a connection…')
-  })
-
-  it('goes on waiting while it tries to connect', async () => {
-    get.mockRejectedValue(new TypeError('Failed to fetch'))
-    const page = await followLink()
 
     useWebSocketStore().state = 'connecting'
     await flushPromises()
-
     expect(page.text()).toBe('Waiting for a connection…')
   })
 

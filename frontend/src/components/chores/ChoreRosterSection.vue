@@ -30,7 +30,6 @@ import { useCollectionReady } from '@/composables/useCollectionReady'
 import BaseModal from '@/components/common/BaseModal.vue'
 import TextButton from '@/components/common/TextButton.vue'
 import FormInput from '@/components/form/FormInput.vue'
-import EventNotFound from '@/components/events/EventNotFound.vue'
 import { TEXT_LIMITS } from '@/constants/limits'
 import { useMediaQuery } from '@/composables/useMediaQuery'
 import { useMinuteTicker } from '@/composables/useMinuteTicker'
@@ -925,6 +924,4 @@ onMounted(async () => {
       </div>
     </BaseModal>
   </div>
-
-  <EventNotFound v-else :event-id="eventId" />
 </template>
