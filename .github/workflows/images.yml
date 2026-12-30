@@ -40,7 +40,7 @@ on:
   workflow_dispatch:
 
 # Push runs must not cancel each other: every main SHA needs to produce its
-# pair of images, so a deploy that pins that SHA finds them. PR runs are safe
+# images, so a deploy that pins that SHA finds them. PR runs are safe
 # to cancel — only the HEAD commit matters.
 concurrency:
   group: images-${{ github.ref }}

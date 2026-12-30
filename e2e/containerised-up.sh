@@ -2,8 +2,8 @@
 # Brings the production images up as a local stack for the containerised e2e
 # run, then leaves it running for Playwright (PLAYWRIGHT_BASE_URL=:8080).
 #
-# The trick that keeps it simple: db, web, static, and edge share ONE network namespace
-# (docker --network container:<db>), so every service is reachable at
+# The trick that keeps it simple: db, web, static, and edge share ONE network
+# namespace (docker --network container:<db>), so every service is reachable at
 # `localhost` — exactly what the committed .env.e2e (DATABASE_URL=…@localhost)
 # and the e2e harness (helpers.ts / global-setup.ts hardcode localhost:9293)
 # already assume. No per-service DATABASE_URL/host rewriting.

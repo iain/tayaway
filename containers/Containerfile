@@ -195,10 +195,6 @@ CMD ["bundle", "exec", "falcon-host", "falcon.rb"]
 # containers/Caddyfile.static explains which headers stay tayaway's and why.
 # containers/static-smoke.sh asserts the result and runs against this image in
 # CI.
-#
-# In production the edge in front of it is a stock caddy image, configured in the
-# private infra repo. compose.yaml and CI's containerised e2e run use the same
-# image with containers/Caddyfile.edge.
 FROM caddy:2-alpine AS static
 
 # Pull alpine security fixes for the base packages the image scan gates on,

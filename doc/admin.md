@@ -140,8 +140,8 @@ Two tightenings are in flight in the candidate policy:
   reject `StaticMap`'s dynamic import and the event map would never
   appear. Promoting it needs a Trusted Types policy shim first.
 
-Promote each by editing the enforced policy line once
-its bucket has stayed quiet for a week or two. `script-src` has never had an
+Promote each by editing the enforced policy line once its bucket has
+stayed quiet for a week or two. `script-src` has never had an
 `'unsafe-inline'` escape hatch and must not grow one.
 
 ## Configuration

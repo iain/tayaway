@@ -24,23 +24,10 @@
 		format json
 	}
 
-	# Keeps live subscriptions open: Caddy's own timeouts would end them, and a
-	# config reload would cut them off.
-	@ws path /ws /ws/*
-	handle @ws {
-		reverse_proxy {$BACKEND_UPSTREAM:web:9292} {
-			stream_timeout 24h
-			stream_close_delay 5m
-		}
-	}
-
-	handle /api/* {
-		reverse_proxy {$BACKEND_UPSTREAM:web:9292}
-	}
-
-	# Not under /api, so without this the SPA would answer it with a 200, also
-	# when the backend is down.
-	handle /health {
+	# /health isn't under /api, so without it here the SPA would answer with a
+	# 200, also when the backend is down.
+	@backend path /ws /ws/* /api/* /health
+	handle @backend {
 		reverse_proxy {$BACKEND_UPSTREAM:web:9292}
 	}
 
