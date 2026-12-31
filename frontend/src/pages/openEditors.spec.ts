@@ -218,6 +218,26 @@ describe('[SYNC-G-408] an editor that was open while someone else saved', () => 
       })
     })
 
+    it('moves a time zone chosen by hand back along with a location they moved', async () => {
+      theirs({ timezone: 'Asia/Makassar' })
+      await flushPromises()
+      await click('[data-testid="edit-location-button"]')
+      theirs({
+        locationName: 'London',
+        latitude: 51.5,
+        longitude: -0.1,
+        timezone: 'Europe/London',
+        updatedAt: '2030-01-02T00:00:00.000Z',
+      })
+      await flushPromises()
+      page!
+        .getComponent(LocationInput)
+        .vm.$emit('update:modelValue', 'Texel, Netherlands')
+      await save()
+
+      expect(saved().fields).toMatchObject({ timezone: 'Asia/Makassar' })
+    })
+
     it('sets an automatic time zone its user saw over the one they changed it to', async () => {
       await click('[data-testid="edit-timezone-button"]')
       theirs({ timezone: 'Europe/London' })

@@ -167,19 +167,21 @@ const locationEditor = useEditor({
   isSearch: true,
   save: async ({ locationName, latitude, longitude }, seen) => {
     const place = { locationName: locationName || null, latitude, longitude }
-    const isSamePlace = [seen, event.value].every(
-      (known) => known?.latitude === latitude && known?.longitude === longitude
-    )
-    if (isSamePlace) {
-      await update(place, seen)
-    } else {
-      // Another place moves the zone with it, when it has one
-      const timezone = timezoneForCoordinates(latitude, longitude) ?? undefined
-      await update({ ...place, timezone }, seen)
-      if (!timezoneEditor.isChanged()) {
-        // It shows the zone from before
-        timezoneEditor.cancel()
-      }
+    const isAt = (known?: UpdateEventRequest) =>
+      known?.latitude === latitude && known?.longitude === longitude
+
+    // Another place moves the zone with it, when it has one
+    let timezone: string | undefined
+    if (!isAt(seen)) {
+      timezone = timezoneForCoordinates(latitude, longitude) ?? undefined
+    } else if (!isAt(event.value)) {
+      // Back to the place its user saw, from where someone else moved it
+      timezone = seen.timezone || undefined
+    }
+    await update({ ...place, timezone }, seen)
+    if (timezone && !timezoneEditor.isChanged()) {
+      // It shows the zone from before
+      timezoneEditor.cancel()
     }
   },
   focus: () => locationInput.value?.focus(),
