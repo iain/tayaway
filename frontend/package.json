@@ -13,7 +13,7 @@
     "typecheck": "vue-tsc -b"
   },
   "dependencies": {
-    "@fontsource-variable/inter": "^6.0.1",
+    "@fontsource-variable/commissioner": "^6.0.1",
     "@headlessui/vue": "^1.7.23",
     "@heroicons/vue": "^2.2.0",
     "@simplewebauthn/browser": "^14.2.0",

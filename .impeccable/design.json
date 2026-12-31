@@ -933,7 +933,7 @@
       "refersTo": "button-primary",
       "description": "The single 'do this' button on a screen. Attention Red with white text, hairline shadow.",
       "html": "<button class=\"ds-btn-primary\" type=\"button\">Save changes</button>",
-      "css": ".ds-btn-primary { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; padding: 0.5rem 0.75rem; background: oklch(0.575 0.1862 12); color: #ffffff; border: none; border-radius: 6px; font-family: 'Inter Variable', ui-sans-serif, system-ui, sans-serif; font-size: 0.875rem; font-weight: 600; line-height: 1.5; box-shadow: 0 1px 2px 0 rgba(0,0,0,0.05); cursor: pointer; transition: background 150ms ease-out; } .ds-btn-primary:hover { background: oklch(0.505 0.171 12); } .ds-btn-primary:focus-visible { outline: 2px solid oklch(0.65 0.19 12); outline-offset: 2px; }"
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; padding: 0.5rem 0.75rem; background: oklch(0.575 0.1862 12); color: #ffffff; border: none; border-radius: 6px; font-family: 'Commissioner Variable', ui-sans-serif, system-ui, sans-serif; font-size: 0.875rem; font-weight: 600; line-height: 1.5; box-shadow: 0 1px 2px 0 rgba(0,0,0,0.05); cursor: pointer; transition: background 150ms ease-out; } .ds-btn-primary:hover { background: oklch(0.505 0.171 12); } .ds-btn-primary:focus-visible { outline: 2px solid oklch(0.65 0.19 12); outline-offset: 2px; }"
     },
     {
       "name": "Secondary Button",
@@ -941,7 +941,7 @@
       "refersTo": "button-secondary",
       "description": "Neutral button for Cancel, Back, secondary actions. Page-surface tint with ink text.",
       "html": "<button class=\"ds-btn-secondary\" type=\"button\">Cancel</button>",
-      "css": ".ds-btn-secondary { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; padding: 0.5rem 0.75rem; background: oklch(0.969 0.0156 85); color: oklch(0.378 0.0072 85); border: none; border-radius: 6px; font-family: 'Inter Variable', ui-sans-serif, system-ui, sans-serif; font-size: 0.875rem; font-weight: 600; line-height: 1.5; box-shadow: 0 1px 2px 0 rgba(0,0,0,0.05); cursor: pointer; transition: background 150ms ease-out; } .ds-btn-secondary:hover { background: oklch(0.93 0.0143 85); } .ds-btn-secondary:focus-visible { outline: 2px solid oklch(0.65 0.19 12); outline-offset: 2px; }"
+      "css": ".ds-btn-secondary { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; padding: 0.5rem 0.75rem; background: oklch(0.969 0.0156 85); color: oklch(0.378 0.0072 85); border: none; border-radius: 6px; font-family: 'Commissioner Variable', ui-sans-serif, system-ui, sans-serif; font-size: 0.875rem; font-weight: 600; line-height: 1.5; box-shadow: 0 1px 2px 0 rgba(0,0,0,0.05); cursor: pointer; transition: background 150ms ease-out; } .ds-btn-secondary:hover { background: oklch(0.93 0.0143 85); } .ds-btn-secondary:focus-visible { outline: 2px solid oklch(0.65 0.19 12); outline-offset: 2px; }"
     },
     {
       "name": "Text Button (Navigator Cyan)",
@@ -949,7 +949,7 @@
       "refersTo": "text-button",
       "description": "Inline link button. Old-school HTML link energy: underlined Navigator Cyan. The secondary variant is ink-muted without an underline, the danger variant red-600.",
       "html": "<button class=\"ds-text-button\" type=\"button\">View all events</button>",
-      "css": ".ds-text-button { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0; background: transparent; color: oklch(0.505 0.0862 195); border: none; font-family: 'Inter Variable', ui-sans-serif, system-ui, sans-serif; font-size: 0.875rem; font-weight: 400; text-decoration: underline; cursor: pointer; transition: color 150ms ease-out; } .ds-text-button:hover { color: oklch(0.445 0.0759 195); } .ds-text-button:focus-visible { outline: 2px solid oklch(0.65 0.19 12); outline-offset: 2px; border-radius: 4px; }"
+      "css": ".ds-text-button { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0; background: transparent; color: oklch(0.505 0.0862 195); border: none; font-family: 'Commissioner Variable', ui-sans-serif, system-ui, sans-serif; font-size: 0.875rem; font-weight: 400; text-decoration: underline; cursor: pointer; transition: color 150ms ease-out; } .ds-text-button:hover { color: oklch(0.445 0.0759 195); } .ds-text-button:focus-visible { outline: 2px solid oklch(0.65 0.19 12); outline-offset: 2px; border-radius: 4px; }"
     },
     {
       "name": "Amber Button",
@@ -957,7 +957,7 @@
       "refersTo": "button-amber",
       "description": "Pre-auth surfaces only (Login, Auth Verify, Invite Accept) — the amber voice carries the brand on screens with no nav present. Don't use inside the authenticated shell, where the amber nav already carries that voice.",
       "html": "<button class=\"ds-btn-amber\" type=\"button\">Continue</button>",
-      "css": ".ds-btn-amber { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; padding: 0.5rem 0.75rem; background: oklch(0.566 0.1193 75); color: #ffffff; border: none; border-radius: 6px; font-family: 'Inter Variable', ui-sans-serif, system-ui, sans-serif; font-size: 0.875rem; font-weight: 600; line-height: 1.5; box-shadow: 0 1px 2px 0 rgba(0,0,0,0.05); cursor: pointer; transition: background 150ms ease-out; } .ds-btn-amber:hover { background: oklch(0.478 0.1008 75); } .ds-btn-amber:focus-visible { outline: 2px solid oklch(0.65 0.19 12); outline-offset: 2px; }"
+      "css": ".ds-btn-amber { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; padding: 0.5rem 0.75rem; background: oklch(0.566 0.1193 75); color: #ffffff; border: none; border-radius: 6px; font-family: 'Commissioner Variable', ui-sans-serif, system-ui, sans-serif; font-size: 0.875rem; font-weight: 600; line-height: 1.5; box-shadow: 0 1px 2px 0 rgba(0,0,0,0.05); cursor: pointer; transition: background 150ms ease-out; } .ds-btn-amber:hover { background: oklch(0.478 0.1008 75); } .ds-btn-amber:focus-visible { outline: 2px solid oklch(0.65 0.19 12); outline-offset: 2px; }"
     },
     {
       "name": "Inflow Button",
@@ -965,7 +965,7 @@
       "refersTo": "button-inflow",
       "description": "A quiet chip-style button for 'incoming / good news' row actions — most often 'Mark as received' on settlement rows. Tinted background + saturated text mirrors the AppBadge pattern. Pairs with Outflow on counterpart rows (see the Dual-Coding Rule).",
       "html": "<button class=\"ds-btn-inflow\" type=\"button\">Mark received</button>",
-      "css": ".ds-btn-inflow { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; padding: 0.5rem 0.75rem; background: oklch(0.939 0.0425 195); color: oklch(0.445 0.0759 195); border: none; border-radius: 6px; font-family: 'Inter Variable', ui-sans-serif, system-ui, sans-serif; font-size: 0.875rem; font-weight: 600; line-height: 1.5; box-shadow: 0 1px 2px 0 rgba(0,0,0,0.05); cursor: pointer; transition: background 150ms ease-out; } .ds-btn-inflow:hover { background: oklch(0.89 0.0688 195); } .ds-btn-inflow:focus-visible { outline: 2px solid oklch(0.65 0.19 12); outline-offset: 2px; }"
+      "css": ".ds-btn-inflow { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; padding: 0.5rem 0.75rem; background: oklch(0.939 0.0425 195); color: oklch(0.445 0.0759 195); border: none; border-radius: 6px; font-family: 'Commissioner Variable', ui-sans-serif, system-ui, sans-serif; font-size: 0.875rem; font-weight: 600; line-height: 1.5; box-shadow: 0 1px 2px 0 rgba(0,0,0,0.05); cursor: pointer; transition: background 150ms ease-out; } .ds-btn-inflow:hover { background: oklch(0.89 0.0688 195); } .ds-btn-inflow:focus-visible { outline: 2px solid oklch(0.65 0.19 12); outline-offset: 2px; }"
     },
     {
       "name": "Outflow Button",
@@ -973,7 +973,7 @@
       "refersTo": "button-outflow",
       "description": "The dual to inflow for 'outgoing / needs attention' row actions — most often 'Pay via QR' on settlement rows. Sits a step deeper than inflow because it lives on the amber-tinted action card variant.",
       "html": "<button class=\"ds-btn-outflow\" type=\"button\">Pay via QR</button>",
-      "css": ".ds-btn-outflow { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; padding: 0.5rem 0.75rem; background: oklch(0.945 0.055 75); color: oklch(0.408 0.0861 75); border: none; border-radius: 6px; font-family: 'Inter Variable', ui-sans-serif, system-ui, sans-serif; font-size: 0.875rem; font-weight: 600; line-height: 1.5; box-shadow: 0 1px 2px 0 rgba(0,0,0,0.05); cursor: pointer; transition: background 150ms ease-out; } .ds-btn-outflow:hover { background: oklch(0.93 0.0574 75); } .ds-btn-outflow:focus-visible { outline: 2px solid oklch(0.65 0.19 12); outline-offset: 2px; }"
+      "css": ".ds-btn-outflow { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; padding: 0.5rem 0.75rem; background: oklch(0.945 0.055 75); color: oklch(0.408 0.0861 75); border: none; border-radius: 6px; font-family: 'Commissioner Variable', ui-sans-serif, system-ui, sans-serif; font-size: 0.875rem; font-weight: 600; line-height: 1.5; box-shadow: 0 1px 2px 0 rgba(0,0,0,0.05); cursor: pointer; transition: background 150ms ease-out; } .ds-btn-outflow:hover { background: oklch(0.93 0.0574 75); } .ds-btn-outflow:focus-visible { outline: 2px solid oklch(0.65 0.19 12); outline-offset: 2px; }"
     },
     {
       "name": "Danger Button",
@@ -981,7 +981,7 @@
       "refersTo": "button-danger",
       "description": "Destructive actions. Sits a step darker than Attention Red so 'irreversible' and 'do this' never read as the same button. Pairs with confirm flows.",
       "html": "<button class=\"ds-btn-danger\" type=\"button\">Delete</button>",
-      "css": ".ds-btn-danger { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; padding: 0.5rem 0.75rem; background: oklch(0.505 0.1845 27); color: #ffffff; border: none; border-radius: 6px; font-family: 'Inter Variable', ui-sans-serif, system-ui, sans-serif; font-size: 0.875rem; font-weight: 600; line-height: 1.5; box-shadow: 0 1px 2px 0 rgba(0,0,0,0.05); cursor: pointer; transition: background 150ms ease-out; } .ds-btn-danger:hover { background: oklch(0.445 0.164 27); } .ds-btn-danger:focus-visible { outline: 2px solid oklch(0.65 0.19 12); outline-offset: 2px; }"
+      "css": ".ds-btn-danger { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; padding: 0.5rem 0.75rem; background: oklch(0.505 0.1845 27); color: #ffffff; border: none; border-radius: 6px; font-family: 'Commissioner Variable', ui-sans-serif, system-ui, sans-serif; font-size: 0.875rem; font-weight: 600; line-height: 1.5; box-shadow: 0 1px 2px 0 rgba(0,0,0,0.05); cursor: pointer; transition: background 150ms ease-out; } .ds-btn-danger:hover { background: oklch(0.445 0.164 27); } .ds-btn-danger:focus-visible { outline: 2px solid oklch(0.65 0.19 12); outline-offset: 2px; }"
     },
     {
       "name": "Card (Default)",
@@ -989,7 +989,7 @@
       "refersTo": "card",
       "description": "Default container. White surface, hairline ring, hairline shadow.",
       "html": "<div class=\"ds-card\"><h3 class=\"ds-card-title\">Trip to Lisbon</h3><p class=\"ds-card-meta\">5 attending · 2 pending votes</p></div>",
-      "css": ".ds-card { background: #ffffff; color: oklch(0.213 0.0052 85); border-radius: 8px; padding: 24px; box-shadow: 0 1px 3px 0 rgba(0,0,0,0.1), 0 1px 2px -1px rgba(0,0,0,0.1), 0 0 0 1px rgba(0,0,0,0.05); font-family: 'Inter Variable', ui-sans-serif, system-ui, sans-serif; } .ds-card-title { margin: 0 0 0.25rem; font-size: 1.125rem; font-weight: 600; line-height: 1.75rem; color: oklch(0.213 0.0052 85); } .ds-card-meta { margin: 0; font-size: 0.875rem; color: oklch(0.448 0.0078 85); }"
+      "css": ".ds-card { background: #ffffff; color: oklch(0.213 0.0052 85); border-radius: 8px; padding: 24px; box-shadow: 0 1px 3px 0 rgba(0,0,0,0.1), 0 1px 2px -1px rgba(0,0,0,0.1), 0 0 0 1px rgba(0,0,0,0.05); font-family: 'Commissioner Variable', ui-sans-serif, system-ui, sans-serif; } .ds-card-title { margin: 0 0 0.25rem; font-size: 1.125rem; font-weight: 600; line-height: 1.75rem; color: oklch(0.213 0.0052 85); } .ds-card-meta { margin: 0; font-size: 0.875rem; color: oklch(0.448 0.0078 85); }"
     },
     {
       "name": "Card (Action Variant)",
@@ -997,7 +997,7 @@
       "refersTo": "card-action",
       "description": "Card for prompts the user should act on: payments to make, polls to answer. The 2px amber ring carries it.",
       "html": "<div class=\"ds-card-action\"><h3 class=\"ds-card-action-title\">3 votes waiting</h3><p class=\"ds-card-action-body\">Decide on dates so the group can lock in the trip.</p></div>",
-      "css": ".ds-card-action { background: oklch(0.995 0.004 75 / 0.6); color: oklch(0.213 0.0052 85); border-radius: 8px; padding: 24px; box-shadow: 0 0 0 2px oklch(0.93 0.0574 75 / 0.5); font-family: 'Inter Variable', ui-sans-serif, system-ui, sans-serif; } .ds-card-action-title { margin: 0 0 0.25rem; font-size: 1.125rem; font-weight: 600; color: oklch(0.213 0.0052 85); } .ds-card-action-body { margin: 0; font-size: 0.875rem; color: oklch(0.448 0.0078 85); }"
+      "css": ".ds-card-action { background: oklch(0.995 0.004 75 / 0.6); color: oklch(0.213 0.0052 85); border-radius: 8px; padding: 24px; box-shadow: 0 0 0 2px oklch(0.93 0.0574 75 / 0.5); font-family: 'Commissioner Variable', ui-sans-serif, system-ui, sans-serif; } .ds-card-action-title { margin: 0 0 0.25rem; font-size: 1.125rem; font-weight: 600; color: oklch(0.213 0.0052 85); } .ds-card-action-body { margin: 0; font-size: 0.875rem; color: oklch(0.448 0.0078 85); }"
     },
     {
       "name": "Input (Form Field)",
@@ -1005,7 +1005,7 @@
       "refersTo": "input",
       "description": "Form input with label above. Sunken fill (bg-surface-sunken) and hairline outline (outline-line) both ride dual-mode tokens. Placeholder uses text-ink-placeholder so it clears WCAG AA 4.5:1 against the sunken fill in both modes. Focus is the system-wide outset rose ring (outline-focus). FormTextarea, FormSelect, CurrencyInput, and LocationInput share this vocabulary.",
       "html": "<label class=\"ds-input-wrap\"><span class=\"ds-input-label\">Event name</span><input class=\"ds-input\" type=\"text\" placeholder=\"e.g. Lisbon weekend\" /></label>",
-      "css": ".ds-input-wrap { display: block; font-family: 'Inter Variable', ui-sans-serif, system-ui, sans-serif; } .ds-input-label { display: block; margin-bottom: 0.5rem; font-size: 0.875rem; font-weight: 500; line-height: 1.5; color: oklch(0.213 0.0052 85); } .ds-input { display: block; width: 100%; padding: 0.375rem 0.75rem; background: oklch(0.969 0.0156 85); color: oklch(0.213 0.0052 85); border: none; border-radius: 6px; outline: 1px solid oklch(0.875 0.013 85); outline-offset: -1px; font-size: 1rem; line-height: 1.5; transition: outline-color 150ms ease-out; } .ds-input::placeholder { color: oklch(0.448 0.0078 85); } .ds-input:focus { outline: 2px solid oklch(0.65 0.19 12); outline-offset: -2px; } .ds-input:disabled { opacity: 0.5; cursor: not-allowed; }"
+      "css": ".ds-input-wrap { display: block; font-family: 'Commissioner Variable', ui-sans-serif, system-ui, sans-serif; } .ds-input-label { display: block; margin-bottom: 0.5rem; font-size: 0.875rem; font-weight: 500; line-height: 1.5; color: oklch(0.213 0.0052 85); } .ds-input { display: block; width: 100%; padding: 0.375rem 0.75rem; background: oklch(0.969 0.0156 85); color: oklch(0.213 0.0052 85); border: none; border-radius: 6px; outline: 1px solid oklch(0.875 0.013 85); outline-offset: -1px; font-size: 1rem; line-height: 1.5; transition: outline-color 150ms ease-out; } .ds-input::placeholder { color: oklch(0.448 0.0078 85); } .ds-input:focus { outline: 2px solid oklch(0.65 0.19 12); outline-offset: -2px; } .ds-input:disabled { opacity: 0.5; cursor: not-allowed; }"
     },
     {
       "name": "Badge (State)",
@@ -1013,21 +1013,21 @@
       "refersTo": "badge",
       "description": "Pill that carries state, never decoration. Six state-named variants: success, danger, warning, pending, info, neutral.",
       "html": "<span class=\"ds-badge ds-badge-success\">Decided</span><span class=\"ds-badge ds-badge-pending\">Voting</span><span class=\"ds-badge ds-badge-danger\">Overdue</span>",
-      "css": ".ds-badge { display: inline-flex; align-items: center; gap: 0.25rem; padding: 0.125rem 0.5rem; border-radius: 9999px; font-family: 'Inter Variable', ui-sans-serif, system-ui, sans-serif; font-size: 0.75rem; font-weight: 500; line-height: 1rem; margin-right: 0.375rem; } .ds-badge-success { background: oklch(0.965 0.05 135); color: oklch(0.484 0.1414 135); } .ds-badge-pending { background: oklch(0.94 0.0338 50); color: oklch(0.46 0.1216 50); } .ds-badge-danger { background: oklch(0.939 0.0307 27); color: oklch(0.445 0.164 27); }"
+      "css": ".ds-badge { display: inline-flex; align-items: center; gap: 0.25rem; padding: 0.125rem 0.5rem; border-radius: 9999px; font-family: 'Commissioner Variable', ui-sans-serif, system-ui, sans-serif; font-size: 0.75rem; font-weight: 500; line-height: 1rem; margin-right: 0.375rem; } .ds-badge-success { background: oklch(0.965 0.05 135); color: oklch(0.484 0.1414 135); } .ds-badge-pending { background: oklch(0.94 0.0338 50); color: oklch(0.46 0.1216 50); } .ds-badge-danger { background: oklch(0.939 0.0307 27); color: oklch(0.445 0.164 27); }"
     },
     {
       "name": "Avatar (Initials)",
       "kind": "custom",
       "description": "Initials-only avatar. No image avatars in the system. Three variants — `neutral` (default, soft rose-tinted fill with rose ink), `pending` (CRT-warm amber-tinted fill with amber ink), `nav` (black ink on nav-hover for the top nav).",
       "html": "<span class=\"ds-avatar ds-avatar-neutral\">IK</span><span class=\"ds-avatar ds-avatar-pending\">JM</span>",
-      "css": ".ds-avatar { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 9999px; font-family: 'Inter Variable', ui-sans-serif, system-ui, sans-serif; font-size: 0.875rem; font-weight: 600; margin-right: 0.5rem; } .ds-avatar-neutral { background: oklch(0.939 0.0311 12); color: oklch(0.505 0.171 12); } .ds-avatar-pending { background: oklch(0.93 0.0574 75); color: oklch(0.408 0.0861 75); }"
+      "css": ".ds-avatar { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 9999px; font-family: 'Commissioner Variable', ui-sans-serif, system-ui, sans-serif; font-size: 0.875rem; font-weight: 600; margin-right: 0.5rem; } .ds-avatar-neutral { background: oklch(0.939 0.0311 12); color: oklch(0.505 0.171 12); } .ds-avatar-pending { background: oklch(0.93 0.0574 75); color: oklch(0.408 0.0861 75); }"
     },
     {
       "name": "Section Heading",
       "kind": "custom",
       "description": "H2 with a CRT Amber Heroicons icon. The system's only mandatory color use in the body of a page.",
       "html": "<h2 class=\"ds-section-heading\"><svg class=\"ds-section-icon\" xmlns=\"http://www.w3.org/2000/svg\" fill=\"none\" viewBox=\"0 0 24 24\" stroke-width=\"1.5\" stroke=\"currentColor\" aria-hidden=\"true\"><path stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 0 1 2.25-2.25h13.5A2.25 2.25 0 0 1 21 7.5v11.25m-18 0A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75m-18 0v-7.5A2.25 2.25 0 0 1 5.25 9h13.5A2.25 2.25 0 0 1 21 11.25v7.5\" /></svg>Upcoming events</h2>",
-      "css": ".ds-section-heading { display: flex; align-items: center; gap: 0.5rem; margin: 0 0 1rem; font-family: 'Inter Variable', ui-sans-serif, system-ui, sans-serif; font-size: 1.125rem; font-weight: 600; line-height: 1.75rem; color: oklch(0.213 0.0052 85); } .ds-section-icon { width: 20px; height: 20px; color: oklch(0.663 0.1399 75); flex-shrink: 0; }"
+      "css": ".ds-section-heading { display: flex; align-items: center; gap: 0.5rem; margin: 0 0 1rem; font-family: 'Commissioner Variable', ui-sans-serif, system-ui, sans-serif; font-size: 1.125rem; font-weight: 600; line-height: 1.75rem; color: oklch(0.213 0.0052 85); } .ds-section-icon { width: 20px; height: 20px; color: oklch(0.663 0.1399 75); flex-shrink: 0; }"
     },
     {
       "name": "Top Navigation Bar",
@@ -1035,23 +1035,23 @@
       "refersTo": "nav-bar",
       "description": "Sticky CRT Amber bar, the same in light and dark: workspace name, primary nav items, and a right rail with search, notifications and the profile menu.",
       "html": "<nav class=\"ds-nav\"><div class=\"ds-nav-inner\"><a class=\"ds-nav-brand\" href=\"#\">Whiteboard Crew</a><div class=\"ds-nav-items\"><a class=\"ds-nav-item ds-nav-active\" href=\"#\">Dashboard</a><a class=\"ds-nav-item\" href=\"#\">Events</a><a class=\"ds-nav-item\" href=\"#\">Tasks</a><a class=\"ds-nav-item\" href=\"#\">Settle up</a><a class=\"ds-nav-item\" href=\"#\">Members</a></div></div></nav>",
-      "css": ".ds-nav { position: sticky; top: 0; z-index: 40; background: oklch(0.8 0.16 75); height: 64px; font-family: 'Inter Variable', ui-sans-serif, system-ui, sans-serif; } .ds-nav-inner { display: flex; align-items: center; max-width: 1280px; height: 100%; margin: 0 auto; padding: 0 1rem; gap: 2.5rem; } .ds-nav-brand { color: #000000; font-size: 1.25rem; font-weight: 700; text-decoration: none; } .ds-nav-items { display: flex; gap: 0.25rem; } .ds-nav-item { padding: 0.5rem 0.75rem; color: #000000; font-size: 0.875rem; font-weight: 500; text-decoration: none; border-radius: 6px; transition: background 150ms ease-out; } .ds-nav-item:hover { background: oklch(0.88 0.1014 75); } .ds-nav-active { background: oklch(0.705 0.1487 75); box-shadow: inset 0 1px 2px rgba(0,0,0,0.15); } .ds-nav-item:focus-visible { outline: 2px solid #000000; outline-offset: 2px; }"
+      "css": ".ds-nav { position: sticky; top: 0; z-index: 40; background: oklch(0.8 0.16 75); height: 64px; font-family: 'Commissioner Variable', ui-sans-serif, system-ui, sans-serif; } .ds-nav-inner { display: flex; align-items: center; max-width: 1280px; height: 100%; margin: 0 auto; padding: 0 1rem; gap: 2.5rem; } .ds-nav-brand { color: #000000; font-size: 1.25rem; font-weight: 700; text-decoration: none; } .ds-nav-items { display: flex; gap: 0.25rem; } .ds-nav-item { padding: 0.5rem 0.75rem; color: #000000; font-size: 0.875rem; font-weight: 500; text-decoration: none; border-radius: 6px; transition: background 150ms ease-out; } .ds-nav-item:hover { background: oklch(0.88 0.1014 75); } .ds-nav-active { background: oklch(0.705 0.1487 75); box-shadow: inset 0 1px 2px rgba(0,0,0,0.15); } .ds-nav-item:focus-visible { outline: 2px solid #000000; outline-offset: 2px; }"
     },
     {
       "name": "Ledger Amount",
       "kind": "custom",
       "description": "Tabular figures with a quiet currency symbol. The sign only appears when nothing else gives the direction.",
       "html": "<span class=\"ds-ledger\"><span class=\"ds-ledger-in\">+</span><span class=\"ds-ledger-currency\">€</span>15.00</span>",
-      "css": ".ds-ledger { font-family: 'Inter Variable', ui-sans-serif, system-ui, sans-serif; font-size: 1rem; color: oklch(0.213 0.0052 85); font-variant-numeric: tabular-nums; white-space: nowrap; } .ds-ledger-currency { color: oklch(0.448 0.0078 85); } .ds-ledger-in { color: oklch(0.445 0.0759 195); }"
+      "css": ".ds-ledger { font-family: 'Commissioner Variable', ui-sans-serif, system-ui, sans-serif; font-size: 1rem; color: oklch(0.213 0.0052 85); font-variant-numeric: tabular-nums; white-space: nowrap; } .ds-ledger-currency { color: oklch(0.448 0.0078 85); } .ds-ledger-in { color: oklch(0.445 0.0759 195); }"
     }
   ],
   "narrative": {
     "northStar": "The Coordinator's Hand-off",
-    "overview": "Tayaway is the friend who hands the group exactly what they need, exactly when they need it. The interface is not a place to hang out; it is a place to settle a question, file an expense, or check whose turn it is — then leave. Every screen is a hand-off. Most of the surface stays calm and quiet so the actionable thing reads loudly: a soft paper field, a hairline ring, muted body text, and then a single warm-and-bright punctuation — the red button, the amber nav, the cyan link — that tells you what to do next.\n\nThe system is **Restrained** as a color strategy with a deliberate **bright-action exception**: 90%+ of any screen is hushed neutrals, and the remaining slice is intentionally vivid. Layout is flat at rest with thin rings and small ambient shadows; depth shows up only when something is acting (a hover, a modal, a pending pill). Typography is Inter Variable used at body size by default — small text is a deliberate choice, not a default. Light and dark mode are equal citizens, both designed for the same hand-off feel.\n\nThis system explicitly rejects engagement-driven social aesthetics (no likes, no comments, no activity feed visuals), enterprise/configuration-heavy chrome (no dense sidebars, no view-builder shells, no gradient-and-card SaaS templates), and the hero-metric / identical-card-grid clichés.",
+    "overview": "Tayaway is the friend who hands the group exactly what they need, exactly when they need it. The interface is not a place to hang out; it is a place to settle a question, file an expense, or check whose turn it is — then leave. Every screen is a hand-off. Most of the surface stays calm and quiet so the actionable thing reads loudly: a soft paper field, a hairline ring, muted body text, and then a single warm-and-bright punctuation — the red button, the amber nav, the cyan link — that tells you what to do next.\n\nThe system is **Restrained** as a color strategy with a deliberate **bright-action exception**: 90%+ of any screen is hushed neutrals, and the remaining slice is intentionally vivid. Layout is flat at rest with thin rings and small ambient shadows; depth shows up only when something is acting (a hover, a modal, a pending pill). Typography is Commissioner Variable used at body size by default — small text is a deliberate choice, not a default. Light and dark mode are equal citizens, both designed for the same hand-off feel.\n\nThis system explicitly rejects engagement-driven social aesthetics (no likes, no comments, no activity feed visuals), enterprise/configuration-heavy chrome (no dense sidebars, no view-builder shells, no gradient-and-card SaaS templates), and the hero-metric / identical-card-grid clichés.",
     "keyCharacteristics": [
       "Restrained surface, bright-action punctuation",
       "Flat at rest, lifts only on interaction",
-      "Inter Variable, body-size-by-default",
+      "Commissioner Variable, body-size-by-default",
       "Light and dark mode equally first-class",
       "Mobile and desktop equally first-class"
     ],
@@ -1078,7 +1078,7 @@
       },
       {
         "name": "The Single-Family Rule",
-        "body": "Inter Variable for everything. No display face for marketing flourishes. No monospace for data — Inter has tabular figures (`font-feature: tnum`) when alignment matters.",
+        "body": "Commissioner Variable for everything. No display face for marketing flourishes. No monospace for data — Commissioner has tabular figures (`font-feature: tnum`) when alignment matters.",
         "section": "typography"
       },
       {
@@ -1140,7 +1140,7 @@
     "dos": [
       "Do keep ≥90% of any screen in neutrals. The bright voices (CRT Amber, Attention Red, Navigator Cyan) earn their saturation by being rare.",
       "Do put `focus-visible:outline-focus` on every interactive element. The Attention Red ring is the system-wide focus signal — one token, one place to change.",
-      "Do use Inter Variable at 16px for primary content. Reach for `text-sm` / `text-xs` only for secondary metadata that the user does not need to read first.",
+      "Do use Commissioner Variable at 16px for primary content. Reach for `text-sm` / `text-xs` only for secondary metadata that the user does not need to read first.",
       "Do lead each screen region with a `SectionHeading` — `text-section-heading` plus a CRT Amber Landmark icon. This is the only mandatory color use in the body of a page.",
       "Do design dark mode at the same time as light mode. Both are first-class. Both use the same warm neutrals from opposite ends of the ramp; a new token picks a step for each.",
       "Do respect `prefers-reduced-motion`. The modal already collapses its 200ms entrance to 0.01ms; new motion must do the same.",
