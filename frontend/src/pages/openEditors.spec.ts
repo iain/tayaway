@@ -15,6 +15,7 @@ import { useNotificationsStore } from '@/stores/notifications'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useWebSocketStore } from '@/stores/websocket'
 import LocationInput from '@/components/form/LocationInput.vue'
+import TimezoneSelect from '@/components/form/TimezoneSelect.vue'
 import EditChoreTimePopover from '@/components/chores/EditChoreTimePopover.vue'
 import TaskListCard from '@/components/tasks/TaskListCard.vue'
 import TaskSheet from '@/components/tasks/TaskSheet.vue'
@@ -192,6 +193,60 @@ describe('[SYNC-G-408] an editor that was open while someone else saved', () => 
           timezone: 'Europe/Amsterdam',
         },
         base: { ...place, timezone: 'Europe/Amsterdam' },
+      })
+    })
+
+    it('moves the time zone back along with a location they moved', async () => {
+      await click('[data-testid="edit-location-button"]')
+      theirs({
+        locationName: 'London',
+        latitude: 51.5,
+        longitude: -0.1,
+        timezone: 'Europe/London',
+      })
+      await flushPromises()
+      page!
+        .getComponent(LocationInput)
+        .vm.$emit('update:modelValue', 'Texel, Netherlands')
+      await save()
+
+      expect(saved().fields).toEqual({
+        location_name: 'Texel, Netherlands',
+        latitude: place.latitude,
+        longitude: place.longitude,
+        timezone: 'Europe/Amsterdam',
+      })
+    })
+
+    it('moves a time zone chosen by hand back along with a location they moved', async () => {
+      theirs({ timezone: 'Asia/Makassar' })
+      await flushPromises()
+      await click('[data-testid="edit-location-button"]')
+      theirs({
+        locationName: 'London',
+        latitude: 51.5,
+        longitude: -0.1,
+        timezone: 'Europe/London',
+        updatedAt: '2030-01-02T00:00:00.000Z',
+      })
+      await flushPromises()
+      page!
+        .getComponent(LocationInput)
+        .vm.$emit('update:modelValue', 'Texel, Netherlands')
+      await save()
+
+      expect(saved().fields).toMatchObject({ timezone: 'Asia/Makassar' })
+    })
+
+    it('sets an automatic time zone its user saw over the one they changed it to', async () => {
+      await click('[data-testid="edit-timezone-button"]')
+      theirs({ timezone: 'Europe/London' })
+      page!.getComponent(TimezoneSelect).vm.$emit('update:modelValue', '')
+      await save()
+
+      expect(saved()).toEqual({
+        fields: { timezone: 'Europe/Amsterdam' },
+        base: { timezone: 'Europe/Amsterdam' },
       })
     })
 
