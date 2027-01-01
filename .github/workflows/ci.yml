@@ -66,10 +66,11 @@ jobs:
             run: 'mise run //backend:test'
           - suite: frontend
             run: 'mise run //frontend:test'
-          - suite: e2e-1
-            run: 'mise run e2e --shard=1/2'
-          - suite: e2e-2
-            run: 'mise run e2e --shard=2/2'
+          # The projects of playwright.config.ts, which take about as long
+          - suite: e2e
+            run: 'mise run e2e --project=chromium'
+          - suite: e2e-impaired
+            run: 'mise run e2e --project=impaired'
 
     services:
       postgres:
