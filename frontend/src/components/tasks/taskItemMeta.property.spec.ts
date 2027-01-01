@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as fc from 'fast-check'
 import { createPinia, setActivePinia } from 'pinia'
 import { setTabCoordinatorForTests } from '@/api/tabCoordinator'
-import { untilQuietOnFakeClock } from '@/test/untilQuiet'
+import { untilQuietOnFakeClock, useFakeClock } from '@/test/untilQuiet'
 import type { MutationOptions } from '@/api/client'
 import type { PoolTaskItem } from '@/types/pool'
 
@@ -410,7 +410,7 @@ class World {
 
 describe('task item times over generated histories', () => {
   beforeEach(() => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    useFakeClock()
     setTabCoordinatorForTests({
       isSender: () => true,
       post: () => {},

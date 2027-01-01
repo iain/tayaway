@@ -34,7 +34,12 @@ export async function untilQuiet(): Promise<void> {
   })
 }
 
-// The same for a test that fakes setTimeout. It takes no real time, so a test
+// Leaves setImmediate real, as the database and the wait below run on it
+export function useFakeClock(): void {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+}
+
+// The same as untilQuiet, after useFakeClock. It takes no real time, so a test
 // can wait thousands of times, but it doesn't wait for modules to load.
 export async function untilQuietOnFakeClock(): Promise<void> {
   await quietAfter(() => vi.advanceTimersByTime(1))
