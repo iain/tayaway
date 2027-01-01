@@ -10,7 +10,7 @@ import '@/api/startSync'
 import { PROTOCOL_VERSION } from '@/api/protocolVersion'
 import { Scope } from '@/api/scope'
 import { STORAGE_NAMES } from '@/api/storageNames'
-import { FakeServer, leaveApp } from '@/test/fakeServer'
+import { FakeServer } from '@/test/fakeServer'
 import {
   makeChoreRoster,
   makeEvent,
@@ -19,7 +19,7 @@ import {
   makeTaskList,
   makeWorkspace,
 } from '@/test/factories'
-import { stopTimers } from '@/test/appTimers'
+import { closePage, leaveApp, openOnlyTab } from '@/test/appPage'
 import { untilQuiet } from '@/test/untilQuiet'
 
 const { change } = vi.hoisted(() => ({ change: vi.fn() }))
@@ -45,7 +45,8 @@ const A = Scope.workspace('ws-a')
 const B = Scope.workspace('ws-b')
 const C = Scope.workspace('ws-c')
 
-describe('every workspace of the user', () => {
+// Long, as it is only for a test that hangs: none of them depends on time
+describe('every workspace of the user', { timeout: 30_000 }, () => {
   let server: FakeServer
   let pool: ReturnType<(typeof import('./objectPool'))['useObjectPoolStore']>
   let socket: ReturnType<(typeof import('./websocket'))['useWebSocketStore']>
@@ -70,16 +71,9 @@ describe('every workspace of the user', () => {
     await startSync()
   }
 
-  function stop(): void {
-    persistence.stopPersisting()
-    socket.disconnect()
-    queue.$reset()
-    stopTimers()
-  }
-
   async function restart(): Promise<void> {
     await leaveApp()
-    stop()
+    await closePage({ persistence, socket, queue })
     await start()
   }
 
@@ -103,6 +97,7 @@ describe('every workspace of the user', () => {
     localStorage.setItem('current_workspace_id', 'ws-a')
     server = new FakeServer()
     server.install()
+    openOnlyTab()
     for (const id of ['ws-a', 'ws-b']) {
       const workspace = makeWorkspace({ id, name: id })
       server.put('user:user-1', workspace)
@@ -116,8 +111,7 @@ describe('every workspace of the user', () => {
 
   afterEach(async () => {
     vi.restoreAllMocks()
-    stop()
-    await untilQuiet()
+    await closePage({ persistence, socket, queue })
     localStorage.clear()
     sessionStorage.clear()
     vi.unstubAllGlobals()

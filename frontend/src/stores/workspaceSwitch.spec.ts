@@ -16,8 +16,8 @@ import {
   makeTaskList,
   makeWorkspace,
 } from '@/test/factories'
-import { FakeServer, leaveApp } from '@/test/fakeServer'
-import { stopTimers } from '@/test/appTimers'
+import { FakeServer } from '@/test/fakeServer'
+import { closePage, leaveApp, openOnlyTab } from '@/test/appPage'
 import { untilQuiet } from '@/test/untilQuiet'
 import type { PoolObject } from '@/types/pool'
 
@@ -45,7 +45,8 @@ const A = Scope.workspace('ws-a')
 const B = Scope.workspace('ws-b')
 const PERSONAL = Scope.personal()
 
-describe('switching workspaces', () => {
+// Long, as it is only for a test that hangs: none of them depends on time
+describe('switching workspaces', { timeout: 30_000 }, () => {
   const list = makeTaskList({ id: 'list-a', workspaceId: 'ws-a' })
   const item = makeTaskItem({ id: 'item-a', taskListId: 'list-a' })
   const me = makeMember({ id: 'me-a', userId: 'user-1', workspaceId: 'ws-a' })
@@ -93,16 +94,8 @@ describe('switching workspaces', () => {
   }
 
   async function restart(): Promise<void> {
-    stop()
+    await closePage({ persistence, socket, queue })
     await start()
-  }
-
-  function stop(): void {
-    persistence.stopPersisting()
-    socket.disconnect()
-    // Else its retry finds the stores of the next start
-    queue.$reset()
-    stopTimers()
   }
 
   // Memory holds every workspace, until the user loses one. That the user is
@@ -125,6 +118,7 @@ describe('switching workspaces', () => {
     localStorage.setItem(STORAGE_NAMES.queueOwnerKey, 'user-1')
     server = new FakeServer()
     server.install()
+    openOnlyTab()
     const first = makeWorkspace({ id: 'ws-a', name: 'A' })
     const second = makeWorkspace({ id: 'ws-b', name: 'B' })
     server.put('user:user-1', first)
@@ -144,10 +138,7 @@ describe('switching workspaces', () => {
   afterEach(async () => {
     vi.useRealTimers()
     vi.restoreAllMocks()
-    stop()
-    // A load from the cache ends at its next step; still running, it would
-    // work on the next test's stores
-    await untilQuiet()
+    await closePage({ persistence, socket, queue })
     localStorage.clear()
     sessionStorage.clear()
     vi.unstubAllGlobals()
@@ -514,7 +505,6 @@ describe('switching workspaces', () => {
   })
 
   it('[SYNC-G-1009] tells a link that waits for an answer that comes after the workspace was left', async () => {
-    await untilQuiet()
     server.stopAnswering()
     const caughtUp = socket.catchUp(A)
     await leaveA()

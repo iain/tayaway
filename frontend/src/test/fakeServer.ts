@@ -1,6 +1,5 @@
 import { vi } from 'vitest'
 import type { PoolObject } from '@/types/pool'
-import { untilQuiet } from './untilQuiet'
 
 type Change = { object?: PoolObject; deleted?: PoolObject }
 
@@ -19,11 +18,8 @@ export class FakeServer {
   // Answers wait here while held
   held: (() => void)[] | null = null
 
-  // Every socket the app opens connects to this server. The app is the only
-  // tab: over a channel, the stores of an earlier start would still answer as
-  // if they were another one.
+  // Every socket the app opens connects to this server
   install(): void {
-    vi.stubGlobal('BroadcastChannel', undefined)
     // eslint-disable-next-line @typescript-eslint/no-this-alias
     const server = this
     vi.stubGlobal(
@@ -140,14 +136,4 @@ export class FakeServer {
     const data = JSON.stringify(message)
     this.socket?.onmessage?.({ data } as MessageEvent)
   }
-}
-
-// Leaving the app stores what is buffered
-export async function leaveApp(): Promise<void> {
-  const visible = vi
-    .spyOn(document, 'visibilityState', 'get')
-    .mockReturnValue('hidden')
-  window.dispatchEvent(new Event('pagehide'))
-  visible.mockRestore()
-  await untilQuiet()
 }
