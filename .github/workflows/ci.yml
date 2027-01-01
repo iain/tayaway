@@ -61,17 +61,21 @@ jobs:
             run: mise run check:static
           - suite: backend
             run: mise run //backend:test
+            database: true
           - suite: frontend
             run: mise run //frontend:test
           # One for each project in playwright.config.ts
           - suite: e2e
             run: mise run e2e --project=chromium
+            database: true
           - suite: e2e-impaired
             run: mise run e2e --project=impaired
+            database: true
 
     services:
       postgres:
-        image: postgres:18
+        # A service without an image isn't started
+        image: ${{ matrix.database && 'postgres:18' || '' }}
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres

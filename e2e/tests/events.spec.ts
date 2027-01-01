@@ -222,9 +222,10 @@ test.describe('Events categorization - Happening Now', () => {
 
   test.beforeAll(async ({ playwright }) => {
     apiContext = await newApiContext(playwright)
+    // A retry starts without the events of the attempt before it
     const { token } = await getTestSession(
       apiContext,
-      'e2e-events-categorization@example.com',
+      `e2e-events-categorization-${crypto.randomUUID()}@example.com`,
       'E2E Categorization User'
     )
     sessionToken = token
