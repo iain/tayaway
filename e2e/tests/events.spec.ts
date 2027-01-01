@@ -1,11 +1,13 @@
 import { test, expect, APIRequestContext } from '@playwright/test'
 import {
   API_BASE,
+  createDatedEvent,
   getObjectByType,
   getTestSession,
   setupAuthenticatedPage,
   PAGE_LOAD_TIMEOUT,
   newApiContext,
+  offsetDate,
 } from '../helpers'
 
 const TEST_EMAIL = 'e2e-events@example.com'
@@ -236,12 +238,6 @@ test.describe('Events categorization - Happening Now', () => {
     return new Date().toISOString().slice(0, 10)
   }
 
-  function offsetDate(days: number): string {
-    const d = new Date()
-    d.setDate(d.getDate() + days)
-    return d.toISOString().slice(0, 10)
-  }
-
   test('events page shows "Happening Now" section for current events', async ({
     page,
   }) => {
@@ -285,13 +281,12 @@ test.describe('Events categorization - Happening Now', () => {
   test('dashboard shows "Happening now" section for current events', async ({
     page,
   }) => {
-    await apiContext.post(`${API_BASE}/api/events`, {
-      data: {
-        name: 'Current Dashboard Trip',
-        start_date: offsetDate(-1),
-        end_date: offsetDate(1),
-      },
-    })
+    await createDatedEvent(
+      apiContext,
+      'Current Dashboard Trip',
+      offsetDate(-1),
+      offsetDate(1)
+    )
 
     await setupAuthenticatedPage(page, sessionToken)
     await page.goto('/')

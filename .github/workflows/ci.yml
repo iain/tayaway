@@ -44,7 +44,7 @@ jobs:
 
   # Together the suites run what `mise run ci` runs on a developer machine, each
   # on a machine of its own: sharing one makes all of them slow, and slow tests
-  # fail more often. Add a task here when you add one to `check` or `ci`.
+  # fail more often.
   suites:
     name: ${{ matrix.suite }}
     needs: changes
@@ -57,20 +57,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Lint is CI-aware: with $CI set, the root `lint` task runs hk's
-          # report-only `check` hook instead of `fix`, so autofix can't silently
-          # mask offenses in the ephemeral workspace.
           - suite: static
-            run: 'mise run lint ::: typecheck ::: audit ::: test:scripts'
+            run: mise run check:static
           - suite: backend
-            run: 'mise run //backend:test'
+            run: mise run //backend:test
           - suite: frontend
-            run: 'mise run //frontend:test'
-          # The projects of playwright.config.ts, which take about as long
+            run: mise run //frontend:test
+          # One for each project in playwright.config.ts
           - suite: e2e
-            run: 'mise run e2e --project=chromium'
+            run: mise run e2e --project=chromium
           - suite: e2e-impaired
-            run: 'mise run e2e --project=impaired'
+            run: mise run e2e --project=impaired
 
     services:
       postgres:
@@ -123,7 +120,7 @@ jobs:
           install: true
           cache: true
 
-      - name: Install Playwright browsers
+      - name: Install Playwright's browser and system libraries
         if: startsWith(matrix.suite, 'e2e')
         run: aube exec playwright install chromium --with-deps
 
@@ -158,6 +155,7 @@ jobs:
           EOF
 
       - name: Set up test database
+        if: matrix.suite == 'backend'
         run: mise run //backend:db:setup-test
 
       - name: Run ${{ matrix.suite }}
