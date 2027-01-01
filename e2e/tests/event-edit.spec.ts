@@ -10,6 +10,7 @@ import {
   newApiContext,
   offsetDate,
   futureCalendarDate,
+  goToMonth,
 } from '../helpers'
 
 const TEST_EMAIL = 'e2e-event-edit@example.com'
@@ -243,12 +244,7 @@ test.describe('Event Edit', () => {
     // Can set start and end dates by clicking calendar days (a few months out)
     const start = futureCalendarDate(3, 10)
     const end = futureCalendarDate(3, 14)
-    while (!(await page.getByText(start.monthLabel).isVisible())) {
-      await page
-        .getByRole('dialog')
-        .getByRole('button', { name: /next/i })
-        .click()
-    }
+    await goToMonth(page.getByRole('dialog'), start.monthLabel)
     await page.getByTestId(`calendar-day-${start.iso}`).first().click()
     await page.getByTestId(`calendar-day-${end.iso}`).first().click()
     await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click()
@@ -263,12 +259,7 @@ test.describe('Event Edit', () => {
     await page.getByTestId('edit-dates-button').click()
     await expect(page.getByRole('dialog')).toBeVisible()
     const single = futureCalendarDate(5, 20)
-    while (!(await page.getByText(single.monthLabel).isVisible())) {
-      await page
-        .getByRole('dialog')
-        .getByRole('button', { name: /next/i })
-        .click()
-    }
+    await goToMonth(page.getByRole('dialog'), single.monthLabel)
     // Click same day twice for single-day event
     await page.getByTestId(`calendar-day-${single.iso}`).first().click()
     await page.getByTestId(`calendar-day-${single.iso}`).first().click()
@@ -346,12 +337,7 @@ test.describe('Event Edit', () => {
     // a couple of months past the pre-existing ones.
     const newStart = futureCalendarDate(4, 15)
     const newEnd = futureCalendarDate(4, 20)
-    while (!(await page.getByText(newStart.monthLabel).isVisible())) {
-      await page
-        .getByRole('dialog')
-        .getByRole('button', { name: /next/i })
-        .click()
-    }
+    await goToMonth(page.getByRole('dialog'), newStart.monthLabel)
     await page.getByTestId(`calendar-day-${newStart.iso}`).first().click()
     await page.getByTestId(`calendar-day-${newEnd.iso}`).first().click()
     await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click()

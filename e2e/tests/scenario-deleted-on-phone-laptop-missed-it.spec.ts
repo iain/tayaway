@@ -56,6 +56,7 @@ test(
     await laptop.context().setOffline(true)
 
     await deleteList(phone, 'Groceries')
+    await expect.poll(() => listsOnServer(api, workspaceId), { timeout: 30_000 }).toEqual([])
 
     await laptop.context().setOffline(false)
     await expect(listCard(laptop, 'Groceries')).toHaveCount(0, {

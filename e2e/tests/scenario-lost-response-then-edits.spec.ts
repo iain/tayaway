@@ -1,7 +1,7 @@
 import { test, expect, pageLoadTimeout } from '../fixtures'
 import { API_BASE, createTaskList, getObjectsByType } from '../helpers'
 import type { APIRequestContext } from '@playwright/test'
-import { addListItem, listItem, renameListItem } from '../scenarios'
+import { addListItem, closeUndo, listItem, renameListItem } from '../scenarios'
 
 async function itemsOnServer(api: APIRequestContext, workspaceId: string): Promise<string[]> {
   const response = await api.get(`${API_BASE}/api/task-lists?workspace_id=${workspaceId}`)
@@ -44,6 +44,7 @@ test(
     await listItem(phone, 'Groceries', 'Rye bread').getByTestId('task-item-open').click()
     await phone.getByTestId('task-sheet').getByRole('button', { name: 'Delete task' }).click()
     await expect(listItem(phone, 'Groceries', 'Rye bread')).toBeHidden()
+    await closeUndo(phone)
     await alice.goOnline()
 
     await expect.poll(() => itemsOnServer(alice.api, workspaceId), { timeout: 30_000 }).toEqual([])

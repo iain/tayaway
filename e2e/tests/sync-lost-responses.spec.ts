@@ -10,6 +10,7 @@ import {
   newApiContext,
   setupAuthenticatedPage,
 } from '../helpers'
+import { closeUndo } from '../scenarios'
 
 // Sync Engine v2: a mutation whose response is lost (the connection drops
 // after the server applied it) must still take effect exactly once, even
@@ -100,7 +101,7 @@ test.describe('[SYNC-G-102] lost responses', () => {
       api = await newApiContext(playwright)
       const { token, listId, card } = await openList(
         page,
-        'lost-response-merge@example.com',
+        `lost-response-merge-${crypto.randomUUID()}@example.com`,
         'Lost Merge'
       )
       const itemId = await addTaskItem(api, listId, 'Milk')
@@ -140,7 +141,7 @@ test.describe('[SYNC-G-102] lost responses', () => {
       api = await newApiContext(playwright)
       const { token, listId, card } = await openList(
         page,
-        'lost-response-delete@example.com',
+        `lost-response-delete-${crypto.randomUUID()}@example.com`,
         'Lost Delete'
       )
       await setupAuthenticatedPage(page, token)
@@ -161,8 +162,8 @@ test.describe('[SYNC-G-102] lost responses', () => {
         .click()
       await page.getByTestId('task-sheet').getByRole('button', { name: 'Delete task' }).click()
       await expect(card.getByText('Bread')).toBeHidden()
-      // The delete is queued at once and sent when its undo window closes.
-      // The pill then counts both changes.
+      await closeUndo(page)
+      // The pill counts both changes
       const pill = page.getByTestId('pending-changes-pill')
       await expect
         .poll(
@@ -173,8 +174,6 @@ test.describe('[SYNC-G-102] lost responses', () => {
         .toMatch(/2 change|2 pending/)
       network.release()
 
-      // The pill hides while the delete waits out its undo window, so
-      // wait for the outcome on the server instead
       await expect
         .poll(() => itemsOnServer(api, listId), { timeout: 30_000 })
         .toEqual([])
@@ -188,7 +187,7 @@ test.describe('[SYNC-G-102] lost responses', () => {
       api = await newApiContext(playwright)
       const { token, listId, card } = await openList(
         page,
-        'lost-response-edit@example.com',
+        `lost-response-edit-${crypto.randomUUID()}@example.com`,
         'Lost Edit'
       )
       await setupAuthenticatedPage(page, token)

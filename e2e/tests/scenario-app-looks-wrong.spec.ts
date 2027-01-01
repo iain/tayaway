@@ -32,7 +32,11 @@ test(
     await expect(listItem(phone, 'Camping', 'Wrong tent')).toHaveCount(0)
     await expect(listItem(phone, 'Camping', 'Pegs')).toBeVisible()
 
+    // Coming back online sends the change at once, where the next try after all
+    // that failed can be a minute away
+    await bob.goOffline()
     await phone.unrouteAll()
+    await bob.goOnline()
     await expect(phone.getByTestId('pending-changes-pill')).toHaveCount(0, { timeout: 30_000 })
     const home = await alice.open('/tasks')
     await expect(listItem(home, 'Camping', 'Pegs')).toBeVisible({ timeout: pageLoadTimeout() })

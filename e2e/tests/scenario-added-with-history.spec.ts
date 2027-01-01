@@ -25,19 +25,20 @@ async function device(browser: Browser, token: string, impairment: Impairment | 
   return page
 }
 
-// Switches to the workspace once it shows up, then checks what it holds
-async function seesTheHistory(page: Page, workspaceId: string, eventId: string): Promise<void> {
+// Switches to the workspace once it shows up, then checks what it holds.
+// Gets there by the app's own links: with the other device offline on the
+// impaired network, Chromium takes 20 s for each full page load
+async function seesTheHistory(page: Page, workspaceId: string): Promise<void> {
   const option = page.locator(`[data-testid="workspace-switcher-option"][data-workspace-id="${workspaceId}"]`)
-  await expect(async () => {
-    await page.getByRole('button', { name: 'Switch workspace' }).click()
-    await expect(option).toBeVisible({ timeout: 2_000 })
-  }).toPass({ timeout: 30_000 })
+  await page.getByRole('button', { name: 'Switch workspace' }).click({ timeout: 30_000 })
   await option.click()
   // Synced to the device, not only fetched by the pages that show it
   await untilStored(page, 'Firewood', { timeout: 30_000 })
-  await page.goto('/tasks')
+  await page.getByRole('link', { name: 'Tasks' }).first().click()
   await expect(listItem(page, 'Camping', 'Tent')).toBeVisible({ timeout: pageLoadTimeout() })
-  await page.goto(`/events/${eventId}/expenses`)
+  await page.getByRole('link', { name: 'Events' }).first().click()
+  await page.getByTestId('events-list').getByText('Lake weekend').click()
+  await page.getByTestId('event-tabs').getByRole('link', { name: 'Expenses' }).click()
   await expect(page.getByTestId('expense-row').filter({ hasText: 'Firewood' })).toBeVisible({
     timeout: pageLoadTimeout(),
   })
@@ -73,9 +74,9 @@ test(
 
     await addMemberToWorkspace(alice.api, workspaceId, carolEmail)
 
-    await seesTheHistory(laptop, workspaceId, eventId)
+    await seesTheHistory(laptop, workspaceId)
     await phone.context().setOffline(false)
-    await seesTheHistory(phone, workspaceId, eventId)
+    await seesTheHistory(phone, workspaceId)
 
     await laptop.context().close()
     await phone.context().close()
