@@ -1,11 +1,13 @@
 import { test, expect, APIRequestContext } from '@playwright/test'
 import {
   API_BASE,
+  createDatedEvent,
   getObjectByType,
   getTestSession,
   setupAuthenticatedPage,
   PAGE_LOAD_TIMEOUT,
   newApiContext,
+  offsetDate,
 } from '../helpers'
 
 const TEST_EMAIL = 'e2e-events@example.com'
@@ -220,9 +222,10 @@ test.describe('Events categorization - Happening Now', () => {
 
   test.beforeAll(async ({ playwright }) => {
     apiContext = await newApiContext(playwright)
+    // A retry starts without the events of the attempt before it
     const { token } = await getTestSession(
       apiContext,
-      'e2e-events-categorization@example.com',
+      `e2e-events-categorization-${crypto.randomUUID()}@example.com`,
       'E2E Categorization User'
     )
     sessionToken = token
@@ -234,12 +237,6 @@ test.describe('Events categorization - Happening Now', () => {
 
   function todayStr(): string {
     return new Date().toISOString().slice(0, 10)
-  }
-
-  function offsetDate(days: number): string {
-    const d = new Date()
-    d.setDate(d.getDate() + days)
-    return d.toISOString().slice(0, 10)
   }
 
   test('events page shows "Happening Now" section for current events', async ({
@@ -285,6 +282,13 @@ test.describe('Events categorization - Happening Now', () => {
   test('dashboard shows "Happening now" section for current events', async ({
     page,
   }) => {
+    await createDatedEvent(
+      apiContext,
+      'Current Dashboard Trip',
+      offsetDate(-1),
+      offsetDate(1)
+    )
+
     await setupAuthenticatedPage(page, sessionToken)
     await page.goto('/')
 
@@ -298,7 +302,9 @@ test.describe('Events categorization - Happening Now', () => {
 
     // The current event should be listed within the happening now section
     const happeningNowSection = page.getByTestId('happening-now-section')
-    await expect(happeningNowSection.getByText('Current Trip')).toBeVisible()
+    await expect(
+      happeningNowSection.getByText('Current Dashboard Trip')
+    ).toBeVisible()
   })
 
   test('event starting today appears in "Happening Now", not "Upcoming"', async ({

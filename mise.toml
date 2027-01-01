@@ -157,13 +157,13 @@ alias = "c"
 # shfmt, actionlint, cache-version, plus whitespace/merge/secret guards);
 # typecheck/test/audit still fan out per-subproject. The pre-commit hook is
 # managed by hk (hk.pkl), not a mise task — see setup:hooks.
-depends = [
-  "lint",
-  "//...:typecheck",
-  "//...:test",
-  "test:scripts",
-  "//...:audit",
-]
+# ci.yml runs check:static, each subproject's test and e2e as separate jobs, so
+# add what belongs to none of those there too.
+depends = ["check:static", "//...:test"]
+
+[tasks."check:static"]
+description = "The quick part of check: lint, typecheck, script tests, audit"
+depends = ["lint", "//...:typecheck", "test:scripts", "//...:audit"]
 
 [tasks.ci]
 description = "Full CI: check + e2e"

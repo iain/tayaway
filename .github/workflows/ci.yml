@@ -10,7 +10,7 @@ on:
       - "LICENSE"
   # No paths-ignore here: the ruleset on main requires the `ci` check, and a
   # workflow that never starts leaves that check pending forever. Docs-only PRs
-  # skip the `ci` job instead, which GitHub counts as a pass.
+  # skip the suites instead.
   pull_request:
 
 concurrency:
@@ -42,17 +42,40 @@ jobs:
               - '!.claude/**'
               - '!LICENSE'
 
-  ci:
+  # Together the suites run what `mise run ci` runs on a developer machine, each
+  # on a machine of its own: sharing one makes all of them slow, and slow tests
+  # fail more often.
+  suites:
+    name: ${{ matrix.suite }}
     needs: changes
-    # Skip only on an explicit "no code changed". If the changes job fails, the
-    # tests still run, because a skipped job would satisfy the required check.
+    # Skip only on an explicit "no code changed"
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      # Show every failure, not only the first
+      fail-fast: false
+      matrix:
+        include:
+          - suite: static
+            run: mise run check:static
+          - suite: backend
+            run: mise run //backend:test
+            database: true
+          - suite: frontend
+            run: mise run //frontend:test
+          # One for each project in playwright.config.ts
+          - suite: e2e
+            run: mise run e2e --project=chromium
+            database: true
+          - suite: e2e-impaired
+            run: mise run e2e --project=impaired
+            database: true
 
     services:
       postgres:
-        image: postgres:18
+        # A service without an image isn't started
+        image: ${{ matrix.database && 'postgres:18' || '' }}
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -101,7 +124,8 @@ jobs:
           install: true
           cache: true
 
-      - name: Install Playwright browsers
+      - name: Install Playwright's browser and system libraries
+        if: startsWith(matrix.suite, 'e2e')
         run: aube exec playwright install chromium --with-deps
 
       # mise owns env loading via `_.file = ".env.{{env.MISE_ENV | ... }}"`
@@ -109,10 +133,6 @@ jobs:
       # files mise consumes (test or e2e) rather than in a workflow-level
       # `env:` block. The files themselves are .gitignored because contents
       # differ per developer machine.
-      #
-      # Writing both here means `mise run ci` can fan out check + e2e in
-      # parallel — each picks up its own DB without having to thread two
-      # DATABASE_URLs through a single Actions step env.
       #
       # APP_SECRET is test-only signing material — required by Config,
       # never used to protect real data.
@@ -139,20 +159,39 @@ jobs:
           EOF
 
       - name: Set up test database
+        if: matrix.suite == 'backend'
         run: mise run //backend:db:setup-test
 
-      # `mise run ci` runs check (lint, typecheck, test, audit) and e2e
-      # in parallel, mirroring `mise run ci` on a developer machine.
-      # Lint is CI-aware: with $CI set, the root `lint` task runs hk's
-      # report-only `check` hook instead of `fix`, so autofix can't silently
-      # mask offenses in the ephemeral workspace.
-      - name: Run CI
-        run: mise run ci
+      - name: Run ${{ matrix.suite }}
+        run: ${{ matrix.run }}
 
       - name: Upload test report
-        if: failure()
+        if: failure() && startsWith(matrix.suite, 'e2e')
         uses: actions/upload-artifact@v7
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.suite }}
           path: playwright-report/
           retention-days: 7
+
+  # The one check the ruleset on main requires, whatever the suites are. It
+  # always runs, because GitHub counts a skipped check as a pass.
+  ci:
+    needs: [changes, suites]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Check that every suite passed
+        env:
+          SUITES: ${{ needs.suites.result }}
+          CODE: ${{ needs.changes.outputs.code }}
+        run: |
+          if [ "$SUITES" = "success" ]; then
+            echo "Every suite passed"
+          elif [ "$SUITES" = "skipped" ] && [ "$CODE" = "false" ]; then
+            echo "Only docs changed, so no suite had to run"
+          else
+            echo "The suites ended as: $SUITES" >&2
+            exit 1
+          fi

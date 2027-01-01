@@ -56,6 +56,7 @@ export default defineConfig<{ impairment: Impairment | null }>({
       'X-Client-Version': String(PROTOCOL_VERSION),
     },
   },
+  // ci.yml runs each project as a job of its own, by name
   projects: [
     {
       name: 'chromium',
