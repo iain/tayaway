@@ -10,11 +10,11 @@ import {
 } from '@heroicons/vue/16/solid'
 import { repeatSummary } from './taskRepeat'
 import { useObjectPoolStore } from '@/stores/objectPool'
-import { useWorkspaceStore } from '@/stores/workspace'
 import { useAuthStore } from '@/stores/auth'
 import { useTaskAlertsStore } from '@/stores/taskAlerts'
 import { useLocale } from '@/composables/useLocale'
 import { useMinuteTicker } from '@/composables/useMinuteTicker'
+import { taskTimeZone } from '@/utils/taskTimeZone'
 import { deviceTimezone } from '@/utils/timezone'
 import { dueLabel, dueTooltip } from './taskDue'
 import { getMemberName } from '@/utils/member'
@@ -41,7 +41,6 @@ const emit = defineEmits<{
 }>()
 
 const pool = useObjectPoolStore()
-const workspaceStore = useWorkspaceStore()
 const authStore = useAuthStore()
 const taskAlertsStore = useTaskAlertsStore()
 const { locale } = useLocale()
@@ -49,13 +48,15 @@ const { now } = useMinuteTicker()
 
 const hasNote = computed(() => Boolean(props.item.description?.trim()))
 
+// Apart from the due date, which then isn't formatted again for a change to
+// any list
+const timeZone = computed(() => taskTimeZone(props.item, pool))
+
 const due = computed(() => {
   if (props.item.due) {
     const task = { ...props.item, due: props.item.due }
-    const timeZone =
-      workspaceStore.currentWorkspace?.timezone ?? deviceTimezone()
     const viewerZone = authStore.user?.timezone ?? deviceTimezone()
-    const label = dueLabel(task, timeZone, now.value, locale.value)
+    const label = dueLabel(task, timeZone.value, now.value, locale.value)
     let text: string | null = label.text
     if (props.planned) {
       text = props.planned.dueText
@@ -63,7 +64,7 @@ const due = computed(() => {
     return {
       text,
       overdue: label.overdue,
-      tooltip: dueTooltip(task, timeZone, viewerZone, locale.value),
+      tooltip: dueTooltip(task, timeZone.value, viewerZone, locale.value),
     }
   } else {
     return null

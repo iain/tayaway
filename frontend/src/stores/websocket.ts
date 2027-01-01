@@ -914,6 +914,16 @@ export const useWebSocketStore = defineStore('websocket', () => {
         lostNames.set(gone.id, workspace?.name ?? 'a workspace')
       }
     }
+    // Coming whole, it doesn't name the losses, but the list on connecting
+    // told which they are
+    if (!wsId && message.reset) {
+      const workspaces = useWorkspaceStore()
+      for (const { id, name } of useObjectPoolStore().getAll('workspace')) {
+        if (!workspaces.isYours(id)) {
+          lostNames.set(id, name)
+        }
+      }
+    }
 
     // A change this client can't apply doesn't stop the rest (SYNC-G-317):
     // it is recorded, and the scope counts as possibly out of date until a
@@ -1092,9 +1102,13 @@ export const useWebSocketStore = defineStore('websocket', () => {
   // From storage too (SYNC-G-701): the user's own data, when it comes whole,
   // doesn't say which workspaces they lost
   function forgetAllBut(workspaceIds: string[]): void {
-    const theirs = workspaceIds.map((id) => Scope.workspace(id))
     for (const scope of scopes.workspaceScopes()) {
-      if (!theirs.includes(scope)) {
+      const workspaceId = Scope.workspaceId(scope)
+      if (workspaceId !== null && !workspaceIds.includes(workspaceId)) {
+        // One made here that the server hasn't received yet isn't lost
+        if (!useObjectPoolStore().isTemp(workspaceId)) {
+          useWorkspaceStore().markDropped(workspaceId)
+        }
         useObjectPoolStore().forgetScope(scope)
         forgetCopy(scope)
       }

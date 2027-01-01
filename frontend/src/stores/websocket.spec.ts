@@ -126,24 +126,34 @@ vi.mock('@/api/restartPage', () => restartMocks)
 // Remembers losses as the real store does, since a loss is told only once
 const losses = vi.hoisted(() => {
   const ids = new Set<string>()
+  const dropped = new Set<string>()
   return {
     ids,
+    dropped,
     markLost: vi.fn((id: string) => {
       const isNews = !ids.has(id)
       ids.add(id)
       return isNews
     }),
-    markRegained: vi.fn((id: string) => void ids.delete(id)),
-    isYours: (id: string) => !ids.has(id),
+    markDropped: (id: string) => void dropped.add(id),
+    markRegained: vi.fn((id: string) => {
+      ids.delete(id)
+      dropped.delete(id)
+    }),
+    isYours: (id: string) => !ids.has(id) && !dropped.has(id),
   }
 })
-beforeEach(() => losses.ids.clear())
+beforeEach(() => {
+  losses.ids.clear()
+  losses.dropped.clear()
+})
 
 vi.mock('./workspace', () => ({
   useWorkspaceStore: vi.fn(() => ({
     currentWorkspaceId: 'ws-1',
     initialize: vi.fn(),
     markLost: losses.markLost,
+    markDropped: losses.markDropped,
     markRegained: losses.markRegained,
     isYours: losses.isYours,
   })),
@@ -2092,6 +2102,7 @@ describe('useWebSocketStore — pulling scopes', () => {
         currentWorkspaceId: 'ws-2',
         initialize: vi.fn(),
         markLost: losses.markLost,
+        markDropped: losses.markDropped,
         markRegained: losses.markRegained,
         isYours: losses.isYours,
         switchWorkspace,
@@ -3974,7 +3985,9 @@ describe('useWebSocketStore — while connected', () => {
       currentWorkspaceId,
       initialize,
       markLost: losses.markLost,
+      markDropped: losses.markDropped,
       markRegained: losses.markRegained,
+      isYours: losses.isYours,
     } as unknown as ReturnType<typeof useWorkspaceStore>)
   }
 

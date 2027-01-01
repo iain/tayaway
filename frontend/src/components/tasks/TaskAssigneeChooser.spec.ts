@@ -24,7 +24,7 @@ describe('TaskAssigneeChooser', () => {
         name: 'Kim',
       })
     )
-    useWorkspaceStore().currentWorkspaceId = 'ws-1'
+    useWorkspaceStore().currentWorkspaceId = 'ws-2'
     useAuthStore().account = {
       id: 'user-1',
       email: 'sam@example.com',
@@ -44,7 +44,7 @@ describe('TaskAssigneeChooser', () => {
 
   function mountChooser(assigneeUserId: string | null = null) {
     wrapper = mount(TaskAssigneeChooser, {
-      props: { assigneeUserId },
+      props: { workspaceId: 'ws-1', assigneeUserId },
       attachTo: document.body,
     })
     return wrapper
@@ -65,7 +65,7 @@ describe('TaskAssigneeChooser', () => {
     )
   }
 
-  it("offers nobody first, set apart, then you, then the workspace's other members", () => {
+  it('offers nobody first, set apart, then you, then the other members of its workspace, also when another is current', () => {
     mountChooser('user-2')
 
     expect(choices()).toEqual(['Nobody', 'You', 'Alex', 'Zoe'])

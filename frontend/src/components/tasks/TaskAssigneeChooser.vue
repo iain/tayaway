@@ -7,6 +7,8 @@ import { useAuthStore } from '@/stores/auth'
 import { getInitials } from '@/utils/member'
 
 const props = defineProps<{
+  // The task's, which needn't be the current one
+  workspaceId: string
   assigneeUserId: string | null
 }>()
 
@@ -30,7 +32,7 @@ interface Choice {
 const choices = computed<Choice[]>(() => {
   const me: Choice[] = []
   const others: Choice[] = []
-  for (const member of membersStore.members) {
+  for (const member of membersStore.membersIn(props.workspaceId)) {
     const initials = getInitials(member)
     if (member.userId === authStore.currentUserId) {
       me.push({ userId: member.userId, label: 'You', initials })

@@ -18,7 +18,13 @@ import {
 } from '@/stores'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useWebSocketStore } from '@/stores/websocket'
-import { makeEvent, makeWorkspace, seedPool } from '@/test/factories'
+import {
+  makeEvent,
+  makeTaskItem,
+  makeTaskList,
+  makeWorkspace,
+  seedPool,
+} from '@/test/factories'
 import EventPage from './EventPage.vue'
 import EventPlanningPage from './EventPlanningPage.vue'
 import TasksPage from './TasksPage.vue'
@@ -250,6 +256,35 @@ describe('leaving a page', () => {
         )
       }
     )
+
+    it('puts the keyboard on none of its tasks when the workspace of the open one is lost', async () => {
+      const pool = useObjectPoolStore()
+      const workspaces = useWorkspaceStore()
+      seedPool(
+        pool,
+        makeTaskList({ id: 'list-1', workspaceId: 'ws-1' }),
+        makeTaskItem({ id: 'item-1', taskListId: 'list-1' }),
+        makeTaskList({ id: 'list-2', workspaceId: 'ws-2' }),
+        makeTaskItem({ id: 'item-2', taskListId: 'list-2' })
+      )
+      await open('/tasks')
+      await app
+        .get('[data-item-id="item-1"] [data-testid="task-item-open"]')
+        .trigger('click')
+      await flushPromises()
+      expect(app.find('[data-testid="task-sheet"]').exists()).toBe(true)
+
+      pool.remove('taskItem', 'item-1')
+      pool.remove('taskList', 'list-1')
+      workspaces.markLost('ws-1')
+      workspaces.currentWorkspaceId = 'ws-2'
+      await flushPromises()
+
+      expect(app.find('[data-testid="task-sheet"]').exists()).toBe(false)
+      const row = app.get('[data-item-id="item-2"]')
+      expect(row.attributes('data-highlighted')).toBeUndefined()
+      expect(row.element.contains(document.activeElement)).toBe(false)
+    })
 
     it('says where an event that was being filled in will go', async () => {
       await open('/')

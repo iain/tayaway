@@ -144,8 +144,8 @@ const timesOpened = ref(0)
 // Opened from a row here, rather than arriving by link: closing goes Back
 const openedHere = ref(false)
 
-// Such as after going Forward to one. The sheet takes its members and time zone
-// from the current workspace, so it doesn't open there.
+// Such as after going Forward to one. The sheet ticks a task in its list
+// and links to it, and that list isn't on the page, so it doesn't open.
 const isTaskElsewhere = computed(() => {
   const item = pool.get('taskItem', openTaskId.value ?? '')
   const list = pool.get('taskList', item?.taskListId ?? '')
@@ -206,6 +206,8 @@ watch(currentWorkspaceId, (now, before) => {
     const query = { ...route.query }
     delete query.task
     openedHere.value = false
+    // Its place among the tasks there means nothing here
+    lastOpenIndex = null
     void router.replace({ query })
   }
 })

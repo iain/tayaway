@@ -123,28 +123,37 @@ watch(
   }
 )
 
-// Gone from under the sheet: deleted here, by a partner, or with its list,
-// or left behind in the workspace switched away from. A delete made on
-// this device says so in its own toast; the page drops a switched-away task.
+// Gone from under the sheet: deleted here, by a partner, or with its list, or
+// you lost access to its workspace. A delete made on this device and a lost
+// workspace each have their own toast.
 const listIdOnOpen = item.value?.taskListId
 const workspaceStore = useWorkspaceStore()
-const workspaceOnOpen = workspaceStore.currentWorkspaceId
-watch(item, (current) => {
-  const switchedAway = workspaceStore.currentWorkspaceId !== workspaceOnOpen
-  if (!current && !switchedAway) {
-    const deleter = syncStatus.objectState('taskItem', props.itemId).changedBy
-    if (deletingHere || deletedOnThisDevice()) {
-      // Its own toast says so
-    } else if (deleter && deleter !== authStore.currentUserId) {
-      notifications.showInfo(
-        `${getMemberName(deleter, pool)} deleted this task.`
-      )
-    } else {
-      notifications.showInfo('This task was deleted.')
+const workspaceId = computed(() => taskList.value?.workspaceId)
+watch([item, workspaceId], ([current], [before, lastWorkspaceId]) => {
+  if (before && !current) {
+    const wentWithWorkspace =
+      lastWorkspaceId !== undefined && isOutOfReach(lastWorkspaceId)
+    if (!wentWithWorkspace && !deletingHere && !deletedOnThisDevice()) {
+      sayWhoDeletedIt()
     }
     emit('close')
   }
 })
+
+// Lost, or made here and not known to the server yet: what's in that one
+// leaves on connecting, until the server has it
+function isOutOfReach(id: string): boolean {
+  return !workspaceStore.isYours(id) || pool.isTemp(id)
+}
+
+function sayWhoDeletedIt(): void {
+  const deleter = syncStatus.objectState('taskItem', props.itemId).changedBy
+  if (deleter && deleter !== authStore.currentUserId) {
+    notifications.showInfo(`${getMemberName(deleter, pool)} deleted this task.`)
+  } else {
+    notifications.showInfo('This task was deleted.')
+  }
+}
 
 // The delete of the task, or of its list, waits in the queue
 function deletedOnThisDevice(): boolean {
@@ -710,6 +719,7 @@ onBeforeUnmount(() => {
           data-testid="task-sheet-assignee"
           :aria-label="`Assigned to ${assigneeName}`"
           :aria-expanded="assigneeOpen ? 'true' : 'false'"
+          :disabled="!workspaceId"
           class="hover:bg-surface-sunken text-ink focus-visible:outline-focus -mx-2 mt-1 flex min-h-[44px] w-[calc(100%+1rem)] items-center gap-2 rounded-md px-2 text-left text-base focus-visible:outline-2"
           @click="toggleAssignees"
         >
@@ -725,8 +735,9 @@ onBeforeUnmount(() => {
             aria-hidden="true"
           />
         </button>
-        <div v-if="assigneeOpen" ref="assigneeList" class="mt-1">
+        <div v-if="assigneeOpen && workspaceId" ref="assigneeList" class="mt-1">
           <TaskAssigneeChooser
+            :workspace-id="workspaceId"
             :assignee-user-id="item.assigneeUserId"
             @pick="pickAssignee"
           />

@@ -51,18 +51,27 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   // Workspaces the server took away: a row can outlive that until the
   // personal sync removes it
   const lostWorkspaceIds = ref<ReadonlySet<string>>(new Set())
+  const reportedLosses = new Set<string>()
 
   // Says whether it's news: a loss can be reported more than once
   function markLost(id: string): boolean {
-    const isNews = !lostWorkspaceIds.value.has(id)
-    lostWorkspaceIds.value = new Set([...lostWorkspaceIds.value, id])
+    const isNews = !reportedLosses.has(id)
+    reportedLosses.add(id)
+    markDropped(id)
     return isNews
+  }
+
+  // Missing from the server's list on connecting. The personal sync reports
+  // the loss after that, which is still news then.
+  function markDropped(id: string): void {
+    lostWorkspaceIds.value = new Set([...lostWorkspaceIds.value, id])
   }
 
   function markRegained(id: string): void {
     const rest = new Set(lostWorkspaceIds.value)
     rest.delete(id)
     lostWorkspaceIds.value = rest
+    reportedLosses.delete(id)
   }
 
   function isYours(id: string): boolean {
@@ -300,6 +309,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   function $reset(): void {
     currentWorkspaceId.value = null
     lostWorkspaceIds.value = new Set()
+    reportedLosses.clear()
     leftAtStartUp.value = null
     forgetLink()
     serverHasAnswered = false
@@ -324,6 +334,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     openFromLink,
     isYours,
     markLost,
+    markDropped,
     markRegained,
     createWorkspace,
     updateWorkspace,

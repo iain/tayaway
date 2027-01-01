@@ -351,6 +351,19 @@ describe('workspace store — openFromLink', () => {
     expect(store.markLost('ws-2')).toBe(true)
   })
 
+  it('leaves the loss of a workspace it dropped as news', () => {
+    seedWorkspaces('ws-1', 'ws-2')
+    const store = useWorkspaceStore()
+
+    store.markDropped('ws-2')
+    expect(store.isYours('ws-2')).toBe(false)
+    expect(store.markLost('ws-2')).toBe(true)
+
+    store.markRegained('ws-2')
+    expect(store.isYours('ws-2')).toBe(true)
+    expect(store.markLost('ws-2')).toBe(true)
+  })
+
   it("before startup has chosen, keeps the last choice over a link to a workspace the user isn't in", async () => {
     localStorage.setItem(WORKSPACE_ID_STORAGE_KEY, 'ws-1')
     const store = useWorkspaceStore()

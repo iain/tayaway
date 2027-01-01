@@ -4,7 +4,12 @@ import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import TaskItemRow from './TaskItemRow.vue'
 import { useObjectPoolStore } from '@/stores/objectPool'
-import { makeMember, makeWorkspace, seedPool } from '@/test/factories'
+import {
+  makeMember,
+  makeTaskList,
+  makeWorkspace,
+  seedPool,
+} from '@/test/factories'
 import { useAuthStore } from '@/stores/auth'
 import { useWorkspaceStore } from '@/stores/workspace'
 import type { PoolTaskItem } from '@/types/pool'
@@ -200,12 +205,14 @@ describe('TaskItemRow', () => {
   })
 
   describe('due date', () => {
-    it('gives the time where the viewer is, beside the workspace zone', () => {
+    it('gives the time where the viewer is, beside the zone of its own workspace', () => {
       seedPool(
         useObjectPoolStore(),
-        makeWorkspace({ timezone: 'Europe/Amsterdam' })
+        makeWorkspace({ timezone: 'Europe/Amsterdam' }),
+        makeTaskList({ workspaceId: 'ws-1' }),
+        makeWorkspace({ id: 'ws-current', timezone: 'Asia/Tokyo' })
       )
-      useWorkspaceStore().currentWorkspaceId = 'ws-1'
+      useWorkspaceStore().currentWorkspaceId = 'ws-current'
       useAuthStore().account = {
         id: 'user-1',
         email: 'user-1@example.com',

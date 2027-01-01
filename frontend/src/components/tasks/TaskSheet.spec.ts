@@ -22,6 +22,7 @@ import {
   makeMember,
   makeTaskItem,
   makeTaskList,
+  makeWorkspace,
   seedPool,
 } from '@/test/factories'
 import { showingChange } from '@/test/fakeQueue'
@@ -58,6 +59,7 @@ describe('TaskSheet', () => {
   ) {
     seedPool(
       useObjectPoolStore(),
+      makeWorkspace({ id: taskList.workspaceId }),
       taskList,
       makeTaskItem({ id: 'item-1', taskListId: taskList.id, ...item })
     )
@@ -70,6 +72,12 @@ describe('TaskSheet', () => {
 
   function spyUpdate() {
     return vi.spyOn(useTaskItemsStore(), 'updateItem').mockResolvedValue()
+  }
+
+  function stubReminder(offset: string) {
+    vi.spyOn(useTaskAlertsStore(), 'alertFor').mockReturnValue({
+      trigger: { offset },
+    } as ReturnType<ReturnType<typeof useTaskAlertsStore>['alertFor']>)
   }
 
   it('shows the task’s title and note', () => {
@@ -606,6 +614,59 @@ describe('TaskSheet', () => {
     expect(sheet.emitted('close')).toHaveLength(2)
   })
 
+  it('can’t be assigned while its list isn’t known', async () => {
+    const sheet = open()
+
+    useObjectPoolStore().remove('taskList', taskList.id)
+    await flushPromises()
+
+    const toggle = sheet.get('[data-testid="task-sheet-assignee"]')
+    expect(toggle.attributes('disabled')).toBeDefined()
+  })
+
+  describe('of a workspace that isn’t the current one', () => {
+    beforeEach(() => {
+      seedPool(
+        useObjectPoolStore(),
+        makeWorkspace({ id: 'ws-tokyo', timezone: 'Asia/Tokyo' }),
+        makeMember({ id: 'm-here', userId: 'user-2', name: 'Alex' }),
+        makeMember({
+          id: 'm-there',
+          workspaceId: 'ws-tokyo',
+          userId: 'user-3',
+          name: 'Kim',
+        })
+      )
+      useWorkspaceStore().currentWorkspaceId = 'ws-tokyo'
+    })
+
+    it('offers the members of its own', async () => {
+      const sheet = open()
+
+      await sheet.get('[data-testid="task-sheet-assignee"]').trigger('click')
+
+      const names = sheet
+        .findAll('[data-testid="assignee-name"]')
+        .map((name) => name.text())
+      expect(names).toEqual(['Nobody', 'Alex'])
+    })
+
+    it('reads its time in the zone of its own', async () => {
+      vi.useFakeTimers({ now: new Date('2027-01-21T12:00:00Z') })
+      try {
+        stubReminder('-PT15M')
+        // Still to come in Amsterdam, hours ago in Tokyo
+        const sheet = open({ due: '2027-01-21T13:30:00' })
+
+        expect(sheet.get('[data-testid="remind-hint"]').text()).not.toContain(
+          'already past'
+        )
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+  })
+
   it('closes, and says so, when the task is deleted from under it', async () => {
     const sheet = open()
 
@@ -615,18 +676,30 @@ describe('TaskSheet', () => {
     expect(sheet.emitted('close')).toHaveLength(1)
   })
 
-  it('claims no delete when the task went with a switch of workspace', async () => {
-    const workspaces = useWorkspaceStore()
-    workspaces.currentWorkspaceId = taskList.workspaceId
+  it('claims no delete when the task went with its workspace, which you lost', async () => {
     const showInfo = vi.spyOn(useNotificationsStore(), 'showInfo')
     const sheet = open()
 
-    workspaces.currentWorkspaceId = 'ws-other'
+    useWorkspaceStore().markLost(taskList.workspaceId)
     useObjectPoolStore().remove('taskItem', 'item-1')
     await flushPromises()
 
     expect(showInfo).not.toHaveBeenCalled()
-    expect(sheet.emitted('close')).toBeUndefined()
+    expect(sheet.emitted('close')).toHaveLength(1)
+  })
+
+  it('claims no delete when the task went with a workspace the server doesn’t have yet', async () => {
+    const showInfo = vi.spyOn(useNotificationsStore(), 'showInfo')
+    const sheet = open()
+
+    vi.spyOn(useObjectPoolStore(), 'isTemp').mockImplementation(
+      (id) => id === taskList.workspaceId
+    )
+    useObjectPoolStore().remove('taskItem', 'item-1')
+    await flushPromises()
+
+    expect(showInfo).not.toHaveBeenCalled()
+    expect(sheet.emitted('close')).toHaveLength(1)
   })
 
   it('names who deleted it, when that was someone else', async () => {
@@ -762,9 +835,7 @@ describe('TaskSheet', () => {
       const setAlert = vi
         .spyOn(useTaskAlertsStore(), 'setAlert')
         .mockResolvedValue(undefined)
-      vi.spyOn(useTaskAlertsStore(), 'alertFor').mockReturnValue({
-        trigger: { offset: '-PT15M' },
-      } as ReturnType<ReturnType<typeof useTaskAlertsStore>['alertFor']>)
+      stubReminder('-PT15M')
       const sheet = open({ due: '2099-05-04T09:30:00', showWithoutTime: false })
 
       const clear = sheet
