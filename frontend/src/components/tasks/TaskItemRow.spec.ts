@@ -1,5 +1,5 @@
 import { Scope } from '@/api/scope'
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import TaskItemRow from './TaskItemRow.vue'
@@ -146,27 +146,36 @@ describe('TaskItemRow', () => {
       ).toBeUndefined()
     })
 
-    it('shows when a done task in the history was done, not when it was due', () => {
-      const wrapper = mount(TaskItemRow, {
-        props: {
-          item: mkItem({
-            due: '2027-01-21T20:00:00',
-            completedAt: '2026-12-20T10:00:00Z',
-          }),
-          inHistory: true,
-        },
+    describe('for a done task in the history', () => {
+      beforeEach(() => {
+        vi.useFakeTimers({ toFake: ['Date'] })
+        vi.setSystemTime(new Date('2026-12-21T12:00:00Z'))
       })
 
-      expect(wrapper.find('[data-testid="task-item-due"]').exists()).toBe(false)
-      expect(wrapper.get('[data-testid="task-item-done"]').text()).toBe(
-        'Done Dec 20'
-      )
-    })
+      afterEach(() => {
+        vi.useRealTimers()
+      })
 
-    it('gives the year of a task done in another year', () => {
-      vi.useFakeTimers({ toFake: ['Date'] })
-      vi.setSystemTime(new Date('2026-12-21T12:00:00Z'))
-      try {
+      it('shows when it was done, not when it was due', () => {
+        const wrapper = mount(TaskItemRow, {
+          props: {
+            item: mkItem({
+              due: '2027-01-21T20:00:00',
+              completedAt: '2026-12-20T10:00:00Z',
+            }),
+            inHistory: true,
+          },
+        })
+
+        expect(wrapper.find('[data-testid="task-item-due"]').exists()).toBe(
+          false
+        )
+        expect(wrapper.get('[data-testid="task-item-done"]').text()).toBe(
+          'Done Dec 20'
+        )
+      })
+
+      it('gives the year when that was another one', () => {
         const wrapper = mount(TaskItemRow, {
           props: {
             item: mkItem({ completedAt: '2025-12-20T10:00:00Z' }),
@@ -177,9 +186,7 @@ describe('TaskItemRow', () => {
         expect(wrapper.get('[data-testid="task-item-done"]').text()).toBe(
           'Done Dec 20, 2025'
         )
-      } finally {
-        vi.useRealTimers()
-      }
+      })
     })
 
     it('says the task has a note, and only when it has one', () => {
