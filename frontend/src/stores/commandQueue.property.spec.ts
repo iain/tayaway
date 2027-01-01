@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as fc from 'fast-check'
 import { createPinia, setActivePinia } from 'pinia'
 import { setTabCoordinatorForTests } from '@/api/tabCoordinator'
+import { untilQuietOnFakeClock, useFakeClock } from '@/test/untilQuiet'
 import type { MutationOptions } from '@/api/client'
 
 type Answer = (outcome: { data: unknown; status: number } | Error) => void
@@ -82,8 +83,12 @@ import { useCommandQueueStore } from './commandQueue'
 import { leavePreviousAccount } from '@/api/accountSwitch'
 import { clearAll, getPendingCommands, getRejections } from '@/api/commandDb'
 import { PROTOCOL_VERSION } from '@/api/protocolVersion'
+// The queue loads these when it first needs them, which a history doesn't
+// wait for
+import './notifications'
+import '@/api/sessionExpired'
 
-const RUNS = Number(process.env.QUEUE_RUNS ?? 60)
+const RUNS = Number(process.env.QUEUE_RUNS ?? 300)
 // Replays a failure: QUEUE_SEED and QUEUE_PATH from its report
 const replay = process.env.QUEUE_SEED
   ? { seed: Number(process.env.QUEUE_SEED), path: process.env.QUEUE_PATH }
@@ -104,6 +109,8 @@ type Step =
   | { kind: 'othersChange'; item: number }
   | { kind: 'answer'; pick: number; fate: Fate }
   | { kind: 'drain' }
+  // Time passes, in which the queue may try again by itself
+  | { kind: 'wait'; ms: number }
   | { kind: 'restart' }
   // The session ends elsewhere; the app finds out from its next answer
   | { kind: 'revoke' }
@@ -112,6 +119,14 @@ type Step =
   // The user can no longer reach the item: the server answers every change
   // to it with this status from now on
   | { kind: 'loseAccess'; item: number; status: number }
+
+// Long enough for a retry to come due after one or a few. The 40 steps of the
+// longest history stay below the two minutes after which a change that failed
+// even once counts as stuck.
+const waitArb: fc.Arbitrary<Step> = fc.record({
+  kind: fc.constant('wait' as const),
+  ms: fc.integer({ min: 1, max: 2_500 }),
+})
 
 const stepArb: fc.Arbitrary<Step> = fc.oneof(
   { weight: 4, arbitrary: fc.constant({ kind: 'edit' as const }) },
@@ -132,6 +147,7 @@ const stepArb: fc.Arbitrary<Step> = fc.oneof(
     }),
   },
   { weight: 2, arbitrary: fc.constant({ kind: 'drain' as const }) },
+  { weight: 3, arbitrary: waitArb },
   { weight: 1, arbitrary: fc.constant({ kind: 'restart' as const }) },
   { weight: 1, arbitrary: fc.constant({ kind: 'revoke' as const }) },
   { weight: 1, arbitrary: fc.constant({ kind: 'signInAgain' as const }) },
@@ -161,6 +177,7 @@ const failingStepArb: fc.Arbitrary<Step> = fc.oneof(
     }),
   },
   { weight: 3, arbitrary: fc.constant({ kind: 'drain' as const }) },
+  { weight: 3, arbitrary: waitArb },
   { weight: 1, arbitrary: fc.constant({ kind: 'restart' as const }) }
 )
 
@@ -191,6 +208,7 @@ const accessStepArb: fc.Arbitrary<Step> = fc.oneof(
     }),
   },
   { weight: 2, arbitrary: fc.constant({ kind: 'drain' as const }) },
+  { weight: 3, arbitrary: waitArb },
   { weight: 1, arbitrary: fc.constant({ kind: 'restart' as const }) },
   { weight: 1, arbitrary: fc.constant({ kind: 'revoke' as const }) },
   { weight: 1, arbitrary: fc.constant({ kind: 'signInAgain' as const }) }
@@ -244,6 +262,7 @@ const dependentStepArb: fc.Arbitrary<Step> = fc.oneof(
     }),
   },
   { weight: 2, arbitrary: fc.constant({ kind: 'drain' as const }) },
+  { weight: 3, arbitrary: waitArb },
   { weight: 1, arbitrary: fc.constant({ kind: 'restart' as const }) },
   { weight: 1, arbitrary: fc.constant({ kind: 'revoke' as const }) },
   { weight: 1, arbitrary: fc.constant({ kind: 'signInAgain' as const }) },
@@ -670,6 +689,8 @@ class World {
       await this.answer(step.pick, step.fate)
     } else if (step.kind === 'drain' && !this.signedOut) {
       void this.queue.processQueue()
+    } else if (step.kind === 'wait') {
+      vi.advanceTimersByTime(step.ms)
     } else if (step.kind === 'restart') {
       await this.restart()
     } else if (step.kind === 'revoke') {
@@ -681,7 +702,7 @@ class World {
     } else if (step.kind === 'loseAccess') {
       this.lostItems.set(step.item, step.status)
     }
-    await settle()
+    await untilQuietOnFakeClock()
   }
 
   // The network heals and the user is signed in: everything goes
@@ -694,24 +715,21 @@ class World {
     for (let round = 0; round < 200; round++) {
       while (this.held.length > 0) {
         await this.answer(0, 'ok')
-        await settle()
+        await untilQuietOnFakeClock()
       }
       const left = await getPendingCommands()
       if (left.length === 0 && !this.queue.isProcessing) return
       void this.queue.processQueue()
-      await settle()
+      await untilQuietOnFakeClock()
     }
-  }
-}
-
-async function settle(): Promise<void> {
-  for (let i = 0; i < 25; i++) {
-    await new Promise((resolve) => setTimeout(resolve, 0))
   }
 }
 
 describe('the command queue over generated histories', () => {
   beforeEach(async () => {
+    useFakeClock()
+    // The queue spreads its retries at random, which a replay must repeat
+    vi.spyOn(Math, 'random').mockReturnValue(0.1)
     setTabCoordinatorForTests({
       isSender: () => true,
       post: () => {},
@@ -723,6 +741,8 @@ describe('the command queue over generated histories', () => {
 
   afterEach(() => {
     setTabCoordinatorForTests(null)
+    vi.useRealTimers()
+    vi.restoreAllMocks()
   })
 
   it('[SYNC-G-601 property] [SYNC-S-029 property] [SYNC-G-102 property] [SYNC-G-103 property] [SYNC-G-104 property] [SYNC-G-106 property] [SYNC-G-107 property] [SYNC-G-108 property] [SYNC-G-111 property] [SYNC-G-113 property] [SYNC-G-115 property] [SYNC-G-401 property] [SYNC-G-603 property] applies every change once and in order, or reports it, however its requests are answered and whoever signs in', async () => {

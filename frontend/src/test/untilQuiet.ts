@@ -28,11 +28,28 @@ const QUIET_TURNS = 5
 // milliseconds, that doesn't depend on how busy the computer is. Timers set
 // for later don't count, nor does what never answers.
 export async function untilQuiet(): Promise<void> {
+  await quietAfter(async () => {
+    await vi.dynamicImportSettled()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  })
+}
+
+// Leaves setImmediate real, as the database and the wait below run on it
+export function useFakeClock(): void {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+}
+
+// The same as untilQuiet, after useFakeClock. It takes no real time, so a test
+// can wait thousands of times, but it doesn't wait for modules to load.
+export async function untilQuietOnFakeClock(): Promise<void> {
+  await quietAfter(() => vi.advanceTimersByTime(1))
+}
+
+async function quietAfter(runTimers: () => unknown): Promise<void> {
   let quietTurns = 0
   while (quietTurns < QUIET_TURNS) {
     const before = databaseTasks
-    await vi.dynamicImportSettled()
-    await new Promise((resolve) => setTimeout(resolve, 0))
+    await runTimers()
     await new Promise((resolve) => runSoon(resolve))
     if (databaseTasks === before && digestsUnderWay === 0) {
       quietTurns++

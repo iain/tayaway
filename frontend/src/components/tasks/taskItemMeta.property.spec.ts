@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as fc from 'fast-check'
 import { createPinia, setActivePinia } from 'pinia'
 import { setTabCoordinatorForTests } from '@/api/tabCoordinator'
+import { untilQuietOnFakeClock, useFakeClock } from '@/test/untilQuiet'
 import type { MutationOptions } from '@/api/client'
 import type { PoolTaskItem } from '@/types/pool'
 
@@ -69,7 +70,7 @@ import { useTaskItemsStore } from '@/stores/taskItems'
 import { useSyncStatusStore } from '@/stores/syncStatus'
 import { taskItemMeta } from './taskItemMeta'
 
-const RUNS = Number(process.env.META_RUNS ?? 60)
+const RUNS = Number(process.env.META_RUNS ?? 300)
 const SCOPE = Scope.workspace('ws-1')
 const LIST = 'list-1'
 
@@ -142,12 +143,6 @@ type Message = {
 // can never pass for a time the server assigned
 function serverTime(tick: number): string {
   return new Date(Date.UTC(2031, 0, 1) + tick * 1000).toISOString()
-}
-
-async function settle(): Promise<void> {
-  for (let i = 0; i < 25; i++) {
-    await new Promise((resolve) => setTimeout(resolve, 0))
-  }
 }
 
 class World {
@@ -361,7 +356,7 @@ class World {
     } else {
       await this.restart()
     }
-    await settle()
+    await untilQuietOnFakeClock()
     this.look()
   }
 
@@ -401,20 +396,21 @@ class World {
     for (let round = 0; round < 50; round++) {
       while (this.held.length > 0) {
         await this.answer(0, 'ok')
-        await settle()
+        await untilQuietOnFakeClock()
       }
       this.deliver(this.messages.at(-1))
-      await settle()
+      await untilQuietOnFakeClock()
       this.look()
       if (useCommandQueueStore().pendingCount === 0) return
       void useCommandQueueStore().processQueue()
-      await settle()
+      await untilQuietOnFakeClock()
     }
   }
 }
 
 describe('task item times over generated histories', () => {
   beforeEach(() => {
+    useFakeClock()
     setTabCoordinatorForTests({
       isSender: () => true,
       post: () => {},
@@ -427,6 +423,7 @@ describe('task item times over generated histories', () => {
 
   afterEach(() => {
     setTabCoordinatorForTests(null)
+    vi.useRealTimers()
   })
 
   it('[SYNC-G-406 property] shows a time as final only once the server assigned it, and never its own confirmed change as someone else’s, however answers and sync messages come', async () => {
