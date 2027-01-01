@@ -75,6 +75,17 @@ export function isApiRequest(url: URL): boolean {
   return url.pathname.startsWith('/api/')
 }
 
+// When a test takes its own handler off a page, Playwright lets go of every
+// request that came in through it, also one the impairment holds by then. That
+// one got through, and can't be lost any more.
+async function lose(route: Route, errorCode: string): Promise<void> {
+  try {
+    await route.abort(errorCode)
+  } catch (error) {
+    if (!String(error).includes('Route is already handled')) throw error
+  }
+}
+
 export async function impair(context: BrowserContext, profile: Impairment, seed: number): Promise<void> {
   const random = generator(seed)
   // route.fetch() sends from outside the browser, past the context's
@@ -94,13 +105,13 @@ export async function impair(context: BrowserContext, profile: Impairment, seed:
     const losses = lossesInARow.get(request) ?? 0
     const lost = roll < profile.lossRate && losses < maxLosses
     if (offline) {
-      await route.abort('internetdisconnected')
+      await lose(route, 'internetdisconnected')
     } else if (lost) {
       lossesInARow.set(request, losses + 1)
       if (roll >= profile.lossRate / 2) {
         await route.fetch().catch(() => undefined)
       }
-      await route.abort('failed')
+      await lose(route, 'failed')
     } else {
       lossesInARow.delete(request)
       await route.fallback()
