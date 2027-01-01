@@ -285,6 +285,14 @@ test.describe('Events categorization - Happening Now', () => {
   test('dashboard shows "Happening now" section for current events', async ({
     page,
   }) => {
+    await apiContext.post(`${API_BASE}/api/events`, {
+      data: {
+        name: 'Current Dashboard Trip',
+        start_date: offsetDate(-1),
+        end_date: offsetDate(1),
+      },
+    })
+
     await setupAuthenticatedPage(page, sessionToken)
     await page.goto('/')
 
@@ -298,7 +306,9 @@ test.describe('Events categorization - Happening Now', () => {
 
     // The current event should be listed within the happening now section
     const happeningNowSection = page.getByTestId('happening-now-section')
-    await expect(happeningNowSection.getByText('Current Trip')).toBeVisible()
+    await expect(
+      happeningNowSection.getByText('Current Dashboard Trip')
+    ).toBeVisible()
   })
 
   test('event starting today appears in "Happening Now", not "Upcoming"', async ({
