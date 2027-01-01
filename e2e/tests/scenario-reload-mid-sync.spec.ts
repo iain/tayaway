@@ -39,8 +39,8 @@ test(
     await bob.goOnline()
     await expect.poll(() => sent, { timeout: 30_000 }).toBeGreaterThan(0)
     await phone.reload()
-    // Waits for the handlers still running: a route let go of halfway is
-    // handled a second time by the impairment
+    // Waits for the handlers still running: Playwright sends a request again
+    // when its handler is taken off halfway
     await phone.unrouteAll({ behavior: 'wait' })
 
     const everything = ['Lamp', 'Pegs', 'Rope', 'Stove', 'Tent']
