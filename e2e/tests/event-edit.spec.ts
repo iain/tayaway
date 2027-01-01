@@ -12,6 +12,7 @@ import {
   futureCalendarDate,
   goToMonth,
 } from '../helpers'
+import { setEventDates } from '../scenarios'
 
 const TEST_EMAIL = 'e2e-event-edit@example.com'
 const TEST_NAME = 'E2E Event Edit User'
@@ -255,16 +256,8 @@ test.describe('Event Edit', () => {
     await expect(page.getByTestId('event-dates')).toContainText(end.shortDate)
 
     // Can update to a single-day date
-    await page.getByTestId('edit-dates-button').locator('..').hover()
-    await page.getByTestId('edit-dates-button').click()
-    await expect(page.getByRole('dialog')).toBeVisible()
     const single = futureCalendarDate(5, 20)
-    await goToMonth(page.getByRole('dialog'), single.monthLabel)
-    // Click same day twice for single-day event
-    await page.getByTestId(`calendar-day-${single.iso}`).first().click()
-    await page.getByTestId(`calendar-day-${single.iso}`).first().click()
-    await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByRole('dialog')).not.toBeVisible()
+    await setEventDates(page, single, single)
 
     await expect(page.getByTestId('event-dates')).toBeVisible()
     await expect(page.getByTestId('event-dates')).toContainText(

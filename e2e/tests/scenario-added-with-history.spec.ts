@@ -10,6 +10,7 @@ import {
   newApiContext,
   offsetDate,
   setupAuthenticatedPage,
+  switchToWorkspace,
 } from '../helpers'
 import { listItem, untilStored } from '../scenarios'
 
@@ -25,20 +26,19 @@ async function device(browser: Browser, token: string, impairment: Impairment | 
   return page
 }
 
-// Switches to the workspace once it shows up, then checks what it holds.
-// Gets there by the app's own links: with the other device offline on the
-// impaired network, Chromium takes 20 s for each full page load
-async function seesTheHistory(page: Page, workspaceId: string): Promise<void> {
-  const option = page.locator(`[data-testid="workspace-switcher-option"][data-workspace-id="${workspaceId}"]`)
-  await page.getByRole('button', { name: 'Switch workspace' }).click({ timeout: 30_000 })
-  await option.click()
+async function hearsOfTheWorkspace(page: Page): Promise<void> {
+  // Only there once the member has more than one workspace
+  await expect(page.getByTestId('workspace-switcher-trigger').first()).toBeVisible({ timeout: 30_000 })
+}
+
+async function seesTheHistory(page: Page, workspaceId: string, eventId: string): Promise<void> {
+  await hearsOfTheWorkspace(page)
+  await switchToWorkspace(page, workspaceId)
   // Synced to the device, not only fetched by the pages that show it
   await untilStored(page, 'Firewood', { timeout: 30_000 })
-  await page.getByRole('link', { name: 'Tasks' }).first().click()
+  await page.goto('/tasks')
   await expect(listItem(page, 'Camping', 'Tent')).toBeVisible({ timeout: pageLoadTimeout() })
-  await page.getByRole('link', { name: 'Events' }).first().click()
-  await page.getByTestId('events-list').getByText('Lake weekend').click()
-  await page.getByTestId('event-tabs').getByRole('link', { name: 'Expenses' }).click()
+  await page.goto(`/events/${eventId}/expenses`)
   await expect(page.getByTestId('expense-row').filter({ hasText: 'Firewood' })).toBeVisible({
     timeout: pageLoadTimeout(),
   })
@@ -68,15 +68,17 @@ test(
     const carolApi = await newApiContext(playwright)
     const carolEmail = `carol-${testInfo.workerIndex}-${Date.now()}@example.com`
     const carol = await getTestSession(carolApi, carolEmail, 'Carol')
-    const laptop = await device(browser, carol.token, impairment, 1)
-    const phone = await device(browser, carol.token, impairment, 2)
+    const [laptop, phone] = await Promise.all([
+      device(browser, carol.token, impairment, 1),
+      device(browser, carol.token, impairment, 2),
+    ])
     await phone.context().setOffline(true)
 
     await addMemberToWorkspace(alice.api, workspaceId, carolEmail)
 
-    await seesTheHistory(laptop, workspaceId)
+    await hearsOfTheWorkspace(laptop)
     await phone.context().setOffline(false)
-    await seesTheHistory(phone, workspaceId)
+    await Promise.all([seesTheHistory(laptop, workspaceId, eventId), seesTheHistory(phone, workspaceId, eventId)])
 
     await laptop.context().close()
     await phone.context().close()
