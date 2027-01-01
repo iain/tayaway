@@ -30,18 +30,23 @@ test(
     // Each send reaches the server but its answer takes a while, so the
     // reload lands among them and loses an answer
     let sent = 0
+    let isSlow = true
     await phone.route('**/api/task-lists/*/items', async (route) => {
-      const response = await route.fetch()
-      sent++
-      await new Promise((resolve) => setTimeout(resolve, 1_000))
-      await route.fulfill({ response }).catch(() => {})
+      if (isSlow) {
+        const response = await route.fetch()
+        sent++
+        await new Promise((resolve) => setTimeout(resolve, 1_000))
+        await route.fulfill({ response }).catch(() => {})
+      } else {
+        await route.fallback()
+      }
     })
     await bob.goOnline()
     await expect.poll(() => sent, { timeout: 30_000 }).toBeGreaterThan(0)
     await phone.reload()
-    // Waits for the handlers still running: a route let go of halfway is
-    // handled a second time by the impairment
-    await phone.unrouteAll({ behavior: 'wait' })
+    // Not unrouteAll: Playwright sends the requests under way again when their
+    // handler is taken off
+    isSlow = false
 
     const everything = ['Lamp', 'Pegs', 'Rope', 'Stove', 'Tent']
     await expect.poll(() => itemsOnServer(alice.api, workspaceId), { timeout: 30_000 }).toEqual(everything)
