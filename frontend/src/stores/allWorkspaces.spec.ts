@@ -45,8 +45,10 @@ const A = Scope.workspace('ws-a')
 const B = Scope.workspace('ws-b')
 const C = Scope.workspace('ws-c')
 
-// Long, as it is only for a test that hangs: none of them depends on time
-describe('every workspace of the user', { timeout: 30_000 }, () => {
+// Long, as they are only for a test that hangs: none depends on time
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
+
+describe('every workspace of the user', () => {
   let server: FakeServer
   let pool: ReturnType<(typeof import('./objectPool'))['useObjectPoolStore']>
   let socket: ReturnType<(typeof import('./websocket'))['useWebSocketStore']>

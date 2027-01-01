@@ -45,8 +45,10 @@ const A = Scope.workspace('ws-a')
 const B = Scope.workspace('ws-b')
 const PERSONAL = Scope.personal()
 
-// Long, as it is only for a test that hangs: none of them depends on time
-describe('switching workspaces', { timeout: 30_000 }, () => {
+// Long, as they are only for a test that hangs: none depends on time
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
+
+describe('switching workspaces', () => {
   const list = makeTaskList({ id: 'list-a', workspaceId: 'ws-a' })
   const item = makeTaskItem({ id: 'item-a', taskListId: 'list-a' })
   const me = makeMember({ id: 'me-a', userId: 'user-1', workspaceId: 'ws-a' })
@@ -103,6 +105,14 @@ describe('switching workspaces', { timeout: 30_000 }, () => {
   async function leaveA(): Promise<void> {
     await workspaces.switchWorkspace('ws-b')
     socket.leaveWorkspace('ws-a')
+  }
+
+  // A retry can be sending it already, and processQueue doesn't wait for that
+  async function sendQueue(): Promise<void> {
+    await queue.processQueue()
+    while (queue.isProcessing) {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    }
   }
 
   async function cached(id: string): Promise<PoolObject | undefined> {
@@ -288,7 +298,7 @@ describe('switching workspaces', { timeout: 30_000 }, () => {
       await untilQuiet()
 
       change.mockRejectedValue({ status: 422, message: 'No' })
-      await queue.processQueue()
+      await sendQueue()
       expect(queue.rejections).toHaveLength(3)
       await leaveApp()
       await workspaces.switchWorkspace('ws-a')
@@ -310,7 +320,7 @@ describe('switching workspaces', { timeout: 30_000 }, () => {
         async (workspaceId) => {
           const commands = await read(workspaceId)
           change.mockRejectedValue({ status: 422, message: 'No' })
-          await queue.processQueue()
+          await sendQueue()
           return commands
         }
       )
@@ -337,7 +347,7 @@ describe('switching workspaces', { timeout: 30_000 }, () => {
       await untilQuiet()
 
       change.mockRejectedValue({ status: 422, message: 'No' })
-      await queue.processQueue()
+      await sendQueue()
       await leaveApp()
       await workspaces.switchWorkspace('ws-a')
       await untilQuiet()
@@ -355,7 +365,7 @@ describe('switching workspaces', { timeout: 30_000 }, () => {
           const objects = await load(scope, type)
           if (type === 'taskItem') {
             change.mockRejectedValue({ status: 422, message: 'No' })
-            await queue.processQueue()
+            await sendQueue()
           }
           return objects
         }
