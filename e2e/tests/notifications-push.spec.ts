@@ -288,7 +288,7 @@ test.describe('Push notifications opt-in', () => {
     const renewingContext = await newApiContext(playwright)
     const session = await getTestSession(
       renewingContext,
-      'e2e-push-renewal@example.com',
+      `e2e-push-renewal-${crypto.randomUUID()}@example.com`,
       'E2E Push Renewal User'
     )
     const headers = { Cookie: `session_token=${session.token}` }

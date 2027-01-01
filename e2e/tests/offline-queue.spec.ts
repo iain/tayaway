@@ -62,7 +62,7 @@ test.describe('Offline command queue', () => {
     apiContext = await newApiContext(playwright)
     const { token } = await getTestSession(
       apiContext,
-      'offline-queue-retry@example.com',
+      `offline-queue-retry-${crypto.randomUUID()}@example.com`,
       'Queue Retry User'
     )
     await setupAuthenticatedPage(page, token)
@@ -96,7 +96,7 @@ test.describe('Offline command queue', () => {
     apiContext = await newApiContext(playwright)
     const { token } = await getTestSession(
       apiContext,
-      'offline-queue-rollback@example.com',
+      `offline-queue-rollback-${crypto.randomUUID()}@example.com`,
       'Queue Rollback User'
     )
     await setupAuthenticatedPage(page, token)
@@ -143,7 +143,7 @@ test.describe('Offline command queue', () => {
     apiContext = await newApiContext(playwright)
     const { token } = await getTestSession(
       apiContext,
-      'offline-queue-try-again@example.com',
+      `offline-queue-try-again-${crypto.randomUUID()}@example.com`,
       'Queue Try Again User'
     )
     await setupAuthenticatedPage(page, token)

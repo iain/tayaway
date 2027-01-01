@@ -258,11 +258,12 @@ test.describe('Named guests', () => {
   }) => {
     const { eventId } = await createResolvedEvent(apiContext, 'Guest re-add')
     const guestId = crypto.randomUUID()
+    const guestName = `Nora ${guestId}`
     await apiContext.post(`${API_BASE}/api/events/${eventId}/attendances`, {
       data: {
         id: crypto.randomUUID(),
         status: 'going',
-        guest: { id: guestId, name: 'Nora' },
+        guest: { id: guestId, name: guestName },
       },
     })
     const before = await eventAttendances(eventId)
@@ -279,7 +280,7 @@ test.describe('Named guests', () => {
 
     // Nora is offered among existing guests — no retyping her name.
     await page.getByTestId('rsvp-add-guest').click()
-    await page.getByTestId('guest-picker-existing').getByText('Nora').click()
+    await page.getByTestId('guest-picker-existing').getByText(guestName).click()
 
     const [postResponse] = await Promise.all([
       page.waitForResponse(
@@ -292,7 +293,7 @@ test.describe('Named guests', () => {
     expect(postResponse.ok()).toBeTruthy()
 
     await expect(
-      page.getByTestId('attendance-guest-row').filter({ hasText: 'Nora' })
+      page.getByTestId('attendance-guest-row').filter({ hasText: guestName })
     ).toBeVisible()
 
     // Same row, back to going — one row per person per event.
