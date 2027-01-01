@@ -2,7 +2,7 @@
 // member sees it, and the sync panel that reports what couldn't be saved
 import type { APIRequestContext, Locator, Page } from '@playwright/test'
 import { expect } from './fixtures'
-import { API_BASE } from './helpers'
+import { API_BASE, goToMonth } from './helpers'
 
 export function listCard(page: Page, name: string): Locator {
   return page.getByTestId('task-list-card').filter({ hasText: name })
@@ -58,6 +58,15 @@ export async function deleteList(page: Page, name: string): Promise<void> {
   await listCard(page, name).getByTestId('list-menu-button').click()
   await listCard(page, name).getByTestId('delete-list-button').click()
   await expect(listCard(page, name)).toHaveCount(0)
+  await closeUndo(page)
+}
+
+// A delete is sent once Undo is no longer offered: when its toast closes, or
+// after ten seconds
+export async function closeUndo(page: Page): Promise<void> {
+  const toast = page.getByRole('status').filter({ has: page.getByRole('button', { name: 'Undo', exact: true }) })
+  await toast.getByRole('button', { name: 'Close' }).click()
+  await expect(toast).toBeHidden()
 }
 
 // The names of the workspace's lists on the server
@@ -117,9 +126,7 @@ export async function setEventDates(
   await page.getByTestId('edit-dates-button').locator('..').hover()
   await page.getByTestId('edit-dates-button').click()
   const dialog = page.getByRole('dialog')
-  while (!(await dialog.getByText(start.monthLabel).isVisible())) {
-    await dialog.getByRole('button', { name: /next/i }).click()
-  }
+  await goToMonth(dialog, start.monthLabel)
   await page.getByTestId(`calendar-day-${start.iso}`).first().click()
   await page.getByTestId(`calendar-day-${end.iso}`).first().click()
   await dialog.getByRole('button', { name: 'Save' }).click()

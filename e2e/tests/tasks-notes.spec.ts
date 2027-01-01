@@ -150,7 +150,8 @@ test.describe('Task notes and the task sheet', () => {
 
     await setupAuthenticatedPage(page, sessionToken)
     await page.goto(`/tasks?workspace=${workspaceId}`)
-    await expect(page.getByText('Known')).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
+    const card = page.getByTestId('task-list-card').filter({ hasText: listName })
+    await expect(card.getByText('Known')).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
 
     // Cached with its cursor, so the next start counts as loaded at once
     await expect

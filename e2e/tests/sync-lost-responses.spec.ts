@@ -10,6 +10,7 @@ import {
   newApiContext,
   setupAuthenticatedPage,
 } from '../helpers'
+import { closeUndo } from '../scenarios'
 
 // Sync Engine v2: a mutation whose response is lost (the connection drops
 // after the server applied it) must still take effect exactly once, even
@@ -73,8 +74,12 @@ test.describe('[SYNC-G-102] lost responses', () => {
     await api.dispose()
   })
 
-  async function openList(page: Page, email: string, listName: string) {
-    const { token } = await getTestSession(api, email, 'Lost Response User')
+  async function openList(page: Page, listName: string) {
+    const { token } = await getTestSession(
+      api,
+      `lost-response-${crypto.randomUUID()}@example.com`,
+      'Lost Response User'
+    )
     const listId = await createTaskList(
       api,
       await getWorkspaceId(api),
@@ -98,11 +103,7 @@ test.describe('[SYNC-G-102] lost responses', () => {
     { tag: '@SYNC-G-107' },
     async ({ page, playwright }) => {
       api = await newApiContext(playwright)
-      const { token, listId, card } = await openList(
-        page,
-        'lost-response-merge@example.com',
-        'Lost Merge'
-      )
+      const { token, listId, card } = await openList(page, 'Lost Merge')
       const itemId = await addTaskItem(api, listId, 'Milk')
       await setupAuthenticatedPage(page, token)
       await page.goto('/tasks')
@@ -138,11 +139,7 @@ test.describe('[SYNC-G-102] lost responses', () => {
     { tag: ['@SYNC-G-107', '@SYNC-G-303'] },
     async ({ page, playwright }) => {
       api = await newApiContext(playwright)
-      const { token, listId, card } = await openList(
-        page,
-        'lost-response-delete@example.com',
-        'Lost Delete'
-      )
+      const { token, listId, card } = await openList(page, 'Lost Delete')
       await setupAuthenticatedPage(page, token)
       await page.goto('/tasks')
       await expect(card).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })
@@ -161,20 +158,13 @@ test.describe('[SYNC-G-102] lost responses', () => {
         .click()
       await page.getByTestId('task-sheet').getByRole('button', { name: 'Delete task' }).click()
       await expect(card.getByText('Bread')).toBeHidden()
-      // The delete is queued at once and sent when its undo window closes.
-      // The pill then counts both changes.
-      const pill = page.getByTestId('pending-changes-pill')
-      await expect
-        .poll(
-          async () =>
-            (await pill.isVisible()) ? pill.innerText() : 'nothing pending',
-          { timeout: 15_000 }
-        )
-        .toMatch(/2 change|2 pending/)
+      await closeUndo(page)
+      await expect(page.getByTestId('pending-changes-pill')).toContainText(
+        /2 change|2 pending/,
+        { timeout: 15_000 }
+      )
       network.release()
 
-      // The pill hides while the delete waits out its undo window, so
-      // wait for the outcome on the server instead
       await expect
         .poll(() => itemsOnServer(api, listId), { timeout: 30_000 })
         .toEqual([])
@@ -186,11 +176,7 @@ test.describe('[SYNC-G-102] lost responses', () => {
     { tag: ['@SYNC-G-107'] },
     async ({ page, playwright }) => {
       api = await newApiContext(playwright)
-      const { token, listId, card } = await openList(
-        page,
-        'lost-response-edit@example.com',
-        'Lost Edit'
-      )
+      const { token, listId, card } = await openList(page, 'Lost Edit')
       await setupAuthenticatedPage(page, token)
       await page.goto('/tasks')
       await expect(card).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT })

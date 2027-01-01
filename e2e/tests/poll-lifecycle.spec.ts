@@ -10,6 +10,7 @@ import {
   newApiContext,
   offsetDate,
   futureCalendarDate,
+  goToMonth,
 } from '../helpers'
 
 // Reopening a poll is only allowed while the event hasn't started, so these
@@ -109,12 +110,7 @@ test.describe('Poll Lifecycle UI', () => {
       // first (the calendar opens around the existing ranges).
       const rangeStart = futureCalendarDate(3, 10)
       const rangeEnd = futureCalendarDate(3, 14)
-      while (!(await page.getByText(rangeStart.monthLabel).isVisible())) {
-        await page
-          .getByRole('dialog')
-          .getByRole('button', { name: /next/i })
-          .click()
-      }
+      await goToMonth(page.getByRole('dialog'), rangeStart.monthLabel)
       await page.getByTestId(`calendar-day-${rangeStart.iso}`).first().click()
       // Selection text should update
       await expect(page.getByText(/Select end date/)).toBeVisible()

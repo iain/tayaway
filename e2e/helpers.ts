@@ -1,4 +1,4 @@
-import { Page, APIRequestContext } from '@playwright/test'
+import { expect, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import { PROTOCOL_VERSION } from '../frontend/src/api/protocolVersion'
 
 export const API_BASE = 'http://localhost:9293'
@@ -154,6 +154,18 @@ export interface DateRangeInput {
  *  fixtures so they don't rot as wall-clock time passes the literal. */
 export function offsetDate(days: number): string {
   return new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10)
+}
+
+/** Pages a dialog's calendar forward to a month, as `futureCalendarDate` labels
+ *  it. Fails when the month doesn't come up within a year. */
+export async function goToMonth(dialog: Locator, monthLabel: string): Promise<void> {
+  const next = dialog.getByRole('button', { name: /next/i })
+  await expect(next).toBeVisible()
+  const month = dialog.getByText(monthLabel)
+  for (let pages = 0; pages < 12 && !(await month.isVisible()); pages++) {
+    await next.click()
+  }
+  await expect(month).toBeVisible()
 }
 
 /** A future date `monthsAhead` out on day-of-month `day`, with the pieces a

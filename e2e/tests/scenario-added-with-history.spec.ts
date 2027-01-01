@@ -10,6 +10,7 @@ import {
   newApiContext,
   offsetDate,
   setupAuthenticatedPage,
+  switchToWorkspace,
 } from '../helpers'
 import { listItem, untilStored } from '../scenarios'
 
@@ -25,14 +26,14 @@ async function device(browser: Browser, token: string, impairment: Impairment | 
   return page
 }
 
-// Switches to the workspace once it shows up, then checks what it holds
+async function hearsOfTheWorkspace(page: Page): Promise<void> {
+  // Only there once the member has more than one workspace
+  await expect(page.getByTestId('workspace-switcher-trigger').first()).toBeVisible({ timeout: 30_000 })
+}
+
 async function seesTheHistory(page: Page, workspaceId: string, eventId: string): Promise<void> {
-  const option = page.locator(`[data-testid="workspace-switcher-option"][data-workspace-id="${workspaceId}"]`)
-  await expect(async () => {
-    await page.getByRole('button', { name: 'Switch workspace' }).click()
-    await expect(option).toBeVisible({ timeout: 2_000 })
-  }).toPass({ timeout: 30_000 })
-  await option.click()
+  await hearsOfTheWorkspace(page)
+  await switchToWorkspace(page, workspaceId)
   // Synced to the device, not only fetched by the pages that show it
   await untilStored(page, 'Firewood', { timeout: 30_000 })
   await page.goto('/tasks')
@@ -67,15 +68,17 @@ test(
     const carolApi = await newApiContext(playwright)
     const carolEmail = `carol-${testInfo.workerIndex}-${Date.now()}@example.com`
     const carol = await getTestSession(carolApi, carolEmail, 'Carol')
-    const laptop = await device(browser, carol.token, impairment, 1)
-    const phone = await device(browser, carol.token, impairment, 2)
+    const [laptop, phone] = await Promise.all([
+      device(browser, carol.token, impairment, 1),
+      device(browser, carol.token, impairment, 2),
+    ])
     await phone.context().setOffline(true)
 
     await addMemberToWorkspace(alice.api, workspaceId, carolEmail)
 
-    await seesTheHistory(laptop, workspaceId, eventId)
+    await hearsOfTheWorkspace(laptop)
     await phone.context().setOffline(false)
-    await seesTheHistory(phone, workspaceId, eventId)
+    await Promise.all([seesTheHistory(laptop, workspaceId, eventId), seesTheHistory(phone, workspaceId, eventId)])
 
     await laptop.context().close()
     await phone.context().close()
