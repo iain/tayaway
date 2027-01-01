@@ -137,13 +137,3 @@ export class FakeServer {
     this.socket?.onmessage?.({ data } as MessageEvent)
   }
 }
-
-// Leaving the app stores what is buffered
-export async function leaveApp(): Promise<void> {
-  const visible = vi
-    .spyOn(document, 'visibilityState', 'get')
-    .mockReturnValue('hidden')
-  window.dispatchEvent(new Event('pagehide'))
-  visible.mockRestore()
-  await new Promise((resolve) => setTimeout(resolve, 50))
-}

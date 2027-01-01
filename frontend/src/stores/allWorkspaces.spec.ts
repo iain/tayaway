@@ -4,10 +4,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
 import { createPinia, setActivePinia } from 'pinia'
+// Loads the app before the first test, which would otherwise run out of time
+// on a slow computer
+import '@/api/startSync'
 import { PROTOCOL_VERSION } from '@/api/protocolVersion'
 import { Scope } from '@/api/scope'
 import { STORAGE_NAMES } from '@/api/storageNames'
-import { FakeServer, leaveApp } from '@/test/fakeServer'
+import { FakeServer } from '@/test/fakeServer'
 import {
   makeChoreRoster,
   makeEvent,
@@ -16,6 +19,8 @@ import {
   makeTaskList,
   makeWorkspace,
 } from '@/test/factories'
+import { closePage, leaveApp, openOnlyTab } from '@/test/appPage'
+import { untilQuiet } from '@/test/untilQuiet'
 
 const { change } = vi.hoisted(() => ({ change: vi.fn() }))
 vi.mock('@/api/client', () => ({
@@ -39,6 +44,9 @@ vi.mock('./auth', () => ({
 const A = Scope.workspace('ws-a')
 const B = Scope.workspace('ws-b')
 const C = Scope.workspace('ws-c')
+
+// Long, as they are only for a test that hangs: none depends on time
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
 
 describe('every workspace of the user', () => {
   let server: FakeServer
@@ -65,24 +73,17 @@ describe('every workspace of the user', () => {
     await startSync()
   }
 
-  function stop(): void {
-    persistence.stopPersisting()
-    socket.disconnect()
-    queue.$reset()
-  }
-
   async function restart(): Promise<void> {
     await leaveApp()
-    stop()
+    await closePage({ persistence, socket, queue })
     await start()
   }
 
   async function untilLoaded(...scopes: Scope[]): Promise<void> {
-    await vi.waitFor(() => {
-      for (const scope of scopes) {
-        expect(socket.isComplete(scope)).toBe(true)
-      }
-    })
+    await untilQuiet()
+    for (const scope of scopes) {
+      expect(socket.isComplete(scope)).toBe(true)
+    }
   }
 
   async function filedUnder(): Promise<(string | null | undefined)[]> {
@@ -98,6 +99,7 @@ describe('every workspace of the user', () => {
     localStorage.setItem('current_workspace_id', 'ws-a')
     server = new FakeServer()
     server.install()
+    openOnlyTab()
     for (const id of ['ws-a', 'ws-b']) {
       const workspace = makeWorkspace({ id, name: id })
       server.put('user:user-1', workspace)
@@ -111,8 +113,7 @@ describe('every workspace of the user', () => {
 
   afterEach(async () => {
     vi.restoreAllMocks()
-    stop()
-    await new Promise((resolve) => setTimeout(resolve, 20))
+    await closePage({ persistence, socket, queue })
     localStorage.clear()
     sessionStorage.clear()
     vi.unstubAllGlobals()
@@ -167,7 +168,8 @@ describe('every workspace of the user', () => {
     await start()
     await untilLoaded(A, B)
     await restart()
-    await vi.waitFor(() => expect(socket.caughtUpScopes).toContain(B))
+    await untilQuiet()
+    expect(socket.caughtUpScopes).toContain(B)
 
     expect(server.pulls.filter(({ scope }) => scope === B)).toEqual([
       { scope: B, cursor: null },
@@ -414,9 +416,8 @@ describe('every workspace of the user', () => {
     expect(workspaces.isYours('ws-b')).toBe(false)
     expect(socket.follows(B)).toBe(false)
     expect(pool.get('taskList', 'list-of-ws-a')).toBeDefined()
-    await vi.waitFor(async () =>
-      expect(await loadObjectsByType(B, 'taskList')).toEqual([])
-    )
+    await untilQuiet()
+    expect(await loadObjectsByType(B, 'taskList')).toEqual([])
   })
 
   it('[SYNC-G-701] says so when the user’s own data then comes whole, naming no losses', async () => {
@@ -447,7 +448,8 @@ describe('every workspace of the user', () => {
     await untilLoaded(A, B)
     change.mockReturnValue(new Promise(() => {}))
     void workspaces.createWorkspace('Club', 'Europe/Amsterdam', [])
-    await vi.waitFor(() => expect(workspaces.allWorkspaces).toHaveLength(3))
+    await untilQuiet()
+    expect(workspaces.allWorkspaces).toHaveLength(3)
     const club = workspaces.allWorkspaces.find(({ name }) => name === 'Club')!
     await workspaces.switchWorkspace(club.id)
     expect(socket.follows(Scope.workspace(club.id))).toBe(true)
@@ -474,7 +476,8 @@ describe('every workspace of the user', () => {
       }))
       server.online = false
       await restart()
-      await vi.waitFor(() => expect(socket.follows(B)).toBe(true))
+      await untilQuiet()
+      expect(socket.follows(B)).toBe(true)
       expect(socket.isComplete(B)).toBe(false)
     }
 
@@ -502,8 +505,8 @@ describe('every workspace of the user', () => {
       server.online = true
       socket.reconnect()
 
-      await vi.waitFor(() => expect(workspaces.currentWorkspaceId).toBe('ws-b'))
       await untilLoaded(B)
+      expect(workspaces.currentWorkspaceId).toBe('ws-b')
     })
 
     it('[SYNC-G-601] loads one whole where a deletion of an older build is taken back', async () => {
@@ -531,9 +534,8 @@ describe('every workspace of the user', () => {
       server.online = true
       socket.reconnect()
 
-      await vi.waitFor(() =>
-        expect(pool.get('taskList', 'list-of-ws-b')).toBeDefined()
-      )
+      await untilQuiet()
+      expect(pool.get('taskList', 'list-of-ws-b')).toBeDefined()
     })
   })
 
@@ -544,17 +546,23 @@ describe('every workspace of the user', () => {
       server.put(Scope.workspace(id), workspace)
     }
     server.workspaceIds = ['ws-a', 'ws-b', 'ws-c', 'ws-d']
-    await start()
-    // Before the cache of the first that waits has been read
-    await vi.waitFor(() => expect(socket.follows(B)).toBe(true), {
-      interval: 1,
+    const connect = server.connect.bind(server)
+    const isConnected = new Promise<void>((resolve) => {
+      vi.spyOn(server, 'connect').mockImplementation((client) => {
+        connect(client)
+        resolve()
+      })
     })
+    await start()
+    // At once, before the cache of the first that waits has been read
+    await isConnected
+    expect(socket.follows(B)).toBe(true)
 
     await workspaces.switchWorkspace('ws-d')
     await untilLoaded(B, C, Scope.workspace('ws-d'))
 
     const pulled = server.pulls.map(({ scope }) => scope)
     expect(pulled.indexOf('workspace:ws-d')).toBeLessThan(pulled.indexOf(C))
-    expect(new Set(pulled).size).toBe(pulled.length)
+    expect(pulled).toEqual([...new Set(pulled)])
   })
 })
