@@ -12,6 +12,7 @@ import {
   type TabMessage,
 } from '@/api/tabCoordinator'
 import { makeMember, okResponse } from '@/test/factories'
+import { untilQuiet } from '@/test/untilQuiet'
 
 const { get, put } = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn() }))
 vi.mock('@/api/client', () => ({ rawApi: { get, put, post: vi.fn() } }))
@@ -290,7 +291,7 @@ describe("the user's own details", () => {
 
       const member = makeMember({ userId: 'user-1', updatedAt })
       useObjectPoolStore().importObjects([member], { scope: Scope.personal() })
-      await new Promise((resolve) => setTimeout(resolve, 20))
+      await untilQuiet()
 
       expect(auth.user?.name).toBe(shown)
     }
@@ -440,7 +441,7 @@ describe("the user's own details", () => {
       await vi.waitFor(() => expect(auth.user?.name).toBe('Later'))
 
       answer()
-      await new Promise((resolve) => setTimeout(resolve, 20))
+      await untilQuiet()
 
       expect(auth.user?.name).toBe('Later')
     })
@@ -463,7 +464,7 @@ describe("the user's own details", () => {
       vi.mocked(fetch).mockResolvedValueOnce(Response.json({}, { status: 401 }))
 
       sync('2099-01-02T00:00:00Z')
-      await new Promise((resolve) => setTimeout(resolve, 20))
+      await untilQuiet()
 
       expect(fetch).toHaveBeenCalledOnce()
       expect(sessionExpired.handleSessionExpired).not.toHaveBeenCalled()
