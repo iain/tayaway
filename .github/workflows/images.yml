@@ -320,7 +320,7 @@ jobs:
         if: github.event_name == 'pull_request' && steps.changes.outputs.e2e == 'true'
         run: |
           aube ci
-          aube exec playwright install chromium --with-deps
+          aube exec playwright install chromium
 
       # localhost addressing works because the containers share one netns;
       # FRONTEND_URL is the edge origin so backend-side origin / WebAuthn line up.

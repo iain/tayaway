@@ -62,9 +62,6 @@ jobs:
           install: true
           cache: true
 
-      - name: Install Playwright browsers
-        run: aube exec playwright install chromium --with-deps
-
       # mise's `_.file = ".env.{{env.MISE_ENV | ... }}"` template owns env
       # loading for backend tasks, so every CI-only value belongs in the
       # dotenv files it'll consume (test or e2e) rather than in a workflow-

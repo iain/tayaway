@@ -95,7 +95,10 @@ jobs:
       # node_modules and the Playwright browser cache live outside mise's
       # install dir, so they need their own caches; gems and tool binaries
       # are inside ~/.local/share/mise/installs and ride along with
-      # mise-action's cache: true.
+      # mise-action's cache: true. `setup:deps` installs the browser when it
+      # isn't cached. The system libraries it needs are part of the runner:
+      # Playwright's --with-deps would add only fonts, from a mirror that once
+      # took six minutes.
       - name: Cache frontend node_modules
         uses: actions/cache@v6
         with:
@@ -116,10 +119,6 @@ jobs:
         with:
           install: true
           cache: true
-
-      - name: Install Playwright's browser and system libraries
-        if: startsWith(matrix.suite, 'e2e')
-        run: aube exec playwright install chromium --with-deps
 
       # mise owns env loading via `_.file = ".env.{{env.MISE_ENV | ... }}"`
       # in backend/mise.toml — every CI-only value belongs in the dotenv
