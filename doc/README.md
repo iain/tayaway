@@ -56,3 +56,4 @@ Not started: [sync/reuse.md](sync/reuse.md), a plan for using the engine in othe
 - Docs say how things are, or why. Plans, runbooks and progress logs go once the work has shipped: move what still matters into the doc it belongs to and delete the rest, since git keeps it.
 - A doc about work that isn't finished says so at the top, with what is done.
 - Add new docs to this index. Code comments cite docs by path, so when you move one, run `git grep` for its old path.
+*  badly    formatted
