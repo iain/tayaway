@@ -60,7 +60,8 @@ export async function getTestSession(
     try {
       response = await request.post(`${API_BASE}/api/test/session`, {
         data: { email, name },
-        // The answers below decide what to try again
+        // Also when the context has it on: the checks below decide whether to
+        // try again, and an error thrown here counts as a lost connection
         failOnStatusCode: false,
       })
     } catch {
