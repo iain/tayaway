@@ -64,7 +64,7 @@ jobs:
     services:
       postgres:
         # A service without an image isn't started
-        image: ${{ contains(fromJSON('["backend", "e2e", "e2e-impaired"]'), matrix.suite) && 'postgres:18' || '' }}
+        image: ${{ (matrix.suite == 'backend' || startsWith(matrix.suite, 'e2e')) && 'postgres:18' || '' }}
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres

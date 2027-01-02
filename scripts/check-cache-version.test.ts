@@ -21,11 +21,15 @@ interface Files {
   shape: string
 }
 
+function git(repo: string, ...args: string[]) {
+  execFileSync('git', args, { cwd: repo, env: GIT_ENV })
+}
+
 function commit(repo: string, files: Files) {
   writeFileSync(join(repo, 'frontend/src/api/poolDb.ts'), `const CACHE_VERSION = ${files.version}\n`)
   writeFileSync(join(repo, 'frontend/src/types/pool.ts'), files.shape)
-  execFileSync('git', ['add', '.'], { cwd: repo, env: GIT_ENV })
-  execFileSync('git', ['commit', '--quiet', '--message', 'Change'], { cwd: repo, env: GIT_ENV })
+  git(repo, 'add', '.')
+  git(repo, 'commit', '--quiet', '--message', 'Change')
 }
 
 // Runs the guard on the last of these commits, against the one before it
@@ -34,7 +38,7 @@ function check(commits: Files[], env: Record<string, string>) {
   try {
     mkdirSync(join(repo, 'frontend/src/api'), { recursive: true })
     mkdirSync(join(repo, 'frontend/src/types'), { recursive: true })
-    execFileSync('git', ['init', '--quiet', '--initial-branch=feature'], { cwd: repo, env: GIT_ENV })
+    git(repo, 'init', '--quiet', '--initial-branch=feature')
     for (const files of commits) {
       commit(repo, files)
     }
