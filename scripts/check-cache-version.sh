@@ -34,7 +34,9 @@ if [ "$(git rev-parse HEAD)" = "$(git rev-parse "${BASE}")" ]; then
 fi
 
 # Exit quietly if neither schema file changed.
-CHANGED=$(git diff --name-only "${BASE}...HEAD" | grep -E "${SCHEMA_FILES}" || true)
+# --no-renames names a file that moved by its old path too.
+CHANGED_FILES=$(git diff --name-only --no-renames "${BASE}...HEAD")
+CHANGED=$(echo "${CHANGED_FILES}" | grep -E "${SCHEMA_FILES}" || true)
 if [ -z "${CHANGED}" ]; then
   exit 0
 fi

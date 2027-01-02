@@ -10,7 +10,7 @@ on:
       - "LICENSE"
   # No paths-ignore here: the ruleset on main requires the `ci` check, and a
   # workflow that never starts leaves that check pending forever. Docs-only PRs
-  # run only the static suite, which checks Markdown too.
+  # run only the linters, which check Markdown too.
   pull_request:
 
 concurrency:
@@ -58,7 +58,7 @@ jobs:
         # Leave suites out only on an explicit "no code changed"
         suite: >-
           ${{ fromJSON(needs.changes.outputs.code == 'false'
-          && '["static"]'
+          && '["lint"]'
           || '["static", "backend", "frontend", "e2e", "e2e-impaired"]') }}
 
     services:
@@ -161,6 +161,8 @@ jobs:
           CACHE_VERSION_CHECK_BASE: HEAD^1
         run: |
           case "$SUITE" in
+            # The part of static that looks at docs
+            lint) mise run lint ;;
             static) mise run check:static ;;
             backend) mise run //backend:test ;;
             frontend) mise run //frontend:test ;;

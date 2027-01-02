@@ -32,8 +32,12 @@ function commit(repo: string, files: Files) {
   git(repo, 'commit', '--quiet', '--message', 'Change')
 }
 
-// Runs the guard on the last of these commits, against the one before it
-function check(commits: Files[], env: Record<string, string>) {
+// Runs the guard on a repo with these commits, and then what `change` did to it
+function check(
+  commits: Files[],
+  env: Record<string, string>,
+  change: (repo: string) => void = () => {}
+) {
   const repo = mkdtempSync(join(tmpdir(), 'check-cache-version-'))
   try {
     mkdirSync(join(repo, 'frontend/src/api'), { recursive: true })
@@ -42,6 +46,7 @@ function check(commits: Files[], env: Record<string, string>) {
     for (const files of commits) {
       commit(repo, files)
     }
+    change(repo)
     return spawnSync('sh', [SCRIPT], { cwd: repo, env: { ...GIT_ENV, ...env }, encoding: 'utf8' })
   } finally {
     rmSync(repo, { recursive: true })
@@ -84,4 +89,26 @@ test('passes when the version went up with the shape', () => {
   )
 
   assert.equal(result.status, 0)
+})
+
+test('fails when a file with the shape moved but the version did not go up', () => {
+  const result = check([{ version: 1, shape: 'a' }], { CACHE_VERSION_CHECK_BASE: 'HEAD^1' }, (repo) => {
+    git(repo, 'mv', 'frontend/src/types/pool.ts', 'frontend/src/types/objects.ts')
+    git(repo, 'commit', '--quiet', '--message', 'Move')
+  })
+
+  assert.equal(result.status, 1)
+  assert.match(result.stderr, /frontend\/src\/types\/pool\.ts/)
+})
+
+test('fails when it cannot compare with the base', () => {
+  const result = check([{ version: 1, shape: 'a' }], { CACHE_VERSION_CHECK_BASE: 'unrelated' }, (repo) => {
+    git(repo, 'branch', 'unrelated')
+    git(repo, 'switch', '--quiet', '--orphan', 'other')
+    mkdirSync(join(repo, 'frontend/src/api'), { recursive: true })
+    mkdirSync(join(repo, 'frontend/src/types'), { recursive: true })
+    commit(repo, { version: 1, shape: 'b' })
+  })
+
+  assert.notEqual(result.status, 0)
 })
