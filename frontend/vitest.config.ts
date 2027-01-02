@@ -6,6 +6,12 @@ export default defineConfig({
   plugins: [vue()],
   test: {
     environment: 'jsdom',
+    // Loads jsdom once per worker instead of once per file, which saves more than
+    // half of the run. Each file still gets a window and modules of its own, but
+    // what Node makes isn't an instanceof the classes in the tests: see setup.ts.
+    pool: 'vmForks',
+    // A worker keeps the modules of the files it ran, until it starts afresh
+    vmMemoryLimit: '1GB',
     include: ['src/**/*.spec.ts'],
     setupFiles: ['src/tests/setup.ts'],
     tags: [

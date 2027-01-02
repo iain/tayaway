@@ -3584,18 +3584,12 @@ describe('useWebSocketStore — connection lifecycle', () => {
     expect(sockets[0]!.url).toMatch(/^ws:\/\//)
     store.disconnect()
 
-    const location = window.location
-    Object.defineProperty(window, 'location', {
-      value: { protocol: 'https:', host: 'example.test' },
-      configurable: true,
-    })
+    const address = window.location.href
+    jsdom.reconfigure({ url: 'https://example.test/' })
     try {
       await store.connect()
     } finally {
-      Object.defineProperty(window, 'location', {
-        value: location,
-        configurable: true,
-      })
+      jsdom.reconfigure({ url: address })
     }
     expect(sockets[1]!.url).toMatch(/^wss:\/\/example\.test\/ws\?/)
   })

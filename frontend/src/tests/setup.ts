@@ -1,4 +1,16 @@
+import { webcrypto } from 'node:crypto'
 import { vi } from 'vitest'
+
+// jsdom has no crypto.subtle
+Object.defineProperty(crypto, 'subtle', {
+  value: { digest: webcrypto.subtle.digest.bind(webcrypto.subtle) },
+})
+
+// Response is Node's own, outside the sandbox of a test file, and so would be
+// what it makes: an error of it isn't an instanceof the Error in the tests
+Response.prototype.json = async function () {
+  return JSON.parse(await this.text())
+}
 
 // Mock localStorage for Node.js 25+ which provides a built-in localStorage
 // that conflicts with jsdom's implementation
