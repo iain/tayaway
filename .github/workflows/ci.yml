@@ -10,7 +10,7 @@ on:
       - "LICENSE"
   # No paths-ignore here: the ruleset on main requires the `ci` check, and a
   # workflow that never starts leaves that check pending forever. Docs-only PRs
-  # skip the suites instead.
+  # run only the static suite, which checks Markdown too.
   pull_request:
 
 concurrency:
@@ -48,34 +48,23 @@ jobs:
   suites:
     name: ${{ matrix.suite }}
     needs: changes
-    # Skip only on an explicit "no code changed"
-    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       # Show every failure, not only the first
       fail-fast: false
       matrix:
-        include:
-          - suite: static
-            run: mise run check:static
-          - suite: backend
-            run: mise run //backend:test
-            database: true
-          - suite: frontend
-            run: mise run //frontend:test
-          # One for each project in playwright.config.ts
-          - suite: e2e
-            run: mise run e2e --project=chromium
-            database: true
-          - suite: e2e-impaired
-            run: mise run e2e --project=impaired
-            database: true
+        # Leave suites out only on an explicit "no code changed"
+        suite: >-
+          ${{ fromJSON(needs.changes.outputs.code == 'false'
+          && '["static"]'
+          || '["static", "backend", "frontend", "e2e", "e2e-impaired"]') }}
 
     services:
       postgres:
         # A service without an image isn't started
-        image: ${{ matrix.database && 'postgres:18' || '' }}
+        image: ${{ contains(fromJSON('["backend", "e2e", "e2e-impaired"]'), matrix.suite) && 'postgres:18' || '' }}
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -88,7 +77,11 @@ jobs:
           --health-retries 5
 
     steps:
+      # Two commits, so that HEAD^1 is there to compare with. It's what main had
+      # before this change, as a PR is checked out merged into main.
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
 
       # mise-action's postinstall hook runs `setup:deps`, which `bundle
       # install`s — and the mmdb gem builds a native extension against
@@ -163,7 +156,19 @@ jobs:
         run: mise run //backend:db:setup-test
 
       - name: Run ${{ matrix.suite }}
-        run: ${{ matrix.run }}
+        env:
+          SUITE: ${{ matrix.suite }}
+          CACHE_VERSION_CHECK_BASE: HEAD^1
+        run: |
+          case "$SUITE" in
+            static) mise run check:static ;;
+            backend) mise run //backend:test ;;
+            frontend) mise run //frontend:test ;;
+            # One for each project in playwright.config.ts
+            e2e) mise run e2e --project=chromium ;;
+            e2e-impaired) mise run e2e --project=impaired ;;
+            *) echo "Unknown suite: $SUITE" >&2 && exit 1 ;;
+          esac
 
       - name: Upload test report
         if: failure() && startsWith(matrix.suite, 'e2e')
@@ -176,7 +181,7 @@ jobs:
   # The one check the ruleset on main requires, whatever the suites are. It
   # always runs, because GitHub counts a skipped check as a pass.
   ci:
-    needs: [changes, suites]
+    needs: suites
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -185,12 +190,9 @@ jobs:
       - name: Check that every suite passed
         env:
           SUITES: ${{ needs.suites.result }}
-          CODE: ${{ needs.changes.outputs.code }}
         run: |
           if [ "$SUITES" = "success" ]; then
             echo "Every suite passed"
-          elif [ "$SUITES" = "skipped" ] && [ "$CODE" = "false" ]; then
-            echo "Only docs changed, so no suite had to run"
           else
             echo "The suites ended as: $SUITES" >&2
             exit 1

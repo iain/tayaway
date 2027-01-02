@@ -17,11 +17,15 @@ set -eu
 BASE="${CACHE_VERSION_CHECK_BASE:-main}"
 SCHEMA_FILES='^frontend/src/(api/poolDb|types/pool)\.ts$'
 
-# Skip entirely if the base branch is missing (shallow clones, first build,
-# rebase in progress). Better to be silent than to fail noisily when we
-# can't compare.
+# A clone without the base branch has nothing to compare with. That's fine on a
+# developer's machine, as CI compares too; there it would mean nobody did.
 if ! git rev-parse --verify --quiet "${BASE}" >/dev/null; then
-  exit 0
+  if [ -n "${CI:-}" ]; then
+    echo "check:cache-version: ${BASE} is missing, so there is nothing to compare with" >&2
+    exit 1
+  else
+    exit 0
+  fi
 fi
 
 # Nothing to check if we ARE the base branch.
