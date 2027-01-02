@@ -39,7 +39,7 @@ export default defineConfig<{ impairment: Impairment | null }>({
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 1,
-  workers: process.env.CI ? 3 : 4,
+  workers: process.env.CI ? 4 : 4,
   // The JSON results feed the Sync Engine v2 coverage report (scripts/sync-coverage).
   reporter: [['html', { open: 'never' }], ['dot'], ['json', { outputFile: 'tmp/sync-coverage/playwright.json' }]],
   expect: {
