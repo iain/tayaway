@@ -870,16 +870,23 @@ describe('request time limit', () => {
     }
   )
 
-  it('stops when the caller aborts the request, before or after it is sent', async () => {
+  it('stops a request when its caller aborts it', async () => {
     stubHangingFetch()
-    const controller = new AbortController()
-    const options = { signal: controller.signal }
+    const caller = new AbortController()
 
-    const sent = rawApi.get('/x', options).catch((e: unknown) => e)
-    controller.abort()
-    const late = rawApi.get('/x', options).catch((e: unknown) => e)
+    const request = rawApi
+      .get('/x', { signal: caller.signal })
+      .catch((e: unknown) => e)
+    caller.abort()
 
-    expect(await sent).toMatchObject({ name: 'AbortError' })
-    expect(await late).toMatchObject({ name: 'AbortError' })
+    expect(await request).toMatchObject({ name: 'AbortError' })
+  })
+
+  it("doesn't wait for an answer when its caller had aborted it already", async () => {
+    stubHangingFetch()
+
+    const request = rawApi.get('/x', { signal: AbortSignal.abort() })
+
+    await expect(request).rejects.toMatchObject({ name: 'AbortError' })
   })
 })

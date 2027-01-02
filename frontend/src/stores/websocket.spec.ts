@@ -317,7 +317,7 @@ describe('useWebSocketStore — connection logging', () => {
 
     expect(console.info).toHaveBeenCalledWith(
       '[WebSocket] Connected to',
-      expect.stringContaining('ticket=<redacted>')
+      expect.stringContaining('ticket=<redacted>&v=')
     )
     const logged = vi.mocked(console.info).mock.calls.flat().join(' ')
     expect(logged).not.toContain('test-ticket')
@@ -3598,17 +3598,6 @@ describe('useWebSocketStore — connection lifecycle', () => {
       })
     }
     expect(sockets[1]!.url).toMatch(/^wss:\/\/example\.test\/ws\?/)
-  })
-
-  it('keeps the ticket out of the log', async () => {
-    await store.connect()
-
-    lastSocket.onopen!(new Event('open'))
-
-    expect(console.info).toHaveBeenCalledWith(
-      '[WebSocket] Connected to',
-      expect.stringContaining('ticket=<redacted>&v=')
-    )
   })
 
   it('[SYNC-G-1002] counts a socket error as disconnected, so it can connect again', async () => {

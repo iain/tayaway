@@ -1,5 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { mount, type VueWrapper } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  enableAutoUnmount,
+  mount,
+  RouterLinkStub,
+  type VueWrapper,
+} from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { useObjectPoolStore } from '@/stores/objectPool'
 import { useWorkspaceStore } from '@/stores/workspace'
@@ -19,13 +24,12 @@ vi.mock('vue-router', () => ({
   useRouter: () => ({ push: vi.fn() }),
 }))
 
+enableAutoUnmount(afterEach)
+
 function mountPage(): VueWrapper {
   return mount(HomePage, {
     global: {
-      stubs: {
-        'router-link': { template: '<a><slot /></a>' },
-        CreateEventWizard: true,
-      },
+      stubs: { RouterLink: RouterLinkStub, CreateEventWizard: true },
     },
   })
 }
@@ -48,7 +52,7 @@ describe('HomePage', () => {
   })
 
   it('counts who is going to each current event, without those who declined', () => {
-    const today = localIsoDate(new Date())
+    const today = localIsoDate()
     const current = { workspaceId: 'ws-1', startDate: today, endDate: today }
     seedPool(
       useObjectPoolStore(),
