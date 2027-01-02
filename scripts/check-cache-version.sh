@@ -41,12 +41,14 @@ if [ -z "${CHANGED}" ]; then
   exit 0
 fi
 
-extract_version() {
-  grep -E '^const CACHE_VERSION = [0-9]+$' | grep -oE '[0-9]+' | head -1
+# Looks in every file, as the one that has the version may have moved. Takes the
+# commit to look in, or nothing for the files as they are now.
+find_version() {
+  git grep -hE '^const CACHE_VERSION = [0-9]+$' "$@" -- frontend/src | grep -oE '[0-9]+' | head -1
 }
 
-BASE_VERSION=$(git show "${BASE}:frontend/src/api/poolDb.ts" | extract_version || true)
-HEAD_VERSION=$(cat frontend/src/api/poolDb.ts | extract_version || true)
+BASE_VERSION=$(find_version "${BASE}" || true)
+HEAD_VERSION=$(find_version || true)
 
 if [ -z "${BASE_VERSION}" ] || [ -z "${HEAD_VERSION}" ]; then
   echo "check:cache-version: could not extract CACHE_VERSION; check regex in this script"

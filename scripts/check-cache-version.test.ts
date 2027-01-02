@@ -112,3 +112,13 @@ test('fails when it cannot compare with the base', () => {
 
   assert.notEqual(result.status, 0)
 })
+
+test('passes when the version went up in a file that moved', () => {
+  const result = check([{ version: 1, shape: 'a' }], { CACHE_VERSION_CHECK_BASE: 'HEAD^1' }, (repo) => {
+    git(repo, 'mv', 'frontend/src/api/poolDb.ts', 'frontend/src/types/poolDb.ts')
+    writeFileSync(join(repo, 'frontend/src/types/poolDb.ts'), 'const CACHE_VERSION = 2\n')
+    git(repo, 'commit', '--quiet', '--all', '--message', 'Move')
+  })
+
+  assert.equal(result.status, 0)
+})
