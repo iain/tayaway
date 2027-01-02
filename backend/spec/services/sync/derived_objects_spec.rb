@@ -59,13 +59,22 @@ RSpec.describe "Objects with fields made from other rows" do
     objects.to_h { |object| [object[:id], object] }
   end
 
+  # Clients only take a version that is strictly newer
+  def newest(old, new)
+    if new[:updatedAt] > old[:updatedAt]
+      new
+    else
+      old
+    end
+  end
+
   # Whether a client from before the change gets what a reset loads after it
   def catches_up?
     before = pull(nil)
     yield
     catch_up = pull(before[:to])
     deleted_ids = catch_up[:deleted].map { |deletion| deletion[:id] }
-    caught_up = by_id(before[:objects]).merge(by_id(catch_up[:objects])).except(*deleted_ids)
+    caught_up = by_id(before[:objects]).merge(by_id(catch_up[:objects])) { |_id, old, new| newest(old, new) }.except(*deleted_ids)
     reset = by_id(pull(nil)[:objects])
     caught_up == reset
   end
