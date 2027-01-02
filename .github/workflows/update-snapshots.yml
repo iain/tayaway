@@ -62,8 +62,9 @@ jobs:
           install: true
           cache: true
 
-      - name: Install Playwright browsers
-        run: aube exec playwright install chromium --with-deps
+      # As ci.yml does it, so that the baselines are made with the same fonts
+      - name: Install Playwright's browser
+        run: aube exec playwright install chromium
 
       # mise's `_.file = ".env.{{env.MISE_ENV | ... }}"` template owns env
       # loading for backend tasks, so every CI-only value belongs in the

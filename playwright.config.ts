@@ -39,7 +39,7 @@ export default defineConfig<{ impairment: Impairment | null }>({
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 1,
-  workers: process.env.CI ? 2 : 4,
+  workers: process.env.CI ? 3 : 4,
   // The JSON results feed the Sync Engine v2 coverage report (scripts/sync-coverage).
   reporter: [['html', { open: 'never' }], ['dot'], ['json', { outputFile: 'tmp/sync-coverage/playwright.json' }]],
   expect: {
@@ -61,6 +61,21 @@ export default defineConfig<{ impairment: Impairment | null }>({
     {
       name: 'chromium',
       use: { ...devices['Desktop Chrome'] },
+      // Production-built preview server used by tests that need a real service
+      // worker (e.g. offline cold-launch). vite preview serves dist/ statically
+      // and proxies /api and /ws to the e2e backend via the `preview.proxy`
+      // config in frontend/vite.config.ts. Only for this project, so the
+      // impaired one doesn't wait for a build it never opens.
+      webServer: remoteBaseURL
+        ? undefined
+        : {
+            command: 'mise run //frontend:preview:e2e',
+            url: 'http://localhost:5175',
+            reuseExistingServer: false,
+            timeout: 120000,
+            stdout: 'ignore',
+            stderr: 'ignore',
+          },
     },
     // The sync scenarios again, on a slow network that loses requests,
     // responses and WebSocket time: a scenario's point 3
@@ -87,18 +102,6 @@ export default defineConfig<{ impairment: Impairment | null }>({
     {
       command: 'mise run //frontend:dev:e2e',
       url: 'http://localhost:5174',
-      reuseExistingServer: false,
-      timeout: 120000,
-      stdout: 'ignore',
-      stderr: 'ignore',
-    },
-    // Production-built preview server used by tests that need a real service
-    // worker (e.g. offline cold-launch). vite preview serves dist/ statically
-    // and proxies /api and /ws to the e2e backend via the `preview.proxy`
-    // config in frontend/vite.config.ts.
-    {
-      command: 'mise run //frontend:preview:e2e',
-      url: 'http://localhost:5175',
       reuseExistingServer: false,
       timeout: 120000,
       stdout: 'ignore',

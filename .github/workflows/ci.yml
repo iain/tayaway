@@ -117,9 +117,12 @@ jobs:
           install: true
           cache: true
 
-      - name: Install Playwright's browser and system libraries
+      # mise's postinstall hook has done this already, but a failed hook is only
+      # a warning. Without --with-deps, as the runner has the libraries: it would
+      # add only fonts, from a mirror that once took six minutes.
+      - name: Install Playwright's browser
         if: startsWith(matrix.suite, 'e2e')
-        run: aube exec playwright install chromium --with-deps
+        run: aube exec playwright install chromium
 
       # mise owns env loading via `_.file = ".env.{{env.MISE_ENV | ... }}"`
       # in backend/mise.toml — every CI-only value belongs in the dotenv
