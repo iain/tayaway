@@ -827,6 +827,20 @@ describe('an answer without a body', () => {
 })
 
 describe('request time limit', () => {
+  // Answers nothing, until its signal stops it
+  function stubHangingFetch(): void {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init: RequestInit) => {
+        const signal = init.signal!
+        signal.throwIfAborted()
+        return new Promise((_resolve, reject) => {
+          signal.addEventListener('abort', () => reject(signal.reason))
+        })
+      })
+    )
+  }
+
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -839,27 +853,33 @@ describe('request time limit', () => {
 
   // A request on a connection that has stopped delivering would otherwise
   // hold the queue until the browser gives up
-  it('[SYNC-G-1006] gives up on a request that gets no answer within 15 seconds', async () => {
-    const limit = new AbortController()
-    const timeout = vi
-      .spyOn(AbortSignal, 'timeout')
-      .mockReturnValue(limit.signal)
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(
-        (_url: string, init: RequestInit) =>
-          new Promise((_resolve, reject) => {
-            init.signal!.addEventListener('abort', () =>
-              reject(init.signal!.reason)
-            )
-          })
-      )
-    )
+  it.each(['get', 'post', 'put', 'delete'] as const)(
+    '[SYNC-G-1006] gives up on a %s that gets no answer within 15 seconds',
+    async (method) => {
+      const limit = new AbortController()
+      const timeout = vi
+        .spyOn(AbortSignal, 'timeout')
+        .mockReturnValue(limit.signal)
+      stubHangingFetch()
 
-    const request = rawApi.get('/x').catch((e: unknown) => e)
-    limit.abort(new DOMException('timed out', 'TimeoutError'))
+      const request = rawApi[method]('/x').catch((e: unknown) => e)
+      limit.abort(new DOMException('timed out', 'TimeoutError'))
 
-    expect(timeout).toHaveBeenCalledWith(15_000)
-    expect(await request).toMatchObject({ name: 'TimeoutError' })
+      expect(timeout).toHaveBeenCalledWith(15_000)
+      expect(await request).toMatchObject({ name: 'TimeoutError' })
+    }
+  )
+
+  it('stops when the caller aborts the request, before or after it is sent', async () => {
+    stubHangingFetch()
+    const controller = new AbortController()
+    const options = { signal: controller.signal }
+
+    const sent = rawApi.get('/x', options).catch((e: unknown) => e)
+    controller.abort()
+    const late = rawApi.get('/x', options).catch((e: unknown) => e)
+
+    expect(await sent).toMatchObject({ name: 'AbortError' })
+    expect(await late).toMatchObject({ name: 'AbortError' })
   })
 })

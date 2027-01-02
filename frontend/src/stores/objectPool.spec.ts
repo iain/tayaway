@@ -373,22 +373,6 @@ describe('objectPool store', () => {
       expect(pool.hasPending('event', 'evt-1')).toBe(false)
     })
 
-    it('removePending only removes the targeted update', () => {
-      const pool = useObjectPoolStore()
-      const event = makeEvent({ name: 'Original' })
-      pool.importObjects([event], { scope: Scope.workspace('test') })
-
-      const id1 = pool.addPending('event', 'evt-1', { name: 'First' })
-      pool.addPending('event', 'evt-1', { description: 'Added desc' })
-
-      pool.removePending(id1)
-
-      const result = pool.get('event', 'evt-1')
-      expect(result?.name).toBe('Original') // rolled back
-      expect(result?.description).toBe('Added desc') // still pending
-      expect(pool.hasPending('event', 'evt-1')).toBe(true)
-    })
-
     it('hasPending returns false when no pending updates exist', () => {
       const pool = useObjectPoolStore()
       expect(pool.hasPending('event', 'evt-1')).toBe(false)

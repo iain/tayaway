@@ -1,212 +1,101 @@
-import { Scope } from '@/api/scope'
-import { describe, it, expect, beforeEach } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { useObjectPoolStore } from '@/stores/objectPool'
-import { makeAttendance } from '@/test/factories'
-import type { ObjectTypeMap } from '@/types/pool'
+import { useWorkspaceStore } from '@/stores/workspace'
+import {
+  makeAttendance,
+  makeEvent,
+  makeExpense,
+  makeSettlement,
+  makeSettlementTransfer,
+  makeWorkspace,
+  seedPool,
+} from '@/test/factories'
+import { localIsoDate } from '@/utils/date'
+import HomePage from './HomePage.vue'
 
-// Helpers to build minimal pool objects
-function makeExpense(
-  overrides: Partial<ObjectTypeMap['expense']> = {}
-): ObjectTypeMap['expense'] {
-  return {
-    id: 'exp-1',
-    objectType: 'expense',
-    eventId: 'evt-1',
-    userId: 'user-1',
-    createdByUserId: null,
-    settlementId: null,
-    revertsExpenseId: null,
-    description: 'Test expense',
-    amount: 10,
-    startDate: '2026-01-01',
-    endDate: '2026-01-01',
-    participantIds: [],
-    createdAt: '2026-01-01T00:00:00.000Z',
-    updatedAt: '2026-01-01T00:00:00.000Z',
-    ...overrides,
-  }
+vi.mock('vue-router', () => ({
+  useRouter: () => ({ push: vi.fn() }),
+}))
+
+function mountPage(): VueWrapper {
+  return mount(HomePage, {
+    global: {
+      stubs: {
+        'router-link': { template: '<a><slot /></a>' },
+        CreateEventWizard: true,
+      },
+    },
+  })
 }
 
-function makeSettlement(
-  overrides: Partial<ObjectTypeMap['settlement']> = {}
-): ObjectTypeMap['settlement'] {
-  return {
-    id: 'settlement-1',
-    objectType: 'settlement',
-    eventId: 'evt-1',
-    userId: 'user-1',
-    previousSettlementId: null,
-    transferIds: [],
-    createdAt: '2026-01-01T00:00:00.000Z',
-    updatedAt: '2026-01-01T00:00:00.000Z',
-    ...overrides,
-  }
+// The list item that shows the event with this name
+function cardOf(page: VueWrapper, eventName: string): string {
+  const card = page.findAll('li').find((li) => li.text().includes(eventName))
+  return card!.text()
 }
 
-function makeTransfer(
-  overrides: Partial<ObjectTypeMap['settlementTransfer']> = {}
-): ObjectTypeMap['settlementTransfer'] {
-  return {
-    id: 'transfer-1',
-    objectType: 'settlementTransfer',
-    settlementId: 'settlement-1',
-    fromUserId: 'user-2',
-    toUserId: 'user-1',
-    amount: 5,
-    paidAt: null,
-    paidByUserId: null,
-    supersededAt: null,
-    createdAt: '2026-01-01T00:00:00.000Z',
-    updatedAt: '2026-01-01T00:00:00.000Z',
-    ...overrides,
-  }
-}
-
-/**
- * These tests verify the O(n) precomputed map logic extracted from HomePage.vue.
- * Each test mirrors a computed property in the component.
- */
-describe('HomePage computed maps', () => {
+describe('HomePage', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
+    seedPool(useObjectPoolStore(), makeWorkspace({ id: 'ws-1' }))
+    useWorkspaceStore().currentWorkspaceId = 'ws-1'
   })
 
-  describe('attendeeCountByEvent', () => {
-    it('counts going attendances per event, excluding declined', () => {
-      const pool = useObjectPoolStore()
-      pool.importObjects(
-        [
-          makeAttendance({ id: 'r1', eventId: 'evt-1' }),
-          makeAttendance({ id: 'r2', eventId: 'evt-1', userId: 'user-2' }),
-          makeAttendance({
-            id: 'r3',
-            eventId: 'evt-1',
-            userId: 'user-3',
-            status: 'declined',
-          }),
-          makeAttendance({ id: 'r4', eventId: 'evt-2' }),
-        ],
-        { scope: Scope.workspace('test') }
-      )
-
-      // Replicate the HomePage attendeeCountByEvent logic
-      const counts = new Map<string, number>()
-      for (const a of pool.getAll('attendance')) {
-        if (a.status === 'going') {
-          counts.set(a.eventId, (counts.get(a.eventId) ?? 0) + 1)
-        }
-      }
-
-      expect(counts.get('evt-1')).toBe(2)
-      expect(counts.get('evt-2')).toBe(1)
-      expect(counts.get('evt-3')).toBeUndefined()
-    })
+  it('renders the dashboard title', () => {
+    expect(mountPage().text()).toContain('Dashboard')
   })
 
-  describe('unsettledExpenseCountByEvent', () => {
-    it('counts expenses without a settlement, keyed by event', () => {
-      const pool = useObjectPoolStore()
-      pool.importObjects(
-        [
-          makeExpense({ id: 'exp-1', eventId: 'evt-1', settlementId: null }),
-          makeExpense({ id: 'exp-2', eventId: 'evt-1', settlementId: null }),
-          makeExpense({
-            id: 'exp-3',
-            eventId: 'evt-1',
-            settlementId: 'settlement-1',
-          }),
-          makeExpense({ id: 'exp-4', eventId: 'evt-2', settlementId: null }),
-        ],
-        { scope: Scope.workspace('test') }
-      )
+  it('counts who is going to each current event, without those who declined', () => {
+    const today = localIsoDate(new Date())
+    const current = { workspaceId: 'ws-1', startDate: today, endDate: today }
+    seedPool(
+      useObjectPoolStore(),
+      makeEvent({ ...current, id: 'evt-1', name: 'Camping' }),
+      makeEvent({ ...current, id: 'evt-2', name: 'Sailing' }),
+      makeEvent({ ...current, id: 'evt-3', name: 'Skiing' }),
+      makeAttendance({ id: 'a-1', eventId: 'evt-1', userId: 'u-1' }),
+      makeAttendance({ id: 'a-2', eventId: 'evt-1', userId: 'u-2' }),
+      makeAttendance({
+        id: 'a-3',
+        eventId: 'evt-1',
+        userId: 'u-3',
+        status: 'declined',
+      }),
+      makeAttendance({ id: 'a-4', eventId: 'evt-2', userId: 'u-1' })
+    )
 
-      const counts = new Map<string, number>()
-      for (const e of pool.getAll('expense')) {
-        if (!e.settlementId) {
-          counts.set(e.eventId, (counts.get(e.eventId) ?? 0) + 1)
-        }
-      }
+    const page = mountPage()
 
-      expect(counts.get('evt-1')).toBe(2)
-      expect(counts.get('evt-2')).toBe(1)
-      expect(counts.get('evt-3')).toBeUndefined()
-    })
+    expect(cardOf(page, 'Camping')).toContain('2 attending')
+    expect(cardOf(page, 'Sailing')).toContain('1 attending')
+    expect(cardOf(page, 'Skiing')).toContain('0 attending')
   })
 
-  describe('unpaidTransferCountByEvent', () => {
-    it('counts unpaid, non-superseded transfers per event via settlement join', () => {
-      const pool = useObjectPoolStore()
-      pool.importObjects(
-        [
-          makeSettlement({ id: 's1', eventId: 'evt-1' }),
-          makeSettlement({ id: 's2', eventId: 'evt-2' }),
-          makeTransfer({
-            id: 't1',
-            settlementId: 's1',
-            paidAt: null,
-          }),
-          makeTransfer({
-            id: 't2',
-            settlementId: 's1',
-            paidAt: '2026-01-02T00:00:00.000Z',
-          }),
-          makeTransfer({
-            id: 't3',
-            settlementId: 's2',
-            paidAt: null,
-          }),
-          makeTransfer({
-            id: 't4',
-            settlementId: 's2',
-            paidAt: null,
-            supersededAt: '2026-01-03T00:00:00.000Z',
-          }),
-        ],
-        { scope: Scope.workspace('test') }
-      )
+  it('shows a past event with what is still open on it, and not one that is settled and paid', () => {
+    const past = {
+      workspaceId: 'ws-1',
+      startDate: '2026-01-01',
+      endDate: '2026-01-02',
+    }
+    const paidAt = '2026-01-03T00:00:00.000Z'
+    seedPool(
+      useObjectPoolStore(),
+      makeEvent({ ...past, id: 'evt-1', name: 'Camping' }),
+      makeEvent({ ...past, id: 'evt-2', name: 'Sailing' }),
+      makeExpense({ id: 'e-1', eventId: 'evt-1', settlementId: null }),
+      makeExpense({ id: 'e-2', eventId: 'evt-1', settlementId: null }),
+      makeSettlement({ id: 's-1', eventId: 'evt-1' }),
+      makeSettlementTransfer({ id: 't-1', settlementId: 's-1', paidAt: null }),
+      makeSettlement({ id: 's-2', eventId: 'evt-2' }),
+      makeSettlementTransfer({ id: 't-2', settlementId: 's-2', paidAt })
+    )
 
-      const eventBySettlement = new Map<string, string>()
-      for (const s of pool.getAll('settlement')) {
-        eventBySettlement.set(s.id, s.eventId)
-      }
-      const counts = new Map<string, number>()
-      for (const t of pool.getAll('settlementTransfer')) {
-        if (!t.paidAt && !t.supersededAt) {
-          const eventId = eventBySettlement.get(t.settlementId)
-          if (eventId) {
-            counts.set(eventId, (counts.get(eventId) ?? 0) + 1)
-          }
-        }
-      }
+    const page = mountPage()
 
-      expect(counts.get('evt-1')).toBe(1)
-      expect(counts.get('evt-2')).toBe(1)
-      expect(counts.get('evt-3')).toBeUndefined()
-    })
-
-    it('ignores transfers whose settlement is not in the pool', () => {
-      const pool = useObjectPoolStore()
-      pool.importObjects(
-        [makeTransfer({ id: 't1', settlementId: 'missing-settlement' })],
-        { scope: Scope.workspace('test') }
-      )
-
-      const eventBySettlement = new Map<string, string>()
-      for (const s of pool.getAll('settlement')) {
-        eventBySettlement.set(s.id, s.eventId)
-      }
-      const counts = new Map<string, number>()
-      for (const t of pool.getAll('settlementTransfer')) {
-        if (!t.paidAt && !t.supersededAt) {
-          const eventId = eventBySettlement.get(t.settlementId)
-          if (eventId) {
-            counts.set(eventId, (counts.get(eventId) ?? 0) + 1)
-          }
-        }
-      }
-
-      expect(counts.size).toBe(0)
-    })
+    expect(cardOf(page, 'Camping')).toContain('2 unsettled')
+    expect(cardOf(page, 'Camping')).toContain('1 unpaid')
+    expect(page.text()).not.toContain('Sailing')
   })
 })

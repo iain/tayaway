@@ -308,7 +308,7 @@ describe('useWebSocketStore — connection logging', () => {
     vi.resetModules()
   })
 
-  it('logs info on open', async () => {
+  it('logs info on open, without the ticket', async () => {
     const { useWebSocketStore } = await import('./websocket')
     const store = useWebSocketStore()
     await store.connect()
@@ -319,6 +319,33 @@ describe('useWebSocketStore — connection logging', () => {
       '[WebSocket] Connected to',
       expect.stringContaining('ticket=<redacted>')
     )
+    const logged = vi.mocked(console.info).mock.calls.flat().join(' ')
+    expect(logged).not.toContain('test-ticket')
+  })
+
+  it('logs warn when no ticket can be fetched', async () => {
+    const { rawApi } = await import('@/api/client')
+    const error = new Error('Network error')
+    vi.mocked(rawApi.post).mockRejectedValueOnce(error)
+    const { useWebSocketStore } = await import('./websocket')
+
+    await useWebSocketStore().connect()
+
+    expect(console.warn).toHaveBeenCalledWith(
+      '[WebSocket] Ticket fetch failed',
+      error
+    )
+  })
+
+  // Whether the session ended is found out, and reported, elsewhere
+  it("doesn't log a 401 as a failed ticket fetch", async () => {
+    const { rawApi } = await import('@/api/client')
+    vi.mocked(rawApi.post).mockRejectedValueOnce({ status: 401 })
+    const { useWebSocketStore } = await import('./websocket')
+
+    await useWebSocketStore().connect()
+
+    expect(console.warn).not.toHaveBeenCalled()
   })
 
   it('logs warn on error', async () => {
@@ -364,7 +391,7 @@ describe('useWebSocketStore — connection logging', () => {
     )
   })
 
-  it('includes reconnect attempt count in close log', async () => {
+  it('includes the reconnect attempt when a connection closes and when the next is scheduled', async () => {
     const { useWebSocketStore } = await import('./websocket')
     const store = useWebSocketStore()
     await store.connect()
@@ -374,6 +401,9 @@ describe('useWebSocketStore — connection logging', () => {
 
     expect(console.warn).toHaveBeenCalledWith(
       expect.stringContaining('reconnect attempt: 1')
+    )
+    expect(console.info).toHaveBeenCalledWith(
+      expect.stringContaining('Reconnect attempt 1 scheduled in')
     )
   })
 })
