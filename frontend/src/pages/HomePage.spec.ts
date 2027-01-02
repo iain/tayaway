@@ -42,9 +42,14 @@ function cardOf(page: VueWrapper, eventName: string): string {
 
 describe('HomePage', () => {
   beforeEach(() => {
+    vi.useFakeTimers({ now: new Date(2026, 5, 15, 12), toFake: ['Date'] })
     setActivePinia(createPinia())
     seedPool(useObjectPoolStore(), makeWorkspace({ id: 'ws-1' }))
     useWorkspaceStore().currentWorkspaceId = 'ws-1'
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
   })
 
   it('renders the dashboard title', () => {

@@ -1,5 +1,14 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type MockInstance,
+} from 'vitest'
 import { createApp, defineComponent, type App, type Component } from 'vue'
+import HomePage from '@/pages/HomePage.vue'
 import { installErrorHandlers } from './errorHandlers'
 
 const boom = new Error('boom')
@@ -16,12 +25,18 @@ function startApp(component: Component, props = {}): App {
 }
 
 describe('installErrorHandlers', () => {
+  let listen: MockInstance<typeof window.addEventListener>
+
   beforeEach(() => {
+    listen = vi.spyOn(window, 'addEventListener')
     vi.spyOn(console, 'error').mockImplementation(() => {})
     vi.spyOn(console, 'warn').mockImplementation(() => {})
   })
 
   afterEach(() => {
+    for (const [type, listener] of listen.mock.calls) {
+      window.removeEventListener(type, listener)
+    }
     vi.restoreAllMocks()
   })
 
@@ -42,6 +57,17 @@ describe('installErrorHandlers', () => {
         props: { eventId: 'evt-1' },
       },
       boom
+    )
+  })
+
+  it('names a component after its file when it has no other name', () => {
+    // Fails because there is no Pinia
+    startApp(HomePage)
+
+    expect(console.error).toHaveBeenCalledWith(
+      '[Vue error]',
+      expect.objectContaining({ componentName: 'HomePage' }),
+      expect.any(Error)
     )
   })
 
@@ -74,6 +100,9 @@ describe('installErrorHandlers', () => {
       Object.assign(new Event('unhandledrejection'), { reason: boom })
     )
 
-    expect(console.error).toHaveBeenCalledWith('[Unhandled rejection]', boom)
+    expect(console.error).toHaveBeenCalledExactlyOnceWith(
+      '[Unhandled rejection]',
+      boom
+    )
   })
 })

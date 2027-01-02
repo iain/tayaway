@@ -853,7 +853,7 @@ describe('request time limit', () => {
 
   // A request on a connection that has stopped delivering would otherwise
   // hold the queue until the browser gives up
-  it.each(['get', 'post', 'put', 'delete'] as const)(
+  it.each(['get', 'post', 'put', 'patch', 'delete'] as const)(
     '[SYNC-G-1006] gives up on a %s that gets no answer within 15 seconds',
     async (method) => {
       const limit = new AbortController()
