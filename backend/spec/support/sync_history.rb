@@ -173,8 +173,7 @@ class SyncHistory
     end
   end
 
-  # users has no sync trigger: its writers touch the memberships themselves,
-  # so a rename goes through the service that does
+  # Clients see a person as a member, so a trigger on users touches their memberships
   def rename_person(index)
     user_id = person(index)[:id].to_s
     Users::UpdateProfile.call(user_id: user_id, current_user_id: user_id, name: "Renamed #{index}").value!
