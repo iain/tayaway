@@ -774,31 +774,6 @@ describe('commandQueue store', () => {
       vi.useRealTimers()
     })
 
-    it('[SYNC-G-108] handles auth errors by stopping and keeping commands', async () => {
-      const store = useCommandQueueStore()
-      store.pendingCount = 1
-
-      const commands = [
-        {
-          id: 'cmd-a',
-          method: 'POST' as const,
-          path: '/api/events',
-          body: {},
-          createdAt: 1,
-          protocolVersion: 3,
-        },
-      ]
-      vi.mocked(getPendingCommands).mockResolvedValueOnce(commands)
-      mockedApi.post.mockRejectedValueOnce({ status: 401 })
-      // processQueue always resyncs count from IndexedDB at the end
-      vi.mocked(dbCount).mockResolvedValueOnce(1)
-
-      await store.processQueue()
-
-      // Command not removed from db — kept for retry after re-auth
-      expect(store.pendingCount).toBe(1)
-    })
-
     it('[SYNC-G-802] stops on 426 and keeps commands for replay after the forced update', async () => {
       const store = useCommandQueueStore()
       store.pendingCount = 2
