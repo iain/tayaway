@@ -3584,18 +3584,16 @@ describe('useWebSocketStore — connection lifecycle', () => {
     expect(sockets[0]!.url).toMatch(/^ws:\/\//)
     store.disconnect()
 
-    const location = window.location
-    Object.defineProperty(window, 'location', {
-      value: { protocol: 'https:', host: 'example.test' },
-      configurable: true,
-    })
+    // Vitest offers the jsdom of a test file as a global
+    const { jsdom } = globalThis as unknown as {
+      jsdom: { reconfigure: (settings: { url: string }) => void }
+    }
+    const address = window.location.href
+    jsdom.reconfigure({ url: 'https://example.test/' })
     try {
       await store.connect()
     } finally {
-      Object.defineProperty(window, 'location', {
-        value: location,
-        configurable: true,
-      })
+      jsdom.reconfigure({ url: address })
     }
     expect(sockets[1]!.url).toMatch(/^wss:\/\/example\.test\/ws\?/)
   })

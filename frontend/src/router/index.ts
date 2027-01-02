@@ -234,7 +234,7 @@ router.onError((error) => {
   if (sessionStorage.getItem(reloadKey)) return
 
   sessionStorage.setItem(reloadKey, '1')
-  window.location.reload()
+  reloadAt()
 })
 
 router.afterEach((to) => {

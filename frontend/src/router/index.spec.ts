@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { RouteLocationRaw } from 'vue-router'
 import router, {
   authGuard,
@@ -136,50 +136,45 @@ describe('authGuard', () => {
   })
 })
 
-describe('chunk reload guard', () => {
-  const reloadKey = 'chunk_load_error_reloaded'
-  let reloadSpy: ReturnType<typeof vi.fn>
+describe('opening a page whose code fails to load', () => {
+  const chunkError = new TypeError(
+    'Failed to fetch dynamically imported module: https://example.com/chunk.js'
+  )
 
-  function runGuard(error: unknown) {
-    if (!isChunkLoadError(error)) return
-    if (sessionStorage.getItem(reloadKey)) return
-    sessionStorage.setItem(reloadKey, '1')
-    window.location.reload()
+  async function openPageThatFails(error: Error) {
+    const removeRoute = router.addRoute({
+      path: '/failing',
+      component: () => Promise.reject(error),
+    })
+    await expect(router.push('/failing')).rejects.toBe(error)
+    removeRoute()
   }
 
   beforeEach(() => {
-    sessionStorage.removeItem(reloadKey)
-    reloadSpy = vi.fn()
-    vi.stubGlobal('location', { reload: reloadSpy })
+    vi.mocked(hasPendingUpdate).mockReturnValue(false)
+    vi.mocked(reloadAt).mockClear()
+    sessionStorage.clear()
+    auth.isAuthenticated = true
+    auth.signedInElsewhere = false
   })
 
-  afterEach(() => {
-    vi.unstubAllGlobals()
-    sessionStorage.removeItem(reloadKey)
+  it('loads the app afresh when a new version replaced that code', async () => {
+    await openPageThatFails(chunkError)
+
+    expect(reloadAt).toHaveBeenCalledExactlyOnceWith()
   })
 
-  it('reloads on first chunk load error', () => {
-    runGuard(
-      new TypeError(
-        'Failed to fetch dynamically imported module: https://example.com/chunk.js'
-      )
-    )
-    expect(reloadSpy).toHaveBeenCalledOnce()
+  it('does so only once, as it would go on forever when that changes nothing', async () => {
+    await openPageThatFails(chunkError)
+    await openPageThatFails(chunkError)
+
+    expect(reloadAt).toHaveBeenCalledOnce()
   })
 
-  it('does not reload a second time when guard key is already set', () => {
-    sessionStorage.setItem(reloadKey, '1')
-    runGuard(
-      new TypeError(
-        'Failed to fetch dynamically imported module: https://example.com/chunk.js'
-      )
-    )
-    expect(reloadSpy).not.toHaveBeenCalled()
-  })
+  it("doesn't for another error", async () => {
+    await openPageThatFails(new Error('Unrelated error'))
 
-  it('does not reload for non-chunk errors', () => {
-    runGuard(new Error('Unrelated error'))
-    expect(reloadSpy).not.toHaveBeenCalled()
+    expect(reloadAt).not.toHaveBeenCalled()
   })
 })
 
