@@ -331,6 +331,8 @@ end
 # Pbt.assert, rolling each run back to its own savepoint (pbt has no per-run
 # hook) unless the example commits (`committed: true`, for
 # SyncInterleaving), where each run makes its own workspace instead.
+# What is slow to make can be made before the runs: the savepoint restores the
+# database, though not what Ruby objects hold.
 # PBT_SEED=<seed> replays the seed a failure printed. A mutation run, which
 # runs the property once per mutant, makes a tenth of the runs.
 module SyncProperty

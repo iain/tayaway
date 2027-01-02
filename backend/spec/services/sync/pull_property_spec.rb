@@ -22,8 +22,8 @@ RSpec.describe Sync::Pull do
   end
 
   # A seeded workspace and the member whose sync is checked. Seeding is slow,
-  # so the runs share one, which each run's savepoint brings back to how it
-  # was seeded. Runs that commit each need their own.
+  # so make worlds before the runs, whose savepoints restore them. Runs that
+  # commit each need their own.
   def world(role)
     workspace = TestFactories.workspace
     viewer = TestFactories.user
@@ -39,6 +39,12 @@ RSpec.describe Sync::Pull do
       message = pull(scope, nil, world[:viewer], now: now)
       [scope, { cursor: message[:to], objects: keyed(message[:objects]) }]
     end
+  end
+
+  # The steps, with a first client syncing before them, and without the syncs
+  # that find nothing done since the last: those clients would be the same
+  def with_first_sync(steps)
+    [[:client_syncs], *steps].chunk_while { |before, after| before == after && after == [:client_syncs] }.map(&:first)
   end
 
   def caught_up(objects, message)
@@ -194,8 +200,8 @@ RSpec.describe Sync::Pull do
     worlds = role_names.to_h { |role| [role, world(role)] }
     SyncProperty.assert(Pbt.tuple(roles, SyncHistory.steps)) do |role, steps|
       world = worlds.fetch(role)
-      clients = [reset_client(world)]
-      steps.each do |step|
+      clients = []
+      with_first_sync(steps).each do |step|
         if step[0] == :client_syncs
           clients << reset_client(world)
         else
@@ -213,8 +219,8 @@ RSpec.describe Sync::Pull do
       world = worlds.fetch(role)
       workspace_scope = world[:scopes].first
       clock = Time.now
-      clients = [new_client(world, clock)]
-      steps.each do |step|
+      clients = []
+      with_first_sync(steps).each do |step|
         action = step[0]
         if action == :client_syncs
           clients << new_client(world, clock)

@@ -38,7 +38,6 @@ RSpec.describe Sync::Prioritize do
   end
 
   it "[SYNC-G-204 property] [SYNC-G-306 property] a first load in parts holds what one reset holds, with the core, everything under a deep-linked event, never a child without its parent, and the confirmations first" do
-    # Seeded once: each run's savepoint brings it back
     workspace = TestFactories.workspace
     viewer = TestFactories.user
     TestFactories.workspace_membership(workspace: workspace, user: viewer, role: "member")
