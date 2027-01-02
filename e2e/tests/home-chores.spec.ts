@@ -66,8 +66,8 @@ test.describe('Homepage upcoming chores', () => {
       'choreRoster'
     )!.id
 
-    // An untimed chore stays "upcoming" for the whole of today, so the test is
-    // immune to what time of day it runs.
+    // Untimed and for tomorrow: the section shows all of today and tomorrow, so
+    // the chore is in it at any time of day, also when midnight passes meanwhile.
     const choreResp = await apiContext.post(
       `${API_BASE}/api/chore-rosters/${rosterId}/chores`,
       { data: { name: `Dishes ${uid}`, people_per_day: 1 } }
@@ -77,7 +77,7 @@ test.describe('Homepage upcoming chores', () => {
 
     const assignResp = await apiContext.post(
       `${API_BASE}/api/chore-rosters/${rosterId}/assignments`,
-      { data: { chore_id: choreId, user_id: userId, date: utcDate(0) } }
+      { data: { chore_id: choreId, user_id: userId, date: utcDate(1) } }
     )
     expect(assignResp.status()).toBe(201)
 
