@@ -60,8 +60,11 @@ export async function getTestSession(
     try {
       response = await request.post(`${API_BASE}/api/test/session`, {
         data: { email, name },
+        // Also when the context has it on: the checks below decide whether to
+        // try again, and an error thrown here counts as a lost connection
+        failOnStatusCode: false,
       })
-    } catch {
+    } catch (error) {
       // Connection error (ECONNREFUSED, etc.) — retry with backoff
       if (attempt < MAX_SESSION_ATTEMPTS - 1) {
         const delay =
@@ -70,7 +73,7 @@ export async function getTestSession(
         await new Promise((r) => setTimeout(r, delay))
         continue
       }
-      throw new Error('Failed to create test session: connection refused')
+      throw new Error('Failed to create test session: no answer', { cause: error })
     }
     if (response.ok()) {
       const body = await response.json()
@@ -111,6 +114,7 @@ export async function createBareEvent(
 ): Promise<string> {
   const response = await request.post(`${API_BASE}/api/events`, {
     data: { name, description: 'Test event' },
+    failOnStatusCode: true,
   })
   const body = await response.json()
   const event = getObjectByType(body.objects, 'event')
@@ -133,6 +137,7 @@ export async function createDatedEvent(
       start_date: startDate,
       end_date: endDate,
     },
+    failOnStatusCode: true,
   })
   const body = await response.json()
   const event = getObjectByType(body.objects, 'event')
@@ -140,6 +145,7 @@ export async function createDatedEvent(
 
   await request.post(`${API_BASE}/api/events/${eventId}/attendances`, {
     data: { status: 'going' },
+    failOnStatusCode: true,
   })
 
   return eventId
@@ -150,10 +156,15 @@ export interface DateRangeInput {
   end_date: string
 }
 
-/** ISO `yyyy-mm-dd` for `days` from today (UTC). Use for date-relative
- *  fixtures so they don't rot as wall-clock time passes the literal. */
+// Read once: RESOLVED_EVENT_START is set when the tests load, and the days a
+// test adds to it later still have to fit when midnight passes in between
+const LOADED_AT = Date.now()
+
+/** ISO `yyyy-mm-dd` for `days` from the day the tests were loaded (UTC), which
+ *  is yesterday once midnight has passed. Use for date-relative fixtures so they
+ *  don't rot as wall-clock time passes the literal. */
 export function offsetDate(days: number): string {
-  return new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10)
+  return new Date(LOADED_AT + days * 86_400_000).toISOString().slice(0, 10)
 }
 
 /** Pages a dialog's calendar forward to a month, as `futureCalendarDate` labels
@@ -223,6 +234,7 @@ export async function createEventWithPoll(
 }> {
   const eventResponse = await request.post(`${API_BASE}/api/events`, {
     data: { name, description: 'Test event with poll' },
+    failOnStatusCode: true,
   })
   const eventBody = await eventResponse.json()
   const event = getObjectByType(eventBody.objects, 'event')
@@ -231,12 +243,14 @@ export async function createEventWithPoll(
   const deadline = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
   await request.post(`${API_BASE}/api/events/${eventId}/poll`, {
     data: { deadline },
+    failOnStatusCode: true,
   })
 
   const responses = await Promise.all(
     ranges.map((data) =>
       request.post(`${API_BASE}/api/events/${eventId}/poll/date-ranges`, {
         data,
+        failOnStatusCode: true,
       })
     )
   )
@@ -270,6 +284,7 @@ export async function createTaskList(
 ): Promise<string> {
   const response = await request.post(`${API_BASE}/api/task-lists`, {
     data: { workspace_id: workspaceId, name },
+    failOnStatusCode: true,
   })
   const body = await response.json()
   const taskList = getObjectByType(body.objects, 'taskList')
@@ -283,7 +298,7 @@ export async function addTaskItem(
 ): Promise<string> {
   const response = await request.post(
     `${API_BASE}/api/task-lists/${taskListId}/items`,
-    { data: { content } }
+    { data: { content }, failOnStatusCode: true }
   )
   const body = await response.json()
   // AddItem returns the full task list with all items; find the specific one by content
@@ -299,6 +314,7 @@ export async function addMemberToWorkspace(
 ): Promise<string> {
   const response = await request.post(`${API_BASE}/api/test/add-member`, {
     data: { workspace_id: workspaceId, email },
+    failOnStatusCode: true,
   })
   const body = await response.json()
   return body.member_id
@@ -317,10 +333,12 @@ export async function createResolvedEvent(
 
   await request.post(`${API_BASE}/api/events/${eventId}/votes`, {
     data: { date_range_id: dateRangeIds[0], response: 'yes' },
+    failOnStatusCode: true,
   })
 
   await request.post(`${API_BASE}/api/events/${eventId}/poll/close`, {
     data: { selected_date_range_id: dateRangeIds[0] },
+    failOnStatusCode: true,
   })
 
   return { eventId, winnerDateRangeId: dateRangeIds[0] }

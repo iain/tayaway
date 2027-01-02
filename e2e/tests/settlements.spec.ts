@@ -25,6 +25,9 @@ const TEST_NAME = 'E2E Settlements User'
 const DEFAULT_START = RESOLVED_EVENT_START
 const DEFAULT_END = RESOLVED_EVENT_END
 
+// An expense or RSVP that was refused would only show as a wrong amount
+const STRICT = { failOnStatusCode: true }
+
 test.describe('Settlements Feature', () => {
   test.describe('Settlements API - Unauthenticated', () => {
     test('all settlement endpoints require auth', async ({ request }) => {
@@ -52,7 +55,7 @@ test.describe('Settlements Feature', () => {
     let eventId: string
 
     test.beforeAll(async ({ playwright }) => {
-      apiContext = await newApiContext(playwright)
+      apiContext = await newApiContext(playwright, STRICT)
       await getTestSession(apiContext, TEST_EMAIL, TEST_NAME)
       ;({ eventId } = await createResolvedEvent(
         apiContext,
@@ -138,7 +141,7 @@ test.describe('Settlements Feature', () => {
 
       // Add a second user
       const userBEmail = 'e2e-settle-b@example.com'
-      const userBContext = await newApiContext(playwright)
+      const userBContext = await newApiContext(playwright, STRICT)
       await getTestSession(userBContext, userBEmail, 'Settle User B')
 
       const wsResp = await apiContext.get(`${API_BASE}/api/workspaces`)
@@ -213,7 +216,7 @@ test.describe('Settlements Feature', () => {
     let apiContext: APIRequestContext
 
     test.beforeAll(async ({ playwright }) => {
-      apiContext = await newApiContext(playwright)
+      apiContext = await newApiContext(playwright, STRICT)
       const { token } = await getTestSession(apiContext, TEST_EMAIL, TEST_NAME)
       sessionToken = token
     })
@@ -322,7 +325,7 @@ test.describe('Settlements Feature', () => {
       // Add a second attending user so the split has two parties and produces
       // at least one transfer. Pattern mirrors 'Mixed Expense Settlement'.
       const workspaceId = await getWorkspaceId(apiContext)
-      const bobContext = await newApiContext(playwright)
+      const bobContext = await newApiContext(playwright, STRICT)
       const bobEmail = `e2e-math-bob-${Date.now()}@example.com`
       await getTestSession(bobContext, bobEmail, 'Math Bob')
       await addMemberToWorkspace(apiContext, workspaceId, bobEmail)
@@ -404,7 +407,7 @@ test.describe('Settlements Feature', () => {
     test('settles mixed expense types correctly: overlap, partial, and participants', async ({
       playwright,
     }) => {
-      const aliceContext = await newApiContext(playwright)
+      const aliceContext = await newApiContext(playwright, STRICT)
       const { token: aliceToken, userId: aliceId } = await getTestSession(
         aliceContext,
         'e2e-mixed-settle-alice@example.com',
@@ -419,7 +422,7 @@ test.describe('Settlements Feature', () => {
       const workspaceId = await getWorkspaceId(aliceContext)
 
       // Create Bob and Carol, add to workspace, RSVP with partial dates
-      const bobContext = await newApiContext(playwright)
+      const bobContext = await newApiContext(playwright, STRICT)
       const { userId: bobId } = await getTestSession(
         bobContext,
         'e2e-mixed-settle-bob@example.com',
@@ -437,7 +440,7 @@ test.describe('Settlements Feature', () => {
         },
       })
 
-      const carolContext = await newApiContext(playwright)
+      const carolContext = await newApiContext(playwright, STRICT)
       const { userId: carolId } = await getTestSession(
         carolContext,
         'e2e-mixed-settle-carol@example.com',
@@ -561,7 +564,7 @@ test.describe('Settlements Feature', () => {
     test('net transfers across the chain reconcile with the real fair share', async ({
       playwright,
     }) => {
-      const aliceContext = await newApiContext(playwright)
+      const aliceContext = await newApiContext(playwright, STRICT)
       const { userId: aliceId } = await getTestSession(
         aliceContext,
         'e2e-chain-alice@example.com',
@@ -573,7 +576,7 @@ test.describe('Settlements Feature', () => {
       )
       const workspaceId = await getWorkspaceId(aliceContext)
 
-      const bobContext = await newApiContext(playwright)
+      const bobContext = await newApiContext(playwright, STRICT)
       const { userId: bobId } = await getTestSession(
         bobContext,
         'e2e-chain-bob@example.com',
@@ -588,7 +591,7 @@ test.describe('Settlements Feature', () => {
         data: { status: 'going' },
       })
 
-      const carolContext = await newApiContext(playwright)
+      const carolContext = await newApiContext(playwright, STRICT)
       const { userId: carolId } = await getTestSession(
         carolContext,
         'e2e-chain-carol@example.com',
