@@ -60,6 +60,8 @@ export async function getTestSession(
     try {
       response = await request.post(`${API_BASE}/api/test/session`, {
         data: { email, name },
+        // The answers below decide what to try again
+        failOnStatusCode: false,
       })
     } catch {
       // Connection error (ECONNREFUSED, etc.) — retry with backoff
@@ -140,6 +142,7 @@ export async function createDatedEvent(
 
   await request.post(`${API_BASE}/api/events/${eventId}/attendances`, {
     data: { status: 'going' },
+    failOnStatusCode: true,
   })
 
   return eventId
@@ -150,10 +153,14 @@ export interface DateRangeInput {
   end_date: string
 }
 
+// Read once: RESOLVED_EVENT_START is set when the tests load, and the days a
+// test adds to it later still have to fit when midnight passes in between
+const LOADED_AT = Date.now()
+
 /** ISO `yyyy-mm-dd` for `days` from today (UTC). Use for date-relative
  *  fixtures so they don't rot as wall-clock time passes the literal. */
 export function offsetDate(days: number): string {
-  return new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10)
+  return new Date(LOADED_AT + days * 86_400_000).toISOString().slice(0, 10)
 }
 
 /** Pages a dialog's calendar forward to a month, as `futureCalendarDate` labels
@@ -231,6 +238,7 @@ export async function createEventWithPoll(
   const deadline = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
   await request.post(`${API_BASE}/api/events/${eventId}/poll`, {
     data: { deadline },
+    failOnStatusCode: true,
   })
 
   const responses = await Promise.all(
@@ -299,6 +307,7 @@ export async function addMemberToWorkspace(
 ): Promise<string> {
   const response = await request.post(`${API_BASE}/api/test/add-member`, {
     data: { workspace_id: workspaceId, email },
+    failOnStatusCode: true,
   })
   const body = await response.json()
   return body.member_id
@@ -317,10 +326,12 @@ export async function createResolvedEvent(
 
   await request.post(`${API_BASE}/api/events/${eventId}/votes`, {
     data: { date_range_id: dateRangeIds[0], response: 'yes' },
+    failOnStatusCode: true,
   })
 
   await request.post(`${API_BASE}/api/events/${eventId}/poll/close`, {
     data: { selected_date_range_id: dateRangeIds[0] },
+    failOnStatusCode: true,
   })
 
   return { eventId, winnerDateRangeId: dateRangeIds[0] }
