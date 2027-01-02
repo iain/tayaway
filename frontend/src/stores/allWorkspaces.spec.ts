@@ -19,7 +19,7 @@ import {
   makeTaskList,
   makeWorkspace,
 } from '@/test/factories'
-import { closePage, leaveApp, openOnlyTab } from '@/test/appPage'
+import { closePage, leaveApp } from '@/test/appPage'
 import { untilQuiet } from '@/test/untilQuiet'
 
 const { change } = vi.hoisted(() => ({ change: vi.fn() }))
@@ -99,7 +99,6 @@ describe('every workspace of the user', () => {
     localStorage.setItem('current_workspace_id', 'ws-a')
     server = new FakeServer()
     server.install()
-    openOnlyTab()
     for (const id of ['ws-a', 'ws-b']) {
       const workspace = makeWorkspace({ id, name: id })
       server.put('user:user-1', workspace)

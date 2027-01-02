@@ -17,7 +17,7 @@ import {
   makeWorkspace,
 } from '@/test/factories'
 import { FakeServer } from '@/test/fakeServer'
-import { closePage, leaveApp, openOnlyTab } from '@/test/appPage'
+import { closePage, leaveApp } from '@/test/appPage'
 import { untilQuiet } from '@/test/untilQuiet'
 import type { PoolObject } from '@/types/pool'
 
@@ -128,7 +128,6 @@ describe('switching workspaces', () => {
     localStorage.setItem(STORAGE_NAMES.queueOwnerKey, 'user-1')
     server = new FakeServer()
     server.install()
-    openOnlyTab()
     const first = makeWorkspace({ id: 'ws-a', name: 'A' })
     const second = makeWorkspace({ id: 'ws-b', name: 'B' })
     server.put('user:user-1', first)

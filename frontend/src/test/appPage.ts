@@ -30,12 +30,6 @@ function stopTimers(): void {
   timers.clear()
 }
 
-// Over a channel, the stores of an earlier start would still answer as if they
-// were another tab
-export function openOnlyTab(): void {
-  vi.stubGlobal('BroadcastChannel', undefined)
-}
-
 // Leaving the app stores what is buffered
 export async function leaveApp(): Promise<void> {
   const visible = vi

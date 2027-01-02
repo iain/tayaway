@@ -15,6 +15,15 @@ Response.prototype.json = async function () {
   return JSON.parse(await this.text())
 }
 
+// Without it the app takes itself for the only tab. Node's would reach the command
+// queues left over from earlier files in the same worker, and from an earlier
+// start in the same file, which would answer as if they were other tabs.
+Object.defineProperty(globalThis, 'BroadcastChannel', {
+  configurable: true,
+  writable: true,
+  value: undefined,
+})
+
 // Specs spy on these functions, which jsdom's own localStorage doesn't allow
 const localStorageMock = (() => {
   let store: Record<string, string> = {}
