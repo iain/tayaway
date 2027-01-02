@@ -13,12 +13,8 @@ run = "aube run dev --strictPort"
 [tasks."preview:e2e"]
 description = "Build then serve the production bundle on 5175 against the e2e backend — spawned by playwright.config.ts for the offline cold-launch test, which needs a real service worker (vite dev produces a stub)"
 env = { FRONTEND_PREVIEW_PORT = "5175", API_PORT = "9293" }
-shell = "bash -c"
-# Without the typecheck of `build`, which would only hold up the tests
-run = """
-aube exec vite build
-aube exec vite preview --strictPort
-"""
+depends = ["build"]
+run = "aube exec vite preview --strictPort"
 
 # ── Lint / Typecheck / Test / Audit ──────────────────────────────────────────
 

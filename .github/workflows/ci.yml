@@ -95,10 +95,7 @@ jobs:
       # node_modules and the Playwright browser cache live outside mise's
       # install dir, so they need their own caches; gems and tool binaries
       # are inside ~/.local/share/mise/installs and ride along with
-      # mise-action's cache: true. `setup:deps` installs the browser when it
-      # isn't cached. The system libraries it needs are part of the runner:
-      # Playwright's --with-deps would add only fonts, from a mirror that once
-      # took six minutes.
+      # mise-action's cache: true.
       - name: Cache frontend node_modules
         uses: actions/cache@v6
         with:
@@ -115,6 +112,9 @@ jobs:
           key: playwright-${{ runner.os }}-${{ hashFiles('aube-lock.yaml') }}
           restore-keys: playwright-${{ runner.os }}-
 
+      # Its postinstall hook also installs the Playwright browser. Without
+      # --with-deps, as the runner has the libraries: it would add only fonts,
+      # from a mirror that once took six minutes.
       - uses: jdx/mise-action@v5
         with:
           install: true

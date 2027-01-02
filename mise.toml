@@ -317,10 +317,10 @@ depends = ["//...:setup:deps", "setup:deps-root"]
 [tasks."setup:deps-root"]
 description = "Install root dependencies (Playwright, prettier)"
 # `playwright install` is idempotent — it skips browsers already present in
-# ~/Library/Caches/ms-playwright, so re-running setup is cheap. Skip
-# --with-deps; on Linux it shells out to apt and wants sudo, which is fine
-# in CI / the devcontainer but a friction point for a local dev setup. If
-# you hit a missing system lib, run it manually with --with-deps.
+# ~/Library/Caches/ms-playwright, so re-running setup is cheap. CI gets its
+# browser here too. Skip --with-deps; on Linux it shells out to apt and wants
+# sudo, which is fine in the devcontainer but a friction point for a local dev
+# setup. If you hit a missing system lib, run it manually with --with-deps.
 run = ["aube install", "aube exec playwright install chromium"]
 
 [tasks."setup:env"]
