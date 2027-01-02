@@ -112,13 +112,17 @@ jobs:
           key: playwright-${{ runner.os }}-${{ hashFiles('aube-lock.yaml') }}
           restore-keys: playwright-${{ runner.os }}-
 
-      # Its postinstall hook also installs the Playwright browser. Without
-      # --with-deps, as the runner has the libraries: it would add only fonts,
-      # from a mirror that once took six minutes.
       - uses: jdx/mise-action@v5
         with:
           install: true
           cache: true
+
+      # mise's postinstall hook has done this already, but a failed hook is only
+      # a warning. Without --with-deps, as the runner has the libraries: it would
+      # add only fonts, from a mirror that once took six minutes.
+      - name: Install Playwright's browser
+        if: startsWith(matrix.suite, 'e2e')
+        run: aube exec playwright install chromium
 
       # mise owns env loading via `_.file = ".env.{{env.MISE_ENV | ... }}"`
       # in backend/mise.toml — every CI-only value belongs in the dotenv

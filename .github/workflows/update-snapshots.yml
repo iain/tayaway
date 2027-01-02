@@ -62,6 +62,10 @@ jobs:
           install: true
           cache: true
 
+      # As ci.yml does it, so that the baselines are made with the same fonts
+      - name: Install Playwright's browser
+        run: aube exec playwright install chromium
+
       # mise's `_.file = ".env.{{env.MISE_ENV | ... }}"` template owns env
       # loading for backend tasks, so every CI-only value belongs in the
       # dotenv files it'll consume (test or e2e) rather than in a workflow-
