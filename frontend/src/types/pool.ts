@@ -342,3 +342,4 @@ export interface PendingUpdate<T extends ObjectType = ObjectType> {
   // server state; `changes` is the fallback for an unknown intent
   intent?: { name: string; args: unknown }
 }
+// A change of shape
