@@ -38,12 +38,13 @@ RSpec.describe Sync::Prioritize do
   end
 
   it "[SYNC-G-204 property] [SYNC-G-306 property] a first load in parts holds what one reset holds, with the core, everything under a deep-linked event, never a child without its parent, and the confirmations first" do
+    # Seeded once: each run's savepoint brings it back
+    workspace = TestFactories.workspace
+    viewer = TestFactories.user
+    TestFactories.workspace_membership(workspace: workspace, user: viewer, role: "member")
+    history = SyncHistory.new(workspace: workspace, viewer: viewer)
+    history.seed
     SyncProperty.assert(Pbt.tuple(SyncHistory.steps, Pbt.nat(max: 5))) do |steps, focus_index|
-      workspace = TestFactories.workspace
-      viewer = TestFactories.user
-      TestFactories.workspace_membership(workspace: workspace, user: viewer, role: "member")
-      history = SyncHistory.new(workspace: workspace, viewer: viewer)
-      history.seed
       steps.each { |step| history.run(step) }
       reset = Sync::Pull.call(scope: "workspace:#{workspace[:id]}", cursor: nil, user_id: viewer[:id],
                               client_id: nil, verify: false, now: Time.now

@@ -3,7 +3,8 @@
 require "spec_helper"
 
 RSpec.describe Sync::Pull do
-  let(:roles) { Pbt.constant_from("owner", "admin", "member") }
+  let(:role_names) { %w[owner admin member] }
+  let(:roles) { Pbt.constant_from(*role_names) }
 
   # Outside a transaction (committed: true) there is nothing to set
   before do |example|
@@ -20,8 +21,9 @@ RSpec.describe Sync::Pull do
     objects.to_h { |object| [[object[:objectType], object[:id]], object] }
   end
 
-  # A seeded workspace and the member whose sync is checked. Each run makes
-  # its own: the savepoint rolls back a memoised one.
+  # A seeded workspace and the member whose sync is checked. Seeding is slow,
+  # so the runs share one, which each run's savepoint brings back to how it
+  # was seeded. Runs that commit each need their own.
   def world(role)
     workspace = TestFactories.workspace
     viewer = TestFactories.user
@@ -189,8 +191,9 @@ RSpec.describe Sync::Pull do
   end
 
   it "[SYNC-G-301 property] [SYNC-G-302 property] [SYNC-G-310 property] [SYNC-G-315 property] [SYNC-G-319 property] [SYNC-G-707 property] catching up from any earlier cursor reaches what a reset loads, and its checksum, without a reset" do
+    worlds = role_names.to_h { |role| [role, world(role)] }
     SyncProperty.assert(Pbt.tuple(roles, SyncHistory.steps)) do |role, steps|
-      world = world(role)
+      world = worlds.fetch(role)
       clients = [reset_client(world)]
       steps.each do |step|
         if step[0] == :client_syncs
@@ -205,8 +208,9 @@ RSpec.describe Sync::Pull do
   end
 
   it "[SYNC-G-303 property] [SYNC-G-309 property] resets exactly the cursors it can't bring up to date, through compaction and epoch rotation, and never answers with an incomplete catch-up" do
+    worlds = role_names.to_h { |role| [role, world(role)] }
     SyncProperty.assert(Pbt.tuple(roles, SyncHistory.steps(maintenance: true), Pbt.nat(max: 1000))) do |role, steps, ahead_by|
-      world = world(role)
+      world = worlds.fetch(role)
       workspace_scope = world[:scopes].first
       clock = Time.now
       clients = [new_client(world, clock)]
@@ -234,8 +238,9 @@ RSpec.describe Sync::Pull do
   end
 
   it "[SYNC-G-701 property] [SYNC-G-704 property] [SYNC-G-705 property] the user's own scope catches up to who they can see, however they gain and lose access, and only a member may sync a workspace" do
+    worlds = role_names.product([true, false]).to_h { |start| [start, access_world(*start)] }
     SyncProperty.assert(Pbt.tuple(roles, Pbt.boolean, Pbt.array(access_step, max: 15))) do |role, member_at_start, steps|
-      world = access_world(role, member_at_start)
+      world = worlds.fetch([role, member_at_start])
       user_scope = world[:user_scope]
       clients = [{ cursor: nil, objects: {} }]
       steps.each do |step|
