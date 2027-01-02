@@ -113,7 +113,8 @@ local linters = new Mapping<String, Step> {
   // detect and skip binary files by content, so the `**/*` glob is safe.
   ["merge-conflict"] {
     glob = "**/*"
-    check = "mise exec -- hk util check-merge-conflict {{files}}"
+    // Without the flag it only looks during a merge, which CI is never in
+    check = "mise exec -- hk util check-merge-conflict --assume-in-merge {{files}}"
   }
   ["private-key"] {
     glob = "**/*"

@@ -17,11 +17,15 @@ set -eu
 BASE="${CACHE_VERSION_CHECK_BASE:-main}"
 SCHEMA_FILES='^frontend/src/(api/poolDb|types/pool)\.ts$'
 
-# Skip entirely if the base branch is missing (shallow clones, first build,
-# rebase in progress). Better to be silent than to fail noisily when we
-# can't compare.
+# A clone without the base branch has nothing to compare with. That's fine on a
+# developer's machine, as CI compares too; there it would mean nobody did.
 if ! git rev-parse --verify --quiet "${BASE}" >/dev/null; then
-  exit 0
+  if [ -n "${CI:-}" ]; then
+    echo "check:cache-version: ${BASE} is missing, so there is nothing to compare with" >&2
+    exit 1
+  else
+    exit 0
+  fi
 fi
 
 # Nothing to check if we ARE the base branch.
@@ -30,17 +34,21 @@ if [ "$(git rev-parse HEAD)" = "$(git rev-parse "${BASE}")" ]; then
 fi
 
 # Exit quietly if neither schema file changed.
-CHANGED=$(git diff --name-only "${BASE}...HEAD" | grep -E "${SCHEMA_FILES}" || true)
+# --no-renames names a file that moved by its old path too.
+CHANGED_FILES=$(git diff --name-only --no-renames "${BASE}...HEAD")
+CHANGED=$(echo "${CHANGED_FILES}" | grep -E "${SCHEMA_FILES}" || true)
 if [ -z "${CHANGED}" ]; then
   exit 0
 fi
 
-extract_version() {
-  grep -E '^const CACHE_VERSION = [0-9]+$' | grep -oE '[0-9]+' | head -1
+# Looks in every file, as the one that has the version may have moved. Takes the
+# commit to look in, or nothing for the files as they are now.
+find_version() {
+  git grep -hE '^const CACHE_VERSION = [0-9]+$' "$@" -- frontend/src | grep -oE '[0-9]+' | head -1
 }
 
-BASE_VERSION=$(git show "${BASE}:frontend/src/api/poolDb.ts" | extract_version || true)
-HEAD_VERSION=$(cat frontend/src/api/poolDb.ts | extract_version || true)
+BASE_VERSION=$(find_version "${BASE}" || true)
+HEAD_VERSION=$(find_version || true)
 
 if [ -z "${BASE_VERSION}" ] || [ -z "${HEAD_VERSION}" ]; then
   echo "check:cache-version: could not extract CACHE_VERSION; check regex in this script"
