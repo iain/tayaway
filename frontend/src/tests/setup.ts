@@ -15,6 +15,16 @@ Response.prototype.json = async function () {
   return JSON.parse(await this.text())
 }
 
+// Node's BroadcastChannel reaches every test file that ran in the same worker,
+// where a leftover command queue would answer as if it were another tab. So each
+// file gets channels of its own.
+const testFileId = crypto.randomUUID()
+globalThis.BroadcastChannel = class extends BroadcastChannel {
+  constructor(name: string) {
+    super(`${testFileId} ${name}`)
+  }
+}
+
 // Specs spy on these functions, which jsdom's own localStorage doesn't allow
 const localStorageMock = (() => {
   let store: Record<string, string> = {}
