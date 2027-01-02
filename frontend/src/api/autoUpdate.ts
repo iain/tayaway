@@ -139,7 +139,7 @@ export function scheduleAutoUpdate(apply: ApplyUpdate): void {
  * address that differs only after its # just scrolls there.
  */
 export function reloadAt(
-  targetUrl: string | undefined,
+  targetUrl?: string,
   history: Pick<History, 'state' | 'replaceState'> = window.history,
   location: Pick<Location, 'reload'> = window.location
 ): void {

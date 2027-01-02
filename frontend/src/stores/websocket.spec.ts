@@ -3584,6 +3584,10 @@ describe('useWebSocketStore — connection lifecycle', () => {
     expect(sockets[0]!.url).toMatch(/^ws:\/\//)
     store.disconnect()
 
+    // Vitest offers the jsdom of a test file as a global
+    const { jsdom } = globalThis as unknown as {
+      jsdom: { reconfigure: (settings: { url: string }) => void }
+    }
     const address = window.location.href
     jsdom.reconfigure({ url: 'https://example.test/' })
     try {

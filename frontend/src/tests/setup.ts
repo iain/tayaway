@@ -1,19 +1,21 @@
 import { webcrypto } from 'node:crypto'
 import { vi } from 'vitest'
 
-// jsdom has no crypto.subtle
+// jsdom has no crypto.subtle. An object of its own for each test file, as
+// untilQuiet replaces the function.
 Object.defineProperty(crypto, 'subtle', {
+  configurable: true,
   value: { digest: webcrypto.subtle.digest.bind(webcrypto.subtle) },
 })
 
-// Response is Node's own, outside the sandbox of a test file, and so would be
-// what it makes: an error of it isn't an instanceof the Error in the tests
+// Response is Node's own, so its json() throws Node's SyntaxError, which isn't an
+// instanceof the Error in a test file. This one parses with the test file's JSON.
+// A real fetch, AbortSignal or structuredClone that fails still gives Node's.
 Response.prototype.json = async function () {
   return JSON.parse(await this.text())
 }
 
-// Mock localStorage for Node.js 25+ which provides a built-in localStorage
-// that conflicts with jsdom's implementation
+// Specs spy on these functions, which jsdom's own localStorage doesn't allow
 const localStorageMock = (() => {
   let store: Record<string, string> = {}
   return {

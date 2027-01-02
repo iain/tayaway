@@ -10,7 +10,7 @@ export default defineConfig({
     // half of the run. Each file still gets a window and modules of its own, but
     // what Node makes isn't an instanceof the classes in the tests: see setup.ts.
     pool: 'vmForks',
-    // A worker keeps the modules of the files it ran, until it starts afresh
+    // Starts a worker afresh when a file leaks; the default is far too high
     vmMemoryLimit: '1GB',
     include: ['src/**/*.spec.ts'],
     setupFiles: ['src/tests/setup.ts'],

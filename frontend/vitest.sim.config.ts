@@ -8,6 +8,8 @@ const config = mergeConfig(
   base,
   defineConfig({
     test: {
+      // Its transport has to recognise the errors of Node's own fetch
+      pool: 'forks',
       setupFiles: ['src/test/sim/setup.ts'],
       globalSetup: ['src/test/sim/globalSetup.ts'],
       testTimeout: 120_000,

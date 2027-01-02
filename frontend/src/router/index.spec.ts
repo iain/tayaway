@@ -4,7 +4,6 @@ import router, {
   authGuard,
   isChunkLoadError,
   pendingUpdateGuard,
-  reloadOnChunkError,
 } from './index'
 import {
   hasPendingUpdate,
@@ -137,34 +136,45 @@ describe('authGuard', () => {
   })
 })
 
-describe('reloadOnChunkError', () => {
+describe('opening a page whose code fails to load', () => {
   const chunkError = new TypeError(
     'Failed to fetch dynamically imported module: https://example.com/chunk.js'
   )
-  const location = { reload: vi.fn() }
+
+  async function openPageThatFails(error: Error) {
+    const removeRoute = router.addRoute({
+      path: '/failing',
+      component: () => Promise.reject(error),
+    })
+    await expect(router.push('/failing')).rejects.toBe(error)
+    removeRoute()
+  }
 
   beforeEach(() => {
+    vi.mocked(hasPendingUpdate).mockReturnValue(false)
+    vi.mocked(reloadAt).mockClear()
     sessionStorage.clear()
-    location.reload.mockClear()
+    auth.isAuthenticated = true
+    auth.signedInElsewhere = false
   })
 
-  it('reloads the page when a part of the app is gone', () => {
-    reloadOnChunkError(chunkError, location)
+  it('loads the app afresh when a new version replaced that code', async () => {
+    await openPageThatFails(chunkError)
 
-    expect(location.reload).toHaveBeenCalledOnce()
+    expect(reloadAt).toHaveBeenCalledExactlyOnceWith()
   })
 
-  it("doesn't reload a second time, as that won't help either", () => {
-    reloadOnChunkError(chunkError, location)
-    reloadOnChunkError(chunkError, location)
+  it('does so only once, as it would go on forever when that changes nothing', async () => {
+    await openPageThatFails(chunkError)
+    await openPageThatFails(chunkError)
 
-    expect(location.reload).toHaveBeenCalledOnce()
+    expect(reloadAt).toHaveBeenCalledOnce()
   })
 
-  it("doesn't reload for other errors", () => {
-    reloadOnChunkError(new Error('Unrelated error'), location)
+  it("doesn't for another error", async () => {
+    await openPageThatFails(new Error('Unrelated error'))
 
-    expect(location.reload).not.toHaveBeenCalled()
+    expect(reloadAt).not.toHaveBeenCalled()
   })
 })
 
