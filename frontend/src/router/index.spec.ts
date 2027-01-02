@@ -1,9 +1,10 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { RouteLocationRaw } from 'vue-router'
 import router, {
   authGuard,
   isChunkLoadError,
   pendingUpdateGuard,
+  reloadOnChunkError,
 } from './index'
 import {
   hasPendingUpdate,
@@ -136,50 +137,34 @@ describe('authGuard', () => {
   })
 })
 
-describe('chunk reload guard', () => {
-  const reloadKey = 'chunk_load_error_reloaded'
-  let reloadSpy: ReturnType<typeof vi.fn>
-
-  function runGuard(error: unknown) {
-    if (!isChunkLoadError(error)) return
-    if (sessionStorage.getItem(reloadKey)) return
-    sessionStorage.setItem(reloadKey, '1')
-    window.location.reload()
-  }
+describe('reloadOnChunkError', () => {
+  const chunkError = new TypeError(
+    'Failed to fetch dynamically imported module: https://example.com/chunk.js'
+  )
+  const location = { reload: vi.fn() }
 
   beforeEach(() => {
-    sessionStorage.removeItem(reloadKey)
-    reloadSpy = vi.fn()
-    vi.stubGlobal('location', { reload: reloadSpy })
+    sessionStorage.clear()
+    location.reload.mockClear()
   })
 
-  afterEach(() => {
-    vi.unstubAllGlobals()
-    sessionStorage.removeItem(reloadKey)
+  it('reloads the page when a part of the app is gone', () => {
+    reloadOnChunkError(chunkError, location)
+
+    expect(location.reload).toHaveBeenCalledOnce()
   })
 
-  it('reloads on first chunk load error', () => {
-    runGuard(
-      new TypeError(
-        'Failed to fetch dynamically imported module: https://example.com/chunk.js'
-      )
-    )
-    expect(reloadSpy).toHaveBeenCalledOnce()
+  it("doesn't reload a second time, as that won't help either", () => {
+    reloadOnChunkError(chunkError, location)
+    reloadOnChunkError(chunkError, location)
+
+    expect(location.reload).toHaveBeenCalledOnce()
   })
 
-  it('does not reload a second time when guard key is already set', () => {
-    sessionStorage.setItem(reloadKey, '1')
-    runGuard(
-      new TypeError(
-        'Failed to fetch dynamically imported module: https://example.com/chunk.js'
-      )
-    )
-    expect(reloadSpy).not.toHaveBeenCalled()
-  })
+  it("doesn't reload for other errors", () => {
+    reloadOnChunkError(new Error('Unrelated error'), location)
 
-  it('does not reload for non-chunk errors', () => {
-    runGuard(new Error('Unrelated error'))
-    expect(reloadSpy).not.toHaveBeenCalled()
+    expect(location.reload).not.toHaveBeenCalled()
   })
 })
 

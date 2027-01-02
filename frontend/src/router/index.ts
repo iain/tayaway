@@ -227,15 +227,21 @@ export function isChunkLoadError(error: unknown): boolean {
   )
 }
 
-router.onError((error) => {
+// Reloads once, as a chunk that is still gone after that won't come back
+export function reloadOnChunkError(
+  error: unknown,
+  location: Pick<Location, 'reload'> = window.location
+): void {
   if (!isChunkLoadError(error)) return
 
   const reloadKey = 'chunk_load_error_reloaded'
   if (sessionStorage.getItem(reloadKey)) return
 
   sessionStorage.setItem(reloadKey, '1')
-  window.location.reload()
-})
+  location.reload()
+}
+
+router.onError((error) => reloadOnChunkError(error))
 
 router.afterEach((to) => {
   const title = to.meta.title as string | undefined
